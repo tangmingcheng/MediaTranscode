@@ -21,3 +21,9 @@ Linux adapter 按 [sendmmsg(2)](https://man7.org/linux/man-pages/man2/sendmmsg.2
 MediaTsDatagramEmissionSchedule::accessUnitReservation 以 active.timelineAvailableAt 同时作为媒体预约的 notBefore 和 reservationCompletion，单纯提交媒体不会给该值加上物理发送耗时。AU 开始时继承 max(emit, availableAt)；维护组以 max(维护 release, 父时间线) 开始，结束时将其时间线传回父 AU 或全局状态。物理发送的服务完成时间由另一份共享出口账本记录。本轮未留存第一前缀最初的 release 和每个维护组身份，不能从 66.666666 ms 差值反推某两个 PCR 已实际发出。
 
 对第二前缀，原始 release 为 132604932571 ns，上一已提交序号 120601 的实际提交时刻为 132611473349 ns，已比 release 晚 6.540778 ms；planner 观察时已晚 6.737073 ms。按代码 earliestStart=max(prefixRelease,publishedWork.availableAt)，本次取后者 132611793989 ns，比 release 晚 6.861418 ms。固定此前的已提交工作，即使放宽该前缀的 release 也不能提前其准入起点。该结论仅覆盖第二前缀这一时刻；此前前缀与维护发布的次序仍可能影响共享出口何时可用。
+
+## rk541 固定目的地 UDP 路由与错误传播对照
+
+目标机到 T-ROG 的 IPv4 路由为 192.168.96.122 via 192.168.130.254 dev eth0 src 192.168.130.229。Linux adapter bind 后通过 sendmmsg 的 msg_name 提供远端；当前用户态发送模式未启用 IP_RECVERR。Linux 5.10 的 [udp_sendmsg](https://github.com/torvalds/linux/blob/v5.10/net/ipv4/udp.c) 对适用的 connected 单播分支可复用 socket 路由缓存。直接改为 connect 会影响异步错误。
+
+在目标机用标准输入执行 Python UDP 对照，PID 2378588，组合 IP_RECVERR=0/1 和 connected=False/True 四种情况。每组建立新的 IPv4 回环临时端口，接收端先核对一个字节，再关闭；发送端向同一端口提交一个字节、等 20 ms，再提交一个字节。关闭前四组均正确收到；关闭后的第一次发送四组均返回 1。第二次发送在 IP_RECVERR=0 的 unconnected 模式下返回 1，而 connected 模式返回 errno 111；启用 IP_RECVERR 后两种均返回 errno 111。socket 均随上下文关闭，未生成文件。该试验为本机错误语义对照，没有测量物理发送性能。不能将直接 connect 作为保持现有用户态出口行为的替换。
