@@ -15,3 +15,9 @@ Linux adapter 按 [sendmmsg(2)](https://man7.org/linux/man-pages/man2/sendmmsg.2
 [2026-11-20 13:24:29.644] [info] [graph][runtime.node] au_processing_trace stage=previous_completed_au_trace_on_abort generation=1 stream=audio canonical_sequence=5434 emit_master_ns=132525612844 dispatch_master_ns=132625612844 ready_master_ns=132577849093 scheduled_created_steady_ns=352818119899365 adapter_dequeued_steady_ns=352818119987450 adapted_created_steady_ns=352818119988617 write_entered_steady_ns=352818190633019 session_ready_steady_ns=352818190639144 codec_identity=unavailable
 [2026-11-20 13:24:29.644] [info] [graph][runtime.node] ts_prefix_commit_summary stage=previous_completed_au_on_abort generation=1 stream=audio canonical_sequence=5434 emit_master_ns=132525612844 dispatch_master_ns=132625612844 published=1 completed=1 samples=1 would_block=2 incomplete=0 publish_to_protocol_commit_completed_total_ns=383256 publish_to_protocol_commit_completed_max_ns=383256 publish_to_protocol_commit_completed_max_prefix_offset=0 protocol_commit_completed_to_mux_resume_total_ns=39376 protocol_commit_completed_to_mux_resume_max_ns=39376 protocol_commit_completed_to_mux_resume_max_prefix_offset=0
 ```
+
+## 第二前缀的释放下界是否导致等待
+
+MediaTsDatagramEmissionSchedule::accessUnitReservation 以 active.timelineAvailableAt 同时作为媒体预约的 notBefore 和 reservationCompletion，单纯提交媒体不会给该值加上物理发送耗时。AU 开始时继承 max(emit, availableAt)；维护组以 max(维护 release, 父时间线) 开始，结束时将其时间线传回父 AU 或全局状态。物理发送的服务完成时间由另一份共享出口账本记录。本轮未留存第一前缀最初的 release 和每个维护组身份，不能从 66.666666 ms 差值反推某两个 PCR 已实际发出。
+
+对第二前缀，原始 release 为 132604932571 ns，上一已提交序号 120601 的实际提交时刻为 132611473349 ns，已比 release 晚 6.540778 ms；planner 观察时已晚 6.737073 ms。按代码 earliestStart=max(prefixRelease,publishedWork.availableAt)，本次取后者 132611793989 ns，比 release 晚 6.861418 ms。固定此前的已提交工作，即使放宽该前缀的 release 也不能提前其准入起点。该结论仅覆盖第二前缀这一时刻；此前前缀与维护发布的次序仍可能影响共享出口何时可用。
