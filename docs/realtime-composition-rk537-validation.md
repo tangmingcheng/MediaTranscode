@@ -57,3 +57,9 @@ int main(void) {
  return !(exceeded!=MPP_OK && result==MPP_OK && !task.frm.reencode && !task.frm.drop);
 }
 ```
+
+## 前缀等待和共享出口下界
+
+已沿实际提交链核对，sender 在 transport 返回提交成功后进入 recordSubmittedPrefix；MediaTsProtocolCommitReservation 只有在前缀所有条目均已提交时才提交 cursor token。MediaMpegTsProtocolDatagramBatchBuffer 然后唤醒 mux。失败视频 4222 的游标提交完成至 mux 恢复仅 0.071751 ms。即使这一段为零，也补不上已测得的 8.553176 ms 缺口；发布至提交完成的 30.834236 ms 包含发送服务，不能全部计为线程空等。
+
+按本规格的最有利装包条件，222375 字节至少需要 ceil(222375/184)=1209 个 188 字节 TS 包，7 个 TS 包组成一个 RTP 报文时至少需要 173 报。每报按当前出口模型计 40 字节 RTP/UDP/IPv4 开销，至少 234212 字节，在 50 Mbps 下需 37.473920 ms。该下界忽略 PES、适配字段、维护报文、音频与其他竞争。mux 准备就绪到原始截止时间实际仅剩 43.400440 ms，留给上述额外工作及所有调度和提交成本的时间至多 5.926520 ms。这一结果支持优先定位 mux 接手之前的排队积压；提前确认尚未物理提交的协议事务会破坏现行错误传播与连续性保障。
