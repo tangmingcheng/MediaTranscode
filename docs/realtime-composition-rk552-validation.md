@@ -1,0 +1,7 @@
+# rk552 四源 C API 真实流复验
+
+在目标机项目目录以当前 Release 的 beta、realtime_application、core 三个静态库重新链接 examples/rkmpp_composition.c。使用普通调度。首轮源流、VLC、后台监控和目标脚本沿用 [rk512](realtime-composition-rk512-validation.md)，标识改为 rk552-capi。目标脚本在 acceptance/rk552-capi 中执行 ./example 192.168.130.229 192.168.96.122。FFmpeg 前缀为 prefix-ffmpeg-cancel-20261118，MPP 前缀为 prefix-mpp-cancel-eos-20261118，LD_LIBRARY_PATH 首项为 out/dependency-work/ffmpeg-retry/libavcodec 的绝对路径。目标机执行 nohup bash acceptance/rk552-capi/run.sh >acceptance/rk552-capi/runner.log 2>&1 &。
+
+首轮目标机 FFmpeg PID 3068729、3068730，Windows FFmpeg PID 35804、30376，C 示例 PID 3068732，监控 PID 3068741，VLC PID 35476。首张 VLC 原生快照 frame-00001 已目视核对四格均有内容，左下选定源叠字为 frame=840 pts=28.000000。首代音频源时间 14.9168 秒处 filtered_phase_ns=11339，filtered_frequency_ppm=0。进程运行 35 秒时 RSS 69092 KiB，ps 累计 CPU 144%。
+
+首轮四源自然退出 0，示例仍持续输出。运行 126 秒时 encoded=40325、worker_errors=0。VLC 的 frame-03601 和 frame-04501 全图亮度范围均为 0。重入沿用相同四条 FFmpeg 命令，Windows 日志标识改为 rk552-capi-reentry，目标脚本 reentry.sh 复用 run.sh 的环境与两条源命令。重入 PID 3088068、3088069、32776、34072。示例经回调报告 error=1、stage=7、native=0 并自然退出 1。FileMuxNode 在 unpublished_AU_conservative_possible_report_allowance 阶段记录 available_ns=164949672104、deadline_ns=164954716307、duration_ns=8109440，缺口 3.065237 ms。用 ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk552-capi-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL 检出 91.673061 至 158.916871 秒静音。首轮 Windows 源早于目标源启动，不能据此判断完整 120 秒音频覆盖。第二代持续音画及漂移未获验证。完整复验失败。
