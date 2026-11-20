@@ -8,6 +8,8 @@ extern "C" {
 #include <libavutil/opt.h>
 }
 
+#include "internal/graph/planner/capability/MediaEncoderEmissionPreflightAdapter.h"
+
 #include <charconv>
 #include <limits>
 #include <string>
@@ -65,6 +67,7 @@ MediaNodeOptions MediaEncoderRateControlOptionAdapter::encode(
     optional(MediaTranscodeOptionKey::PlannedVideoMinBitrateKbps, plan.minimumBitrateKbps);
     optional(MediaTranscodeOptionKey::PlannedVideoMaxBitrateKbps, plan.maximumBitrateKbps);
     optional(MediaTranscodeOptionKey::PlannedVideoBufferSizeKbits, plan.bufferSizeKbits);
+    optional(MediaTranscodeOptionKey::PlannedVideoSuperFrameRetryBits, plan.superFrameRetryBits);
     if (plan.privateOption) {
         options.set(MediaTranscodeOptionKey::PlannedVideoPrivateRateControlName, plan.privateOption->name);
         options.set(MediaTranscodeOptionKey::PlannedVideoPrivateRateControlValue, plan.privateOption->value);
@@ -103,9 +106,14 @@ MediaEncoderRateControlOptionAdapter::applyBeforeOpen(
             !maximum ? maximum.error() : !buffer ? buffer.error() : expected.error());
     }
 
+    auto retry = optionalInteger<int>(options, MediaTranscodeOptionKey::PlannedVideoSuperFrameRetryBits);
+    if (!retry) return ::media::Result<MediaEncoderRateControlPlan>::failure(retry.error());
+    if (auto status = MediaEncoderEmissionPreflightAdapter::applySuperFrameRetry(context, retry.value()); !status)
+        return ::media::Result<MediaEncoderRateControlPlan>::failure(status.error());
+
     MediaEncoderRateControlPlan plan{
         mode, target.value(), minimum.value(), maximum.value(),
-        buffer.value(), std::nullopt};
+        buffer.value(), std::nullopt, retry.value()};
     const std::string privateName = options.value(
         MediaTranscodeOptionKey::PlannedVideoPrivateRateControlName);
     const std::string privateValue = options.value(

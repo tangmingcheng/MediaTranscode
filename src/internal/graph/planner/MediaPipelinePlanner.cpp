@@ -599,7 +599,8 @@ const char* mediaHardwareFrameKindName(MediaHardwareFrameKind kind) noexcept
     auto open = MediaVideoOutputPlanner::planOpenContract(selectedEncoder,
         {options.targetWidth > 0 ? options.targetWidth : sourceWidth,
          options.targetHeight > 0 ? options.targetHeight : sourceHeight},
-        frameRate, rateControlRequest, options.encoderOpenRequest, options.lowLatency);
+        frameRate, rateControlRequest, options.encoderOpenRequest,
+        options.lowLatency ? MediaVideoEncoderUse::LowLatency : MediaVideoEncoderUse::General);
     if (!open) return Result::failure(open.error());
     return Result::success({canonicalCodecName(source.codecName),
         canonicalCodecName(options.outputCodecName.empty() ? source.codecName : options.outputCodecName),

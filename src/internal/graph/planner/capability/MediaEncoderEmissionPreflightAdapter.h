@@ -13,6 +13,10 @@ namespace media::ffmpeg::graph {
 
 class MediaEncoderEmissionPreflightAdapter final {
 public:
+    static ::media::Result<int> planSuperFrameRetryBits(
+        const MediaEncoderRateControlPlan& contract, MediaRational cadence);
+    static ::media::Status applySuperFrameRetry(
+        AVCodecContext& context, std::optional<int> retryBits);
     static ::media::Status applyBeforeOpen(
         AVCodecContext& context,
         const MediaEncoderRateControlPlan& contract);

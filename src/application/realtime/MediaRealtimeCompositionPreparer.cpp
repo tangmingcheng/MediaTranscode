@@ -63,7 +63,7 @@ struct PreparedCandidate final {
     using Result = ::media::Result<PreparedCandidate>;
     const MediaSize size{*video.width, *video.height};
     auto open = MediaVideoOutputPlanner::planOpenContract(candidate, size, cadence,
-        rateControl, video, true);
+        rateControl, video, MediaVideoEncoderUse::RealtimeComposition);
     if (!open) return Result::failure(open.error());
     auto device = MediaVideoOutputPreparer::openDevice(candidate, control);
     if (!device) return Result::failure(device.error());

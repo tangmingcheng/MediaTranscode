@@ -3,6 +3,8 @@
 #include "internal/graph/planner/MediaEncoderRateControlPlanner.h"
 #include "internal/graph/planner/capability/MediaVideoCapabilityScanner.h"
 
+#include "internal/graph/planner/capability/MediaEncoderEmissionPreflightAdapter.h"
+
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -22,7 +24,7 @@ std::vector<MediaPipelineStagePlan> MediaVideoOutputPlanner::planCandidates(
 ::media::Result<MediaEncoderOpenContract> MediaVideoOutputPlanner::planOpenContract(
     const MediaPipelineStagePlan& encoder, MediaSize outputSize,
     MediaRational outputFrameRate, const MediaEncoderRateControlRequest& rateControlRequest,
-    const MediaVideoTranscodeParameters& request, bool lowLatency)
+    const MediaVideoTranscodeParameters& request, MediaVideoEncoderUse use)
 {
     using Result = ::media::Result<MediaEncoderOpenContract>;
     if (encoder.role != MediaPipelineStageRole::Encoder || encoder.ffmpegName.empty() ||
@@ -30,9 +32,19 @@ std::vector<MediaPipelineStagePlan> MediaVideoOutputPlanner::planCandidates(
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "output encoder planning requires explicit encoder identity, dimensions and cadence"));
     }
+    const bool lowLatency = use != MediaVideoEncoderUse::General;
     auto rateControl = MediaEncoderRateControlPlanner::plan(encoder.ffmpegName,
         encoder.deviceKind(), rateControlRequest, outputFrameRate, lowLatency);
     if (!rateControl) return Result::failure(rateControl.error());
+    auto& plan = rateControl.value();
+    if (use == MediaVideoEncoderUse::RealtimeComposition &&
+        encoder.deviceKind() == MediaHardwareDeviceKind::RKMPP &&
+        (encoder.ffmpegName == "h264_rkmpp" || encoder.ffmpegName == "hevc_rkmpp") &&
+        plan.mode == MediaRateControlMode::Vbr && plan.bufferSizeKbits) {
+        auto bits = MediaEncoderEmissionPreflightAdapter::planSuperFrameRetryBits(plan, outputFrameRate);
+        if (!bits) return Result::failure(bits.error());
+        plan.superFrameRetryBits = bits.value();
+    }
     const bool nvenc = encoder.ffmpegName == "h264_nvenc" ||
         encoder.ffmpegName == "hevc_nvenc" || encoder.ffmpegName == "av1_nvenc";
     return Result::success({encoder.ffmpegName, outputSize.width, outputSize.height,

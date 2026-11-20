@@ -69,6 +69,8 @@ struct MediaEncoderRateControlPlan final {
     std::optional<int> bufferSizeKbits;
     std::optional<MediaEncoderPrivateRateControlOption> privateOption;
 
+    std::optional<int> superFrameRetryBits;
+
     friend bool operator==(
         const MediaEncoderRateControlPlan&,
         const MediaEncoderRateControlPlan&) = default;

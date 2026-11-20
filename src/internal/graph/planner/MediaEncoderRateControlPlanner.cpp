@@ -198,7 +198,7 @@ MediaEncoderRateControlPlanner::plan(
     }
 
     MediaEncoderRateControlPlan result{
-        mode, target, minimum, maximum, std::nullopt, std::nullopt};
+        mode, target, minimum, maximum, std::nullopt, std::nullopt, std::nullopt};
     if (mode == MediaRateControlMode::Cbr) {
         result.minimumBitrateKbps = target;
         result.maximumBitrateKbps = target;

@@ -38,7 +38,57 @@ constexpr std::int64_t BitsPerByte = 8;
         std::string("opened encoder readback conflicts with planned ") + field));
 }
 
+std::uint64_t ceilBytes(std::int64_t bits)
+{
+    return static_cast<std::uint64_t>(bits / BitsPerByte + (bits % BitsPerByte != 0));
+}
+
+::media::Result<std::uint64_t> burstBytes(
+    std::uint64_t peakBytesPerSecond, std::uint64_t bufferBytes, MediaRational plannedCadence)
+{
+    auto peakBytesPerAccessUnit = MediaCheckedArithmetic::ceilScale(
+        peakBytesPerSecond,
+        static_cast<std::uint64_t>(plannedCadence.den),
+        static_cast<std::uint64_t>(plannedCadence.num),
+        "encoder peak bytes per access unit");
+    return peakBytesPerAccessUnit
+        ? MediaCheckedArithmetic::add(
+              bufferBytes, peakBytesPerAccessUnit.value(),
+              "encoder VBV and cadence emission burst")
+        : peakBytesPerAccessUnit;
+}
+
 } // namespace
+
+::media::Result<int> MediaEncoderEmissionPreflightAdapter::planSuperFrameRetryBits(
+    const MediaEncoderRateControlPlan& contract, MediaRational cadence)
+{
+    using Result = ::media::Result<int>;
+    if (!contract.maximumBitrateKbps || !contract.bufferSizeKbits ||
+        cadence.num <= 0 || cadence.den <= 0)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "super-frame retry requires positive peak rate, VBV and cadence"));
+    auto peak = bitsFromKbits(*contract.maximumBitrateKbps, "maximum rate");
+    auto buffer = bitsFromKbits(*contract.bufferSizeKbits, "VBV");
+    if (!peak || !buffer) return Result::failure(!peak ? peak.error() : buffer.error());
+    auto bytes = burstBytes(ceilBytes(peak.value()), ceilBytes(buffer.value()), cadence);
+    if (!bytes) return Result::failure(bytes.error());
+    if (bytes.value() > static_cast<std::uint64_t>((std::numeric_limits<int>::max)() / BitsPerByte))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "super_frame_retry_bits exceeds the backend integer range"));
+    return Result::success(static_cast<int>(bytes.value() * BitsPerByte));
+}
+
+::media::Status MediaEncoderEmissionPreflightAdapter::applySuperFrameRetry(
+    AVCodecContext& context, std::optional<int> retryBits)
+{
+    if (!retryBits) return ::media::Status::success();
+    if (*retryBits <= 0 || !context.priv_data)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "super_frame_retry_bits requires a positive threshold and encoder private context"));
+    const int applied = av_opt_set_int(context.priv_data, "super_frame_retry_bits", *retryBits, 0);
+    return FFmpegGraphError::statusFromCode(applied, "apply planner super_frame_retry_bits");
+}
 
 ::media::Status MediaEncoderEmissionPreflightAdapter::applyBeforeOpen(
     AVCodecContext& context,
@@ -89,7 +139,7 @@ constexpr std::int64_t BitsPerByte = 8;
                 applied, "apply encoder emission preflight contract");
         }
     }
-    return ::media::Status::success();
+    return applySuperFrameRetry(context, contract.superFrameRetryBits);
 }
 
 ::media::Result<MediaPreparedEncoderEmissionEnvelope>
@@ -160,27 +210,10 @@ MediaEncoderEmissionPreflightAdapter::readAfterOpen(
             return Result::failure(conflict("backend rate-control mode").error());
         }
     }
-    const auto sustainedBytesPerSecond = static_cast<std::uint64_t>(
-        context.bit_rate / BitsPerByte +
-        (context.bit_rate % BitsPerByte != 0 ? 1 : 0));
-    const auto peakBytesPerSecond = static_cast<std::uint64_t>(
-        effectiveMaximum / BitsPerByte +
-        (effectiveMaximum % BitsPerByte != 0 ? 1 : 0));
-    const auto bufferBytes = context.rc_buffer_size > 0
-        ? static_cast<std::uint64_t>(
-              context.rc_buffer_size / BitsPerByte +
-              (context.rc_buffer_size % BitsPerByte != 0 ? 1 : 0))
-        : 0U;
-    auto peakBytesPerAccessUnit = MediaCheckedArithmetic::ceilScale(
-        peakBytesPerSecond,
-        static_cast<std::uint64_t>(plannedCadence.den),
-        static_cast<std::uint64_t>(plannedCadence.num),
-        "encoder peak bytes per access unit");
-    auto rateControlBurstBytes = peakBytesPerAccessUnit
-        ? MediaCheckedArithmetic::add(
-              bufferBytes, peakBytesPerAccessUnit.value(),
-              "encoder VBV and cadence emission burst")
-        : peakBytesPerAccessUnit;
+    const auto sustainedBytesPerSecond = ceilBytes(context.bit_rate);
+    const auto peakBytesPerSecond = ceilBytes(effectiveMaximum);
+    auto rateControlBurstBytes = burstBytes(peakBytesPerSecond,
+        ceilBytes(context.rc_buffer_size), plannedCadence);
     if (!rateControlBurstBytes) {
         return Result::failure(rateControlBurstBytes.error());
     }

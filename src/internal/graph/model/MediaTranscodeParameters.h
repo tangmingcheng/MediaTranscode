@@ -196,6 +196,7 @@ inline constexpr char PlannedVideoRateControl[] = "encoder.rate_control.mode";
 inline constexpr char PlannedVideoTargetBitrateKbps[] = "encoder.rate_control.target_kbps";
 inline constexpr char PlannedVideoMinBitrateKbps[] = "encoder.rate_control.min_kbps";
 inline constexpr char PlannedVideoMaxBitrateKbps[] = "encoder.rate_control.max_kbps";
+inline constexpr char PlannedVideoSuperFrameRetryBits[] = "encoder.rate_control.super_frame_retry_bits";
 inline constexpr char PlannedVideoBufferSizeKbits[] = "encoder.rate_control.buffer_kbits";
 inline constexpr char PlannedVideoPrivateRateControlName[] = "encoder.rate_control.private.name";
 inline constexpr char PlannedVideoPrivateRateControlValue[] = "encoder.rate_control.private.value";

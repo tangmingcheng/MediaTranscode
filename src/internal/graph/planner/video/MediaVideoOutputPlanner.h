@@ -8,6 +8,8 @@
 
 namespace media::ffmpeg::graph {
 
+enum class MediaVideoEncoderUse { General, LowLatency, RealtimeComposition };
+
 class MediaVideoOutputPlanner final {
 public:
     static std::vector<MediaPipelineStagePlan> planCandidates(
@@ -16,7 +18,7 @@ public:
     static ::media::Result<MediaEncoderOpenContract> planOpenContract(
         const MediaPipelineStagePlan& encoder, MediaSize outputSize,
         MediaRational outputFrameRate, const MediaEncoderRateControlRequest& rateControl,
-        const MediaVideoTranscodeParameters& request, bool lowLatency);
+        const MediaVideoTranscodeParameters& request, MediaVideoEncoderUse use);
 
     static ::media::Status materializeExecutionContract(MediaVideoOutputPlan& output);
     static ::media::Status completePreparedRateControl(MediaVideoOutputPlan& output);
