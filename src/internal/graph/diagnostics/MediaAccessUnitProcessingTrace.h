@@ -4,6 +4,8 @@
 #include "internal/graph/time/MediaSteadyClock.h"
 #include "internal/graph/diagnostics/MediaCodecReceiveObservation.h"
 
+#include "internal/graph/sync/MediaCanonicalAccessUnitIdentity.h"
+
 #include <optional>
 #include <sstream>
 
@@ -66,16 +68,18 @@ struct MediaAccessUnitProcessingTrace final {
 struct MediaAccessUnitMuxObservation final {
     MediaAccessUnitProcessingTrace processing;
     std::uint64_t generation;
-    const char* stream;
+    MediaScheduledStream stream;
     std::int64_t emitMasterNs;
     std::int64_t dispatchMasterNs;
     std::int64_t readyMasterNs;
     std::optional<std::int64_t> writeEntered;
     std::optional<std::int64_t> sessionReady;
 
+    const char* streamName() const noexcept { return stream == MediaScheduledStream::Video ? "video" : "audio"; }
+
     void log(const char* stage) const noexcept
     {
-        processing.logMux(stage, generation, stream, emitMasterNs,
+        processing.logMux(stage, generation, streamName(), emitMasterNs,
             dispatchMasterNs, readyMasterNs, writeEntered, sessionReady);
     }
 };

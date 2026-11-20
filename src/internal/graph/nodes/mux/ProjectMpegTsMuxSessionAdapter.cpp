@@ -577,7 +577,7 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
                 auto written = m_session->writeAccessUnit(
                     view.value(), now.value(), MediaAccessUnitMuxObservation{
                         accessUnit->processingTrace(), view.value().generation,
-                        view.value().stream == MediaScheduledStream::Video ? "video" : "audio",
+                        view.value().stream,
                         view.value().emitOnMaster.nanoseconds(), view.value().dispatchOnMaster.nanoseconds(),
                         now.value().nanoseconds(), writeEntered, sessionReady});
                 if (!written) {

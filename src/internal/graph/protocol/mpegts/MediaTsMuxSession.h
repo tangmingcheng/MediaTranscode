@@ -121,7 +121,8 @@ private:
     std::optional<MediaTsDatagramEmissionSchedule> m_emissionSchedule;
     std::optional<MediaTsPendingEmission> m_pendingEmission;
     std::optional<MediaAccessUnitMuxObservation> m_pendingObservation;
-    std::optional<std::pair<MediaAccessUnitMuxObservation, MediaTsPrefixCommitObservation>> m_previousCompletedObservation;
+    using CompletedObservation = std::pair<MediaAccessUnitMuxObservation, MediaTsPrefixCommitObservation>;
+    std::array<std::optional<CompletedObservation>, 2> m_previousCompletedByStream{};
     MediaTsEmissionDiagnostics m_emissionDiagnostics;
     bool m_emissionFinalLogged = false;
     MediaGraphDiagnosticSampler m_emissionDiagnosticSampler{

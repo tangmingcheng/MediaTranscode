@@ -589,7 +589,7 @@ MediaTsMuxSession::maintenanceObligations(
     auto committed = m_clock.commitPacket(std::move(*clock));
     if (!committed) return poison(committed.error());
     if (m_pendingObservation)
-        m_previousCompletedObservation.emplace(*m_pendingObservation, m_pendingEmission->commitObservation());
+        m_previousCompletedByStream[static_cast<std::size_t>(m_pendingObservation->stream)].emplace(*m_pendingObservation, m_pendingEmission->commitObservation());
     m_emissionDiagnostics.recordAccessUnitCompleted();
     m_lastAccessUnitEmission = m_pendingEmission->notBefore();
     m_pendingEmission.reset();
@@ -928,16 +928,17 @@ void MediaTsMuxSession::logAccessUnitObservations(bool aborted) noexcept
                 m_pendingEmission->commitObservation().log(
                     aborted ? "current_au_abort" : "current_au_failure", *m_pendingObservation);
         }
-        if (m_previousCompletedObservation) {
-            m_previousCompletedObservation->first.log(aborted
+        for (const auto& previous : m_previousCompletedByStream) {
+            if (!previous) continue;
+            previous->first.log(aborted
                 ? "previous_completed_au_trace_on_abort" : "previous_completed_au_trace");
-            m_previousCompletedObservation->second.log(
+            previous->second.log(
                 aborted ? "previous_completed_au_on_abort" : "previous_completed_au",
-                m_previousCompletedObservation->first);
+                previous->first);
         }
     }
     m_pendingObservation.reset();
-    m_previousCompletedObservation.reset();
+    m_previousCompletedByStream = {};
 }
 
 void MediaTsMuxSession::abort() noexcept

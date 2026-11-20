@@ -70,7 +70,7 @@ struct MediaTsPrefixCommitObservation final {
         try {
             std::ostringstream out;
             out << "ts_prefix_commit_summary stage=" << stage
-                << " generation=" << au.generation << " stream=" << au.stream
+                << " generation=" << au.generation << " stream=" << au.streamName()
                 << " canonical_sequence=" << au.processing.canonicalSequence
                 << " emit_master_ns=" << au.emitMasterNs << " dispatch_master_ns=" << au.dispatchMasterNs
                 << " published=" << published << " completed=" << completed << " samples=" << samples
