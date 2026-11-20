@@ -10,6 +10,8 @@
 | [Windows r440](realtime-composition-r440-windows-validation.md) | FileMux 在 unpublished_AU_conservative_possible_report_allowance 阶段拒绝，sender 的 deadline_misses=0 | Windows 同样触及 TS 准入期限；拒绝阶段和上游输入须分别对齐 |
 | [Windows r449](realtime-composition-r449-windows-validation.md) | 224513 个报文，sender 的 deadline_misses=0，最大队列驻留 42.1303 ms | 已提交报文的计数无法覆盖封装前被拒绝的工作 |
 
+同一拒绝阶段也有可量化的对照。[Windows r514](realtime-composition-r514-validation.md) 的 available 已比 deadline 晚 30.268366 ms，另需 5.475840 ms，即使将剩余工作量置零也已经过期。[RKMPP rk542](realtime-composition-rk542-validation.md) 在 available 时仍有 4.826346 ms，剩余工作预计需要 19.047680 ms。两次失败的直接条件不同：前者服务可用时间已过期，后者可用窗口不足以容纳尾段。available 是规划的服务可用时间；仅凭它无法测出线程调度延迟。两份记录均命中同名准入阶段。
+
 共享判定见 MediaTsAcceptedWorkPlanner.cpp 的 advanceService。对同一组 available、release、duration、deadline，它在两端计算相同的结果。现有记录跨版本、编码器和重入场景，无法据此将根因归为共享代码或平台。恢复调查时，以同一源码、同一四源重入顺序分别采集编码帧大小、可提交时间、TS 剩余工作量及期限，对比首次出现预算缺口的位置。如果提交前仍有余量，再核对发送线程唤醒和 socket 提交时间。保留原始失败及平台适配差异。
 
 ## 当前进度：2026-11-19 rk520确认音频排空被时钟过期抢占，优先修复
