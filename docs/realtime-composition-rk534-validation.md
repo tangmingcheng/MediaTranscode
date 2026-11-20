@@ -13,3 +13,7 @@ workerErrors=2，平均整机口径进程 CPU 18.607002%。首轮第 94 秒 RSS 
 MediaWorkerExecutionPlanner 已识别 DatagramDistribution 角色；MediaWorkerThreadRegistration 在 Windows 使用 MMCSS Distribution，在 Linux 采用 LinuxNative。目标机实际 CPU cgroup 为 /user.slice，cpu.rt_runtime_us 为 0。全局 sched_rt_period_us 和 sched_rt_runtime_us 为 1000000 和 950000，当前 shell 有 CAP_SYS_NICE。在该会话执行 chrt -r 1 /usr/bin/true 返回 EPERM、退出 1，对照 chrt -o 0 /usr/bin/true 退出 0。当前环境无法直接部署 SCHED_RR 发送线程。组内运行实时任务需要分配实时 CPU 带宽，详见 [Linux 内核实时组调度说明](https://docs.kernel.org/scheduler/sched-rt-group.html)。
 
 单独子进程 2131760 通过 os.setpriority(os.PRIO_PROCESS,0,-1) 将自身 nice 从 0 调至 -1 并读回成功，随后退出。此结果仅证明普通调度权重可调；尚无相同媒体负载下改善重入的证据。未更改 cgroup、系统调度参数或生产线程策略。
+
+## rk535 等待诊断聚合成本
+
+目标机用 g++ -std=c++20 -O3 -DNDEBUG -Isrc -Iinclude acceptance/rk535/observe.cpp -o acceptance/rk535/observe 编译临时程序，三次运行 taskset -c 4 acceptance/rk535/observe。使用仓库 MediaDatagramWaitObservation::observe，每次模拟一个正常 Linux 到期样本，同时更新新建的预约统计和持续存在的批次统计；使用内存编译器屏障保留两次更新。每轮一百万个样本，预约校验和和批次计数均为 1000000。总耗时依次为 143998994、115125778、115242447 ns，中位数约 0.115 µs/对。本结果只计聚合与局部对象初始化，未测时钟读取、系统调用或受负载时的成本。现有证据不支持通过删除这两项聚合解决 rk534 的 232 µs 调度等待。
