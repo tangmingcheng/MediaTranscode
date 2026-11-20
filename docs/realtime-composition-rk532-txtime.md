@@ -49,3 +49,9 @@ for mode in ('default','fq'):
 ```
 
 本轮抓包、目标机两个脚本和两个日志已按清单删除，目标机本轮五个诊断 PID 均已退出。
+
+## 目标机逐报等待对照
+
+生产发送器使用 MediaNodeWakeup 的可中断条件变量。Linux 正超时分支在等待时通过 PR_SET_TIMERSLACK 将 slack 设为 1 ns，返回后恢复。因此目标 shell 的 50000 ns 不能直接用于解释发送线程的等待数据。
+
+在目标机运行 taskset -c 4 python3（PID 2083796），经 ctypes 调用 prctl(PR_SET_TIMERSLACK,1)，连续 5000 次以 clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME) 等到本次 monotonic_ns()+216960，再读取 monotonic_ns()。总耗时 1195265088 ns；过期量 p50/p95/p99/最大值分别为 12586/26295/74421/10981505 ns，含用户态采样开销。读取 cpu4/cpuidle/state*/usage 的前后差值为 WFI 5413、cpu-sleep 0。该对照中有唤醒延迟且没有进入深睡；真实 CLI 的调度延迟仍须在媒体负载下归因。未更改系统电源策略，本轮命令经标准输入执行，未生成测试文件。
