@@ -14,6 +14,12 @@
 
 共享判定见 MediaTsAcceptedWorkPlanner.cpp 的 advanceService。对同一组 available、release、duration、deadline，它在两端计算相同的结果。现有记录跨版本、编码器和重入场景，无法据此将根因归为共享代码或平台。恢复调查时，以同一源码、同一四源重入顺序分别采集编码帧大小、可提交时间、TS 剩余工作量及期限，对比首次出现预算缺口的位置。如果提交前仍有余量，再核对发送线程唤醒和 socket 提交时间。保留原始失败及平台适配差异。
 
+### 首次可观察的时间损失
+
+[Windows r514](realtime-composition-r514-validation.md) 的视频 AU 1287 在调度器观察到视频时已晚 28.844 ms，到封装时晚 29.945 ms；同一时间线记录画布处理 88.157 ms、相邻编码送帧调用 106.450 ms。[Windows r440](realtime-composition-r440-windows-validation.md) 的音频 AU 3672 因调度器等待视频而滞留，进入封装时晚 24.910 ms，尚未发布报文。
+
+[RKMPP rk539](realtime-composition-rk539-validation.md) 的视频 AU 4079 入封装时仍有 51.815 ms。前一帧 295038 字节，当前帧 222375 字节，当前帧适配完成至进入封装历时 46.935 ms。入封装后，两个前缀从发布到协议提交共用 49.293 ms，从提交完成到封装继续仅 0.101 ms。这些证据定位了两端各自出现延迟的环节；同一错误消息同时用于普通尾段和维护报文后的尾段检查，rk552 的消息不能区分调用位置。
+
 ## 当前进度：2026-11-19 rk520确认音频排空被时钟过期抢占，优先修复
 
 rk520已完成首代完整输入的联合取证，但重入时发送硬期限失败，CLI自主exit1、workers/payload归零。原始TS没有逐流DTS回退；音频在110.04秒转静音，closing后ClockEvidenceExpired使已封闭代cancelled并purge72项/72704样本的机制已由日志和共享代码确认。内容周期竞争峰保留，不精确归因全部缺失时长；原始视频还有失败输出解码告警。详见[rk520](realtime-composition-rk520-validation.md)。
