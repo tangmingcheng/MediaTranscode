@@ -278,6 +278,27 @@ public:
             return fail(::media::ErrorInfo::allocationFailed(
                 "Linux Datagram batch scratch allocation"));
         }
+        // The address and scratch arrays remain stable until the next open.
+        // sendmmsg writes msg_len only for the accepted prefix.
+        for (std::size_t index = 0; index < m_messages.size(); ++index) {
+            m_controls[index].bytes.fill(std::byte{});
+            m_messages[index] = {};
+            auto& message = m_messages[index].msg_hdr;
+            message.msg_name = &m_remote;
+            message.msg_namelen = m_remoteLength;
+            message.msg_iov = &m_vectors[index];
+            message.msg_iovlen = 1;
+            if (txtimeAvailable) {
+#if MEDIA_DATAGRAM_HAS_LINUX_TXTIME
+                message.msg_control = m_controls[index].bytes.data();
+                message.msg_controllen = m_controls[index].bytes.size();
+                auto* header = CMSG_FIRSTHDR(&message);
+                header->cmsg_level = SOL_SOCKET;
+                header->cmsg_type = SCM_TXTIME;
+                header->cmsg_len = CMSG_LEN(sizeof(std::uint64_t));
+#endif
+            }
+        }
         m_socket = handle;
         m_stopFd = stopFd;
         m_endpointId = request.endpoint.endpointId;
@@ -375,21 +396,9 @@ public:
             m_vectors[index] = {
                 const_cast<std::uint8_t*>(request.bytes.data()),
                 request.bytes.size()};
-            m_controls[index].bytes.fill(std::byte{});
-            m_messages[index] = {};
-            auto& message = m_messages[index].msg_hdr;
-            message.msg_name = &m_remote;
-            message.msg_namelen = m_remoteLength;
-            message.msg_iov = &m_vectors[index];
-            message.msg_iovlen = 1;
             if (m_txtimeAvailable) {
 #if MEDIA_DATAGRAM_HAS_LINUX_TXTIME
-                message.msg_control = m_controls[index].bytes.data();
-                message.msg_controllen = m_controls[index].bytes.size();
-                auto* header = CMSG_FIRSTHDR(&message);
-                header->cmsg_level = SOL_SOCKET;
-                header->cmsg_type = SCM_TXTIME;
-                header->cmsg_len = CMSG_LEN(sizeof(std::uint64_t));
+                auto* header = CMSG_FIRSTHDR(&m_messages[index].msg_hdr);
                 const auto launch = *request.kernelTransmitTimeNanoseconds;
                 std::memcpy(CMSG_DATA(header), &launch, sizeof(launch));
 #endif
