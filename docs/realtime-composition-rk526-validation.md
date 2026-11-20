@@ -109,3 +109,11 @@ $p=Start-Process -FilePath 'D:/mabs/local64/bin-video/ffmpeg.exe' -ArgumentList 
 增加仅匹配 mux TID 的 sched_switch（prev_pid 或 next_pid）、sched_wakeup（pid）以及 commit_check、prefix_prepare、maintenance 入口（CLI 文件偏移 0x8197e4、0x80a4d0、0x8119a0）。保留的环形缓冲中 timed/untimed 等待都存在，最长配对间隔分别约 64.583/70.296 ms。各 CPU 独立覆盖旧记录，进出计数不完全匹配。这次终止点在视频滤镜初始化，不能用这些间隔解释 rk525 的 mux 失败。
 首个失败节点 26 VideoFilterNode，scale_rkrga 配置输出 pad 时报告 No RGA2/RGA3 hw available，avfilter_graph_config(video) 返回 ENOSYS (-38)。目标 FFmpeg rkrga_common.c 第 1108–1120 行将 querystring(RGA_VERSION) 返回的字符串直接用于五次 strstr；vf_vpp_rkrga.c 第 316 行还有一次独立查询。CLI 映射的 /usr/local/lib/aarch64-linux-gnu/librga.so.2.2.0（SHA-256 53d97c03ad7f2e514106a9cd849eae2f17a61441a30b23856c08c5a93dc17e3c）中 querystring::info 是静态对象，反汇编出现赋值与 c_str()，构造使用 __cxa_guard_acquire/release。并行初始化共享返回存储是具体风险；尚无本次失败调用实际返回字符串的记录。音频恢复及持续漂移未通过验收。
 Windows 两个重入源中止退出 -1。本机 27 个文件清理后复查为零；目标机文件按清单清理后已移除空目录，8 个 PID 已退出，探针无残留。
+
+## RKMPP 官方候选库对照
+
+目标库文件名为 librga.so.2.2.0，库内 API 版本为 1.10.5_[11]。Rockchip 官方仓库提交 2b32edcb97b601b25683e2941d888c8515da6d55 的 Linux gcc-aarch64 库为 1.10.6_[3]，Git blob 8e1010308767b158c7fc7b6a3e6fe99e87fb02c2，SHA-256 e150bda757fb5e8a649c429ec7cabaf851aa2a3be554ed494d5519e8790d943b。仅离线比对。其 ELF 符号表仍有 32 字节 querystring::info，类型 STT_OBJECT，所在节为可写分配节，无 TLS 标志。该事实不足以判定新版的同步行为。[官方版本记录](https://github.com/airockchip/librga/blob/2b32edcb97b601b25683e2941d888c8515da6d55/CHANGELOG.md)
+
+官方 1.10.6 修复列表包含 task API 的 acquire fence FD 泄漏和设备节点重复打开；未列出版本查询并发修复。前者与 rk523 的 release fence FD 分配失败尚未建立因果关系。官方文档定义 querystring 的结果内容，未在该接口说明中给出返回字符串跨线程的生命周期保证。[官方 RGA 指南](https://github.com/airockchip/librga/blob/2b32edcb97b601b25683e2941d888c8515da6d55/docs/Rockchip_Developer_Guide_RGA_EN.md)
+
+目标 FFmpeg 全部三个版本查询入口为 libavcodec/rkmppdec.c:413（AFBC ON_RGA 分支）、libavfilter/rkrga_common.c:1108 和 libavfilter/vf_vpp_rkrga.c:316。仅串行化一个滤镜初始化函数无法覆盖这些入口。rk526 是否执行了解码器的可选分支仍未证实。
