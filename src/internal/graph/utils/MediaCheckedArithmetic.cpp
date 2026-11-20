@@ -48,6 +48,10 @@ constexpr std::uint64_t NanosecondsPerSecond = 1'000'000'000;
             invalid(fact, "has an invalid ratio"));
     }
     const auto product = multiplyWide(value, numerator);
+    if (product.high == 0) {
+        const auto rounded = product.low / denominator + (product.low % denominator != 0);
+        return ::media::Result<std::uint64_t>::success(rounded);
+    }
     const auto maximumProduct = multiplyWide(
         (std::numeric_limits<std::uint64_t>::max)(), denominator);
     if (!(maximumProduct >= product)) {
@@ -99,28 +103,12 @@ MediaCheckedArithmetic::ceilDurationNanoseconds(
         return ::media::Result<std::int64_t>::failure(
             invalid(fact, "requires positive bytes and rate"));
     }
-    const auto required = multiplyWide(bytes, NanosecondsPerSecond);
-    const auto maximum = multiplyWide(
-        static_cast<std::uint64_t>(
-            (std::numeric_limits<std::int64_t>::max)()),
-        bytesPerSecond);
-    if (!(maximum >= required)) {
-        return ::media::Result<std::int64_t>::failure(
-            invalid(fact, "is not representable"));
+    auto duration = ceilScale(bytes, NanosecondsPerSecond, bytesPerSecond, fact);
+    if (!duration) return ::media::Result<std::int64_t>::failure(duration.error());
+    if (duration.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())) {
+        return ::media::Result<std::int64_t>::failure(invalid(fact, "is not representable"));
     }
-    std::uint64_t first = 1;
-    std::uint64_t last = static_cast<std::uint64_t>(
-        (std::numeric_limits<std::int64_t>::max)());
-    while (first < last) {
-        const auto middle = first + (last - first) / 2;
-        if (multiplyWide(middle, bytesPerSecond) >= required) {
-            last = middle;
-        } else {
-            first = middle + 1;
-        }
-    }
-    return ::media::Result<std::int64_t>::success(
-        static_cast<std::int64_t>(first));
+    return ::media::Result<std::int64_t>::success(static_cast<std::int64_t>(duration.value()));
 }
 
 } // namespace media::ffmpeg::graph
