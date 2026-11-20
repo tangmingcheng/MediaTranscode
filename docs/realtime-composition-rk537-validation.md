@@ -20,3 +20,9 @@
 目标机用本轮同一 FFmpeg 候选目录执行 ffmpeg -hide_banner -h encoder=h264_rkmpp，并核对对应 libavcodec/rkmppenc.c 第 581–601 行。VBR 设置 rc:bps_target/min/max；对于正 rc_buffer_size，封装层按 rc_buffer_size/max_bps 整除，仅在结果大于零时设置以秒计的 rc:stats_time。MPP 源码虽然有 rc:super_i_thd，当前 FFmpeg 编码器帮助未提供对应逐帧大小限制。项目的 MediaEncoderPacketCapacityPreflight 还使用表面对齐后的缓冲容量来规划存储。不能据这些字段认定 12 Mbps、30 fps 就要求每帧不超过 50000 字节。
 
 本轮视频 AU 4222 为 222375 字节。在 50 Mbps 出口，仅视频净荷的理想串行时间为 35.580 ms，未计 TS/RTP 封装、音频、维护报文和用户态发送开销。编码器已返回该包至 scheduler 创建记录相差 53.982798 ms。前一音频 AU 6060 在适配完成至进入 mux 间也等待了 83.526053 ms。两个 AU 的等待有重叠，提示应从共享 mux 排队和物理出口的连续服务量调查；目前没有证据把全部延迟归于编码器，或通过收紧 QP、缩小 GOP 等改变验收规格。
+
+## 发送规划输入的可证伪偏差
+
+合屏入口 MediaRealtimeCompositionPreparer 调用 planOpenContract 时启用 lowLatency。按本轮 12000 kbps 上限、30 fps，MediaEncoderRateControlPlanner 生成 400 kbit 缓冲。MediaEncoderEmissionPreflightAdapter 校验打开后的 rc_buffer_size 与请求相同，再用 50000 字节缓冲加 50000 字节单帧峰值折算量，得到视频 maximumBurstPayloadBytes=100000。这是从本轮配置和成功预检路径重算的值。目标 FFmpeg 向 MPP 传递的 stats_time 是整秒，400000/12000000 整除为零，因此这段代码没有设置对应统计时长。真实单帧 222375 字节已经超过上述估计 122375 字节。
+
+MediaRealtimeDeploymentPlanner 使用该 burst 产品计算线速突发和目标驻留时间，另用 maximumAccessUnitPayloadBytes 计算原子包容量。对 RKMPP，打开 AVCodecContext 后读回请求值不足以证明硬件执行了该突发上限。MPP 的 [RC 实现](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/rc/rc_model_v2.c) 有独立的 super_mode、I/P 帧阈值与大小优先策略。该偏差表明发送规划的输入依据需要修正；单帧超出估计并未量化同一窗口的累计负载，也不能证明修正估计即可消除发送超期。后续需按真实后端能力区分可执行的码控约束、内存容量和已观测的编码输出，保留实际物理截止时间。
