@@ -14,3 +14,9 @@
 [2026-11-20 12:59:25.357] [info] [graph][runtime.node] au_processing_trace stage=previous_completed_au_trace generation=1 stream=audio canonical_sequence=6060 emit_master_ns=146939945554 dispatch_master_ns=147039945554 ready_master_ns=147006156513 scheduled_created_steady_ns=351313926073280 adapter_dequeued_steady_ns=351313926454495 adapted_created_steady_ns=351313926456828 write_entered_steady_ns=351314009982881 session_ready_steady_ns=351314009989590 codec_identity=unavailable
 [2026-11-20 12:59:25.357] [info] [graph][runtime.node] ts_prefix_commit_summary stage=previous_completed_au generation=1 stream=audio canonical_sequence=6060 emit_master_ns=146939945554 dispatch_master_ns=147039945554 published=1 completed=1 samples=1 would_block=1 incomplete=0 publish_to_protocol_commit_completed_total_ns=420591 publish_to_protocol_commit_completed_max_ns=420591 publish_to_protocol_commit_completed_max_prefix_offset=0 protocol_commit_completed_to_mux_resume_total_ns=44042 protocol_commit_completed_to_mux_resume_max_ns=44042 protocol_commit_completed_to_mux_resume_max_prefix_offset=0
 ```
+
+## 编码包大小与发送需求核验
+
+目标机用本轮同一 FFmpeg 候选目录执行 ffmpeg -hide_banner -h encoder=h264_rkmpp，并核对对应 libavcodec/rkmppenc.c 第 581–601 行。VBR 设置 rc:bps_target/min/max；对于正 rc_buffer_size，封装层按 rc_buffer_size/max_bps 整除，仅在结果大于零时设置以秒计的 rc:stats_time。MPP 源码虽然有 rc:super_i_thd，当前 FFmpeg 编码器帮助未提供对应逐帧大小限制。项目的 MediaEncoderPacketCapacityPreflight 还使用表面对齐后的缓冲容量来规划存储。不能据这些字段认定 12 Mbps、30 fps 就要求每帧不超过 50000 字节。
+
+本轮视频 AU 4222 为 222375 字节。在 50 Mbps 出口，仅视频净荷的理想串行时间为 35.580 ms，未计 TS/RTP 封装、音频、维护报文和用户态发送开销。编码器已返回该包至 scheduler 创建记录相差 53.982798 ms。前一音频 AU 6060 在适配完成至进入 mux 间也等待了 83.526053 ms。两个 AU 的等待有重叠，提示应从共享 mux 排队和物理出口的连续服务量调查；目前没有证据把全部延迟归于编码器，或通过收紧 QP、缩小 GOP 等改变验收规格。
