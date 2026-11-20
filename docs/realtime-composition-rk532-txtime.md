@@ -1,0 +1,51 @@
+# RKMPP 定时发送能力实测 rk532
+
+现行链路是 RKMPP eth0 → T-ROG 192.168.96.122。使用真实网卡和接收端抓包证明：当前 mq/pfifo_fast 配置下，即使内核接受 SO_TXTIME 和 SCM_TXTIME，UDP 报文仍可在请求时刻之前到达。当前生产 planner 不能据此启用批量预提交。此次为平台诊断，没有运行合屏 CLI。
+
+## 真实出口
+
+目标机 Python 进程 2055352 以 CLOCK_MONOTONIC 构造 sock_txtime（flags=0），在 349895072533495 ns 设定目标 350015072533495 ns，单次 sendmsg 向 192.168.96.122:62029 提交 22 字节 mt-rk532-physical-23ab，控制消息为 SOL_SOCKET/SCM_TXTIME 的 64 位目标时间。T-ROG 先运行以下命令，抓包结束后才通过 SSH 再读目标机同一单调时钟，得到 349910866338063 ns。因此对端收到有效载荷时距目标时刻至少还有 104.206195432 秒，无需假定两机时钟同步。
+
+```powershell
+& 'D:/Wireshark/dumpcap.exe' -i '\Device\NPF_{9F7430E9-3A7B-4738-9F92-9B18AA0D18EC}' -f 'udp and src host 192.168.130.229 and dst host 192.168.96.122 and dst port 62029' -c 1 -a duration:90 -w 'D:/Code/MyCode/MediaTranscode/out/acceptance/rk532-edt.pcapng'
+& 'D:/Wireshark/tshark.exe' -r 'out/acceptance/rk532-edt.pcapng' -T fields -e ip.src -e ip.dst -e udp.dstport -e udp.payload
+```
+
+抓取 1 包、丢 0 包，接收载荷与原文逐字节相同。另一次 50 ms 目标的本机 AF_PACKET 观察早于目标 49.918 ms（进程 2039120）；一次端口 62028 的应用层回声双方超时（目标发送进程 2043232），不据此推断线路时序。
+
+## 隔离对照
+
+运行 `unshare --net python3 acceptance/rk532/fq.py`，只在子网络命名空间的 lo 安装 fq。每组 85 报，间隔 216960 ns。进程 2031593 的 fq 接收跨度 18.216339 ms，默认队列为 0.986141 ms；fq 记录 85 次节流。进程 2035214 复核时 fq 的最短接收间隔 205337 ns，按每报 1356 字节、50 Mbps 计算，接收侧相对一报突发上限的最大额外聚集为 97 字节。这是回环接收数据，不能证明 eth0 的线路突发上限。生产网卡配置前后均为 mq/pfifo_fast。
+
+[Linux 5.10 sch_fq 实现](https://github.com/torvalds/linux/blob/v5.10/net/sched/sch_fq.c)说明软件队列按合格发送时刻调度。后续若评估内核发送，应同时验证实际路由队列、物理发送间隔、共享出口服务记账、取消和异步错误；不得将 sendmsg 入核成功当作按时发送。现有用户态发送器继续作为本部署路径。
+
+隔离脚本核心如下（第二次复核另按接收时间计算区间字节差）。
+```python
+import os,socket,struct,time,subprocess
+from pathlib import Path
+print('pid',os.getpid(),flush=True)
+subprocess.run(['ip','link','set','lo','up'],check=True)
+for mode in ('default','fq'):
+ if mode=='fq':subprocess.run(['tc','qdisc','add','dev','lo','root','fq'],check=True)
+ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as rx,socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as tx:
+  rx.bind(('127.0.0.1',0));rx.settimeout(2);rx.setsockopt(socket.SOL_SOCKET,35,1)
+  tx.setsockopt(socket.SOL_SOCKET,61,struct.pack('=iI',time.CLOCK_MONOTONIC,0))
+  t0=time.monotonic_ns();wall=time.time_ns();t1=time.monotonic_ns()
+  offset=wall-(t0+t1)//2
+  first=t1+20000000; period=216960; count=85
+  for n in range(count):
+   tx.sendmsg([struct.pack('!I',n)+bytes(1312)],[(socket.SOL_SOCKET,61,struct.pack('=Q',first+n*period))],0,rx.getsockname())
+  enqueued=time.monotonic_ns()
+  stamps=[];seq=[]
+  for n in range(count):
+   data,anc,_,_=rx.recvmsg(1400,128)
+   sec,ns=struct.unpack('ll',next(v for level,typ,v in anc if level==socket.SOL_SOCKET and typ==35))
+   stamps.append(sec*1000000000+ns-offset);seq.append(struct.unpack('!I',data[:4])[0])
+  assert seq==list(range(count))
+  gaps=[b-a for a,b in zip(stamps,stamps[1:])]
+  late=[t-(first+i*period) for i,t in enumerate(stamps)]
+  print(mode,'submit_ahead_ns',first-enqueued,'offset_sample_width_ns',t1-t0,'min_max_arrival_minus_target_ns',min(late),max(late),'min_max_gap_ns',min(gaps),max(gaps),'receive_span_ns',stamps[-1]-stamps[0])
+ subprocess.run(['tc','-s','qdisc','show','dev','lo'],check=True)
+```
+
+本轮抓包、目标机两个脚本和两个日志已按清单删除，目标机本轮五个诊断 PID 均已退出。
