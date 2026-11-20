@@ -14,3 +14,9 @@ CLI 自行退出 1，原始错误为 TS accepted-work admission check exceeds or
 [2026-11-20 13:14:46.204] [info] [graph][runtime.node] au_processing_trace stage=previous_completed_au_trace generation=1 stream=audio canonical_sequence=5855 emit_master_ns=140650738231 dispatch_master_ns=140750738231 ready_master_ns=140702073371 scheduled_created_steady_ns=352234767835765 adapter_dequeued_steady_ns=352234768154270 adapted_created_steady_ns=352234768156604 write_entered_steady_ns=352234838271034 session_ready_steady_ns=352234838279492 codec_identity=unavailable
 [2026-11-20 13:14:46.204] [info] [graph][runtime.node] ts_prefix_commit_summary stage=previous_completed_au generation=1 stream=audio canonical_sequence=5855 emit_master_ns=140650738231 dispatch_master_ns=140750738231 published=1 completed=1 samples=1 would_block=2 incomplete=0 publish_to_protocol_commit_completed_total_ns=338339 publish_to_protocol_commit_completed_max_ns=338339 publish_to_protocol_commit_completed_max_prefix_offset=0 protocol_commit_completed_to_mux_resume_total_ns=37917 protocol_commit_completed_to_mux_resume_max_ns=37917 protocol_commit_completed_to_mux_resume_max_prefix_offset=0
 ```
+
+## 尾段准入复算
+
+本轮失败时可用 26989 ns。在 6250000 字节/秒的服务速率下，每字节占 160 ns，连最短的一个 TS 包加 RTP/UDP/IPv4 报头（188+40 字节）都需 36480 ns。由此可判定，即使完全删除可能的 RTCP 报文预算，剩余媒体也已来不及发送。
+
+MediaRtpOutputIdentityPlanner 对 composition-rk539 生成 mt-2392604702@media-transcode。MediaRtcpWireGeometry 给出的单个 SR+SDES/UDP/IPv4 报文为 96 字节。将实测 duration_ns=606080 除以 160 得到 3788 字节；以 n 为 TS 包数、k 为可能报告数，按项目的整包装载公式 188n + 40ceil(n/7) + 96k=3788，在 0≤k≤ceil(n/7) 的可行范围唯一解为 n=19、k=1。即 3 个 RTP 媒体报文需 590720 ns，单个控制报文预留 15360 ns。只算媒体仍差 563731 ns。这是从准入值反解的预算，不代表控制报文已实际发出。
