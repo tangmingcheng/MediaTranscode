@@ -887,14 +887,8 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     m_generationPurge->pending()) return processWaiting();
                 return failTerminal(publication.error());
             }
-            MediaDatagramTransmitSubmitResult submitted =
-                MediaDatagramTransmitSubmitResult::failure(
-                    mediaDatagramTransmitError(::media::ErrorInfo::internalError(
-                        "scheduled datagram sender did not issue a submit")));
-            if (m_session->hasPendingRetry()) {
-                permit.submissionStarted();
-                submitted = m_session->retryPending(now.value());
-            } else {
+            const bool retry = m_session->hasPendingRetry();
+            if (!retry) {
                 m_submitEntries.clear();
                 for (std::size_t offset = 0; offset < m_groupCount; ++offset) {
                     const auto& datagram =
@@ -903,10 +897,11 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                         datagram.bytes(), datagram.globalSequence(),
                         m_groupDeadline, std::nullopt});
                 }
-                permit.submissionStarted();
-                submitted = m_session->trySubmitNew(
-                    m_groupEndpointId, m_submitEntries, now.value());
             }
+            permit.submissionStarted();
+            auto submitted = retry
+                ? m_session->retryPending(now.value())
+                : m_session->trySubmitNew(m_groupEndpointId, m_submitEntries, now.value());
             auto physicalCompletedAt = m_clock->now();
             if (!physicalCompletedAt) {
                 m_batchObservation.accountingIncomplete = true;
