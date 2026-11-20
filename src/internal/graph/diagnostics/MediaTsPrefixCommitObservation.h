@@ -16,6 +16,8 @@ struct MediaTsPrefixCommitObservation final {
     std::uint64_t publishToCommitTotal = 0;
     std::uint64_t publishToCommitMaximum = 0;
     std::uint64_t publishToCommitMaximumOffset = 0;
+    std::int64_t longestPrefixPublishedSteadyNs = 0;
+    std::int64_t longestPrefixCommittedSteadyNs = 0;
     std::uint64_t commitToResumeTotal = 0;
     std::uint64_t commitToResumeMaximum = 0;
     std::uint64_t commitToResumeMaximumOffset = 0;
@@ -54,7 +56,9 @@ struct MediaTsPrefixCommitObservation final {
         }
         publishToCommitTotal += first;
         commitToResumeTotal += second;
-        if (first > publishToCommitMaximum) {
+        if (!samples || first > publishToCommitMaximum) {
+            longestPrefixPublishedSteadyNs = *start;
+            longestPrefixCommittedSteadyNs = *committedAt;
             publishToCommitMaximum = first;
             publishToCommitMaximumOffset = offset;
         }
@@ -81,6 +85,10 @@ struct MediaTsPrefixCommitObservation final {
                 << " protocol_commit_completed_to_mux_resume_total_ns=" << commitToResumeTotal
                 << " protocol_commit_completed_to_mux_resume_max_ns=" << commitToResumeMaximum
                 << " protocol_commit_completed_to_mux_resume_max_prefix_offset=" << commitToResumeMaximumOffset;
+            if (samples) {
+                out << " longest_prefix_published_steady_ns=" << longestPrefixPublishedSteadyNs
+                    << " longest_prefix_committed_steady_ns=" << longestPrefixCommittedSteadyNs;
+            }
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
                 MediaGraphDiagnosticPhase::RuntimeNode, out.str());
         } catch (...) {}
