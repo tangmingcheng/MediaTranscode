@@ -9,3 +9,13 @@
 重入源 PID 2714044、2714045、3572、34000。前后两帧 4346、4347 有效长度 268215、181343 字节。TS 剩余工作需 12135040 ns，available=149886448448、deadline=149897690159 ns，缺 893329 ns。CLI 自然退出 1，重入源按 PID 清理。RSS 峰值 59896 KiB，ps 累计平均 CPU 最高 154%。对 VLC 录制执行 `ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk547-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL`，119.700590 秒至录制结束 144.568209 秒均静音；本轮未验证第二段音频恢复和漂移。
 
 现有阈值仅触发有限重试。目标 MPP 的 rc_model_v2.c 在分配帧目标和计算重试 QP 时另查 rc:priority。帧大小优先模式触发专用重编码倍率分支。rk547 未设置或读回 priority，不能据此认定驱动已采用这项策略。
+
+## rk548 帧大小优先对照
+
+对锁定的目标 MPP 560734e，使用临时 C 程序调用 mpp_create、mpp_init(AVC)、MPP_ENC_GET_CFG 和 mpp_enc_cfg_get_u32。默认 rc:priority=0，设置 MPP_ENC_RC_BY_FRM_SIZE_FIRST 再 SET/GET 成功读回 1。探测输出另有 client 12 driver is not ready，程序退出 0。该默认值来自独立新编码器，rk547 本身没有记录 priority。
+
+实际链路使用本页 rk547 全部 CLI/FFmpeg/VLC 命令，仅将标识替换为 rk548；执行 bash acceptance/rk548/run.sh 和 bash acceptance/rk548/reentry.sh。唯一生产变量为隔离 libavcodec 在开启重编码时设置并验证 rc:priority。候选 SHA-256 593daac3c8daf3f5f982a2d14764167cf11021afb733c3ce76c41ad6bb93b878。编码器读回 rc=0、priority=1、mode=2、I=P=800000、retries=1、split=out=drop=0。首轮四源 2752008、2752009、13992、36052 全部自然退出 0。CLI 2752010，监控 2752012，VLC 37616。重入源 2770263、2770264、39380、36736。
+
+普通调度下，相邻帧 4415、4416 编码包为 291230、218523 字节。TS 尾段需 18396800 ns，可用 9664054 ns，差 8732746 ns。CLI 自然退出 1，重入源按 PID 清理，目标两源退出 255。ps 监控 RSS 峰值 68948 KiB、累计平均 CPU 峰值 156%。对 VLC 录制沿用本页 silencedetect 命令，119.600862 至录制终点 146.979048 秒持续静音。第二段音频及漂移未验证。本次真实输出说明帧大小优先仍允许大帧；两轮输入到达时序不同，不能凭两组包大小推断该模式一定增加码量。
+
+未采纳该优先级改动。目标 MPP 在专用重试分支另有 S32 中间乘法溢出风险，降低阈值不能消除。rk548 实测值未触及该算术边界，不能将其判为本轮超期原因。维持 rk547 的既有重编码配置并保留出口期限。
