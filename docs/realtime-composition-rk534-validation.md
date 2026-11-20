@@ -7,3 +7,9 @@
 CLI 自行退出 1。失败序号 120914，最早发送时刻 141935292126 ns，最迟 141935085904 ns，差 206222 ns。失败批次已提交部分的服务时间 5640960 ns、开始迟延 1453023 ns、提交区间 1050891 ns。最长一次等待发生在序号 120905，主时钟目标 141932347989 ns，复查时刻 141932616080 ns，超出 268091 ns。内核在 350451.830666 s 记录线程从 CPU3 睡眠切出，350451.830878 s 唤醒并选择 CPU1，350451.831110 s 才在 CPU1 获调度。已唤醒至获调度约 232 µs，占本次超期约 87%。这是单次已配对事件，不能据此断言修改线程优先级就能消除整个批次的迟延。
 
 workerErrors=2，平均整机口径进程 CPU 18.607002%。首轮第 94 秒 RSS 60824 KiB。沿用 rk531 离线 silencedetect 命令分析本轮 VLC 录制，时长 136.90 秒，119.554104 至 136.902925 秒低于 -60 dB。重入后有声内容和持续 A/V 漂移未通过。目标重入源在清理时退出 255，Windows 重入源由本轮 PID 清理，VLC 通过 RC quit 关闭。
+
+## 当前部署的调度能力
+
+MediaWorkerExecutionPlanner 已识别 DatagramDistribution 角色；MediaWorkerThreadRegistration 在 Windows 使用 MMCSS Distribution，在 Linux 采用 LinuxNative。目标机实际 CPU cgroup 为 /user.slice，cpu.rt_runtime_us 为 0。全局 sched_rt_period_us 和 sched_rt_runtime_us 为 1000000 和 950000，当前 shell 有 CAP_SYS_NICE。在该会话执行 chrt -r 1 /usr/bin/true 返回 EPERM、退出 1，对照 chrt -o 0 /usr/bin/true 退出 0。当前环境无法直接部署 SCHED_RR 发送线程。组内运行实时任务需要分配实时 CPU 带宽，详见 [Linux 内核实时组调度说明](https://docs.kernel.org/scheduler/sched-rt-group.html)。
+
+单独子进程 2131760 通过 os.setpriority(os.PRIO_PROCESS,0,-1) 将自身 nice 从 0 调至 -1 并读回成功，随后退出。此结果仅证明普通调度权重可调；尚无相同媒体负载下改善重入的证据。未更改 cgroup、系统调度参数或生产线程策略。
