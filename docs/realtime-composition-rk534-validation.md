@@ -17,3 +17,9 @@ MediaWorkerExecutionPlanner 已识别 DatagramDistribution 角色；MediaWorkerT
 ## rk535 等待诊断聚合成本
 
 目标机用 g++ -std=c++20 -O3 -DNDEBUG -Isrc -Iinclude acceptance/rk535/observe.cpp -o acceptance/rk535/observe 编译临时程序，三次运行 taskset -c 4 acceptance/rk535/observe。使用仓库 MediaDatagramWaitObservation::observe，每次模拟一个正常 Linux 到期样本，同时更新新建的预约统计和持续存在的批次统计；使用内存编译器屏障保留两次更新。每轮一百万个样本，预约校验和和批次计数均为 1000000。总耗时依次为 143998994、115125778、115242447 ns，中位数约 0.115 µs/对。本结果只计聚合与局部对象初始化，未测时钟读取、系统调用或受负载时的成本。现有证据不支持通过删除这两项聚合解决 rk534 的 232 µs 调度等待。
+
+## 失败报文的窗口归属
+
+当前 MediaRealtimeTransportTimingPlanner 以部署最大驻留时间生成 senderTransportLead。经 MediaRealtimeOutputPolicyPlanner 和 MediaTsDatagramEmissionPlan 传递，本规格整个媒体 AU 的 emit 到 dispatch 是 100 ms。rk534 报文 120914 的 release 到 deadline 为 33.330586 ms。MediaDatagramWireDeadlinePlan 取协议完成上限与 max(release, materialized)+100 ms 中较早者，因此该报的约束来自协议完成上限。33.330586 ms 并非部署配置值。
+
+现存记录未保留该报的完整 publication_role、原始协议期限和前缀上限，无法把两者相差的 66.669414 ms 归因于编码、排队或维护包。下一轮保留同一序号 reservation_failed 原行，包括 planning_cursor、planning_publication、planning_protocol_begin/end，并关联同一 cursor 的前一前缀提交。对媒体记录，以原始期限 O、前缀上限 L、实际 release R 计算协议时间线推进 R−(O−100 ms) 和维护约束收紧 O−L；再以 planning_observed、planning_projected_available、mux_publication_ready 和 materialized 核算实际等待。leading_report 应按 publication 关联其受保护媒体。该复核使用既有诊断字段，无需新增公共参数。
