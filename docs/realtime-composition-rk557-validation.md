@@ -1,0 +1,7 @@
+# rk557 四源 RTP 转 H.264 720p30 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP 重入失败
+
+诊断提交 3ffdaf37，目标 CLI SHA-256 为 01d6c3e402e6ad771b7adaa055cc7621027cded54176954efc279b65c28c01a8。使用 [rk531](realtime-composition-rk531-validation.md) 的两条 Bash 脚本与五条 Windows 命令，将运行标识换为 rk557，并将运行库路径首项设为 /home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libavcodec。首轮及重入执行 nohup bash acceptance/rk557/run.sh >acceptance/rk557/runner.log 2>&1 & 和 nohup bash acceptance/rk557/reentry.sh >acceptance/rk557/reentry-runner.log 2>&1 &。使用普通调度、原 120 秒源及 50 Mbps / 100 ms 限制。源 3347198/3347199/36204/40612 均自然退出 0，CLI 3347201、监控 3347209、VLC 38216。121 秒时 CLI 的 RSS 为 61908 KiB，ps 累计 CPU 155%。重入源 3364124/3364125/39320/34428，CLI 自然退出 1 后按本轮 PID 清理，两个目标源退出 255。离线 ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk557-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL 测得 119.698322–138.040862 秒静音，未证实持续音频恢复。
+
+首个错误来自发送节点 102 的 markSubmitted。报文 121264 预约区间为 [142788345326,142788386246] ns，服务时长 216960 ns，记录的提交起止为 142788380662–142788421204 ns。提交开始比最早时刻晚 35.336 µs，离最迟时刻还剩 5.584 µs；调用区间为 40.542 µs，完成时超出 34.958 µs。源码按 canonicalDeadline 减去 serviceDuration 得到 notAfter，以提交完成作为开始计收线速服务的观测点。此处观测是用户态提交包围区间，实际内核发送时刻未测。本次先由 sender 失败，与 rk555 的 mux 准入拒绝分开记录。
+
+新增诊断实际输出三个完整区间。视频 4151 的最长已提交前缀为 361633552064723–361633578095821 steady ns，前一个视频 4150 为 361633496908642–361633523296163，音频 5958 为 361633550330152–361633550840578。未完成前缀不在这组统计内。完整重入未通过，未生成发布包。
