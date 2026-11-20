@@ -48,7 +48,8 @@ public:
     ::media::Result<MediaFfmpegLineageToken> submit(MediaCodecLineage lineage);
 
     void observeAcceptedSend(const AVBufferRef* opaque, std::int64_t pts,
-        int timeBaseNumerator, int timeBaseDenominator) noexcept;
+        int timeBaseNumerator, int timeBaseDenominator,
+        std::optional<MediaCodecSendInterval> acceptedInterval) noexcept;
 
     template<MediaCodecLineageProduct T>
     ::media::Result<MediaCodecLineageValue<T>> resolve(

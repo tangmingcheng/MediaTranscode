@@ -21,7 +21,13 @@ inline std::optional<MediaCodecTokenIdentity> mediaCodecTokenIdentity(const AVBu
 }
 
 // Stored only in an existing bounded registry entry. No retained frame or lease.
+struct MediaCodecSendInterval final {
+    std::int64_t beginSteadyNs;
+    std::int64_t endSteadyNs;
+};
+
 struct MediaCodecSendObservation final {
+    std::optional<MediaCodecSendInterval> acceptedInterval;
     std::optional<std::int64_t> inputPts;
     int timeBaseNumerator = 0;
     int timeBaseDenominator = 0;
@@ -62,6 +68,10 @@ struct MediaCodecTokenObservation final {
         if (submission.inputPts) out << submission.timeBaseNumerator; else out << "unavailable";
         out << " codec_timebase_den=";
         if (submission.inputPts) out << submission.timeBaseDenominator; else out << "unavailable";
+        if (submission.acceptedInterval) {
+            out << " codec_first_accepted_send_begin_steady_ns=" << submission.acceptedInterval->beginSteadyNs
+                << " codec_first_accepted_send_end_steady_ns=" << submission.acceptedInterval->endSteadyNs;
+        }
         out << " codec_accepted_send_count=" << submission.acceptedCount
             << " codec_token_output_ordinal=" << submission.outputCount
             << " codec_packet_pts=" << packetPts << " codec_packet_dts=" << packetDts

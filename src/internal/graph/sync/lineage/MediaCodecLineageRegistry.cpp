@@ -295,7 +295,8 @@ MediaCodecLineageRegistry::submit(MediaCodecLineage lineage)
 }
 
 void MediaCodecLineageRegistry::observeAcceptedSend(const AVBufferRef* opaque,
-    std::int64_t pts, int numerator, int denominator) noexcept
+    std::int64_t pts, int numerator, int denominator,
+    std::optional<MediaCodecSendInterval> acceptedInterval) noexcept
 {
     try {
         auto token = mediaCodecTokenIdentity(opaque);
@@ -306,6 +307,7 @@ void MediaCodecLineageRegistry::observeAcceptedSend(const AVBufferRef* opaque,
             mediaCodecLineageGeneration(entry->second.lineage) != token->generation) return;
         auto& send = entry->second.sendObservation;
         if (!send.acceptedCount) {
+            send.acceptedInterval = acceptedInterval;
             send.inputPts = pts;
             send.timeBaseNumerator = numerator;
             send.timeBaseDenominator = denominator;

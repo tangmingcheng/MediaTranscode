@@ -1,5 +1,6 @@
 #pragma once
 
+#include "internal/graph/diagnostics/MediaCodecTokenObservation.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 
@@ -19,14 +20,16 @@ namespace media::ffmpeg::graph {
 class MediaVideoEncoderExecutionObservation final {
 public:
     template<class Function>
-    int measure(std::int64_t pts, Function&& function)
+    int measure(std::int64_t pts, std::optional<MediaCodecSendInterval>& interval, Function&& function)
     {
+        interval.reset();
         if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
             return function();
         const auto begin = mediaSteadyClockNowNs();
         const int result = function();
         const Record current{begin, mediaSteadyClockNowNs(), pts, result};
         if (current.begin < 0 || current.end < current.begin) return result;
+        if (result == 0) interval = MediaCodecSendInterval{current.begin, current.end};
         if (m_count != std::numeric_limits<std::uint64_t>::max()) ++m_count;
         if (!m_maximum || current.end - current.begin > m_maximum->end - m_maximum->begin)
             m_maximum = current;

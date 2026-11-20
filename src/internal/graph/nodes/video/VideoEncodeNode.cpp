@@ -585,7 +585,8 @@ void VideoEncodeNode::resetRuntimeState() noexcept
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::notInitialized("VideoEncodeNode codec API is missing"));
     }
-    const int sendRet = m_executionObservation.measure(frame->pts, [&] {
+    std::optional<MediaCodecSendInterval> acceptedInterval;
+    const int sendRet = m_executionObservation.measure(frame->pts, acceptedInterval, [&] {
         return m_codecApi->sendFrame(codecContext(), frame);
     });
     const bool sendWouldBlock = sendRet == AVERROR(EAGAIN);
@@ -610,7 +611,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
         if (m_lineageRegistry && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
             m_lineageRegistry->observeAcceptedSend(
                 m_lineageState->pendingSubmissionLineage ? m_lineageState->pendingSubmissionLineage : frame->opaque_ref,
-                frame->pts, codecContext()->time_base.num, codecContext()->time_base.den);
+                frame->pts, codecContext()->time_base.num, codecContext()->time_base.den, acceptedInterval);
         if (m_lineageState->pendingSubmissionLineage) {
             m_lineageState->submissionOrderLineage.push_back(
                 m_lineageState->pendingSubmissionLineage);
