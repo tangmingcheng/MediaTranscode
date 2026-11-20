@@ -1,0 +1,11 @@
+# rk546 普通调度下的 RKMPP 四源重入
+
+真实命令沿用 [rk531](realtime-composition-rk531-validation.md)，标识替换为 rk546。目标机执行 `nohup bash acceptance/rk546/run.sh >acceptance/rk546/runner.log 2>&1 &` 和 `nohup bash acceptance/rk546/reentry.sh >acceptance/rk546/reentry-runner.log 2>&1 &`。仅在 realtime CLI 命令前增加 `LD_LIBRARY_PATH=/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-rk546/libavcodec:$LD_LIBRARY_PATH`。三路 H.264、一路 HEVC 输入 RTP；输出 1280×720 30 fps H.264 VBR 目标 8 Mbps、峰值 12 Mbps，源 2 AAC 转 AAC 192 kbps，封装 MPEG-TS/RTP，50 Mbps 出口与 100 ms 原始期限。两个阶段各用完整 120 秒源。
+
+目标机复制现有 FFmpeg 构建树到独立目录 ffmpeg-rk546。候选在设置 rc:drop_mode 前，对 VBR、有正 rc_buffer_size 和帧率的请求设置 rc:super_mode=MPP_ENC_RC_SUPER_FRM_REENC、rc:super_i_thd 与 rc:super_p_thd；实验值按 rc_buffer_size+ceil(max_bps/fps) 计算。FFmpeg 基线 92aec19cedcfc55cd5ef0a8b2fff1ca998bcb696，MPP 基线 560734e83e7d3d8a0a2a337d07108f04f4030caa。候选 libavcodec.so.62 的 SHA-256 为 d340e8eafc78ac3c08fa0e460cf1c3fddc9d9cf7b5c9edce7269e94fa8f0aab6。/proc/2583397/maps 确认加载路径，编码器日志记录两次设置 800000 bit，线程 2583761 为普通 TS 调度。撤掉单进程库搜索路径即可回到原版本。[Rockchip MPP 编码配置](https://github.com/rockchip-linux/mpp/blob/develop/doc/Rockchip_Developer_Guide_MPP_EN.md)
+
+初次四源 PID 2583395、2583396、8804、3004；重入 2601395、2601396、10552、29264。两段共八次发送均自然退出 0，CLI 2583397 保持同一会话，第二次全失源后仍运行，测试结束经 SIGTERM 受控退出 0。监控 2583402，VLC 5356。VLC 快照 01201、03901、05401 分别为四格、全黑、四格恢复。接收录制执行 `ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk546-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL`；119.469592–145.633583 秒静音，恢复有声，263.296054 秒起再次静音至 280.774671 秒。两代分别 28、27 次漂移观测，filtered_phase_ns 分别恒为 9071、11338，频偏均为 0 ppm。监控峰值 RSS 59736 KiB，ps 累计平均 CPU 最高 155%，419662 次预约全部释放，droppedBuffers=0。
+
+重入前执行 `tcpdump -i eth0 -c 20000 -s 0 -w acceptance/rk546/reentry.pcap 'udp and dst host 192.168.96.122 and dst port 62024'`，PID 2599204。采集 20000 包，内核丢包 0。拼接 RTP 负载后执行 `ffprobe -v error -select_streams v -show_entries packet=pts,size,flags -of json reentry.ts`。输出由连续 43 字节黑帧转为 125716、103583、100774、88570、92033 字节五帧。捕获区段最大视频包 226556 字节。100000 字节是重编码目标，真实帧仍可超过它，出口继续按实际大小执行硬校验。跨轮输入启动时差存在，不以不同运行的帧逐一比较编码质量。
+
+本轮完成实验条件下的整链路验证。独立源码审查指出，该候选对所有满足条件的 VBR 调用生效，尚未从 MPP 获取设置后的模式、阈值及重试次数，不能直接发布。正式集成需由 planner 选择，统一按单位和取整规则给出目标，在后端打开后验证，保留无关调用的现行语义；之后再运行真实验收和打包。
