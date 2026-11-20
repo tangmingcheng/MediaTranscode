@@ -1,0 +1,7 @@
+# rk545 同一会话发送端与 VLC 启动时间戳对照
+
+沿用 [rk531 的真实 CLI、FFmpeg、VLC 命令和脚本](realtime-composition-rk531-validation.md)，标识替换为 rk545。初次与重入分别执行 `nohup bash acceptance/rk545/run.sh >acceptance/rk545/runner.log 2>&1 &`、`nohup bash acceptance/rk545/reentry.sh >acceptance/rk545/reentry-runner.log 2>&1 &`。首轮源 PID 2535842、2535843、37476、25624，均自然退出 0。CLI 2535844，监控 2535846，VLC 35508。发送线程 2536652 使用 `chrt -d -T 216960 -D 216960 -P 216960 -p 0 2536652`，回读三个参数与 rk544 相同。
+
+在源启动前执行 `tcpdump -i eth0 -c 18000 -s 0 -w acceptance/rk545/start.pcap 'udp and dst host 192.168.96.122 and dst port 62024'`，PID 2533956。抓到 18000 包，filter 收到 18190 包，内核丢包 0。剥离 Ethernet、IPv4、UDP 与固定 RTP 头，按顺序拼接每包的 TS 负载。离线执行 `ffprobe -v error -show_entries packet=stream_index,pts -show_packets -of json start.ts`。启动后约 18 秒，视频 552 个 PTS 从 0 开始，每次递增 3000 tick；音频 791 个 PTS 从 0 开始，每次递增 2089 或 2090 tick。对应 VLC 录制用 ffprobe 读取前 15 秒，视频第 30→31 包回退 3148 tick，音频第 45→46 包回退 4058 tick，与 rk544 完全相同。这两处回退出现在接收录制链路，发送端同期 TS 时间戳严格递增。
+
+重入 PID 2553921、2553922、32272、17828。CLI 自然退出 1，发送序号 122126，not_before_ns=153556461950，deadline_ns=153556482292，observed_at_ns=153556491161，超期 8869 ns。活动批次 122097..122130，最差等待记录确认 Linux 策略编号 6；累计唤醒迟到 535039 ns，最大一次 31836 ns。监控峰值 RSS 73392 KiB，ps 累计平均 CPU 最高 149%。失败后按 PID 清理重入源，目标两路退出 255。对 VLC 录制执行 `ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk545-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL`，119.689841 秒至录制终点 145.375238 秒静音。本轮未验证第二段音频和漂移。rk544 的成功仍成立，但相同调度预约未能重复通过，不能据此把 SCHED_DEADLINE 固化为库启动要求。
