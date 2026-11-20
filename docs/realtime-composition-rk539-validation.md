@@ -20,3 +20,7 @@ CLI 自行退出 1，原始错误为 TS accepted-work admission check exceeds or
 本轮失败时可用 26989 ns。在 6250000 字节/秒的服务速率下，每字节占 160 ns，连最短的一个 TS 包加 RTP/UDP/IPv4 报头（188+40 字节）都需 36480 ns。由此可判定，即使完全删除可能的 RTCP 报文预算，剩余媒体也已来不及发送。
 
 MediaRtpOutputIdentityPlanner 对 composition-rk539 生成 mt-2392604702@media-transcode。MediaRtcpWireGeometry 给出的单个 SR+SDES/UDP/IPv4 报文为 96 字节。将实测 duration_ns=606080 除以 160 得到 3788 字节；以 n 为 TS 包数、k 为可能报告数，按项目的整包装载公式 188n + 40ceil(n/7) + 96k=3788，在 0≤k≤ceil(n/7) 的可行范围唯一解为 n=19、k=1。即 3 个 RTP 媒体报文需 590720 ns，单个控制报文预留 15360 ns。只算媒体仍差 563731 ns。这是从准入值反解的预算，不代表控制报文已实际发出。
+
+## 准入速率与逐包速率
+
+MediaDatagramTransportPlan 创建当前生产 serviceCurve 时，基础速率和最大速率均来自同一 provisionedCapacityWireBytesPerSecond。MediaTsPrefixServicePlan 用最大速率换算服务时长；MediaDatagramPacingController::reserve 将按队列驻留计算的候选值限制在基础速率和最大速率之间。对本配置这两个端点相等，因此无论队列是否积压，二者采用的标称速率都为 6250000 字节/秒。rk520、rk522 同规格失败报文原始错误均有 rate=6250000、duration_ns=216960，对应 1356 字节。用 prepared burst 推导的 requiredPacingRate 参与准入和预算形成，并非发送器在重入时改用的低速率。标称速率一致仍不能保证用户态线程每隔 216960 ns 即成功提交。
