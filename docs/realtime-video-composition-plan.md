@@ -1,5 +1,17 @@
 # 固定实时视频合屏实施计划
 
+## 2026-11-20 出口时序修复延期，保留跨平台归因与发布门禁
+
+继续四源 C API 的真实音视频验收。保留 50 Mbps / 100 ms 出口约束，撤下预留单核 90% 的候选方案。正式发布仍需原规格复验。
+
+| 真实链路 | 观察 | 归因边界 |
+|---|---|---|
+| [RKMPP rk547](realtime-composition-rk547-validation.md) | 重入时相邻编码帧为 268215、181343 字节，TS 尾段需要 12.135040 ms，仅余 11.241711 ms，CLI 退出 1 | 0.893329 ms 是服务预算缺口，日志未测得 socket 提交超时 0.893329 ms |
+| [Windows r440](realtime-composition-r440-windows-validation.md) | FileMux 在 unpublished_AU_conservative_possible_report_allowance 阶段拒绝，sender 的 deadline_misses=0 | Windows 同样触及 TS 准入期限；拒绝阶段和上游输入须分别对齐 |
+| [Windows r449](realtime-composition-r449-windows-validation.md) | 224513 个报文，sender 的 deadline_misses=0，最大队列驻留 42.1303 ms | 已提交报文的计数无法覆盖封装前被拒绝的工作 |
+
+共享判定见 MediaTsAcceptedWorkPlanner.cpp 的 advanceService。对同一组 available、release、duration、deadline，它在两端计算相同的结果。现有记录跨版本、编码器和重入场景，无法据此将根因归为共享代码或平台。恢复调查时，以同一源码、同一四源重入顺序分别采集编码帧大小、可提交时间、TS 剩余工作量及期限，对比首次出现预算缺口的位置。如果提交前仍有余量，再核对发送线程唤醒和 socket 提交时间。保留原始失败及平台适配差异。
+
 ## 当前进度：2026-11-19 rk520确认音频排空被时钟过期抢占，优先修复
 
 rk520已完成首代完整输入的联合取证，但重入时发送硬期限失败，CLI自主exit1、workers/payload归零。原始TS没有逐流DTS回退；音频在110.04秒转静音，closing后ClockEvidenceExpired使已封闭代cancelled并purge72项/72704样本的机制已由日志和共享代码确认。内容周期竞争峰保留，不精确归因全部缺失时长；原始视频还有失败输出解码告警。详见[rk520](realtime-composition-rk520-validation.md)。
