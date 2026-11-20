@@ -26,3 +26,34 @@
 合屏入口 MediaRealtimeCompositionPreparer 调用 planOpenContract 时启用 lowLatency。按本轮 12000 kbps 上限、30 fps，MediaEncoderRateControlPlanner 生成 400 kbit 缓冲。MediaEncoderEmissionPreflightAdapter 校验打开后的 rc_buffer_size 与请求相同，再用 50000 字节缓冲加 50000 字节单帧峰值折算量，得到视频 maximumBurstPayloadBytes=100000。这是从本轮配置和成功预检路径重算的值。目标 FFmpeg 向 MPP 传递的 stats_time 是整秒，400000/12000000 整除为零，因此这段代码没有设置对应统计时长。真实单帧 222375 字节已经超过上述估计 122375 字节。
 
 MediaRealtimeDeploymentPlanner 使用该 burst 产品计算线速突发和目标驻留时间，另用 maximumAccessUnitPayloadBytes 计算原子包容量。对 RKMPP，打开 AVCodecContext 后读回请求值不足以证明硬件执行了该突发上限。MPP 的 [RC 实现](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/rc/rc_model_v2.c) 有独立的 super_mode、I/P 帧阈值与大小优先策略。该偏差表明发送规划的输入依据需要修正；单帧超出估计并未量化同一窗口的累计负载，也不能证明修正估计即可消除发送超期。后续需按真实后端能力区分可执行的码控约束、内存容量和已观测的编码输出，保留实际物理截止时间。
+
+## rk538 目标 MPP 的重编码上限复核
+
+对 560734e83e7d3d8a0a2a337d07108f04f4030caa 对应候选库运行独立 C 调用，直接调用 H.264 普通 RC 回调 rc_model_v2_check_reenc。设 RC_VBR、超帧重编码、I/P 阈值 800000 bit、实际 1779000 bit、允许和已用重编码次数均为 1。PID 2242954 输出 mode=0 exceeded=-1 result=0 reencode=0 drop=0，退出 0；之前使用默认零初始化 mode 的 PID 2241597 得到相同结果。两次加载均出现 client 12 driver is not ready。该调用验证的是码控回调的终止分支，不涉及实际硬件发帧；1779000 bit 对应 rk537 的编码包长度，此处帧类型为人为设置的 I 帧。该模式允许超限后结束重编码，planner 不能把 super_i_thd/super_p_thd 当作严格的逐帧保证。
+
+目标机使用 mpp_rc 的 flags.make 中 C_INCLUDES；d 指向 out/dependency-work/mpp-lineage，m 指向候选 MPP 安装前缀。命令为 gcc $flags -I"$d/mpp/codec/rc" acceptance/rk538/rc.c -L"$m/lib" -Wl,-rpath,"$m/lib" -lrockchip_mpp -o acceptance/rk538/rc，随后执行 LD_LIBRARY_PATH="$m/lib" acceptance/rk538/rc。复核源码如下。
+
+```c
+#include <stdio.h>
+#include "rc_ctx.h"
+#include "rc_model_v2.h"
+extern MPP_RET check_super_frame(RcModelV2Ctx *, EncRcTaskInfo *);
+int main(void) {
+ RcModelV2Ctx ctx = {0};
+ EncRcTask task = {0};
+ ctx.usr_cfg.mode=RC_VBR; ctx.usr_cfg.stats_time=1;
+ ctx.usr_cfg.super_cfg.super_mode=MPP_ENC_RC_SUPER_FRM_REENC;
+ ctx.usr_cfg.super_cfg.super_i_thd=800000;
+ ctx.usr_cfg.super_cfg.super_p_thd=800000;
+ ctx.usr_cfg.max_reencode_times=1;
+ ctx.reenc_cnt=1;
+ task.info.frame_type=INTRA_FRAME;
+ task.info.bit_real=1779000;
+ if(mpp_data_init_v2(&ctx.stat_bits,2,0)!=MPP_OK) return 3;
+ int exceeded=check_super_frame(&ctx,&task.info);
+ int result=rc_model_v2_check_reenc(&ctx,&task);
+ printf("mode=%d exceeded=%d result=%d reencode=%u drop=%u\n",ctx.usr_cfg.mode,exceeded,result,task.frm.reencode,task.frm.drop);
+ mpp_data_deinit_v2(ctx.stat_bits);
+ return !(exceeded!=MPP_OK && result==MPP_OK && !task.frm.reencode && !task.frm.drop);
+}
+```
