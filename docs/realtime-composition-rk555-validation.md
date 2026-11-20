@@ -8,3 +8,9 @@
 | 4479 | 218523 | 360993235743063–360993241176901 | 360993241210735 |
 
 4479 为 submission_order 关联。成功送帧调用耗时 5.433838 ms，从调用返回到取包结束仅 0.033834 ms。适配完成至进入封装（360993294502009–360993362772649）历时 68.270640 ms。前一帧 4478 的三个前缀从发布到协议提交累计 104.903980 ms，提交到封装恢复累计 0.393464 ms。这些区间部分重叠。4479 在入封装时剩 34.142807 ms，尚未发布任何报文，尾段预计需 36.838400 ms；实际检查处 available=154130804048、deadline=154162726944 ns，最终缺 4.915504 ms。失败帧在进入封装时已无法容纳预计服务时间。直接定位到编码出包后、封装开始前的等待和相邻大帧的串行服务；底层报文间隔仍需分解。完整复验未通过。
+
+### 前缀计时边界与目标机跟踪能力
+
+preparePendingPrefix 将批次放入 m_protocolBatches 后记录起点；终点由 MediaTsProtocolCommitPrefix::commitNextPrefix 在整个事务成功提交后记录。三批的 104.903980 ms 包含从封装队列到事务确认的全过程。4478 的 291230 字节净载荷按 50 Mbps 换算为 46.596800 ms；两者相差 58.307180 ms，差值还包含协议开销、计划释放、其他流竞争与线程执行，不能全部计为额外调度开销。
+
+在实际目标内核 5.10.110-g1cf46ce40714-dirty 上只读检查了 /sys/kernel/tracing/available_events 和 trace_clock。存在 sched_wakeup、sched_switch、raw_syscalls:sys_enter/sys_exit、net_dev_queue/net_dev_xmit 和 mono 时钟；专用 syscalls:sys_enter_sendmmsg 事件未检出。本机 aarch64 头文件定义 __NR_sendmmsg=269。下一次同规格重入可通过独立 tracefs 实例限定本轮发送线程和重入区间，关联唤醒到运行、sendmmsg 入口到出口及返回值；保留实例丢事件计数。内核能力检查只确认可观测性，本轮没有测得上述分项耗时。
