@@ -54,3 +54,6 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 ## 驱动和节点定位
 
 目标机 dmesg -T 记录 rga_job: Failed to alloc release fence fd!，随后 RGA3 reset，request[4140967] 被中止并提交失败。驱动 v1.2.23。内核显示时间 11:06:06，用户态错误 11:06:11.135，两种时钟未逐事件对齐。节点注册表确认 93 为 composition-rk523.source_3.video.filter，即 HEVC 输入缩放分支。失败时输入边 121 排队 1 帧，输出边 122 排队 56 帧。当前证据定位到 release fence 描述符分配失败，24 个 DMA-BUF 的所有者和容量仍待核定。
+
+最终 workers=0、errors=3、payload=0、reservations/releases=169621/169621、pressureFailures=2，工作集82325504→98275328字节，平均整机口径进程CPU 21.468532%。目标六个本轮PID均已退出。
+本机清理清单：composition-rk523-frame-00001.png, composition-rk523-frame-00301.png, composition-rk523-frame-00601.png, composition-rk523-frame-00901.png, composition-rk523-frame-01201.png, composition-rk523-frame-01501.png, composition-rk523-frame-01801.png, composition-rk523-frame-02101.png, composition-rk523-frame-02401.png, composition-rk523-frame-02701.png, composition-rk523-frame-03001.png, composition-rk523-frame-03301.png, composition-rk523-frame-03601.png, composition-rk523-frame-03901.png, composition-rk523-frame-04201.png, composition-rk523-frame-04501.png, composition-rk523-frame-04801.png, composition-rk523-frame-05101.png, composition-rk523-received.ts, composition-rk523-source2.log, composition-rk523-source2.out, composition-rk523-source3.log, composition-rk523-source3.out, composition-rk523-vlc.log。
