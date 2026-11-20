@@ -65,3 +65,24 @@ rk429 已验证共享 DAG 的 caller-stop 修复，但仍由 realtime CLI 调用
 ## rk448 RUNNING回调早停通过
 
 ce71265d经双独立SOURCE PASS、目标增量构建成功，同一C消费者/原双源声明复验：RUNNING回调读取与request_stop成功，COMPLETED/REQUESTED_STOP、workerErrors0/event_errors0、release句柄为空、exit0。encoded0，仅关闭运行状态早停边界，非持续出流后停止或内容A/V。rk446预算不足边界与本项已补齐；共享Windows、已激活输出停止及整体可靠性仍待最新版本复验。详见realtime-composition-rk448-c-callback.md，临时消费者及日志已清理。
+
+## rk536 当前 Release 调用方编译核验
+
+目标机和本机 examples/rkmpp_composition.c 的 SHA-256 一致，为 462c6b41c35cc9ec19973f24b3fbc42e00686d91abfd22aa752e517854e893f0。目标机直接使用构建目录中的三个静态库进行开发验证：
+
+```bash
+d=acceptance/rk536
+b=out/build/rk-release
+f=$PWD/out/dependency-work/prefix-ffmpeg-cancel-20261118
+m=$PWD/out/dependency-work/prefix-mpp-cancel-eos-20261118
+export PKG_CONFIG_PATH="$f/lib/pkgconfig"
+export LD_LIBRARY_PATH="$f/lib:$m/lib:/opt/mt-tools/gcc-12.4-native/lib64"
+gcc=/opt/mt-tools/gcc-12.4-native/bin
+libs=$(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample)
+"$gcc/gcc" -std=c11 -Wall -Wextra -Werror -Iinclude -c examples/rkmpp_composition.c -o "$d/example.o"
+"$gcc/g++" "$d/example.o" -Wl,--start-group "$b/libmedia_transcode_beta.a" "$b/libmedia_transcode_realtime_application.a" "$b/libmedia_transcode_core.a" -Wl,--end-group $libs /usr/local/lib/aarch64-linux-gnu/librga.so -pthread -ldl -o "$d/example"
+"$d/example"
+"$d/example" '' 192.168.96.122
+```
+
+示例链接成功，ldd 解析到指定候选目录的 libavcodec.so.62 与 librockchip_mpp.so.1。无参数 PID 2151501 显示用法并按约定退出 2；空绑定地址 PID 2153485 实际调用合屏 C 入口，start_status=1，进程退出 1。两次加载均出现 MPP 的 client 12 driver is not ready 提示。本项只覆盖开发构建的调用方链接、装载和参数拒绝；四源成功运行与打包 SDK 仍须单独验收。
