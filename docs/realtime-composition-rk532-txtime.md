@@ -61,3 +61,9 @@ for mode in ('default','fq'):
 在目标机执行 ip route get 192.168.96.122、tc -s qdisc show dev eth0、ethtool -i/-T/-l/-k eth0，并读取 /sys/kernel/debug/stmmaceth/eth0/dma_cap 和 /proc/config.gz。实际出流经 eth0、网关 192.168.130.254。st_gmac 驱动报告硬件当前启用 2 个 TX 通道；mq 的两个活动叶队列仍为 pfifo_fast，观察时均无 backlog。驱动报告 TBS、EST、IEEE 1588 高级时间戳和 hw-tc-offload 可用。运行内核 5.10.110-g1cf46ce40714-dirty 明确未配置 NET_SCH_ETF、NET_SCH_TAPRIO、NET_SCH_MQPRIO，内置 NET_SCH_FQ。硬件 TBS 标志与当前系统存在可用的 ETF 发送接口是两个独立条件。
 
 本次只读检查没有改变队列。当前真实出口已有提前发送的反例。内置 fq 可用于后续单变量物理出口实验；已有单路 fq 验收仍使用用户态逐报定速，无法证明未来时间戳批量预提交在当前网卡满足完整间隔、取消和出线确认语义。对实际 eth0 改动会影响共享该队列的其他流量，须独立界定实验与恢复范围。
+
+## rk579 隔离验证 mq 叶队列回退
+
+在目标机同一内核的匿名网络命名空间内两次执行 unshare --net sh -eu，以 ip link add 创建双发送队列的 veth 对并启用。第一次进程 4028461，在 rk579a 安装 tc qdisc replace dev rk579a root handle 1: mq。起始两片叶均为 handle 0: 的 pfifo_fast。执行 tc qdisc replace dev rk579a parent 1:1 handle 10: fq，仅第一片变为 fq。接着执行 tc qdisc del dev rk579a parent 1:1 handle 10: 返回 0，但 tc qdisc show 只剩第二片叶，第一片原始 pfifo_fast 没有恢复。
+
+第二次进程 4029587，在独立 qa/qb 对上重复安装 mq 和 fq 后，执行 tc qdisc replace dev qa parent 1:1 pfifo_fast。第一片恢复为三优先带、相同 priomap，但获分配 handle 8005:；再执行 tc qdisc replace dev qa root handle 1: mq 仍保留 8005:。两次 shell 均退出 0，已核对两个 PID 和临时设备均无残留。物理 eth0 始终为 mq 0: 加两片 pfifo_fast 0:。本试验证明只删除测试叶队列不能还原原配置；手动重建可还原所见的类型和优先级映射，不能据此宣称已还原隐式队列身份、累计计数或运行中队列内容。物理接口的无损回退尚未验证。
