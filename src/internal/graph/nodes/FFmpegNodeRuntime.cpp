@@ -467,6 +467,8 @@ FFmpegNodeRuntime::tryPopFirstInputWithChannelOptional(
         if (!typeStatus) {
             return ::media::Result<std::optional<PoppedChannelBuffer>>::failure(typeStatus.error());
         }
+        logEdgeTransfer(context, MediaGraphDiagnosticPhase::RuntimeEdge, "try_pop",
+                        nodeId(), name(), *channel, buffer);
         m_nextInputIndex = (index + 1) % channels.size();
         return ::media::Result<std::optional<PoppedChannelBuffer>>::success(
             PoppedChannelBuffer{ channel, std::move(buffer) });
