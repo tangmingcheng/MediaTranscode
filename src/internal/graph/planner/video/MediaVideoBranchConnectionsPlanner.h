@@ -17,7 +17,7 @@ namespace media::ffmpeg::graph {
 enum class MediaVideoBranchRole : std::size_t {
     Format, Packet, Frame, OutputCodec, SharedCodec, CodecResolver, StartGate,
     Decode, SourceCopy, Fanout, Transfer, Timestamp, FrameRate, Filter,
-    Preparation, Encode, Count
+    Preparation, Encode, ReleasedFrame, Count
 };
 struct MediaVideoBranchShape final {
     std::array<bool, static_cast<std::size_t>(MediaVideoBranchRole::Count)> present;
@@ -49,7 +49,7 @@ public:
     static ::media::Status rebind(const MediaVideoBranchShape& shape,
         const MediaVideoBranchConnectionPolicies& policies, std::span<MediaVideoBranchConnection> connections);
     static MediaVideoBranchShape outputEncoder() noexcept;
-    static MediaVideoBranchShape sourceFrames(bool canonicalCadence, bool filterActive) noexcept;
+    static MediaVideoBranchShape sourceFrames(bool canonicalCadence, bool filterActive, bool filteredStartup) noexcept;
     static MediaVideoBranchShape sourceDecoder() noexcept;
     static ::media::Result<MediaPlanningCatalog<MediaVideoBranchConnection>> plan(
         const MediaVideoBranchShape& shape, const MediaVideoBranchConnectionPolicies& policies, std::pmr::memory_resource& resource);

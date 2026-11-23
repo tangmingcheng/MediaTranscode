@@ -35,14 +35,14 @@ namespace {
         capacity.startup.videoUnits, capacity.startup.audioUnits, runtime.groupKey.value().size(),
         std::span<const std::size_t>{datagrams.data(), hasAudio ? 2u : 1u});
 }
-::media::Status validateDecodedStartup(const MediaVideoSourcePlan& video,
+::media::Status validateDecodedStartup(const std::optional<MediaHardwareDescriptor>& startupFrame,
     const MediaPreparedInputRetentionStream* audio, const MediaRealtimeDeploymentEnvelope& deployment,
     const MediaRealtimeMediaCapacityPlan& capacity)
 {
-    if (!video.decoder.outputFrame)
+    if (!startupFrame)
         return ::media::Status::failure(::media::ErrorInfo::notInitialized("Decoded startup lacks its prepared frame contract"));
     auto expected = MediaRealtimeMediaCapacityPlanner::planDecodedSource(
-        *video.decoder.outputFrame, capacity.videoUnits, audio, deployment.encode().latency);
+        *startupFrame, capacity.videoUnits, audio, deployment.encode().latency);
     if (!expected) return ::media::Status::failure(expected.error());
     if (capacity != expected.value())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
@@ -182,7 +182,7 @@ try {
         request.timing, RealtimeInputType::RtpPort, std::move(inputDraft.input),
         raw.video.streamIndex, request.video, raw.video.frameRate,
         cadence ? std::optional{MediaRational{raw.video.frameRate.den, raw.video.frameRate.num}} : std::nullopt,
-        std::move(runtime).value(), std::move(holders)});
+        std::move(runtime).value(), !cadence && !request.video.decoderOutputAllocation->independentOfDecoderSurfaces(), std::move(holders)});
 } catch (const std::bad_alloc&) {
     return ::media::Result<MediaCompositionSourceFixedProducts>::failure(
         ::media::ErrorInfo::allocationFailed("composition fixed source planning"));
@@ -201,7 +201,7 @@ try {
     if (cadence != static_cast<bool>(ledgerReference) || (!cadence && !sourceCapacity))
         return Result::failure(::media::ErrorInfo::invalidArgument("Source timing differs from capacity facts domain"));
     if (sourceCapacity) {
-        if (auto status = validateDecodedStartup(fixed.video, fixed.audioRetention, fixed.deployment,
+        if (auto status = validateDecodedStartup(startupFrame(fixed.video, fixed.filteredStartup), fixed.audioRetention, fixed.deployment,
                 sourceCapacity->startup); !status) return Result::failure(status.error());
     }
     const auto members = fixed.runtime.synchronization.members;
@@ -244,7 +244,7 @@ try {
         startupCoordinatorStorage = storage.value().coordinator;
     }
     auto branchConnections = MediaCompositionSourceBranchPlanner::plan(
-        fixed.timing, fixed.video.filterActive, hasAudio, runtime.value().edgePolicies, resource);
+        fixed.timing, fixed.video.filterActive, fixed.filteredStartup, hasAudio, runtime.value().edgePolicies, resource);
     if (!branchConnections) return Result::failure(branchConnections.error());
     if (!runtime.value().synchronization.sourceClockMode || !runtime.value().synchronization.startup.videoReadiness)
         return Result::failure(::media::ErrorInfo::notInitialized("Source input connections lack clock/readiness facts"));
@@ -284,7 +284,8 @@ try {
         !products.clockRouteStorage || !products.startupCoordinatorStorage)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Composition capacity refresh requires fixed prepared source facts"));
-    if (auto status = validateDecodedStartup(products.video, prepared.audioRetention, prepared.deployment,
+    if (auto status = validateDecodedStartup(startupFrame(products.video,
+            products.branchConnections.videoFrameShape.has(MediaVideoBranchRole::ReleasedFrame)), prepared.audioRetention, prepared.deployment,
             capacity.startup); !status) return status;
     auto startup = MediaAvSyncStartupPolicyPlanner::plan(prepared.sourceRequest, capacity, prepared.deployment);
     if (!startup) return ::media::Status::failure(startup.error());
@@ -306,7 +307,7 @@ try {
     if (!sync.members || !sync.sourceClockMode || !sync.startup.videoReadiness)
         return ::media::Status::failure(::media::ErrorInfo::notInitialized("Source input connections lack clock/readiness facts"));
     if (auto status = MediaCompositionSourceBranchPlanner::rebind(prepared.timing,
-            products.video.filterActive, hasAudio, products.runtime.edgePolicies, products.branchConnections); !status) return status;
+            products.video.filterActive, products.branchConnections.videoFrameShape.has(MediaVideoBranchRole::ReleasedFrame), hasAudio, products.runtime.edgePolicies, products.branchConnections); !status) return status;
     if (auto status = MediaSourceInputConnectionsPlanner::rebind(*sync.members, *sync.startup.videoReadiness,
             *sync.sourceClockMode, products.runtime.edgePolicies, products.inputConnections); !status) return status;
     products.selectedCapacity.emplace(capacity);

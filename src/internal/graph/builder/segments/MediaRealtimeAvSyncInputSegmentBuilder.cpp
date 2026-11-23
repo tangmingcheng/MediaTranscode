@@ -304,6 +304,15 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
 
 } // namespace
 
+::media::Result<void> MediaRealtimeAvSyncInputSegmentBuilder::connectStartupFrame(
+    MediaGraph& graph, const MediaAvSyncInputBindings& bindings,
+    std::span<const MediaSourceInputConnection> connections, MediaEndpoint startupFrame)
+{
+    if (!startupFrame.valid()) return ::media::Result<void>::failure(
+        ::media::ErrorInfo::invalidArgument("Decoded startup requires a planned frame producer"));
+    return connectInputPhase(graph, bindings, connections, MediaSourceInputConnectionPhase::DecodedFrame, startupFrame);
+}
+
 ::media::Result<MediaRealtimeAvSyncInputEndpoints>
 MediaRealtimeAvSyncInputSegmentBuilder::build(
     MediaGraph& graph,
@@ -417,9 +426,6 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
         auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(
             graph, decoderOptions, MediaVideoDecodeLineageProduct::SourceAccessUnit);
         if (!decoder) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(decoder.error());
-        if (auto status = connectInputPhase(graph, bindings, connections.value(),
-                MediaSourceInputConnectionPhase::DecodedFrame, decoder.value().frame); !status)
-            return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(status.error());
         decodedVideoBindings = std::move(decoder.value().bindings);
         sourceMembers.insert(sourceMembers.end(), decoder.value().processing.source.begin(),
             decoder.value().processing.source.end());

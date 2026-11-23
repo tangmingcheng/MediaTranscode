@@ -29,6 +29,9 @@ struct MediaRealtimeAvSyncInputSegmentOptions final {
 
 class MediaRealtimeAvSyncInputSegmentBuilder final {
 public:
+    static ::media::Result<void> connectStartupFrame(
+        MediaGraph& graph, const MediaAvSyncInputBindings& bindings,
+        std::span<const MediaSourceInputConnection> connections, MediaEndpoint startupFrame);
     static ::media::Result<MediaRealtimeAvSyncInputEndpoints> build(
         MediaGraph& graph,
         const MediaRealtimeAvSyncInputSegmentOptions& options,

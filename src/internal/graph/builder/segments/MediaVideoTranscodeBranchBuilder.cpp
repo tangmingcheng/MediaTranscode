@@ -134,7 +134,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
                                             const MediaVideoTranscodeBranchNodes& nodes,
                                             MediaEndpoint outputCodec,
                                             MediaEndpoint sourceFrame,
-                                            const MediaEdgePolicy& inputFramePolicy)
+                                            const MediaEdgePolicy& inputFramePolicy, MediaEndpoint releasedFrame)
 {
     const MediaRealtimeEdgePolicySet& policies = options.edgePolicies;
     const auto& sourcePacketPolicy = options.lineageEdgePolicies
@@ -151,7 +151,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         {nodes.codecResolver, ""}, {nodes.packetStartGate, ""}, {nodes.videoDecode, ""},
         {nodes.sourceCopy, ""}, {nodes.outputFanout, ""}, {nodes.hardwareTransfer, ""},
         {nodes.videoTimestamp, ""}, {nodes.videoFrameRate, ""}, {nodes.videoFilter, ""},
-        {nodes.videoPreparation, ""}, {nodes.videoEncode, ""}}};
+        {nodes.videoPreparation, ""}, {nodes.videoEncode, ""}, releasedFrame}};
     MediaVideoBranchShape shape{};
     for (std::size_t i = 0; i < endpoints.size(); ++i) shape.present[i] = endpoints[i].node.isValid();
     const MediaEdgePolicy& filterOutputPolicy = options.lineageEdgePolicies
@@ -432,7 +432,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     if (auto status = MediaVideoPlanOptionApplier::applySelectedPlan(graph, nodes, options.plan); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = addTranscodePorts(graph, options, nodes, options.plan.outputFanout.has_value()); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     auto bindings = connectTranscodePorts(graph, options, nodes, outputCodec,
-        options.sharedDecode ? options.sharedDecode->frame : MediaEndpoint{nodes.videoDecode, "frame"}, sourceFramePolicy(options));
+        options.sharedDecode ? options.sharedDecode->frame : MediaEndpoint{nodes.videoDecode, "frame"}, sourceFramePolicy(options), {});
     if (!bindings) return ::media::Result<MediaEncodedBranchEndpoints>::failure(bindings.error());
     MediaProcessingNodeOwnership processing;
     for (const auto id : {nodes.packetStartGate,
@@ -494,7 +494,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             graph, nodes, options.plan, options.sourceStreamIndex); !status)
         return Result::failure(status.error());
     if (auto status = addTranscodePorts(graph, options, nodes, false); !status) return Result::failure(status.error());
-    auto bindings = connectTranscodePorts(graph, options, nodes, {}, {}, sourceFramePolicy(options));
+    auto bindings = connectTranscodePorts(graph, options, nodes, {}, {}, sourceFramePolicy(options), {});
     if (!bindings) return Result::failure(bindings.error());
     if (auto status = bindings.value().validateDeclaration(graph, declaration); !status)
         return Result::failure(status.error());
@@ -506,7 +506,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
 ::media::Result<MediaVideoSourceFrameEndpoints> MediaVideoTranscodeBranchBuilder::buildSourceFrames(
     MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
     MediaEndpoint sourceFrame, MediaEndpoint outputEncoderCodec,
-    const MediaEdgePolicy& inputFramePolicy)
+    const MediaEdgePolicy& inputFramePolicy, MediaEndpoint releasedFrame)
 {
     using Result = ::media::Result<MediaVideoSourceFrameEndpoints>;
     if (!sourceFrame.valid() || !outputEncoderCodec.valid() ||
@@ -526,7 +526,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     if (auto status = validateVideoLineage(options, options.plan.decoderLineagePropagation,
             std::nullopt); !status) return Result::failure(status.error());
     const auto* cadence = std::get_if<MediaObservedVideoCadence>(&options.timing);
-    const auto declaration = MediaVideoBranchConnectionsPlanner::sourceFrames(cadence != nullptr, options.plan.filterActive);
+    const auto declaration = MediaVideoBranchConnectionsPlanner::sourceFrames(cadence != nullptr, options.plan.filterActive, releasedFrame.valid());
     MediaVideoTranscodeBranchNodes nodes;
     const auto add = [&](MediaVideoBranchRole role, const char* suffix, const char* label) {
         return declaration.has(role) ? graph.addNode(*declaration.ownedKind(role), options.prefix + suffix, label)
@@ -543,7 +543,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             options.timing, options.maximumFrameDuplicationGap); !status)
         return Result::failure(status.error());
     if (auto status = addTranscodePorts(graph, options, nodes, false); !status) return Result::failure(status.error());
-    auto bindings = connectTranscodePorts(graph, options, nodes, outputEncoderCodec, sourceFrame, inputFramePolicy);
+    auto bindings = connectTranscodePorts(graph, options, nodes, outputEncoderCodec, sourceFrame, inputFramePolicy, releasedFrame);
     if (!bindings) return Result::failure(bindings.error());
     if (auto status = bindings.value().validateDeclaration(graph, declaration); !status)
         return Result::failure(status.error());
@@ -563,7 +563,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             "Presentation source requires its decoded startup segment before frame processing"));
     auto decoder = buildSourceDecoder(graph, options, MediaVideoDecodeLineageProduct::Canonical);
     if (!decoder) return Result::failure(decoder.error());
-    auto frames = buildSourceFrames(graph, options, decoder.value().frame, outputEncoderCodec, sourceFramePolicy(options));
+    auto frames = buildSourceFrames(graph, options, decoder.value().frame, outputEncoderCodec, sourceFramePolicy(options), {});
     if (!frames) return Result::failure(frames.error());
     auto processing = std::move(decoder.value().processing);
     processing.source.insert(processing.source.end(), frames.value().processing.source.begin(),

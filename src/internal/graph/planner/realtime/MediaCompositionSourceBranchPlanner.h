@@ -28,13 +28,13 @@ public:
     // Fixed shape and connection identity; failure invalidates the candidate.
     // Successful rebinding updates policies without allocating.
     static ::media::Status rebind(
-        const MediaVideoSourceTiming& timing, bool filterActive, bool hasAudio,
+        const MediaVideoSourceTiming& timing, bool filterActive, bool filteredStartup, bool hasAudio,
         const MediaRealtimeEdgePolicySet& policies, MediaCompositionSourceBranchPlan& result);
     // Depends only on source timing/filter/member facts and candidate policies;
     // no sealed admission, graph nodes, or hardware allocations are required.
     // Catalog allocations are charged to the explicit preparation resource.
     static ::media::Result<MediaCompositionSourceBranchPlan> plan(
-        const MediaVideoSourceTiming& timing, bool filterActive, bool hasAudio,
+        const MediaVideoSourceTiming& timing, bool filterActive, bool filteredStartup, bool hasAudio,
         const MediaRealtimeEdgePolicySet& policies,
         std::shared_ptr<MediaPreparationMemoryResource> resource);
 };

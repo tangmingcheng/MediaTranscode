@@ -1,3 +1,4 @@
+#include "internal/graph/builder/segments/MediaRealtimeAvSyncInputSegmentBuilder.h"
 #include "internal/graph/runtime/storage/MediaFixedCapacityStorage.h"
 #include "internal/graph/planner/realtime/MediaCompositionTopologyPlanningKernel.h"
 #include "internal/graph/builder/realtime/MediaCompositionGraphBindings.h"
@@ -321,14 +322,29 @@ template<class Bind>
         video.formatSourcePort = inputs.value().videoFormat.port;
         video.packetSourceNode = inputs.value().videoPacket.node;
         video.packetSourcePort = inputs.value().videoPacket.port;
+        MediaEndpoint startupFrame;
         auto sourceVideo = [&]() -> ::media::Result<MediaVideoSourceBranchEndpoints> {
             if (!decoded) return MediaVideoTranscodeBranchBuilder::buildSource(graph, video, outputEndpoint(AggregateRole::OutputVideoCodec));
             if (inputs.value().videoPacket.valid() || !inputs.value().videoFrame.valid())
                 return ::media::Result<MediaVideoSourceBranchEndpoints>::failure(::media::ErrorInfo::invalidArgument(
                     "Decoded composition source requires an exclusive released frame endpoint"));
-            auto frames = MediaVideoTranscodeBranchBuilder::buildSourceFrames(
-                graph, video, inputs.value().videoFrame, outputEndpoint(AggregateRole::OutputVideoCodec), runtime.edgePolicies.preparedVideoFrame);
+            const auto& sync = *inputs.value().synchronized;
+            if (!sync.decodedVideoBindings)
+                return ::media::Result<MediaVideoSourceBranchEndpoints>::failure(::media::ErrorInfo::invalidArgument(
+                    "Decoded composition source is missing its decoder binding"));
+            const MediaEndpoint decoder{sync.decodedVideoBindings->endpoint(MediaVideoBranchRole::Decode).node, "frame"};
+            const bool filtered = plan.branchConnections.videoFrameShape.has(MediaVideoBranchRole::ReleasedFrame);
+            const auto release = inputs.value().videoFrame;
+            auto frames = MediaVideoTranscodeBranchBuilder::buildSourceFrames(graph, video,
+                filtered ? decoder : release, outputEndpoint(AggregateRole::OutputVideoCodec),
+                filtered ? runtime.edgePolicies.synchronizedVideoFrame : runtime.edgePolicies.preparedVideoFrame,
+                filtered ? release : MediaEndpoint{});
             if (!frames) return ::media::Result<MediaVideoSourceBranchEndpoints>::failure(frames.error());
+            startupFrame = filtered
+                ? MediaEndpoint{frames.value().bindings.endpoint(MediaVideoBranchRole::Filter).node, "frame"} : decoder;
+            if (auto status = MediaRealtimeAvSyncInputSegmentBuilder::connectStartupFrame(
+                    graph, sync.bindings, plan.inputConnections, startupFrame); !status)
+                return ::media::Result<MediaVideoSourceBranchEndpoints>::failure(status.error());
             return ::media::Result<MediaVideoSourceBranchEndpoints>::success({frames.value().frame,
                 MediaNodeId::invalid(), frames.value().preparationOwner, std::move(frames.value().processing),
                 {inputs.value().synchronized->decodedVideoBindings, std::move(frames.value().bindings)}});
@@ -367,12 +383,11 @@ template<class Bind>
         if (sourceAudio) members.insert(members.end(), sourceAudio->processing.source.begin(), sourceAudio->processing.source.end());
         std::vector<MediaEndpoint> topologyEndpoints;
         const auto& inputBinding=inputs.value().synchronized->bindings;
-        const auto decoderFrame=MediaEndpoint{sourceVideo.value().bindings.decoder->endpoint(MediaVideoBranchRole::Decode).node,"frame"};
         for (const auto& binding : sourceTopologies[i].bindings) {
             using D=MediaSourceTopologyDomain;
             switch (binding.role.domain) {
             case D::Input:
-                topologyEndpoints.push_back(inputBinding.endpoint(static_cast<MediaSourceInputRole>(binding.role.role),decoderFrame)); break;
+                topologyEndpoints.push_back(inputBinding.endpoint(static_cast<MediaSourceInputRole>(binding.role.role),startupFrame)); break;
             case D::Startup:
                 topologyEndpoints.push_back({inputBinding.shared.routeNode(static_cast<MediaStartupRouteRole>(binding.role.role)).value_or(MediaNodeId::invalid()),""}); break;
             case D::Rtp:

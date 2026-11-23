@@ -89,18 +89,24 @@ template<bool Updating> ::media::Status compileTopology(
             if (shape.has(role)) if (const auto kind=shape.ownedKind(role)) declare(key(domain,role),kind);
         }
     };
+    const bool filteredStartup = frames.has(V::ReleasedFrame);
+    if (filteredStartup && (!decoded || !frames.has(V::Filter)))
+        return invalid("Filtered startup requires decoded display frames and a planned source filter");
     owned(D::VideoDecoder,decoder,V::Count);
     owned(D::VideoFrames,frames,V::Count);
     if (audio) owned(D::Audio,*facts.branches.audioShape,A::Count);
     if (!alias(key(D::VideoDecoder,V::Format),key(D::Rtp,R::VideoInput)) ||
         !alias(key(D::VideoDecoder,V::Packet), decoded ? key(D::Input,I::VideoGate) : key(D::Startup,S::Extractor)) ||
-        !alias(key(D::VideoFrames,V::Frame), decoded ? key(D::Startup,S::Extractor) : key(D::VideoDecoder,V::Decode)) ||
+        !alias(key(D::VideoFrames,V::Frame), decoded && !filteredStartup ? key(D::Startup,S::Extractor) : key(D::VideoDecoder,V::Decode)) ||
         !alias(key(D::VideoFrames,V::OutputCodec),key(D::Aggregate,G::OutputVideoCodec)) ||
         !alias(key(D::Aggregate,G::SourceVideoFrame),key(D::VideoFrames,V::Preparation)) ||
         !alias(key(D::Aggregate,G::SourceActivated),key(D::Startup,S::Sequencer)))
         return invalid("Source video alias cannot bind its declared producer");
-    if (decoded && !alias(key(D::Input,I::DecoderFrame),key(D::VideoDecoder,V::Decode)))
-        return invalid("Source decoded startup alias cannot bind decoder");
+    if (filteredStartup && !alias(key(D::VideoFrames,V::ReleasedFrame),key(D::Startup,S::Extractor)))
+        return invalid("Filtered source preparation requires a released frame");
+    if (decoded && !alias(key(D::Input,I::DecoderFrame), filteredStartup
+            ? key(D::VideoFrames,V::Filter) : key(D::VideoDecoder,V::Decode)))
+        return invalid("Source decoded startup alias cannot bind its frame producer");
     if (audio && (!alias(key(D::Audio,A::Format),key(D::Rtp,R::AudioInput)) ||
         !alias(key(D::Audio,A::Packet),key(D::Startup,S::Extractor)) ||
         !alias(key(D::Audio,A::OutputCodec),key(D::Aggregate,G::OutputAudioCodec)) ||

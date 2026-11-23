@@ -50,6 +50,7 @@ struct MediaCompositionSourceFixedProducts final {
     MediaRational frameRate;
     std::optional<MediaRational> maximumFrameDuplicationGap;
     MediaRealtimeAvSourceFixedProducts runtime;
+    bool filteredStartup;
     MediaCompositionProducerHolderFacts producerHolders;
 };
 // Video remains borrowed from the original stable owner through all candidate
@@ -80,6 +81,8 @@ struct MediaCompositionSourcePlanningProducts final {
 };
 class MediaCompositionSourcePlanningKernel final {
 public:
+    static const std::optional<MediaHardwareDescriptor>& startupFrame(const MediaVideoSourcePlan& video, bool filtered) noexcept
+    { return filtered ? video.filter.outputFrame : video.decoder.outputFrame; }
     static ::media::Result<MediaCompositionSourceFixedProducts> prepareFixed(
         MediaCompositionSourceFixedRequest request, std::shared_ptr<MediaPreparationMemoryResource> resource);
     // Consumes the same fixed declarations after planning actual capacity.

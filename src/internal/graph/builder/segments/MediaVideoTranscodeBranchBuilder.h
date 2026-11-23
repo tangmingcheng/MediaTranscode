@@ -88,7 +88,7 @@ public:
     static ::media::Result<MediaVideoSourceFrameEndpoints> buildSourceFrames(
         MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
         MediaEndpoint sourceFrame, MediaEndpoint outputEncoderCodec,
-        const MediaEdgePolicy& inputFramePolicy);
+        const MediaEdgePolicy& inputFramePolicy, MediaEndpoint releasedFrame);
     static ::media::Result<MediaOutputEncoderEndpoints> buildOutputEncoder(
         MediaGraph& graph, const MediaVideoOutputEncoderOptions& options);
 
