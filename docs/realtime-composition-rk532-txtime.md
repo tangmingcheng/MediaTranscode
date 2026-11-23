@@ -55,3 +55,9 @@ for mode in ('default','fq'):
 生产发送器使用 MediaNodeWakeup 的可中断条件变量。Linux 正超时分支在等待时通过 PR_SET_TIMERSLACK 将 slack 设为 1 ns，返回后恢复。因此目标 shell 的 50000 ns 不能直接用于解释发送线程的等待数据。
 
 在目标机运行 taskset -c 4 python3（PID 2083796），经 ctypes 调用 prctl(PR_SET_TIMERSLACK,1)，连续 5000 次以 clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME) 等到本次 monotonic_ns()+216960，再读取 monotonic_ns()。总耗时 1195265088 ns；过期量 p50/p95/p99/最大值分别为 12586/26295/74421/10981505 ns，含用户态采样开销。读取 cpu4/cpuidle/state*/usage 的前后差值为 WFI 5413、cpu-sleep 0。该对照中有唤醒延迟且没有进入深睡；真实 CLI 的调度延迟仍须在媒体负载下归因。未更改系统电源策略，本轮命令经标准输入执行，未生成测试文件。
+
+## rk578 后的物理出口能力复核
+
+在目标机执行 ip route get 192.168.96.122、tc -s qdisc show dev eth0、ethtool -i/-T/-l/-k eth0，并读取 /sys/kernel/debug/stmmaceth/eth0/dma_cap 和 /proc/config.gz。实际出流经 eth0、网关 192.168.130.254。st_gmac 驱动报告硬件当前启用 2 个 TX 通道；mq 的两个活动叶队列仍为 pfifo_fast，观察时均无 backlog。驱动报告 TBS、EST、IEEE 1588 高级时间戳和 hw-tc-offload 可用。运行内核 5.10.110-g1cf46ce40714-dirty 明确未配置 NET_SCH_ETF、NET_SCH_TAPRIO、NET_SCH_MQPRIO，内置 NET_SCH_FQ。硬件 TBS 标志与当前系统存在可用的 ETF 发送接口是两个独立条件。
+
+本次只读检查没有改变队列。当前真实出口已有提前发送的反例。内置 fq 可用于后续单变量物理出口实验；已有单路 fq 验收仍使用用户态逐报定速，无法证明未来时间戳批量预提交在当前网卡满足完整间隔、取消和出线确认语义。对实际 eth0 改动会影响共享该队列的其他流量，须独立界定实验与恢复范围。
