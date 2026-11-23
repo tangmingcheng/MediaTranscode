@@ -407,7 +407,13 @@ template<class Bind>
         const auto isolatedAudio = sourceAudio && inputs.value().audioFormat.node != inputs.value().videoFormat.node
             ? std::optional<MediaNodeId>(inputs.value().audioFormat.node) : std::nullopt;
         targets.push_back({i, inputs.value().videoFormat.node, isolatedAudio, members});
-        registrations.push_back({inputs.value().synchronized->registration,
+        std::optional<MediaNodeId> decodedReleaseConsumer;
+        if (decoded) {
+            const auto role = plan.branchConnections.videoFrameShape.has(MediaVideoBranchRole::ReleasedFrame)
+                ? MediaVideoBranchRole::Preparation : MediaVideoBranchRole::Transfer;
+            decodedReleaseConsumer = sourceVideo.value().bindings.frames.endpoint(role).node;
+        }
+        registrations.push_back({inputs.value().synchronized->registration, decodedReleaseConsumer,
             *sourceVideo.value().startupPreparationOwner, std::move(members)});
         sourceInputs.push_back(std::move(inputs).value());
     }

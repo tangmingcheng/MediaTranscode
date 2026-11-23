@@ -152,7 +152,10 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
             ++count;
             const auto* target = graph.findNode(edge.to.nodeId);
             const auto* port = graph.findPort(edge.to.portId);
-            if (!target || !sourceOwned(target->id) || target->kind != MediaNodeKind::HardwareTransfer ||
+            const auto kind = source && target && target->id == preparationOwner
+                ? MediaNodeKind::VideoPreparation : MediaNodeKind::HardwareTransfer;
+            if (!target || !sourceOwned(target->id) || target->kind != kind ||
+                (source && source->registration.decodedReleaseConsumer != target->id) ||
                 !port || port->name != "frame" ||
                 edge.policy != binding.edgePolicies.preparedVideoFrame ||
                 !MediaAtomicOutputPolicyContract::accepts(edge.policy))
