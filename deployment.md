@@ -6,7 +6,7 @@
 
 ## 目标机上的候选包
 
-目标机 `192.168.130.229` 的交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。生产源码版本为 `55af0d2d`。
+目标机 `192.168.130.229` 的交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。表中候选包对应源码版本 `55af0d2d`。目标机已用 `sha256sum -c --quiet SHA256SUMS` 核验该 SDK 清单，并单独核对了下列可移植归档的 SHA-256。
 
 | 用途 | 相对交付根目录的路径 |
 |---|---|
