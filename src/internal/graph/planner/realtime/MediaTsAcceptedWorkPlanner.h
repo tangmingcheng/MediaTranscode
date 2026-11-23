@@ -12,6 +12,7 @@ public:
         const MediaWireGlobalSequenceSnapshot& wire, std::uint64_t generation,
         MediaRunningTime observedNow, const MediaTsPrefixServicePlan& service);
     static ::media::Status validateTail(const MediaTsUnpublishedTail& tail,
-        MediaRunningTime availableAt, const MediaTsPrefixServicePlan& service);
+        const MediaTsPublishedWorkService& accepted, const MediaTsPrefixServicePlan& service,
+        std::optional<MediaRunningTime> maintenanceFinish = std::nullopt);
 };
 } // namespace media::ffmpeg::graph

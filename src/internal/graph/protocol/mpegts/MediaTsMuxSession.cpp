@@ -395,7 +395,7 @@ MediaTsMuxSession::maintenanceObligations(
     if (tail) {
         auto maintenanceFinish = (std::max)(accepted.value().availableAt, deadline).checkedAdd(requiredService);
         if (!maintenanceFinish) return ::media::Result<std::size_t>::failure(poison(maintenanceFinish.error()).error());
-        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail, maintenanceFinish.value(), m_prefixService);
+        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail, accepted.value(), m_prefixService, maintenanceFinish.value());
         if (!fits) return ::media::Result<std::size_t>::failure(poison(fits.error()).error());
     }
     if (m_pendingEmission) {
@@ -634,7 +634,7 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     auto accepted = acceptedWorkObservation(masterNow);
     if (!accepted) return advanceFailure(accepted.error());
     if (tail.value()) {
-        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail.value(), accepted.value().availableAt, m_prefixService);
+        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail.value(), accepted.value(), m_prefixService);
         if (!fits) return advanceFailure(fits.error());
     }
     if (!tail.value() || m_protocolBatchBytes > m_emissionPlan.maximumQueuedBytes() ||

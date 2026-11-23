@@ -8,7 +8,8 @@ namespace media::ffmpeg::graph {
 namespace {
 ::media::Status advanceService(MediaRunningTime& available, MediaRunningTime release,
     MediaRunningTime deadline, MediaRunningTime duration, const char* stage,
-    std::uint64_t publication, const MediaTsReleaseRangeService* range = nullptr)
+    std::uint64_t publication, const MediaTsReleaseRangeService* range = nullptr,
+    const MediaTsAcceptedWorkObservation* observation = nullptr, bool afterMaintenance = false)
 {
     if (release.nanoseconds() < 0 || deadline < release || duration.nanoseconds() <= 0)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("TS accepted service timing is invalid"));
@@ -20,6 +21,11 @@ namespace {
             << " stage=" << stage << " publication=" << publication
             << " available_ns=" << available.nanoseconds() << " release_ns=" << release.nanoseconds()
             << " deadline_ns=" << deadline.nanoseconds() << " duration_ns=" << duration.nanoseconds();
+        if (observation) {
+            message << " admission_path=" << (afterMaintenance ? "after_maintenance" : "pending_media")
+                    << " observed_now_ns=" << observation->observedNow.nanoseconds()
+                    << " projected_available_ns=" << observation->projectedAvailableAt.nanoseconds();
+        }
         if (range) {
             message << " remaining_ts_bytes=" << range->payloadBytes
                     << " remaining_media_datagrams=" << range->datagrams
@@ -151,7 +157,8 @@ namespace {
 }
 
 ::media::Status MediaTsAcceptedWorkPlanner::validateTail(const MediaTsUnpublishedTail& tail,
-    MediaRunningTime availableAt, const MediaTsPrefixServicePlan& service)
+    const MediaTsPublishedWorkService& accepted, const MediaTsPrefixServicePlan& service,
+    std::optional<MediaRunningTime> maintenanceFinish)
 {
     // The emission schedule keeps all remaining prefix releases monotone and
     // within the original AU deadline. RTCP prepare uses canonical release,
@@ -159,7 +166,9 @@ namespace {
     auto duration = service.durationForReleaseRange(tail.payloadBytes, tail.datagramCount,
         tail.release, tail.deadline);
     if (!duration) return ::media::Status::failure(duration.error());
+    auto availableAt = maintenanceFinish.value_or(accepted.availableAt);
     return advanceService(availableAt, tail.release, tail.deadline, duration.value().totalDuration,
-        "unpublished_AU_conservative_possible_report_allowance", 0, &duration.value());
+        "unpublished_AU_conservative_possible_report_allowance", 0, &duration.value(),
+        &accepted.observation, maintenanceFinish.has_value());
 }
 } // namespace media::ffmpeg::graph
