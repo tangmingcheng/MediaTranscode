@@ -306,6 +306,8 @@ void logEdgeTransfer(MediaGraphExecutionContext& context,
                      const MediaChannel& channel,
                      const MediaBufferRef& buffer)
 {
+    if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::Flow)) return;
+
     const std::string key = std::to_string(nodeId.value) + ":" + std::to_string(channel.edgeId().value) + ":" + action;
 
     auto decision = mediaGraphDiagnosticSample(MediaGraphDiagnosticLevel::Flow, key);
