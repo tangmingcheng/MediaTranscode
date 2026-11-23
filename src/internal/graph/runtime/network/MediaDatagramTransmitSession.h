@@ -96,7 +96,7 @@ private:
 
     struct PendingJob final {
         std::uint64_t endpointId;
-        std::vector<MediaDatagramTransmitJobEntry> entries;
+        MediaRunningTime enqueueNotAfter = MediaRunningTime::fromNanoseconds(0);
         std::vector<MediaDatagramTransmitPortRequest> portRequests;
         std::vector<MediaDatagramTransmitEvidenceReservation> reservations;
         bool requiresWritableWait;

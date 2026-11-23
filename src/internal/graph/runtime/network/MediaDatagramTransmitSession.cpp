@@ -126,8 +126,6 @@ MediaDatagramTransmitSession::create(
         session->m_maximumBatchDatagrams = plan.batch().maximumDatagrams;
         session->m_maximumBatchBytes = plan.batch().maximumBytes;
         session->m_pending = std::make_unique<PendingJob>();
-        session->m_pending->entries.reserve(
-            static_cast<std::size_t>(session->m_maximumBatchDatagrams));
         session->m_pending->portRequests.reserve(
             static_cast<std::size_t>(session->m_maximumBatchDatagrams));
         session->m_pending->reservations.reserve(
@@ -293,7 +291,7 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::trySubmitNew(
     }
     try {
         m_pending->endpointId = endpointId;
-        m_pending->entries.assign(entries.begin(), entries.end());
+        m_pending->enqueueNotAfter = deadline;
         m_pending->portRequests.clear();
         for (std::size_t index = 0; index < entries.size(); ++index) {
             m_pending->portRequests.push_back(MediaDatagramTransmitPortRequest{
@@ -305,7 +303,6 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::trySubmitNew(
         m_pendingActive = true;
     } catch (const std::bad_alloc&) {
         m_evidence->cancelPrepared(m_pending->reservations, 0);
-        m_pending->entries.clear();
         m_pending->portRequests.clear();
         m_pending->reservations.clear();
         return terminateSubmit(mediaDatagramTransmitError(
@@ -342,7 +339,6 @@ void MediaDatagramTransmitSession::clearPending() noexcept
 {
     if (!m_pending) return;
     m_pending->endpointId = 0;
-    m_pending->entries.clear();
     m_pending->portRequests.clear();
     m_pending->reservations.clear();
     m_pending->requiresWritableWait = false;
@@ -352,7 +348,7 @@ void MediaDatagramTransmitSession::clearPending() noexcept
 MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
     MediaRunningTime now) noexcept
 {
-    const auto deadline = m_pending->entries.front().enqueueNotAfter;
+    const auto deadline = m_pending->enqueueNotAfter;
     if (now > deadline) {
         m_evidence->cancelPrepared(m_pending->reservations, 0);
         clearPending();
@@ -437,7 +433,7 @@ MediaDatagramTransmitSession::waitWritable(
         terminate(error);
         return ResultType::failure(std::move(error));
     }
-    auto remaining = m_pending->entries.front().enqueueNotAfter.checkedSubtract(now);
+    auto remaining = m_pending->enqueueNotAfter.checkedSubtract(now);
     if (!remaining || remaining.value().nanoseconds() < 0 ||
         maximumWait > remaining.value()) {
         auto error = ::media::ErrorInfo::invalidArgument(
