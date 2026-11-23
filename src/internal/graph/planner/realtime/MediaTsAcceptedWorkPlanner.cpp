@@ -8,7 +8,7 @@ namespace media::ffmpeg::graph {
 namespace {
 ::media::Status advanceService(MediaRunningTime& available, MediaRunningTime release,
     MediaRunningTime deadline, MediaRunningTime duration, const char* stage,
-    std::uint64_t publication)
+    std::uint64_t publication, const MediaTsReleaseRangeService* range = nullptr)
 {
     if (release.nanoseconds() < 0 || deadline < release || duration.nanoseconds() <= 0)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("TS accepted service timing is invalid"));
@@ -20,6 +20,12 @@ namespace {
             << " stage=" << stage << " publication=" << publication
             << " available_ns=" << available.nanoseconds() << " release_ns=" << release.nanoseconds()
             << " deadline_ns=" << deadline.nanoseconds() << " duration_ns=" << duration.nanoseconds();
+        if (range) {
+            message << " remaining_ts_bytes=" << range->payloadBytes
+                    << " remaining_media_datagrams=" << range->datagrams
+                    << " media_service_ns=" << range->mediaDuration.nanoseconds()
+                    << " rtcp_allowance_ns=" << range->reportAllowance.nanoseconds();
+        }
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
     available = finish.value();
@@ -137,7 +143,7 @@ namespace {
             end - next, protocol.release, protocol.release);
         if (!duration) return Result::failure(duration.error());
         auto status = advanceService(available, protocol.release, protocolLimit,
-            duration.value(), "protocol_conservative_possible_report_allowance", publication);
+            duration.value().totalDuration, "protocol_conservative_possible_report_allowance", publication, &duration.value());
         if (!status) return Result::failure(status.error());
     }
     return Result::success(MediaTsPublishedWorkService{available,
@@ -153,7 +159,7 @@ namespace {
     auto duration = service.durationForReleaseRange(tail.payloadBytes, tail.datagramCount,
         tail.release, tail.deadline);
     if (!duration) return ::media::Status::failure(duration.error());
-    return advanceService(availableAt, tail.release, tail.deadline, duration.value(),
-        "unpublished_AU_conservative_possible_report_allowance", 0);
+    return advanceService(availableAt, tail.release, tail.deadline, duration.value().totalDuration,
+        "unpublished_AU_conservative_possible_report_allowance", 0, &duration.value());
 }
 } // namespace media::ffmpeg::graph

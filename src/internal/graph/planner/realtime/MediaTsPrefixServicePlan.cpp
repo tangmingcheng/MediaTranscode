@@ -102,14 +102,16 @@ namespace {
     const auto count = full + (tail != 0);
     if (batches < materializationBatches(count) || batches > count)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS service requires explicit materialization batch bounds"));
-    return durationWithReports(payloadBytes, batches);
+    auto service = durationWithReports(payloadBytes, batches);
+    if (!service) return Result::failure(service.error());
+    return Result::success(service.value().totalDuration);
 }
 
-::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::durationForReleaseRange(
+::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationForReleaseRange(
     std::size_t payloadBytes, std::size_t possiblePrefixes,
     MediaRunningTime firstRelease, MediaRunningTime lastRelease) const
 {
-    using Result = ::media::Result<MediaRunningTime>;
+    using Result = ::media::Result<MediaTsReleaseRangeService>;
     if (!payloadBytes || payloadBytes % m_packetBytes || !possiblePrefixes ||
         possiblePrefixes != (payloadBytes - 1) / m_maximumPayload + 1 ||
         firstRelease.nanoseconds() < 0 || lastRelease < firstRelease)
@@ -125,10 +127,10 @@ namespace {
     return durationWithReports(payloadBytes, reports);
 }
 
-::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::durationWithReports(
+::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationWithReports(
     std::size_t payloadBytes, std::size_t reports) const
 {
-    using Result = ::media::Result<MediaRunningTime>;
+    using Result = ::media::Result<MediaTsReleaseRangeService>;
     const auto tail = payloadBytes % m_maximumPayload;
     const auto count = payloadBytes / m_maximumPayload + (tail != 0);
     auto media = datagramDuration(m_maximumPayload, tail ? tail : m_maximumPayload,
@@ -142,7 +144,9 @@ namespace {
     if (!total) return Result::failure(total.error());
     if (total.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
         return Result::failure(::media::ErrorInfo::invalidArgument("TS prefix service duration overflows"));
-    return Result::success(MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(total.value())));
+    return Result::success(MediaTsReleaseRangeService{payloadBytes, count, media.value(),
+        MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(reportService.value())),
+        MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(total.value()))});
 }
 
 std::size_t MediaTsPrefixServicePlan::materializationBatches(std::size_t datagrams) const noexcept

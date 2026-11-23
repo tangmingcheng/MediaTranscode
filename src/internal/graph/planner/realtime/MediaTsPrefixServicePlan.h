@@ -11,6 +11,14 @@ struct MediaTsPrefixReportFacts final {
     MediaRunningTime minimumReportInterval;
 };
 
+struct MediaTsReleaseRangeService final {
+    std::size_t payloadBytes;
+    std::size_t datagrams;
+    MediaRunningTime mediaDuration;
+    MediaRunningTime reportAllowance;
+    MediaRunningTime totalDuration;
+};
+
 // Peak-rate serialization demand. A known batch reserves one possible SR;
 // unprepared ranges use canonical release coverage and the RTCP interval.
 // Both are conservative admission, not a claim that the SR is always due.
@@ -23,7 +31,7 @@ public:
         std::optional<MediaTsPrefixReportFacts> report);
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
-    ::media::Result<MediaRunningTime> durationForReleaseRange(std::size_t payloadBytes,
+    ::media::Result<MediaTsReleaseRangeService> durationForReleaseRange(std::size_t payloadBytes,
         std::size_t possiblePrefixes, MediaRunningTime firstRelease, MediaRunningTime lastRelease) const;
     ::media::Result<MediaRunningTime> durationForSerialized(std::uint64_t endpointId,
         std::uint64_t regularBytes, std::uint64_t lastBytes, std::size_t datagrams) const;
@@ -32,7 +40,7 @@ public:
     std::size_t maximumBatchDatagrams() const noexcept { return m_maximumBatchDatagrams; }
 
 private:
-    ::media::Result<MediaRunningTime> durationWithReports(std::size_t payloadBytes, std::size_t reports) const;
+    ::media::Result<MediaTsReleaseRangeService> durationWithReports(std::size_t payloadBytes, std::size_t reports) const;
     struct Endpoint final {
         std::uint64_t id;
         std::uint64_t networkOverhead;
