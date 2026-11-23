@@ -4,6 +4,19 @@
 
 参考旧包`/home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910`，统一为下面两个Python 3入口。旧`package_media_transcode_beta.sh`已替换，不再手工补文档/示例/校验清单。`_package_support.py`是共享校验模块，不是第三个打包阶段。
 
+## 目标机上的候选包
+
+目标机 `192.168.130.229` 的交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。生产源码版本为 `55af0d2d`。
+
+| 用途 | 相对交付根目录的路径 |
+|---|---|
+| 链接 C API | `media-transcode-rkmpp-55af0d2d-20261123/lib/libmedia_transcode_beta.a` |
+| 同包公共头 | `media-transcode-rkmpp-55af0d2d-20261123/include/media_transcode_beta/realtime.h` |
+| 调用示例及参数说明 | `media-transcode-rkmpp-55af0d2d-20261123/examples/rkmpp_composition.c`、同目录 `rkmpp_composition.md` |
+| 可移植运行包 | `media-transcode-rkmpp-55af0d2d-20261123-portable.tar.gz` |
+
+归档 SHA-256 为 `e9e6cf1aa5d4487a23fdbf151c0c6402b3341411dda3a505a6e030e51c4ce919`。解包后的 C 示例通过四源双轮音画验证；独立 realtime CLI 在重入时未能满足 RTP 发送期限，完整发布验收待通过。[解包 C 示例实测](docs/realtime-composition-rk567-portable-validation.md) · [解包 CLI 失败记录](docs/realtime-composition-rk568-portable-cli-validation.md)
+
 ## 第一阶段：构建结果 → 发布目录
 
 [package_release.py](tools/packaging/package_release.py)读取现有CMake Release构建，不重新编译媒体引擎；使用缓存中的源目录及C/C++编译器编译同包调用示例，不执行程序。
