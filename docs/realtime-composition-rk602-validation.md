@@ -4,7 +4,7 @@
 
 目标机在首轮已启动后执行 `tcpdump -p -i eth0 -s 0 -U -w egress.pcap 'udp and dst host 192.168.96.122 and dst port 62024'`，PID 364716。抓包时间为目标机内核在 eth0 的软件观测时间。
 
-四路 FFmpeg 自然退出 0；重入前独立 CLI 自然退出 1。scale_rkrga 报 `RGA blit failed: -24`，随后 av_buffersink_get_frame(video) 返回 -542398533。启动 shell 的软 FD 上限为 1024。按秒读取 CLI 的 /proc/362381/fd，13:54:20 为 33 个 FD、0 个 dmabuf；13:54:42 为 981/937，随后约 97 秒 dmabuf 数保持 937；13:56:29 最后一次为 1001/957。平台 errno 24 对应 EMFILE。现有证据支持排查失源转换时的 FD 余量和缓冲池生命周期，尚无失败系统调用栈。稳定期没有观察到线性增长。
+四路 FFmpeg 自然退出 0；重入前独立 CLI 自然退出 1。scale_rkrga 报 `RGA blit failed: -24`，随后 av_buffersink_get_frame(video) 返回 -542398533。启动 shell 的软 FD 上限为 1024。按秒读取 CLI 的 /proc/362381/fd，13:54:20 为 33 个 FD、0 个 dmabuf；13:54:42 为 981/937，随后约 97 秒 dmabuf 数保持 937；13:56:29 最后一次为 1001/957。平台 errno 24 对应 EMFILE。补查目标机 dmesg，613930.308436 秒（dmesg -T 显示目标机时间 13:56:21）记录 rga_job: Failed to alloc release fence fd!，随后 request[6656000] abort、submit failed。时间位于本轮 CLI 运行末段。目标机 FFmpeg 源码 rkrga_common.c:1303–1305 将 c_RkRgaBlit 的非零返回值写入日志并返回 AVERROR_EXTERNAL。结合 [rk586](realtime-composition-rk586-validation.md) 同类错误，可定位到 RGA 提交时无法分配 release fence FD；是哪一个缓冲池占用最多描述符仍待查。稳定期没有观察到线性增长。
 
 CLI 平均整机口径 CPU 22.276575%，峰值工作集 76894208 字节，encodedPacketsPushed=39719，末次 filtered_phase_ns=9070。VLC 经 RC 42120 quit；用 rk601 同一 silencedetect 命令分析本轮 received.ts，时长 118.21 秒，无持续 1 秒的静音报告。tcpdump 收到 99055 包，内核丢弃 0，RTP 序号断点 0。CLI 在重入前退出，未执行 reentry.sh，本轮无法判断重入发送迟醒，也未验证全失源持续输出。
 
