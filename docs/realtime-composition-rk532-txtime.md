@@ -73,3 +73,11 @@ for mode in ('default','fq'):
 目标机匿名网络命名空间 PID 4033772 的双队列 veth 即使设置 txqueuelen 1000，启用后也是 noqueue 0:；删除显式 mq 根队列会恢复 noqueue。改用同一内核的双队列 TAP：在 unshare --net python3 中打开 /dev/net/tun 两次，各以 TUNSETIFF 注册 mt580，标志为 IFF_TAP | IFF_NO_PI | IFF_MULTI_QUEUE。PID 4034796 将接口置为 up 后，tc qdisc show dev mt580 显示隐式 mq 0: 根与两片 pfifo_fast 0:，与 eth0 本次探测的队列类型、句柄及 priomap 一致。
 
 在此 TAP 上依次执行 tc qdisc replace dev mt580 root handle 1: mq、tc qdisc replace dev mt580 parent 1:1 handle 10: fq，确认 fq 已挂载，再执行 tc qdisc del dev mt580 root。以相同 tc 命令比较实验前后输出，根和两片叶全部恢复，逐字符相等。回退对象是整个显式实验根，仅删除 fq 叶的结果见 rk579。此结果验证配置拓扑的恢复；已排队数据、队列计数和共享网卡业务连续性不在证明范围内。两次进程均退出 0，PID 与实验设备已清理。物理 eth0 全程仅查询，尚未在其上验证定时发送。
+
+## rk581 已入核的未来报文能否通过关闭 socket 撤销
+
+目标机同一内核运行 unshare --net python3，PID 4038819，仅在匿名命名空间执行 ip link set lo up 和 tc qdisc replace dev lo root fq。单个 UDP 接收 socket 绑定回环临时端口。逐次新建发送 socket，以 SOL_SOCKET/SO_TXTIME 配置 CLOCK_MONOTONIC、flags=0，并通过 sendmsg 的 SCM_TXTIME 传入 monotonic_ns()+200000000，发送 5 字节 rk581。每轮先接收再进入下一轮，接收超时 1 秒。对照保留发送 socket；后两轮在 sendmsg 返回后立即 close 再接收。
+
+三次 sendmsg 均接受 5 字节。对照包在目标时间后 144929 ns 被用户态读到。后两轮在 close 返回时距目标各有 199901124、199944582 ns，接收端仍分别在目标后 63011、125804 ns 读到完整包。fq 统计发送 3、节流 3、丢弃 0、最终 backlog 0。该时差为用户态接收观测，不能作为物理发送精度。进程自然退出 0，匿名命名空间已回收，物理 eth0 配置未动。
+
+MediaDatagramTransmitSession::close 取消尚待重试的预留、结算观测后关闭端口；已成功提交的报文与待重试工作属于不同状态。本试验排除了“关闭发送 socket 即撤销所有已入核未来报文”的假设。在完整生产 DAG 支持提前提交之前，需要能够证明已接受工作的排空或撤销边界，再允许输出代次交接。改变物理网卡排队方式本身不能提供这一证明。
