@@ -5,3 +5,7 @@
 VLC 快照 00301 四格有内容，03901 至 04501 全黑。录制时长 143.93 秒；ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk568-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL 检出 119.611156–143.925556 秒静音至结束。最后一条音频漂移观测为第一代序号 4978、滤后相位 11338 ns。未观察到第二代四格及声音恢复。
 
 首错为发送器 Datagram GBRA reservation misses its immutable completion deadline。包 121419 最早开始 147236201495 ns，最晚开始 147236074028 ns，缺口 127467 ns。批次 121391–121448 已提交 28 包，计账完整，累计服务 6074880 ns、起发迟到 4317315 ns、提交 1409651 ns、服务间隔 0。27 次等待的目标迟到合计 3479945 ns，其中包 121405 请求等待 198876 ns，等待 API 起止为 600974203222732–600974205904361 steady ns，历时 2681629 ns，下一观测比目标晚 2494420 ns。等待迟到包含于起发迟到；无法仅凭该等待区间分开线程调度和内核定时器的贡献。与构建目录 rk558 为同一发送阶段失败。平均 CPU 为整机 19.028677%、单核当量 152.229417%，峰值工作集 58126336 字节，workerErrors=2、graphPayloadPressureFailures=4。归档完整性与解包 C 示例验收结果见 [rk567](realtime-composition-rk567-portable-validation.md)。
+
+## 同一次等待的绝对期限
+
+按交付版本 55af0d2d 核对 waitUntil 与 MediaNodeWakeup::wait。包 121405 的 sampled_steady_ns=600974203217774，api_before_steady_ns=600974203222732，二者夹住 waitEntered，间隔 4958 ns。源码向 wait_until 传入 waitEntered 加 198876 ns，故实际绝对期限位于 [600974203416650, 600974203421608] ns。API 返回采样为 600974205904361 ns，即比最晚可能的等待期限迟 2482753 ns。这个下界仅依赖同一线程的 steady_clock，独立于主时钟偏差。可排除从 sampled_steady 到 waitEntered 的这段用户态转换解释本包的毫秒级迟到。等待到期后的内核唤醒、调度与条件变量重新加锁之间仍无分项证据。
