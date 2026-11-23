@@ -1,6 +1,6 @@
 # RKMPP 四路合屏 C 调用示例
 
-`rkmpp_composition.c`直接调用公共 C API，不调用 CLI，也不创建第二套媒体管线。示例已在RKMPP目标机以C11 -Wall -Wextra -Werror编译并与合并静态库链接；rk512/rk513完成四源120秒、音频输出、全失源持续输出及调用停止exit0。rk513原始音视频TS解码无告警，开发验证版适用边界见随包VALIDATION.md；不代表内容音画同步、NIC出线或长稳通过。
+`rkmpp_composition.c`直接调用公共 C API，不调用 CLI，也不创建第二套媒体管线。使用与本包版本对应的 VALIDATION.md 核对四源重入和音频恢复结果。
 
 使用同一包的头文件和静态库，按现场修改 main 中的显式配置；这些数值是演示部署，不是库默认值。示例接受两个地址：本机 RTP 绑定地址、接收端输出地址，例如 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122`。端口及其他字段在 main 中逐项可见，改后重新编译。不使用不同版本的头文件或 archive 混搭。
 
@@ -64,5 +64,19 @@
 ## 编译
 
 在最终交付包中使用随包的编译说明和已核验依赖路径。库为aarch64 Linux静态业务库，仍依赖匹配的FFmpeg、MPP、RGA、C++运行时及RKMPP设备权限；不是包含驱动的全静态包。以C11编译示例，再用C++链接器链接合并库、FFmpeg六库、RGA和pthread；不得使用过期示例可执行文件代替重新链接。
+
+在 SDK 根目录执行以下命令。先启用与构建匹配的编译器和媒体库环境，确认 pkg-config 解析到该版 FFmpeg；将 RGA_LIBRARY 设为构建缓存中 MEDIA_RGA_LIBRARY 的绝对路径。将 EXAMPLE_BUILD 设为独立、可写的示例构建目录，以保留发布目录的校验清单。
+
+```bash
+mkdir -p "${EXAMPLE_BUILD:?请设置示例构建目录}"
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude -c examples/rkmpp_composition.c \
+    -o "$EXAMPLE_BUILD/composition.o"
+g++ "$EXAMPLE_BUILD/composition.o" lib/libmedia_transcode_beta.a \
+    $(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample) \
+    "${RGA_LIBRARY:?请设置匹配的RGA库路径}" -pthread -ldl -o "$EXAMPLE_BUILD/composition"
+"$EXAMPLE_BUILD/composition" 192.168.130.229 192.168.96.122
+```
+
+本示例的进程退出码：0 表示快照到达 COMPLETED 且原因为 REQUESTED_STOP；1 表示启动、运行、停止或释放结果未满足示例条件；2 表示命令行参数个数错误。发生异步错误时，先记录回调中的 detail、failure_stage、native_code，再关联最终 snapshot。看到首轮四格画面后，仍需在同一会话内观察失源黑场、选定音频静音、重入四格与音频恢复。
 
 示例回调的fprintf及主循环日志为可读性服务，慢终端/管道可能阻塞；生产调用方应按自己的有界日志策略处理，不能据示例宣称回调无阻塞。
