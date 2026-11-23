@@ -81,3 +81,11 @@ for mode in ('default','fq'):
 三次 sendmsg 均接受 5 字节。对照包在目标时间后 144929 ns 被用户态读到。后两轮在 close 返回时距目标各有 199901124、199944582 ns，接收端仍分别在目标后 63011、125804 ns 读到完整包。fq 统计发送 3、节流 3、丢弃 0、最终 backlog 0。该时差为用户态接收观测，不能作为物理发送精度。进程自然退出 0，匿名命名空间已回收，物理 eth0 配置未动。
 
 MediaDatagramTransmitSession::close 取消尚待重试的预留、结算观测后关闭端口；已成功提交的报文与待重试工作属于不同状态。本试验排除了“关闭发送 socket 即撤销所有已入核未来报文”的假设。在完整生产 DAG 支持提前提交之前，需要能够证明已接受工作的排空或撤销边界，再允许输出代次交接。改变物理网卡排队方式本身不能提供这一证明。
+
+## rk582 区分入队事件与软件发送确认
+
+匿名命名空间（PID 4043465）执行 ip link set lo up、tc qdisc replace dev lo root fq。一个 UDP socket 打开 SO_TXTIME(CLOCK_MONOTONIC) 和 SO_TIMESTAMPING(TX_SOFTWARE | SOFTWARE | OPT_ID | TX_SCHED | OPT_TSONLY)，连续 sendmsg 三个单字节报文，SCM_TXTIME 分别取单调时钟当前值加 150、160、170 ms。poll(POLLERR) 后 recvmsg(MSG_ERRQUEUE) 读取 sock_extended_err。三个 ID 的 ee_origin=4、ee_errno=42；ee_info=1 的 SCHED 通知在第一目标前约 149 ms 全部可读，ee_info=0 的 SND 通知分别在第一目标后 616、10453、20596 µs 被读取。相应回环接收读数为 1364、10748、21035 µs。这里比较同机读取时刻，未将软件事件等同于物理出线。fq 节流 3、发送 3、丢弃 0，进程自然退出 0。
+
+物理 eth0 保持 mq/pfifo_fast。PID 4045806 对 192.168.96.122:62029 用相同时间戳标志 sendto 三个带序号的 UDP 报文，无未来时间戳。按 ee_data 配对，SCHED 至 SND 的内核软件时间戳差分别为 13417、2041、1750 ns。Windows UdpClient.Receive 的首次监听超时，未证实该轮用户态收包。复核进程 4049531 发送 rk582b-0/1/2，获得相同的三对通知。在 Windows 以 rk532 的同一接口执行 dumpcap -f 'udp and src host 192.168.130.229 and dst port 62029' -c 3 -a duration:55 -w out/acceptance/rk582-confirm.pcapng，捕获 3、丢弃 0。tshark -r out/acceptance/rk582-confirm.pcapng -T fields -e ip.src -e ip.dst -e udp.payload 核对载荷、顺序和地址均匹配。两台机器间没有比较时钟。
+
+当前 MediaLinuxDatagramTransmitPort 对软件发送观测检查 SCM_TSTAMP_SND 与报文 ID；诊断额外启用的 SCHED 仅用来对照。回环已证实仅收到 SCHED 时未来报文仍可待发，物理出口已证实可取得 SND。把此能力用于输出代次交接，仍需要覆盖所有提前提交报文，并处理缺失、异步错误及原截止时间；当前实测没有证明物理 eth0 上的未来报文间隔。实验未修改物理网卡配置。
