@@ -15,3 +15,11 @@ stage=pending_au_failure generation=1 stream=video canonical_sequence=4157 emit_
 stage=current_au_failure generation=1 stream=video canonical_sequence=4157 emit_master_ns=143909900861 dispatch_master_ns=144009900861 published=1 completed=1 samples=1 would_block=4 incomplete=0 publish_to_protocol_commit_completed_total_ns=30218039 publish_to_protocol_commit_completed_max_ns=30218039 publish_to_protocol_commit_completed_max_prefix_offset=0 protocol_commit_completed_to_mux_resume_total_ns=127169 protocol_commit_completed_to_mux_resume_max_ns=127169 protocol_commit_completed_to_mux_resume_max_prefix_offset=0 longest_prefix_published_steady_ns=604237430238026 longest_prefix_committed_steady_ns=604237460456065
 node=96 error=InvalidArgument: stage=unpublished_AU_conservative_possible_report_allowance publication=0 available_ns=143998223752 release_ns=143909903632 deadline_ns=144009900861 duration_ns=19047680 admission_path=pending_media observed_now_ns=143998150295 projected_available_ns=143998223752 remaining_ts_bytes=115432 remaining_media_datagrams=88 media_service_ns=19032320 rtcp_allowance_ns=15360
 ```
+
+## 前一帧与本帧等待的重叠下界
+
+AU 4156 的三个前缀均完成采样，incomplete=0。MediaTsPrefixCommitObservation 按 completed 的零基序号记录前缀；本次最长前缀序号为 0，首次发布时间为 604237332339081 steady ns。三个串行区间累计 92.365354 ms。FileMuxNode 在会话持有未完成输出时优先推进已有输出，ProjectMpegTsMuxSessionAdapter 在持有 AU 时拒绝写入下一 AU。前帧完成后，中间音频 AU 5967 于 604237426799219 steady ns 进入复用器，早于 AU 4157 的复用入口 604237427526356 steady ns。
+
+AU 4157 适配完成于 604237374920490 steady ns。在此之前，前一帧从首批发布起最多占用 42.581409 ms。因此三个提交区间至少有 92.365354 − 42.581409 = 49.783945 ms 落在本帧 52.605866 ms 等待内，占至少 94.6%。这给出共享复用器持有前帧、等待协议提交和后帧排队的直接时间关联。该区间包含按速率发送应有的时间，仍需区分必要的发送间隔、发送线程迟醒和协议确认延迟。
+
+以 50 Mbps 计算，两个视频编码包共 517413 字节，仅编码负载就需要 82.786080 ms。两帧相隔 33.333333 ms，第一帧 emit 至第二帧 deadline 共 133.333333 ms。该下界未含 TS、RTP、控制报文和其他已接纳工作，无法单独证明可调度性。仅提前从输入边取出下一帧，也不会缩短前一帧占用的发送时间。
