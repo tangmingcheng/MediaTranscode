@@ -48,6 +48,13 @@ struct MediaDatagramWaitObservation final {
     bool incomplete = false;
     MediaDatagramWaitMetric call, beforeCall, arm, api, afterCall, targetLateness, linuxSlackSet, linuxSlackRestore;
     std::optional<MediaDatagramWaitAttempt> worst;
+    struct LateReturn {
+        std::uint64_t sequence;
+        std::int64_t targetMasterNs, nextMasterNs, sampledSteadyNs, requestedNs;
+        std::optional<std::int64_t> apiBegin, apiEnd, nextSteadyNs;
+        MediaNodeWakeup::WaitOutcome outcome;
+    };
+    std::optional<LateReturn> latestReturn;
 
     void observe(const MediaDatagramWaitAttempt& sample) noexcept
     {
@@ -88,9 +95,28 @@ struct MediaDatagramWaitObservation final {
         if (!sample.outcome || !sample.nextMasterNs || sample.targetMasterNs < 0 ||
             sample.sampledMasterNs < 0 || sample.timeoutNs <= 0 ||
             (sample.nextMasterNs && *sample.nextMasterNs < sample.sampledMasterNs)) incomplete = true;
-        else targetLateness.add(*sample.nextMasterNs > sample.targetMasterNs
-            ? *sample.nextMasterNs - sample.targetMasterNs : 0, incomplete);
+        else {
+            const auto late = *sample.nextMasterNs > sample.targetMasterNs
+                ? *sample.nextMasterNs - sample.targetMasterNs : 0;
+            const auto previousLatest = targetLateness.maximum;
+            targetLateness.add(late, incomplete);
+            if (late > previousLatest && targetLateness.maximum == late) {
+                latestReturn = LateReturn{sample.sequence, sample.targetMasterNs, *sample.nextMasterNs,
+                    sample.sampledSteadyNs, sample.timeoutNs, sample.wait.apiBefore,
+                    sample.wait.apiReturned, sample.nextSteadyNs, *sample.outcome};
+            }
+        }
         if (!worst || call.maximum > previousMaximum) worst = sample;
+    }
+
+    static const char* outcomeName(MediaNodeWakeup::WaitOutcome outcome) noexcept
+    {
+        switch (outcome) {
+        case MediaNodeWakeup::WaitOutcome::Notified: return "notified";
+        case MediaNodeWakeup::WaitOutcome::Deadline: return "deadline";
+        case MediaNodeWakeup::WaitOutcome::Interrupted: return "interrupted";
+        }
+        return "unavailable";
     }
 
     void append(std::ostream& out) const
@@ -102,6 +128,25 @@ struct MediaDatagramWaitObservation final {
         arm.append(out, "wait_arm"); api.append(out, "wait_api_wall");
         linuxSlackSet.append(out, "wait_linux_slack_set"); linuxSlackRestore.append(out, "wait_linux_slack_restore");
         afterCall.append(out, "wait_return_to_next_clock"); targetLateness.append(out, "wait_target_lateness");
+        if (latestReturn) {
+            const auto& attempt = *latestReturn;
+            out << " max_lateness_sequence=" << attempt.sequence
+                << " max_lateness_target_master_ns=" << attempt.targetMasterNs
+                << " max_lateness_next_master_ns=" << attempt.nextMasterNs
+                << " max_lateness_requested_ns=" << attempt.requestedNs
+                << " max_lateness_outcome=" << outcomeName(attempt.outcome);
+            if (attempt.sampledSteadyNs >= 0 && attempt.apiBegin && attempt.apiEnd &&
+                attempt.nextSteadyNs && attempt.sampledSteadyNs <= *attempt.apiBegin &&
+                *attempt.apiBegin <= *attempt.apiEnd && *attempt.apiEnd <= *attempt.nextSteadyNs) {
+                out << " max_lateness_sampled_steady_ns=" << attempt.sampledSteadyNs
+                    << " max_lateness_next_steady_ns=" << *attempt.nextSteadyNs;
+
+                out << " max_lateness_api_begin_steady_ns=" << *attempt.apiBegin
+                    << " max_lateness_api_end_steady_ns=" << *attempt.apiEnd;
+            } else {
+                out << " max_lateness_steady_interval=unavailable";
+            }
+        }
         if (!worst) return;
         const auto& s = *worst;
         const auto field = [&](const char* name, const auto& value) {
@@ -137,13 +182,7 @@ struct MediaDatagramWaitObservation final {
         field("worst_wait_linux_slack_restore_error", s.wait.linuxSlackRestoreError);
         field("worst_wait_next_master_ns", s.nextMasterNs);
         field("worst_wait_next_steady_ns", s.nextSteadyNs);
-        out << " worst_wait_outcome=";
-        if (!s.outcome) out << "unavailable";
-        else switch (*s.outcome) {
-            case MediaNodeWakeup::WaitOutcome::Notified: out << "notified"; break;
-            case MediaNodeWakeup::WaitOutcome::Deadline: out << "deadline"; break;
-            case MediaNodeWakeup::WaitOutcome::Interrupted: out << "interrupted"; break;
-        }
+        out << " worst_wait_outcome=" << (s.outcome ? outcomeName(*s.outcome) : "unavailable");
     }
 };
 } // namespace media::ffmpeg::graph
