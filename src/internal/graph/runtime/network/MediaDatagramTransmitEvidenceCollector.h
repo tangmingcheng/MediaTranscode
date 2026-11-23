@@ -68,10 +68,7 @@ public:
     ::media::Status drainAvailable(MediaRunningTime now) noexcept;
     ::media::Status settleOnClose(MediaRunningTime now) noexcept;
 
-    const MediaDatagramTransmitEvidenceTelemetry& telemetry() const noexcept
-    {
-        return m_telemetry;
-    }
+    MediaDatagramTransmitEvidenceTelemetry telemetry() const noexcept;
 
 private:
     enum class EntryState { Prepared, Submitted };

@@ -68,7 +68,7 @@ public:
         MediaRunningTime now) noexcept;
     ::media::Status close(MediaRunningTime now) noexcept;
 
-    const MediaDatagramTransmitEvidenceTelemetry& evidenceTelemetry() const noexcept;
+    MediaDatagramTransmitEvidenceTelemetry evidenceTelemetry() const noexcept;
     const MediaDatagramTransmitPortCapabilities* capabilities(
         std::uint64_t endpointId) const noexcept;
     std::uint64_t effectiveSocketBytes() const noexcept

@@ -570,7 +570,7 @@ void MediaDatagramTransmitSession::closePorts() noexcept
     }
 }
 
-const MediaDatagramTransmitEvidenceTelemetry&
+MediaDatagramTransmitEvidenceTelemetry
 MediaDatagramTransmitSession::evidenceTelemetry() const noexcept
 {
     return m_evidence->telemetry();

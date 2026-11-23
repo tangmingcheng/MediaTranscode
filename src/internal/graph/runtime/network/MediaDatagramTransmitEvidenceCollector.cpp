@@ -415,15 +415,21 @@ void MediaDatagramTransmitEvidenceCollector::cancelPrepared(
     for (const auto evidenceId : m_expiredEvidenceIdsScratch) {
         eraseEntry(evidenceId);
     }
-    m_telemetry.transmitTimestampCoverageComplete =
-        m_telemetry.submitted != 0 &&
-        m_telemetry.timestampTracked == m_telemetry.submitted &&
-        m_telemetry.observed == m_telemetry.submitted &&
-        m_telemetry.late == 0 && m_telemetry.lost == 0 &&
-        m_telemetry.duplicate == 0 && m_telemetry.crossGeneration == 0 &&
-        m_telemetry.unmatched == 0 && !m_telemetry.counterSaturated;
     m_telemetry.deliveryEvidenceProven = false;
     return ::media::Status::success();
+}
+
+MediaDatagramTransmitEvidenceTelemetry MediaDatagramTransmitEvidenceCollector::telemetry() const noexcept
+{
+    auto snapshot = m_telemetry;
+    snapshot.transmitTimestampCoverageComplete =
+        snapshot.submitted != 0 &&
+        snapshot.timestampTracked == snapshot.submitted &&
+        snapshot.observed == snapshot.submitted &&
+        snapshot.late == 0 && snapshot.lost == 0 &&
+        snapshot.duplicate == 0 && snapshot.crossGeneration == 0 &&
+        snapshot.unmatched == 0 && !snapshot.counterSaturated;
+    return snapshot;
 }
 
 ::media::Status MediaDatagramTransmitEvidenceCollector::settleOnClose(
