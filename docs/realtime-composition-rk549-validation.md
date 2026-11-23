@@ -16,3 +16,11 @@ rk547/rk548 的 MPP 配置读回显示允许重编码一次。为核实这项配
 沿用本页 FFmpeg 命令加载 ffmpeg-retry-owner/libavcodec，第一轮 PID 2831275 成功输出 60 帧，普通编码工作线程命中 1 次，rc_check_reenc 和 rc_hal_start 各 60 次，reenc_calc_vbr_ratio 0 次。另一次仅把 -frames:v 改为 1800，PID 2853223 返回 0，普通线程 1 次、异步线程 0 次、重试倍率计算 28 次、硬件启动及重试检查各 1828 次。说明该输入完成处理使普通线程能够实际多次执行编码。此诊断未测取消，不能证明输入等待有界。
 
 真实四源采用 [rk531](realtime-composition-rk531-validation.md) 的命令与目标脚本，标识替换为 rk550，并仅在目标 realtime CLI 命令前加 LD_LIBRARY_PATH=/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry-owner/libavcodec:$LD_LIBRARY_PATH。执行 nohup bash acceptance/rk550/run.sh >acceptance/rk550/runner.log 2>&1 &。CLI 2836503、监控 2836505、VLC 35904、源 2836501、2836502、39456、19468。VLC 快照 02101 显示四格。CLI 在首段自然退出 1；序号 41493 的发送调用起点 46235332751 ns，原最晚提交 46235338130 ns，完成 46235403627 ns，迟 65497 ns；前后视频帧 1259 和 1260 为 35505、338259 字节。记录保留实际提交超期。重入脚本及重入探针未启动；测试终止后按 PID 清理仍在运行的输入，目标源退出 255。RSS 峰值 56740 KiB，ps 累计平均 CPU 峰值 151%。末次漂移记录 filtered_phase_ns=13605、filtered_frequency_ppm=0。对 VLC 录制执行 ffprobe -v error -count_packets -show_entries stream=codec_name,duration,nb_read_packets -of csv=p=0，AAC 1805 包、41.841478 秒，H.264 1257 包、41.812800 秒。本轮未到断流与重入阶段，没有判为通过。
+
+## rk575 后复核有限等待的输入所有权
+
+在目标机的 mpp-lineage/mpp/mpp.c 中，初始化时非阻塞输入进入异步编码线程，正超时值进入普通编码线程。普通 mpp_put_frame 在取得空闲输入任务前和成功 enqueue 后各用同一个 mInputTimeout 等待一次。后一次等待开始前清空 mInputTask；负返回直接到 RET，只有成功 dequeue 才能读 KEY_INPUT_FRAME 并核对归还帧。mpp/base/mpp_task_impl.c 的 _mpp_port_poll 在正超时下调用 mpp_cond_timedwait，队列仍空时可返回 MPP_NOK。两次等待可给出同一返回值，前者尚未接受帧，后者已经接受。即使两次均为有限等待，也不能据此证明整个调用满足同一个绝对截止时间。
+
+目标机 ffmpeg-retry-owner/libavcodec/rkmppenc.c 把 encode_put_frame 的 MPP_NOK 映射为 EAGAIN，仅在调用成功时按已完成输入回收缓冲。单纯用有限超时替代 BLOCK 会丢失“已提交、尚未归还”的区别；调用方重试同一帧可能重复提交。另一条异步路径 try_proc_processing_task 在 enc_async_wait_task 返回后将任务置回 TASK_IDLE；后者在 HAL 完成后执行 rc_frm_end 并发布输出包。直接加入 rc_check_reenc 也不能替代普通路径的重编码循环、后继参考帧处理和任务回收。本轮为目标机源码核验，未在真实流中触发此超时，也未修改依赖。
+
+可验证的适配边界是分开取得任务、提交、等待归还三个阶段，提交成功后保留原帧与任务身份，等待超时只重查归还；取消需证明在硬件释放引用后才可回收。普通线程执行重试后的帧大小仍须在原规格四源链路测量。
