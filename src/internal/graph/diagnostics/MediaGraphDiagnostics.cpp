@@ -336,7 +336,10 @@ std::string mediaGraphDiagnosticDescribeChannel(const MediaChannel& channel)
         << " stream=" << mediaGraphDiagnosticStreamKindName(channel.binding().streamKind)
         << " edge_kind=" << mediaGraphDiagnosticEdgeKindName(channel.binding().edgeKind)
         << " payload=" << mediaGraphDiagnosticPayloadKindName(channel.binding().payloadKind)
-        << " queued=" << channel.size();
+        << " queued=" << channel.size()
+        << " queue_peak_items=" << channel.metrics().queue.peakSize.load(std::memory_order_relaxed)
+        << " producer_node=" << channel.binding().from.nodeId.value
+        << " consumer_node=" << channel.binding().to.nodeId.value;
     return out.str();
 }
 
