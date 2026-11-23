@@ -7,6 +7,7 @@
 #include <Windows.h>
 #include <Psapi.h>
 #include <TlHelp32.h>
+#include <memory>
 #elif defined(__linux__)
 #include <cerrno>
 #include <cstdio>
@@ -93,34 +94,30 @@ public:
         }
         result.workingSetBytes = memory.WorkingSetSize;
         const DWORD processId = ::GetCurrentProcessId();
-        HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-        if (snapshot == INVALID_HANDLE_VALUE) {
-            return ::media::Result<MediaRuntimePlatformSample>::failure(
-                ::media::ErrorInfo::ioFailure("CreateToolhelp32Snapshot failed", static_cast<int>(::GetLastError())));
-        }
-        THREADENTRY32 entry{ sizeof(entry) };
-        if (!::Thread32First(snapshot, &entry)) {
+        const HANDLE rawSnapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (rawSnapshot == INVALID_HANDLE_VALUE) {
             const DWORD error = ::GetLastError();
-            ::CloseHandle(snapshot);
             return ::media::Result<MediaRuntimePlatformSample>::failure(
-                ::media::ErrorInfo::ioFailure("Thread32First failed", static_cast<int>(error)));
+                ::media::ErrorInfo::ioFailure("CreateToolhelp32Snapshot failed", static_cast<int>(error)));
         }
-        std::uint64_t enumeratedThreads = 0;
-        do {
-            ++enumeratedThreads;
-            if (entry.th32OwnerProcessID == processId) ++result.threadCount;
-        } while (::Thread32Next(snapshot, &entry));
-        const DWORD iterationError = ::GetLastError();
-        ::CloseHandle(snapshot);
-        if (iterationError != ERROR_NO_MORE_FILES) {
+        const std::unique_ptr<void, decltype(&::CloseHandle)> snapshot(rawSnapshot, &::CloseHandle);
+        PROCESSENTRY32W entry{ sizeof(entry) };
+        if (!::Process32FirstW(snapshot.get(), &entry)) {
+            const DWORD error = ::GetLastError();
             return ::media::Result<MediaRuntimePlatformSample>::failure(
-                ::media::ErrorInfo::ioFailure(
-                    "Thread32Next failed native=" + std::to_string(iterationError) +
-                    " entry_size=" + std::to_string(entry.dwSize) +
-                    " enumerated_threads=" + std::to_string(enumeratedThreads) +
-                    " process_threads=" + std::to_string(result.threadCount),
-                    static_cast<int>(iterationError)));
+                ::media::ErrorInfo::ioFailure("Process32FirstW failed", static_cast<int>(error)));
         }
+        while (entry.th32ProcessID != processId) {
+            if (!::Process32NextW(snapshot.get(), &entry)) {
+                const DWORD error = ::GetLastError();
+                return ::media::Result<MediaRuntimePlatformSample>::failure(
+                    ::media::ErrorInfo::ioFailure(
+                        error == ERROR_NO_MORE_FILES ? "Current process missing from process snapshot"
+                                                     : "Process32NextW failed",
+                        static_cast<int>(error)));
+            }
+        }
+        result.threadCount = entry.cntThreads;
         return ::media::Result<MediaRuntimePlatformSample>::success(result);
     }
 private:
