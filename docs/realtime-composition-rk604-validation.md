@@ -24,3 +24,9 @@ service=[a[1]*8/50 for a in chosen[:-1]]
 print('first_seq',chosen[0][2],'last_seq',chosen[-1][2],'service_us',sum(service),'span_us',sum(gaps))
 print('median_gap_us',statistics.median(gaps),'max_gap_us',max(gaps),'over_1ms',sum(g>1000 for g in gaps),'over_1ms_excess_us',sum(g-s for g,s in zip(gaps,service) if g>1000))
 ```
+
+## 五个已提交报文的计时边界
+
+目标 rk-release 的 Ninja 编译规则显示发送节点使用 -O3 -DNDEBUG。共享发送节点在 TrySubmit 入口读取 now；随后取得共享出口许可、取得时钟代际提交许可、准备待发条目并调用 transmit session。session 在平台提交之前预留证据并调用 drainAvailable；Linux adapter 在时间戳及 TXTIME 均未启用时直接返回，启用时才读取错误队列。Windows adapter 按未完成的时间戳 ID 查询。平台提交返回后发送节点才读取 physicalCompletedAt。因此本批 0.857514 ms 的提交区间包含用户态准备、锁等待和平台调用，现有数据不能把它全算给 sendmmsg。队列快照在预留阶段持锁，按已有总量计算平均驻留时间；它在提交区间之外。
+
+这五个已提交报文的每包平均服务、起发迟到和提交区间分别为 216.960、421.963 和 171.503 µs。首包迟到 1289.168 µs，另外四包合计 820.649 µs。这个局部批次与 178 包抓包的覆盖范围不同。区分内核提交与用户态准备需要按同批、同线程对齐系统调用进入/退出和 TrySubmit 的两端取时；只测定时器或只用抓包间隔均无法完成这项归因。
