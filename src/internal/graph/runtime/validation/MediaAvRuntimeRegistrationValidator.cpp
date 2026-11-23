@@ -152,9 +152,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
             ++count;
             const auto* target = graph.findNode(edge.to.nodeId);
             const auto* port = graph.findPort(edge.to.portId);
-            const auto kind = source && target && target->id == preparationOwner
-                ? MediaNodeKind::VideoPreparation : MediaNodeKind::HardwareTransfer;
-            if (!target || !sourceOwned(target->id) || target->kind != kind ||
+            if (!target || !sourceOwned(target->id) || target->kind != MediaNodeKind::HardwareTransfer ||
                 (source && source->registration.decodedReleaseConsumer != target->id) ||
                 !port || port->name != "frame" ||
                 edge.policy != binding.edgePolicies.preparedVideoFrame ||
@@ -189,20 +187,16 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         const auto* incoming = MediaGraphShapeQuery::singleIncomingEdge(graph, frameIn->id);
         const auto* upstream = incoming ? graph.findNode(incoming->from.nodeId) : nullptr;
         const auto* upstreamPort = incoming ? graph.findPort(incoming->from.portId) : nullptr;
-        if (source && source->registration.decodedReleaseConsumer == preparationOwner) {
-            if (*readiness != MediaVideoStartupReadiness::DecodedPresentationSpan || !filtered.value() ||
-                !upstream || upstream->id != input->releaseExtractor || !upstreamPort ||
-                upstreamPort->name != "video" || incoming->policy != binding.edgePolicies.preparedVideoFrame)
-                return invalid("Video preparation requires its registered startup release edge");
-        } else {
-            const auto expectedKind = filtered.value() ? MediaNodeKind::VideoFilter :
-                *readiness == MediaVideoStartupReadiness::IntervalCoverage ? MediaNodeKind::VideoFrameRate :
-                MediaNodeKind::HardwareTransfer;
-            if (!upstream || !members.contains(upstream->id.value) || upstream->kind != expectedKind ||
-                !upstreamPort || upstreamPort->name != "frame" ||
-                incoming->policy != binding.edgePolicies.synchronizedVideoFrame)
-                return invalid("Video preparation input differs from its planned final frame stage");
-        }
+        const bool filterBeforeStartup = source && source->registration.filterBeforeStartup;
+        if (filterBeforeStartup && (!filtered.value() || *readiness != MediaVideoStartupReadiness::DecodedPresentationSpan ||
+            !upstream || source->registration.decodedReleaseConsumer != upstream->id))
+            return invalid("Video preparation requires its registered post-release transfer");
+        const auto expectedKind = filtered.value() && !filterBeforeStartup ? MediaNodeKind::VideoFilter :
+            *readiness == MediaVideoStartupReadiness::IntervalCoverage ? MediaNodeKind::VideoFrameRate :
+            MediaNodeKind::HardwareTransfer;
+        if (!upstream || !members.contains(upstream->id.value) || upstream->kind != expectedKind ||
+            !upstreamPort || upstreamPort->name != "frame" || incoming->policy != binding.edgePolicies.synchronizedVideoFrame)
+            return invalid("Video preparation input differs from its planned final frame stage");
         std::size_t outputs = 0;
         for (const auto& edge : graph.edges()) {
             if (edge.from.portId != frameOut->id) continue;

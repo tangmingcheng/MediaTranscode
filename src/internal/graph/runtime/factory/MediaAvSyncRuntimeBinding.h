@@ -46,6 +46,7 @@ struct MediaAvSharedSourceOutputDomainBinding final {
 struct MediaAvSourceDomainRegistration final {
     MediaAvRuntimeInputRegistration input;
     std::optional<MediaNodeId> decodedReleaseConsumer;
+    bool filterBeforeStartup;
     MediaNodeId preparationOwner;
     std::vector<MediaNodeId> processingMembers;
 };

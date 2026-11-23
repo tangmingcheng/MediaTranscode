@@ -63,7 +63,7 @@ template<bool Updating> ::media::Status compileConnections(
     };
     if (shape.has(Role::ReleasedFrame) && (!shape.has(Role::Frame) || !shape.has(Role::Transfer) ||
         !shape.has(Role::Filter) || !shape.has(Role::Preparation) || shape.has(Role::FrameRate) ||
-        shape.has(Role::Timestamp) || shape.has(Role::Encode)))
+        shape.has(Role::Timestamp) || shape.has(Role::Encode) || shape.has(Role::SourceCopy) || shape.has(Role::Fanout)))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Filtered startup release requires a source display filter and preparation node"));
     const auto codec = [&](Role from, std::string_view output, Role to, std::string_view input, std::string_view label) {
@@ -96,7 +96,14 @@ template<bool Updating> ::media::Status compileConnections(
         } else add(Role::Packet, "", Role::Decode, "packet", MediaPayloadKind::Packet,
             policies.packet, ".packet -> decode.packet", MediaStreamKind::Video);
     }
-    if (shape.has(Role::Transfer)) {
+    if (shape.has(Role::ReleasedFrame)) {
+        add(Role::Frame, "", Role::Filter, "frame", MediaPayloadKind::Frame,
+            policies.inputFrame, ".decode.frame -> filter.frame", MediaStreamKind::Video);
+        add(Role::ReleasedFrame, "", Role::Transfer, "frame", MediaPayloadKind::Frame,
+            policies.encoderFrame, ".released.frame -> hwtransfer.frame", MediaStreamKind::Video);
+        add(Role::Transfer, "frame", Role::Preparation, "frame", MediaPayloadKind::Frame,
+            policies.frame, ".hwtransfer.frame -> preparation.frame", MediaStreamKind::Video);
+    } else if (shape.has(Role::Transfer)) {
         Role frame = Role::Frame;
         const auto frameEdge = [&](Role targetRole, const MediaEdgePolicy& policy, std::string_view label) {
             add(frame, frame == Role::Frame ? "" : "frame", targetRole, "frame", MediaPayloadKind::Frame, policy, label, MediaStreamKind::Video);
@@ -108,10 +115,7 @@ template<bool Updating> ::media::Status compileConnections(
         if (shape.has(Role::Timestamp)) frameEdge(Role::Timestamp, policies.frame, ".transfer.frame -> timestamp.frame");
         if (shape.has(Role::FrameRate)) frameEdge(Role::FrameRate, policies.frame, ".source.frame -> framerate.frame");
         if (shape.has(Role::Filter)) frameEdge(Role::Filter, policies.frame, ".processed.frame -> filter.frame");
-        if (shape.has(Role::ReleasedFrame))
-            add(Role::ReleasedFrame, "", Role::Preparation, "frame", MediaPayloadKind::Frame,
-                policies.encoderFrame, ".released.frame -> preparation.frame", MediaStreamKind::Video);
-        else if (shape.has(Role::Preparation)) frameEdge(Role::Preparation, policies.frame, ".processed.frame -> preparation.frame");
+        if (shape.has(Role::Preparation)) frameEdge(Role::Preparation, policies.frame, ".processed.frame -> preparation.frame");
         if (shape.has(Role::Encode)) frameEdge(Role::Encode, policies.encoderFrame, ".processed.frame -> encode.frame");
     }
     return writer.finish();
