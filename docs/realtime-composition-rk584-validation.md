@@ -9,3 +9,5 @@ VLC 原生快照 02701 四格亮度均值 49.9、49.9、50.5、49.7；03301 仅�
 失败视频 AU 3811 尚未发布，admission_path=pending_media。适配完成至复用入口 70.343003 ms；复用就绪时距原截止仅 33.033902 ms。剩余 225412 TS 字节共 172 个媒体报文，单媒体服务已需 37.166720 ms，就绪时至少短缺 4.132818 ms。准入检查 observed_now_ns 和 projected_available_ns 均为 132801186387，至截止 132830553103 仅余 29.366716 ms，含 RTCP 预留的总服务 37.182080 ms，缺口 7.815364 ms。因此本次失败在该 AU 的首包提交前已可判定。应进一步对照适配完成至复用入口之间的在途工作、排队及消费调度。
 
 时间戳边界复核：writeEntered=607498202662414、sessionReady=607498202671748，两者仅相隔 9.334 µs。此前 70.343003 ms 的起点是缓冲对象创建，包含适配器等待发布、输入边驻留以及消费者取出到调用 write 的时间。FFmpegNodeRuntime 的待发布重试路径在通道成功接收后才调用 commitReservedOutput；消费者可能已获得对象，该回调时间不能当作精确入队时刻。现有 logEdgeTransfer 的 seq 按节点、边和动作分别采样，不能据此配对同一 AU。要分解本次区间，需以 generation、stream、canonicalSequence 关联成功入队和同一缓冲出队的时刻。
+
+rk585 目标能力实测：内核 5.10.110-g1cf46ce40714-dirty 启用 CONFIG_PERF_EVENTS、CONFIG_UPROBES、CONFIG_UPROBE_EVENTS、CONFIG_BPF_EVENTS。以 gcc -Wall -Wextra -Werror -fPIE -pie -O0 构建临时进程；objdump 核实 .text 虚拟地址与文件偏移均为 0x890，observed 符号位于 0x9a4。执行 ./probe 6 "$PWD/probe" 9a4，使用 perf_event_open(pid=0,cpu=-1) 打开仅本线程的文件偏移探针，启用期间调用 observed 两次，停用后读取计数 2，退出 0。未创建全局跟踪事件。该结果确认无须修改生产库即可测量用户态函数命中；跨线程同帧配对、事件丢失与时间开销仍需单独验证。
