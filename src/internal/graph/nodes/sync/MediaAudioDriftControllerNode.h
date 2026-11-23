@@ -47,15 +47,21 @@ protected:
         MediaGraphExecutionContext& context) override;
 
 private:
+    struct DriftSample {
+        MediaAudioDriftMeasurement measurement;
+        MediaAudioServoDecision decision;
+    };
+
     ::media::Status configure(MediaGraphExecutionContext& context);
     ::media::Status stage(
         const MediaBufferRef& audio,
         const MediaAvActivatedOutputPermitReservation& activated,
-        std::optional<MediaAvReacquisitionRequest>& reacquisition);
+        std::optional<MediaAvReacquisitionRequest>& reacquisition,
+        std::optional<DriftSample>& sample);
     ::media::Result<bool> commitIfReady(MediaGraphExecutionContext& context);
     static void logDriftSample(
         const MediaAudioDriftMeasurement& measurement,
-        const MediaAudioServoDecision& decision);
+        const MediaAudioServoDecision& decision) noexcept;
     void resetState() noexcept;
 
     MediaAvSyncGroupKey m_groupKey;

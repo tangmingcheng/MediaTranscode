@@ -175,7 +175,8 @@ bool MediaAudioDriftControllerNode::pendingOutputIsCurrent(
 ::media::Status MediaAudioDriftControllerNode::stage(
     const MediaBufferRef& audio,
     const MediaAvActivatedOutputPermitReservation& activated,
-    std::optional<MediaAvReacquisitionRequest>& reacquisition)
+    std::optional<MediaAvReacquisitionRequest>& reacquisition,
+    std::optional<DriftSample>& sample)
 {
     const auto* bound = dynamic_cast<const MediaBoundCanonicalAudioBuffer*>(
         audio.get());
@@ -257,7 +258,8 @@ bool MediaAudioDriftControllerNode::pendingOutputIsCurrent(
         return ::media::Status::failure(
             decision.error().toErrorInfo());
     }
-    logDriftSample(measurement.value(), decision.value());
+    if (decision.value().command() && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
+        sample.emplace(DriftSample{measurement.value(), decision.value()});
     MediaBufferRef correction;
     if (decision.value().kind() == MediaAudioServoDecisionKind::Apply) {
         correction = makeMediaBufferRef<MediaAudioCorrectionBuffer>(
@@ -280,7 +282,8 @@ bool MediaAudioDriftControllerNode::pendingOutputIsCurrent(
 
 void MediaAudioDriftControllerNode::logDriftSample(
     const MediaAudioDriftMeasurement& measurement,
-    const MediaAudioServoDecision& decision)
+    const MediaAudioServoDecision& decision) noexcept
+try
 {
     if (decision.kind() != MediaAudioServoDecisionKind::Apply ||
         !decision.command()) {
@@ -306,6 +309,9 @@ void MediaAudioDriftControllerNode::logDriftSample(
         MediaGraphDiagnosticLevel::State,
         MediaGraphDiagnosticPhase::RuntimeNode,
         out.str());
+}
+catch (...) {
+    // Diagnostics must not interrupt a staged media transaction.
 }
 
 ::media::Result<bool> MediaAudioDriftControllerNode::commitIfReady(
@@ -436,6 +442,7 @@ MediaAudioDriftControllerNode::onProcess(MediaGraphExecutionContext& context)
                 "Audio drift controller requires trimmed bound canonical audio"));
     }
     std::optional<MediaAvReacquisitionRequest> reacquisition;
+    std::optional<DriftSample> sample;
     {
         auto activated = m_group->reserveActivatedOutput();
         if (!activated) {
@@ -452,11 +459,12 @@ MediaAudioDriftControllerNode::onProcess(MediaGraphExecutionContext& context)
                 ::media::ErrorInfo::invalidArgument(
                     "Audio drift controller cannot replace a pending transaction"));
         }
-        if (auto staged = stage(*input.value(), activated.value(), reacquisition);
+        if (auto staged = stage(*input.value(), activated.value(), reacquisition, sample);
             !staged) {
             return ::media::Result<MediaNodeProcessResult>::failure(staged.error());
         }
     }
+    if (sample) logDriftSample(sample->measurement, sample->decision);
     if (reacquisition) {
         auto requested = m_group->requestReacquisition(*reacquisition);
         if (!requested)
