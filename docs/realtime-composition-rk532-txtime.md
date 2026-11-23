@@ -67,3 +67,9 @@ for mode in ('default','fq'):
 在目标机同一内核的匿名网络命名空间内两次执行 unshare --net sh -eu，以 ip link add 创建双发送队列的 veth 对并启用。第一次进程 4028461，在 rk579a 安装 tc qdisc replace dev rk579a root handle 1: mq。起始两片叶均为 handle 0: 的 pfifo_fast。执行 tc qdisc replace dev rk579a parent 1:1 handle 10: fq，仅第一片变为 fq。接着执行 tc qdisc del dev rk579a parent 1:1 handle 10: 返回 0，但 tc qdisc show 只剩第二片叶，第一片原始 pfifo_fast 没有恢复。
 
 第二次进程 4029587，在独立 qa/qb 对上重复安装 mq 和 fq 后，执行 tc qdisc replace dev qa parent 1:1 pfifo_fast。第一片恢复为三优先带、相同 priomap，但获分配 handle 8005:；再执行 tc qdisc replace dev qa root handle 1: mq 仍保留 8005:。两次 shell 均退出 0，已核对两个 PID 和临时设备均无残留。物理 eth0 始终为 mq 0: 加两片 pfifo_fast 0:。本试验证明只删除测试叶队列不能还原原配置；手动重建可还原所见的类型和优先级映射，不能据此宣称已还原隐式队列身份、累计计数或运行中队列内容。物理接口的无损回退尚未验证。
+
+## rk580 复现隐式 mq 根队列的回退
+
+目标机匿名网络命名空间 PID 4033772 的双队列 veth 即使设置 txqueuelen 1000，启用后也是 noqueue 0:；删除显式 mq 根队列会恢复 noqueue。改用同一内核的双队列 TAP：在 unshare --net python3 中打开 /dev/net/tun 两次，各以 TUNSETIFF 注册 mt580，标志为 IFF_TAP | IFF_NO_PI | IFF_MULTI_QUEUE。PID 4034796 将接口置为 up 后，tc qdisc show dev mt580 显示隐式 mq 0: 根与两片 pfifo_fast 0:，与 eth0 本次探测的队列类型、句柄及 priomap 一致。
+
+在此 TAP 上依次执行 tc qdisc replace dev mt580 root handle 1: mq、tc qdisc replace dev mt580 parent 1:1 handle 10: fq，确认 fq 已挂载，再执行 tc qdisc del dev mt580 root。以相同 tc 命令比较实验前后输出，根和两片叶全部恢复，逐字符相等。回退对象是整个显式实验根，仅删除 fq 叶的结果见 rk579。此结果验证配置拓扑的恢复；已排队数据、队列计数和共享网卡业务连续性不在证明范围内。两次进程均退出 0，PID 与实验设备已清理。物理 eth0 全程仅查询，尚未在其上验证定时发送。
