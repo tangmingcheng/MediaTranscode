@@ -7,3 +7,13 @@ runner 533059，目标源 533061/533062、CLI 533063、监控 533065；Windows �
 编码器读回 I/P 阈值 800000 bit、retries=1，未启用拆包与丢帧。重入待发送视频 AU 4576 的实际编码包为 277625 字节，前一视频 AU 4575 为 43 字节。该轮未观测每帧实际重试次数。此包从 ready_master_ns=155306894539 至 deadline_ns=155416051651 有 109.157112 ms。CLI 自然退出 1，发送器拒绝序号 121978，最早时刻 155415891615 ns 超过最迟时刻 155415834691 ns，差 56.924 µs。当前批次序号 121934–121979，已有 44 报提交，服务 9.546240 ms、起发迟到 2.529672 ms、提交区间 1.903720 ms。前一个视频包很小也能复现超期；重入失败不以连续两个大视频包为必要条件。切换已有普通线程候选无法保证原规格链路通过。
 
 平均整机口径 CPU 18.677356%，峰值工作集 57004032 字节，encodedPacketsPushed=51182，末次 filtered_phase_ns=13605。以 rk602 相同 silencedetect 命令读取录制，113.872336–146.485828 秒静音至尾，未观察到所选音频恢复。按 PID 清理重入源，目标源退出 255，VLC 经 RC 42120 quit。该库仅在本次 CLI 进程内选用；未打包。
+
+## 失败报文的可用窗口
+
+AU 4576 的 ready_master_ns=155306894539，emit_master_ns=155316051651，原始截止为 155416051651 ns。报文 121978 的预约错误中 release_ns=155349388035。它的协议释放比 AU 就绪晚 42.493496 ms、比 AU 的 emit 晚 33.336384 ms；从该报文释放到截止实际只有 66.663616 ms。这个释放时刻只属于该报文所在前缀。不能把整帧从 ready 到 deadline 的 109.157112 ms 全部分配给它，也不能把前 42.493496 ms 全部当成线程空闲。
+
+预约错误中的 now_ns=155415686030，距截止尚有 365.621 µs，本报文服务需 216.960 µs；如果仅看当前采样时刻，仍有 148.661 µs 余量。但已提交序号 121977 的完成时刻为 155415674655 ns，加上一报服务 216960 ns 得到理论最早起发 155415891615 ns，比 now 晚 205.585 µs。扣除余量后正好超出 56.924 µs。失败时的约束来自前一报已消耗的服务与间距。即使把采样提前，前一报的实际提交完成时刻仍约束下一报。
+
+MediaTsPendingEmission 将前缀 release 与 schedule.prepareAccessUnit 返回的 deadline 逐次核对，MediaTsPrefixPublicationPlanner 使用 max(prefixRelease, publishedWork.availableAt) 计算预计起点，并把原 prefixRelease 放入发布窗口。提前发布描述符本身无法提前这个起发下界。该分析使用同轮保存的错误时间戳，未改发送策略。
+
+进一步核对 MediaTsDatagramEmissionSchedule::accessUnitReservation，媒体预约的 notBefore 与 reservationCompletion 都取 active.timelineAvailableAt。纯媒体前缀提交更新累计字节，但此处不会再按这些字节为下一前缀增加一次串行服务时长。维护组完成时则可把自身 timelineAvailableAt 交回当前 AU。本轮未留存该 AU 各次维护组的前后时间，不能把 33.336384 ms 全部归于某一次 PCR/PSI 维护。
