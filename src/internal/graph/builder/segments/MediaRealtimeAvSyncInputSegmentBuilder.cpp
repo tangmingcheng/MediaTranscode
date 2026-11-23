@@ -260,26 +260,29 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
         graph, nodes.releaseExtractor, plan);
 }
 
-::media::Result<void> connectSharedTopology(
-    MediaGraph& graph,
-    const MediaAvSyncInputBindings& bindings,
-    const MediaRealtimeAvSourceRuntimePlan& plan,
-    const MediaStartupRoutePlan& route)
+::media::Result<void> connectInputPhase(MediaGraph& graph, const MediaAvSyncInputBindings& bindings,
+    std::span<const MediaSourceInputConnection> connections, MediaSourceInputConnectionPhase phase,
+    MediaEndpoint startupFrame)
 {
-    if (!plan.synchronization.sourceClockMode)
-        return ::media::Result<void>::failure(::media::ErrorInfo::notInitialized(
-            "Shared synchronized input requires its planned source clock mode"));
-    auto connections = MediaSourceInputConnectionsPlanner::plan(route.shape.members,
-        route.shape.readiness, *plan.synchronization.sourceClockMode, plan.edgePolicies, *std::pmr::new_delete_resource());
-    if (!connections) return ::media::Result<void>::failure(connections.error());
-    for (const auto& connection : connections.value()) {
-        if (connection.phase != MediaSourceInputConnectionPhase::Shared) continue;
-        auto from = bindings.endpoint(connection.from, {});
-        const auto to = bindings.endpoint(connection.to, {});
+    for (const auto& connection : connections) {
+        if (connection.phase != phase) continue;
+        auto from = bindings.endpoint(connection.from, startupFrame);
+        const auto to = bindings.endpoint(connection.to, startupFrame);
         if (!connection.output.empty()) from.port = connection.output;
         if (auto status = Support::connect(graph, from, to.node, std::string(connection.input),
                 std::string(connection.label), connection.policy); !status) return status;
     }
+    return ::media::Result<void>::success();
+}
+
+::media::Result<void> connectSharedTopology(
+    MediaGraph& graph,
+    const MediaAvSyncInputBindings& bindings,
+    std::span<const MediaSourceInputConnection> connections,
+    const MediaStartupRoutePlan& route)
+{
+    if (auto status = connectInputPhase(graph, bindings, connections,
+            MediaSourceInputConnectionPhase::Shared, {}); !status) return status;
     const auto connectRoute = [&](const MediaStartupRouteConnection& connection) -> ::media::Result<void> {
         const auto from = bindings.shared.routeNode(connection.from);
         const auto to = bindings.shared.routeNode(connection.to);
@@ -394,8 +397,14 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
             status.error());
     }
     MediaAvSyncInputBindings bindings{nodes.value(), std::move(protocol).value()};
+    if (!plan.synchronization.sourceClockMode)
+        return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(::media::ErrorInfo::notInitialized(
+            "Shared synchronized input requires its planned source clock mode"));
+    auto connections = MediaSourceInputConnectionsPlanner::plan(route.value().shape.members,
+        route.value().shape.readiness, *plan.synchronization.sourceClockMode, plan.edgePolicies, *std::pmr::new_delete_resource());
+    if (!connections) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(connections.error());
     if (auto status = connectSharedTopology(
-            graph, bindings, plan, route.value()); !status) {
+            graph, bindings, connections.value(), route.value()); !status) {
         return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(
             status.error());
     }
@@ -408,18 +417,9 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
         auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(
             graph, decoderOptions, MediaVideoDecodeLineageProduct::SourceAccessUnit);
         if (!decoder) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(decoder.error());
-        auto connections = MediaSourceInputConnectionsPlanner::plan(route.value().shape.members,
-            route.value().shape.readiness, *plan.synchronization.sourceClockMode, plan.edgePolicies, *std::pmr::new_delete_resource());
-        if (!connections) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(connections.error());
-        for (const auto& connection : connections.value()) {
-            if (connection.phase != MediaSourceInputConnectionPhase::DecodedFrame) continue;
-            auto from = bindings.endpoint(connection.from, decoder.value().frame);
-            const auto to = bindings.endpoint(connection.to, decoder.value().frame);
-            if (!connection.output.empty()) from.port = connection.output;
-            if (auto status = Support::connect(graph, from, to.node,
-                    std::string(connection.input), std::string(connection.label), connection.policy); !status)
-                return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(status.error());
-        }
+        if (auto status = connectInputPhase(graph, bindings, connections.value(),
+                MediaSourceInputConnectionPhase::DecodedFrame, decoder.value().frame); !status)
+            return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(status.error());
         decodedVideoBindings = std::move(decoder.value().bindings);
         sourceMembers.insert(sourceMembers.end(), decoder.value().processing.source.begin(),
             decoder.value().processing.source.end());
