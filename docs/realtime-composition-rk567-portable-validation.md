@@ -1,0 +1,7 @@
+# 解包 C 示例四源 H.264/HEVC RTP 转 720p30 H.264 VBR 8–12 Mbps 与 AAC 192 kbps MPEG-TS/RTP
+
+生产提交 55af0d2d246845d578fbf1e9b97eb45d9dd19c08。目标机项目 /home/tang/MediaTranscode-composition-09093919 的 out/delivery 下有 SDK media-transcode-rkmpp-55af0d2d-20261123 和归档 media-transcode-rkmpp-55af0d2d-20261123-portable.tar.gz。归档 SHA-256 为 e9e6cf1aa5d4487a23fdbf151c0c6402b3341411dda3a505a6e030e51c4ce919。解包后清除 LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT，package_portable.py --check 通过。
+
+复用 [rk566 实流命令](realtime-composition-rk566-capi-validation.md)，标识改为 rk567。在 run.sh 中启动 env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT /home/tang/MediaTranscode-composition-09093919/out/delivery/unpacked-55af0d2d-20261123/media-transcode-rkmpp-55af0d2d-20261123-portable/bin/rkmpp_composition 192.168.130.229 192.168.96.122。首轮 PID 3554502/3554503/5984/34416、重入 3573416/3573417/8504/36576，八次源进程全部自然退出 0。VLC 37092，C 示例 3554504，监控 3554506。运行期 /proc/3554504/maps 确认 libavcodec.so.62、libavfilter.so.11、librockchip_mpp.so.1、librga.so.2 均来自新解包目录的 lib。第二次失源时原进程持续运行，核对 exe 后 kill -TERM 3554504 请求停止，示例退出 0。VLC 经 RC 42120 quit 退出。
+
+VLC 快照 00301 有四格、03601 和 03901 全黑、04501 恢复四格、08101 再次全黑。ffprobe 检出 1280×720 H.264 与 AAC 44100 Hz 双声道。执行 ffmpeg -hide_banner -nostdin -i out/acceptance/composition-rk567-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null NUL：首次静音 119.540363–144.069705 秒，重入后恢复有声；261.728889–270.084649 秒再次静音。音频第二代序号 4923 滤后相位 6803 ns。最终 state=4 completion=2 elapsed_ms=275050 encoded=90693 worker_errors=0 rss_bytes=58986496 cpu_machine_percent=19.385。本轮解包 C 示例双代通过。此前间歇性时限失败仍需长期复验。

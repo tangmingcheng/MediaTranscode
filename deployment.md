@@ -1,6 +1,6 @@
 # RKMPP 两阶段打包与部署
 
-仅针对Linux aarch64/RKMPP。**先完成合屏功能验收，再执行打包**；当前只实现脚本并进行静态/入口检查，不生成正式目录或部署包。功能状态见[合屏计划](docs/realtime-video-composition-plan.md)。
+仅针对Linux aarch64/RKMPP。**先完成合屏功能验收，再执行打包**。功能状态见[合屏计划](docs/realtime-video-composition-plan.md)。
 
 参考旧包`/home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910`，统一为下面两个Python 3入口。旧`package_media_transcode_beta.sh`已替换，不再手工补文档/示例/校验清单。`_package_support.py`是共享校验模块，不是第三个打包阶段。
 
@@ -58,7 +58,7 @@ python3 tools/packaging/package_portable.py \
 - 两阶段均拒绝覆盖现有目标，保留旧包回退。创建目录时写入`.INCOMPLETE`，失败目录仅供诊断，不得交付；重试使用新目录。
 - 所有正式文件写入SHA256SUMS并执行`sha256sum -c`，同时比对完整文件集合，额外文件也会失败。发布目录禁止符号链接，部署库实体化后校验。
 - `--archive`可选生成同级tar.gz及独立sha256，拒绝覆盖现有归档。归档先写带`.INCOMPLETE`后缀的文件，完整写入后才发布；归档失败不能凭目录存在宣称归档交付完成。
-- 脚本不安装系统、不切换运行服务。实际打包、解包及媒体复验均等待合屏功能验证完成。
+- 脚本不安装系统、不切换运行服务。先核验构建产物的 CLI 与 C 入口，再执行两阶段打包，最后从新解包目录运行实流复验。
 
 正式交付必须从新目录解包，然后执行：
 
