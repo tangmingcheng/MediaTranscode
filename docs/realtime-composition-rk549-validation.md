@@ -24,3 +24,22 @@ rk547/rk548 的 MPP 配置读回显示允许重编码一次。为核实这项配
 目标机 ffmpeg-retry-owner/libavcodec/rkmppenc.c 把 encode_put_frame 的 MPP_NOK 映射为 EAGAIN，仅在调用成功时按已完成输入回收缓冲。单纯用有限超时替代 BLOCK 会丢失“已提交、尚未归还”的区别；调用方重试同一帧可能重复提交。另一条异步路径 try_proc_processing_task 在 enc_async_wait_task 返回后将任务置回 TASK_IDLE；后者在 HAL 完成后执行 rc_frm_end 并发布输出包。直接加入 rc_check_reenc 也不能替代普通路径的重编码循环、后继参考帧处理和任务回收。本轮为目标机源码核验，未在真实流中触发此超时，也未修改依赖。
 
 可验证的适配边界是分开取得任务、提交、等待归还三个阶段，提交成功后保留原帧与任务身份，等待超时只重查归还；取消需证明在硬件释放引用后才可回收。普通线程执行重试后的帧大小仍须在原规格四源链路测量。
+
+## rk576 相同源的两种编码线程实测
+
+在目标机项目目录运行以下对照。dep=$PWD/out/dependency-work，ff=$dep/prefix-ffmpeg-cancel-20261118/lib，mpp=$dep/prefix-mpp-cancel-eos-20261118/lib，d=acceptance/rk576-rc。v 依次为 ffmpeg-retry 和 ffmpeg-retry-owner。逐进程 /proc/PID/maps 确认实际 libavcodec.so.62 来自对应目录。
+
+```bash
+LD_LIBRARY_PATH="$dep/$v/libavcodec:$ff:$mpp:/opt/mt-tools/gcc-12.4-native/lib64" "$dep/prefix-ffmpeg-cancel-20261118/bin/ffmpeg" -hide_banner -nostdin -re -i /home/tang/test-continuous-120s.mp4 -map 0:v:0 -an -vf format=nv12 -c:v h264_rkmpp -rc_mode VBR -b:v 8M -maxrate 12M -bufsize 400k -g 60 -super_frame_retry_bits 800000 -f framecrc "$d/$v.crc"
+```
+
+| 逐包指标，1280×720p30、两轮均 3600 包 | 当前异步路径 | 普通线程实验路径 |
+|---|---:|---:|
+| PID / 自然退出 | 3941419 / 0 | 3950162 / 0 |
+| 最大单包字节（PTS） | 283204（3000） | 287546（3000） |
+| 最大相邻两包字节（后一包 PTS） | 323434（3000） | 344027（1021） |
+| 超过 100000 字节的包数 | 92 | 77 |
+| 超过 150000 字节的相邻包对数 | 189 | 151 |
+| 编码负载总字节 | 136312136 | 135175509 |
+
+按 framecrc 的 size 列统计，配对按输出顺序滑动一个包。在本次固定源上，普通线程候选降低了超过阈值的次数，但最大单包和最大相邻包对均更大。即使解决其有限等待与输入归还问题，仅切换该候选仍不能提供 planner 所需的突发硬上界。没有据此更新目标机运行依赖。该诊断单独测编码器输出，不承担四源重入和选定音频的验收。
