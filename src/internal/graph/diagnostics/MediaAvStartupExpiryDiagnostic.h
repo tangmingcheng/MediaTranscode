@@ -35,6 +35,12 @@ inline std::string describeMediaAvStartupExpiry(
         if (snapshot.empty()) return;
         out << ' ' << name << "_first_pts_ns=" << snapshot.front().unit->presentationTime->nanoseconds()
             << ' ' << name << "_last_pts_ns=" << snapshot.back().unit->presentationTime->nanoseconds();
+        const auto latest = std::max_element(snapshot.begin(), snapshot.end(),
+            [](const auto& left, const auto& right) {
+                return left.arrivalOrdinal < right.arrivalOrdinal;
+            });
+        out << ' ' << name << "_last_arrival_sequence=" << latest->unit->sequence
+            << ' ' << name << "_last_arrival_pts_ns=" << latest->unit->presentationTime->nanoseconds();
         std::optional<std::int64_t> minimum;
         std::optional<std::int64_t> maximum;
         std::size_t keyFrames = 0;
