@@ -43,3 +43,9 @@ LD_LIBRARY_PATH="$dep/$v/libavcodec:$ff:$mpp:/opt/mt-tools/gcc-12.4-native/lib64
 | 编码负载总字节 | 136312136 | 135175509 |
 
 按 framecrc 的 size 列统计，配对按输出顺序滑动一个包。在本次固定源上，普通线程候选降低了超过阈值的次数，但最大单包和最大相邻包对均更大。即使解决其有限等待与输入归还问题，仅切换该候选仍不能提供 planner 所需的突发硬上界。没有据此更新目标机运行依赖。该诊断单独测编码器输出，不承担四源重入和选定音频的验收。
+
+### 原生超帧模式和渐进刷新
+
+目标机 mpp-lineage 的 inc/rk_venc_rc.h 列出 NONE、DROP、REENC 三个有效超帧模式。mpp/codec/rc/rc_model_v2.c 的 check_re_enc 先检查重试次数；达到 max_reencode_times 就返回 MPP_OK，随后才调用 check_super_frame。因此该阈值不会作为“最后一次仍超限则拒绝发布”的后置条件。DROP 遇超限会设置正常丢帧且 drop_gap=0，无法保持要求的连续帧输出。这与 rk576 普通路径仍交付超过 100000 字节的包一致；统计没有记录每个峰值帧的实际重试次数。
+
+目标 FFmpeg 还暴露 intra_refresh、refresh_mode、refresh_num，可按宏块行或列分摊帧内刷新。此项改变随机接入语义：现有 MediaEncoderRandomAccessAdapter 在打开 RKMPP 编码器后检查 intra_refresh，启用时无法出具按 GOP 长度给出的自然 IDR 间隔证据；Windows NVENC 也有相应检查。它同时没有逐帧字节硬上界。不能直接用它替换已有 GOP 60 合屏配置。以上为目标机源码和共享 planner 的核验，本轮未改变编码配置。
