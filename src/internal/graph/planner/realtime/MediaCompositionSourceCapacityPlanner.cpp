@@ -33,13 +33,13 @@ namespace {
 }
 }
 ::media::Result<MediaCompositionSourceCapacityCandidate> MediaCompositionSourceCapacityPlanner::plan(
-    const MediaVideoSourcePlan& video, const MediaRealtimeDeploymentEnvelope& deployment,
+    const std::optional<MediaHardwareDescriptor>& startupFrame, const MediaRealtimeDeploymentEnvelope& deployment,
     const MediaPreparedRtpSourceSessionPlan& session,
     const MediaPreparedRtpStorageSnapshot& held, std::size_t increment)
 {
     using Result = ::media::Result<MediaCompositionSourceCapacityCandidate>;
     const bool audio = session.audio.has_value();
-    if (session.canonicalRuntimeRetention || !video.decoder.outputFrame ||
+    if (session.canonicalRuntimeRetention || !startupFrame ||
         audio != held.audio.has_value() || audio != session.audioRetention.has_value())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Composition candidate requires decoded presentation and matching lock-held stream facts"));
@@ -57,7 +57,7 @@ namespace {
     auto queue = grow(1, increment);
     auto display = grow(2, increment);
     if (!queue || !display) return Result::failure(!queue ? queue.error() : display.error());
-    auto startup = MediaRealtimeMediaCapacityPlanner::planDecodedSource(*video.decoder.outputFrame,
+    auto startup = MediaRealtimeMediaCapacityPlanner::planDecodedSource(*startupFrame,
         display.value(), audio ? &*session.audioRetention : nullptr, deployment.encode().latency);
     if (!startup) return Result::failure(startup.error());
     // Source contributions have no mux queue. Audio startup and compressed

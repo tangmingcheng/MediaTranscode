@@ -55,7 +55,7 @@ std::optional<std::size_t> MediaCompositionBatchAdmissionSolver::selectedIncreme
     Membership membership = Membership::Legal;
     for (std::size_t i = 0; i < sources.size(); ++i) {
         if (auto status = check(sources); !status) return Result::failure(status.error());
-        auto planned = MediaCompositionSourceCapacityPlanner::plan(m_prepared[i].video, m_prepared[i].deployment,
+        auto planned = MediaCompositionSourceCapacityPlanner::plan(m_prepared[i].video.decoder.outputFrame, m_prepared[i].deployment,
             *sources[i].plan, sources[i].snapshot, increment);
         if (!planned) return Result::failure(planned.error());
         m_capacities->push_back(std::move(planned).value());
@@ -110,7 +110,7 @@ std::optional<std::size_t> MediaCompositionBatchAdmissionSolver::selectedIncreme
             if (auto status = limitStream(*source.plan->audio, *source.snapshot.audio); !status)
                 return Result::failure(status.error());
         }
-        auto initial = MediaCompositionSourceCapacityPlanner::plan(m_prepared[i].video, m_prepared[i].deployment,
+        auto initial = MediaCompositionSourceCapacityPlanner::plan(m_prepared[i].video.decoder.outputFrame, m_prepared[i].deployment,
             *source.plan, source.snapshot, 0);
         if (!initial) return Result::failure(initial.error());
         const auto unit = initial.value().capacity.startup.videoUnitBytes;
