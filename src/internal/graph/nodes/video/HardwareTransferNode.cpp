@@ -145,8 +145,10 @@ bool HardwareTransferNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) 
     const auto mediaGeneration = generation(buffer);
     const auto value = end.value() ? *end.value() : mediaGeneration.value_or(m_generation);
     const auto& transition = authority.value().reacquisition();
-    const auto& epoch = authority.value().epoch();
     const auto preparation = m_preparation->snapshot();
+    // Initial activation precedes ReleaseCommitted and does not take the reacquisition lock.
+    // Sample the epoch after preparation while retaining generation publication authority.
+    const auto epoch = m_group->epochTransitionSnapshot();
     const bool initial = transition.phase == MediaAvReacquisitionPhase::Inactive &&
         !transition.transition && !epoch.poisoned && !epoch.activation &&
         epoch.readiness == MediaAvGenerationReadiness::Acquiring &&
