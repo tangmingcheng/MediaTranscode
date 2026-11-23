@@ -20,3 +20,9 @@ stage=last_completed generation=1 first_sequence=120046 last_sequence=120130 max
 MediaEncoderEmissionPreflightAdapter 用峰值码率、VBV 和帧率推导重试阈值，并以同一公式生成 maximumBurstPayloadBytes；MediaRealtimeDeploymentPlanner 以该突发值估算 TS 包数，另以 maximumAccessUnitPayloadBytes 估算原子容量。12 Mbps、400 kbit VBV、30 fps 时，突发估计是 100000 字节。若将其解释为“初始允许 100000 字节，此后每帧间隔再累积至多 50000 字节”的发送需求上界，则相邻两帧最多 150000 字节。rk573 的连续两个编码包实测 517413 字节，相差 367413 字节。该比较使用编码负载与帧时间线，不含封装、音频和系统调度，也不等同于网卡已发送的数据量。
 
 这一反例限定了后续设计：峰值和 VBV 可以描述编码请求，目标机上这些字段不足以证明重入突发具有该硬上界。代码调整应区分可执行的编码约束、内存容量与运行时传输准入。直接将重试阈值调小、用已测最大帧替代硬上界，均缺少成立依据。
+
+## 预检与实际尾部准入的边界
+
+MediaRealtimeDeploymentPlanner 根据突发需求和部署驻留上限推导所需发送速率，超过部署容量则拒绝；以突发量除以该速率得到 targetResidence，并单独保留部署输入 maximumResidence。运行中 MediaTsAcceptedWorkPlanner::validateTail 使用本 AU 的实际剩余字节数、报文数、原释放时刻、原截止时间以及已接纳工作的可用时刻。该检查不会再次把预检突发估计作为剩余负载。
+
+rk575 尾批 TS 负载 49068 字节，38 个 UDP/RTP 报文各增加 40 字节 IPv4/UDP/RTP 开销；合计 50588 字节，按 50 Mbps 正好需要 8.094080 ms，与运行记录一致。首批的 first_not_before 至截止时间为 32.836464 ms。两批媒体的理想服务共 26.535680 ms，只容许另外消耗 6.300784 ms；已完成首批累计起发迟到与提交时间为 7.293390 ms，超出 0.992606 ms，与尾批媒体缺口完全一致。此核算未计可能的 RTCP 0.015360 ms。首批 85 个报文和尾批均已按部署容量核算，直接上调预检估计不能给已到达的 AU 增加发送时间。后续应检查前序帧积压的形成以及编码产出控制；继续保留真实字节准入和原期限。
