@@ -145,3 +145,9 @@ time.sleep(.35);s.close()
 Windows UdpClient 收到 rk628-0/1/2，用户态计时不稳定。重复同一目标命令，在以太网用本页 dumpcap 接口执行 -f 'udp and src host 192.168.130.229 and dst port 64943' -c 3 -a duration:50，以 tshark -T fields -e frame.time_relative -e udp.payload 核对。三包提交时均早于第一目标至少 149.828 ms，子接口 fq 统计 throttled 3。接收端抓到 3 包、丢弃 0，相对时间为 0、29.8604、59.8764 ms，载荷次序正确。由此确认目标可借独立 fq 子接口经物理网卡形成预期的报文间隔。尚无两机同步时钟证据，不判断绝对到达时刻。
 
 另用生产同类的 AF_INET UDP 做路径对照，拟以 SO_BINDTODEVICE 绑定子接口，用专属路由表和 oif 规则选择路由。目标报告 RTNETLINK Operation not supported，普通 ip rule show 同样失败。此轮在实际发送前中止，40 秒抓包为 0。未证明普通 UDP 能走通该配置。各次子接口均经 trap 删除，已核实 eth0 仍用原 mq/pfifo_fast 拓扑。无四源媒体验收。
+
+## rk629 普通 UDP 绑定隔离 fq 出口
+
+复用 rk628 临时子接口、网关邻居和抓包过滤。取消独立路由表与 oif 规则，在主表执行 ip route add default via 192.168.130.254 dev mt628 onlink metric 65530 src 192.168.130.229。无接口约束的 ip route get 192.168.96.122 仍选择 eth0；带 oif mt628 的查询选择子接口。AF_INET/SOCK_DGRAM 以 SO_BINDTODEVICE 绑定 mt628，绑定原源地址，设置 SO_TXTIME(CLOCK_MONOTONIC, REPORT_ERRORS)，通过 sendmsg 的 SCM_TXTIME 传各报时刻。首轮三份 rk628udp-0/1/2 载荷在第一目标前至少 149.834 ms 全部提交。Windows dumpcap 捕获 3 包、丢弃 0，tshark 核对载荷顺序，相对时间 0、29.9783、59.8727 ms，fq throttled 3。
+
+再发送 64 份 1316 字节 UDP 载荷（前两字节为网络序编号 0–63），第一目标在 150 ms 后，每报计划间隔 216960 ns。最后提交比第一目标早 149.136069 ms。fq throttled 64。Windows 以同接口执行 dumpcap -f 'udp and src host 192.168.130.229 and dst port 64943' -c 64 -a duration:45，捕获 64、丢弃 0；tshark -T fields -e frame.time_relative -e udp.payload 核对 64 个编号连续。63 段总跨度 13.480900 ms（计划 13.668480 ms），接收端间隔最小/中位/最大为 1.1/211.3/409.3 µs。接收端观测存在聚集，不能作为发送端线速突发门禁通过证据。两轮结束后均核实子接口已删除。此次仅证明普通 UDP 出口可以按未来时间执行节流，未验证生产 DAG 批量预提交、代次切换或四源重入。
