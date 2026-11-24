@@ -2,7 +2,7 @@
 
 `rkmpp_composition.c`直接调用公共 C API，不调用 CLI，也不创建第二套媒体管线。使用与本包版本对应的 VALIDATION.md 核对四源重入和音频恢复结果。
 
-使用同一包的头文件和静态库，按现场修改 main 中的显式配置；这些数值是演示部署，不是库默认值。示例接受两个地址：本机 RTP 绑定地址、接收端输出地址，例如 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122`。端口及其他字段在 main 中逐项可见，改后重新编译。不使用不同版本的头文件或 archive 混搭。
+使用同一包的头文件和静态库，按现场修改 main 中的显式配置；这些数值是演示部署，不是库默认值。示例接受两个地址：本机 RTP 绑定地址、接收端输出地址，例如 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122`。可传第三个参数指定接收端可绑定的偶数 RTP 端口，例如 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122 42024`。接收端同时预留相邻 RTCP 端口 42025。省略第三个参数时沿用示例端口 62024。不使用不同版本的头文件或 archive 混搭。
 
 如果两路源在 RKMPP 本机发送到回环地址，另外两路从 Windows 发送到 RKMPP 网卡地址，可在调用 start 前设置如下。发送端的 RTP 目的地址须与对应绑定地址一致。源 2 的视频和所选音频继续使用 argv[1]，argv[2] 仍是接收合屏输出的地址。
 
@@ -50,7 +50,7 @@ inputs[1].video.bind_address = "127.0.0.1";
 | audio_bitrate_bps | 正的音频目标bit/s，必须能精确表示为整数kbps | 192000；不是音频CBR保证 |
 | preparation_storage_limit_bytes | 全部输入共享的引擎准备存储预算byte | 2147483648；不是进程RSS或GPU/驱动内存上限 |
 | output.protocol | 输出封装/传输枚举 | 本例MPEGTS_RTP；MPEGTS_UDP等其他枚举须以对应链路证据为准 |
-| destination_address/port | 接收端地址/RTP端口 | argv[2]:62024，RTCP62025 |
+| destination_address/port | 接收端地址/RTP端口 | argv[2] 与可选 argv[3]；RTP 62024 时 RTCP 为 62025 |
 | output.codec | 输出视频编码目标 | H264；可按目标改为HEVC |
 | output.profile | 编码profile约束 | NULL表示调用方不约束；不是保证选定某profile，支持值取决于编码器 |
 | width/height | 完整输出画布像素尺寸，不是每格尺寸 | 1280×720 |

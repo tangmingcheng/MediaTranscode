@@ -4,6 +4,7 @@
 #include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 static volatile sig_atomic_t stop_requested;
@@ -28,9 +29,21 @@ static void on_event(void* user_data, const mt_beta_realtime_event* event)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) {
-        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address>\n", argv[0]);
+    if (argc != 3 && argc != 4) {
+        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address> [output-rtp-port]\n", argv[0]);
         return 2;
+    }
+    uint16_t output_port = 62024;
+    if (argc == 4) {
+        char* end = NULL;
+        errno = 0;
+        const unsigned long port = strtoul(argv[3], &end, 10);
+        if (argv[3][0] < '0' || argv[3][0] > '9' || *end != '\0' ||
+            errno != 0 || port == 0 || port > UINT16_MAX || port % 2 != 0) {
+            fprintf(stderr, "output RTP port must be an even decimal number from 2 to 65534\n");
+            return 2;
+        }
+        output_port = (uint16_t)port;
     }
     /* Explicit sample deployment, not library defaults. Edit these fields to
        match the actual RTP sessions and output/deployment requirements. */
@@ -59,7 +72,7 @@ int main(int argc, char** argv)
     config.preparation_storage_limit_bytes = UINT64_C(2147483648);
     config.output.protocol = MT_BETA_OUTPUT_MPEGTS_RTP;
     config.output.destination_address = argv[2];
-    config.output.destination_port = 62024;
+    config.output.destination_port = output_port;
     config.output.codec = MT_BETA_VIDEO_CODEC_H264;
     config.output.profile = NULL;
     config.output.width = 1280;
