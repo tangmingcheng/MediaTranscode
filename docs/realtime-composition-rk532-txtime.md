@@ -151,3 +151,29 @@ Windows UdpClient 收到 rk628-0/1/2，用户态计时不稳定。重复同一�
 复用 rk628 临时子接口、网关邻居和抓包过滤。取消独立路由表与 oif 规则，在主表执行 ip route add default via 192.168.130.254 dev mt628 onlink metric 65530 src 192.168.130.229。无接口约束的 ip route get 192.168.96.122 仍选择 eth0；带 oif mt628 的查询选择子接口。AF_INET/SOCK_DGRAM 以 SO_BINDTODEVICE 绑定 mt628，绑定原源地址，设置 SO_TXTIME(CLOCK_MONOTONIC, REPORT_ERRORS)，通过 sendmsg 的 SCM_TXTIME 传各报时刻。首轮三份 rk628udp-0/1/2 载荷在第一目标前至少 149.834 ms 全部提交。Windows dumpcap 捕获 3 包、丢弃 0，tshark 核对载荷顺序，相对时间 0、29.9783、59.8727 ms，fq throttled 3。
 
 再发送 64 份 1316 字节 UDP 载荷（前两字节为网络序编号 0–63），第一目标在 150 ms 后，每报计划间隔 216960 ns。最后提交比第一目标早 149.136069 ms。fq throttled 64。Windows 以同接口执行 dumpcap -f 'udp and src host 192.168.130.229 and dst port 64943' -c 64 -a duration:45，捕获 64、丢弃 0；tshark -T fields -e frame.time_relative -e udp.payload 核对 64 个编号连续。63 段总跨度 13.480900 ms（计划 13.668480 ms），接收端间隔最小/中位/最大为 1.1/211.3/409.3 µs。接收端观测存在聚集，不能作为发送端线速突发门禁通过证据。两轮结束后均核实子接口已删除。此次仅证明普通 UDP 出口可以按未来时间执行节流，未验证生产 DAG 批量预提交、代次切换或四源重入。
+
+## rk630 子接口与父接口的发送侧观测
+
+沿用 rk629 的普通 UDP、隔离 fq、64 报和计划间隔。载荷末八字节为 R630 加网络序索引。在物理 eth0 临时启用硬件发送时间戳，发送 socket 请求 TX_HARDWARE、RAW_HARDWARE、OPT_ID，并通过完整回显载荷校验索引。首次未得到可关联的非零硬件时间槽。再加 TX_SOFTWARE、SOFTWARE、OPT_TX_SWHW，收到 128 条通知，仍无可用硬件时间槽。最初四条的载荷索引依次为 0/1/0/1，均只在软件时间槽有值，且两组秒数明显属于不同时间域。不能将第二组认作物理发出时刻。两次硬件配置均读回恢复 0/0/0。
+
+另轮在物理父接口用 AF_PACKET/SOCK_RAW 加 SO_TIMESTAMPNS 接收 PACKET_OUTGOING，按长度和载荷索引匹配，取得连续 64 报。63 段跨度 13.648774 ms，间隔最小/中位/最大 157.502/217.003/275.922 µs；相对于计划，所有连续区间最大的时间压缩为 59.866 µs。这说明父接口的软件观测点已经有间隔抖动；不是物理出线记录，也未与 rk629 的接收样本逐包配对。每轮 trap 删除子接口，均确认已不存在。未运行媒体 CLI。
+
+```python
+import socket,time,struct,statistics
+tap=socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.htons(3));tap.bind(('eth0',0));tap.setsockopt(1,35,1);tap.settimeout(1)
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.setsockopt(1,25,b'mt628\0');s.bind(('192.168.130.229',0));s.setsockopt(1,61,struct.pack('iI',time.CLOCK_MONOTONIC,2))
+target=time.monotonic_ns()+150000000
+for i in range(64):s.sendmsg([bytes(1308)+b'R630'+struct.pack('!I',i)],[(1,61,struct.pack('Q',target+i*216960))],0,('192.168.96.122',64943))
+st={};end=time.monotonic()+1
+while len(st)<64 and time.monotonic()<end:
+ try:d,a,fl,addr=tap.recvmsg(2048,128)
+ except socket.timeout:break
+ if addr[2]!=4 or len(d)!=1358 or d[-8:-4]!=b'R630':continue
+ for l,k,b in a:
+  if (l,k)==(1,35):
+   sec,ns=struct.unpack('qq',b);st[int.from_bytes(d[-4:],'big')]=sec*10**9+ns
+print('parent TX samples',len(st))
+if len(st)==64:
+ g=[st[i]-st[i-1] for i in range(1,64)];print('ns gaps min median max total',min(g),statistics.median(g),max(g),sum(g),'worst compression ns',max((j-i)*216960-(st[j]-st[i]) for i in range(64) for j in range(i,64)))
+tap.close();s.close()
+```
