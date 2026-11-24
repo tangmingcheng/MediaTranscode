@@ -177,3 +177,11 @@ if len(st)==64:
  g=[st[i]-st[i-1] for i in range(1,64)];print('ns gaps min median max total',min(g),statistics.median(g),max(g),sum(g),'worst compression ns',max((j-i)*216960-(st[j]-st[i]) for i in range(64) for j in range(i,64)))
 tap.close();s.close()
 ```
+
+## rk631 按生产报文长度核对 fq 的服务曲线
+
+rk629/rk630 的 UDP 载荷为 1316 字节。生产单个满载 IPv4 报文按 1316 字节 TS、12 字节 RTP、8 字节 UDP 和 20 字节 IPv4 计入 1356 字节。本轮仍使用诊断载荷，将 rk630 脚本的填充长度改为 1320 字节，使 UDP 载荷为 1328 字节，在 eth0 匹配 1370 字节以太帧。沿用其余命令及 216960 ns 间隔。以父接口软件时间戳遍历每个闭区间 [i,j]，取 (j-i+1)×1356−(t[j]−t[i])×6250000/10⁹ 的最大值。
+
+64 报全部关联，63 个间隔最小/中位/最大为 204.170/217.003/222.837 µs，总跨度 13.656649 ms。实测峰值为 1441.1375 字节，比一报预算多 85.1375 字节。仅以 fq 的未来时间能力，无法把该发包路径认定为满足一报突发上限。此项为父接口软件证据，未取得物理出线时间。
+
+在隔离子接口另试 tc qdisc replace dev mt628 root handle 1: tbf rate 50mbit burst 1370 limit 87680，目标返回 Specified qdisc kind is unknown，未执行后续子队列添加。/proc/config.gz 确认 CONFIG_NET_SCH_TBF、CBS、ETF 均未启用，FQ 内建。临时子接口已删除。无抓包文件和媒体运行。
