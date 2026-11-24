@@ -13,3 +13,9 @@
 ```
 
 录制 297.32 s，H.264 1280×720、AAC 44100 Hz 双声道。ffprobe 报 r_frame_rate=60/1；8920 个视频包均有 PTS，90 kHz 首末为 41012 和 26790501，按展示时间实测 30.0084 包/秒，最常见步长 3000（7427 次）。选定源 2 的音频在 113.675488–156.442653 s 静音，随后恢复，274.118753 s 起再度静音至 297.317710 s。两代各 34 条匹配的 filtered_phase_ns 记录分别为 13606 和 18141。平均整机口径 CPU 17.841465%，峰值工作集 55422976 字节，workerErrors=0，droppedBuffers=0，encodedPacketsPushed=101772，退出时图载荷字节与对象均为零；graphPayloadPressureFailures=1。本轮通过四源双轮音画观察，既往间歇性发送期限失败仍未证明修复。
+
+## 交付前源码与二进制核对
+
+目标机源码目录没有 Git 元数据。对照本机提交 2d029b94ee837ac9ae5852aeee0105d799eb7bcb，按相对路径和换行归一化后的 SHA-256 检查 src、include、cmake、CMakeLists.txt、examples 及 tools/packaging 中的已跟踪文件。发现目标机运行时采样器的 Windows 分支、合屏示例说明及三个缺失示例需要同步。同步后此清单差异为零。该对照不涵盖第三方依赖与全部 CLI 源文件。
+
+目标机全核心增量构建首次链接失败，FFmpeg 缺少 mpp_user_data_unref 等匹配 MPP 符号。使用与验收一致的 ffmpeg-retry/libavcodec、prefix-ffmpeg-cancel-20261118/lib、prefix-mpp-cancel-eos-20261118/lib 和 GCC 运行库，并指定匹配的 MPP 链接搜索路径后，构建退出 0。重新链接的独立 realtime CLI SHA-256 仍为 42875c47083e898cd3941971609fb5bae728e6a25dda4fe8c122b508085c882a，与 rk608 使用且 rk609 前未改动的构建相同。Beta archive 已重新链接；当前 archive 的 C 入口及解包后实流仍需验证。
