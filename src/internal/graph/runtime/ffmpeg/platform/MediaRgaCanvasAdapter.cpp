@@ -13,6 +13,7 @@ extern "C" {
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace media::ffmpeg::graph {
 namespace {
@@ -31,10 +32,12 @@ struct ImportedBuffer final {
     ImportedBuffer() = default;
     ImportedBuffer(const ImportedBuffer&) = delete;
     ImportedBuffer& operator=(const ImportedBuffer&) = delete;
-    ::media::Status release()
+    ::media::Status finish(::media::Status operation)
     {
+        if (!handle) return operation;
         const auto result = releasebuffer_handle(handle);
         if (result == IM_STATUS_SUCCESS || result == IM_STATUS_NOERROR) handle = 0;
+        if (!operation) return operation;
         return rgaStatus(result, "RGA canvas release imported buffer");
     }
 };
@@ -153,16 +156,21 @@ public:
     explicit RgaCanvasAdapter(AVBufferRef* frames) : frames_(makeBufferRef(frames)) {}
     ::media::Status validate(const AVFrame& source, const AVFrame& target,
         const MediaVideoCanvasRectangle& rectangle) override
-    { return process(source, target, rectangle, false); }
+    {
+        ImportedBuffer dst;
+        return dst.finish(process(source, target, rectangle, dst, false));
+    }
     ::media::Status executeBatch(const MediaVideoCanvasCopyBatch& batch) override
     {
-        return batch.visit([&](const AVFrame& source, const MediaVideoCanvasRectangle& rectangle,
+        ImportedBuffer dst;
+        auto status = batch.visit([&](const AVFrame& source, const MediaVideoCanvasRectangle& rectangle,
             const MediaVideoFrameReadiness& readiness) {
                 if (readiness.kind() != MediaVideoFrameReadiness::Kind::Completed)
                     return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                         "RGA canvas requires a completed producer operation"));
-                return process(source, batch.target, rectangle, true);
+                return process(source, batch.target, rectangle, dst, true);
             });
+        return dst.finish(std::move(status));
     }
     ::media::Status upload(const AVFrame& source, AVFrame& target) override
     { return transfer(source, target, false); }
@@ -179,7 +187,7 @@ private:
         ImportedBuffer checked;
         auto status = describe(hardware, checked);
         if (!status) return status;
-        status = checked.release();
+        status = checked.finish(std::move(status));
         if (!status) return status;
         const auto* drm = reinterpret_cast<const AVDRMFrameDescriptor*>(hardware.data[0]);
         const auto& object = drm->objects[0];
@@ -214,7 +222,7 @@ private:
         return ::media::Status::success();
     }
     ::media::Status process(const AVFrame& source, const AVFrame& target,
-        const MediaVideoCanvasRectangle& rectangle, bool execute)
+        const MediaVideoCanvasRectangle& rectangle, ImportedBuffer& dst, bool execute)
     {
         const auto* pool = reinterpret_cast<const AVHWFramesContext*>(frames_->data);
         if (!source.hw_frames_ctx || !target.hw_frames_ctx ||
@@ -224,21 +232,19 @@ private:
             rectangle.width > target.width || rectangle.height > target.height ||
             rectangle.x > target.width - rectangle.width || rectangle.y > target.height - rectangle.height)
             return invalid("RGA canvas tile format or rectangle differs from plan");
-        ImportedBuffer src, dst;
+        ImportedBuffer src;
         auto status = describe(source, src);
         if (!status) return status;
-        status = describe(target, dst);
-        if (!status) return status;
+        if (!dst.handle) {
+            status = describe(target, dst);
+            if (!status) return src.finish(std::move(status));
+        }
         const im_rect srcRect{0, 0, rectangle.width, rectangle.height};
         const im_rect dstRect{rectangle.x, rectangle.y, rectangle.width, rectangle.height};
         status = rgaStatus(imcheck_t(src.image, dst.image, {}, srcRect, dstRect, {}, IM_SYNC), "RGA canvas capability check");
         if (status && execute)
             status = rgaStatus(improcess(src.image, dst.image, {}, srcRect, dstRect, {}, IM_SYNC), "RGA canvas synchronous rectangle copy");
-        const auto releaseSource = src.release();
-        const auto releaseTarget = dst.release();
-        if (!status) return status;
-        if (!releaseSource) return releaseSource;
-        return releaseTarget;
+        return src.finish(std::move(status));
     }
     BufferRefPtr frames_;
 };
