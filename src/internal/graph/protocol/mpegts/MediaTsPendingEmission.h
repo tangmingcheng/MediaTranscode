@@ -33,7 +33,10 @@ public:
         std::uint64_t generation, MediaTsDatagramEmissionSchedule& schedule,
         const MediaTsPrefixBatch& prefix);
 
-    void recordPublished() noexcept { m_commitObservation.recordPublished(); }
+    void recordPublished(std::optional<std::uint64_t> publicationIdentity) noexcept
+    {
+        m_commitObservation.recordPublished(publicationIdentity);
+    }
     const MediaTsPrefixCommitObservation& commitObservation() const noexcept { return m_commitObservation; }
     bool finished() const noexcept;
     std::size_t pendingBytes() const noexcept;

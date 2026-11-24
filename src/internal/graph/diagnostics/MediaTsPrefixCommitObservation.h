@@ -25,14 +25,16 @@ struct MediaTsPrefixCommitObservation final {
     std::int64_t longestResumeObservedSteadyNs = 0;
     bool incomplete = false;
     std::optional<std::int64_t> publishedAt;
+    std::optional<std::uint64_t> lastPublicationIdentity;
 
     void increment(std::uint64_t& count) noexcept
     {
         if (count == (std::numeric_limits<std::uint64_t>::max)()) incomplete = true;
         else ++count;
     }
-    void recordPublished() noexcept
+    void recordPublished(std::optional<std::uint64_t> publicationIdentity) noexcept
     {
+        lastPublicationIdentity = publicationIdentity;
         if (publishedAt) incomplete = true;
         publishedAt = mediaAccessUnitObservationNow();
         if (!publishedAt) incomplete = true;
@@ -89,6 +91,7 @@ struct MediaTsPrefixCommitObservation final {
                 << " protocol_commit_completed_to_mux_resume_total_ns=" << commitToResumeTotal
                 << " protocol_commit_completed_to_mux_resume_max_ns=" << commitToResumeMaximum
                 << " protocol_commit_completed_to_mux_resume_max_prefix_offset=" << commitToResumeMaximumOffset;
+            if (lastPublicationIdentity) out << " last_publication=" << *lastPublicationIdentity;
             if (samples) {
                 out << " longest_prefix_published_steady_ns=" << longestPrefixPublishedSteadyNs
                     << " longest_prefix_committed_steady_ns=" << longestPrefixCommittedSteadyNs

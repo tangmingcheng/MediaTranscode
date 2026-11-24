@@ -675,11 +675,13 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     auto batch = m_pendingEmission->materializePrefix(
         m_activation.generation, *m_emissionSchedule, prefix);
     if (!batch) return Result::failure(batch.error());
-    std::static_pointer_cast<MediaMpegTsProtocolDatagramBatchBuffer>(batch.value())
-        ->observeMuxPublicationReady(mediaDiagnosticMasterClockNow(*m_masterClock));
+    auto& protocol = static_cast<MediaMpegTsProtocolDatagramBatchBuffer&>(*batch.value());
+    protocol.observeMuxPublicationReady(mediaDiagnosticMasterClockNow(*m_masterClock));
     m_protocolBatches.push_back(std::move(batch).value());
     // Session serialization prevents takeScheduledBatch before this stamp.
-    m_pendingEmission->recordPublished();
+    const auto& observation = protocol.publicationObservation();
+    m_pendingEmission->recordPublished(observation
+        ? std::optional{observation->publicationIdentity} : std::nullopt);
     m_protocolBatchBytes += prefix.payloadBytes;
     m_emissionDiagnostics.recordPendingBytes(m_pendingEmission->pendingBytes());
     logEmissionProgress();
