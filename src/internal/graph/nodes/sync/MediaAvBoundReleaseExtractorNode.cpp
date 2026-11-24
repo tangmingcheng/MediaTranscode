@@ -386,6 +386,8 @@ MediaAvBoundReleaseExtractorNode::onProcess(MediaGraphExecutionContext& context)
             }
             return processWaiting();
         }
+        // The preparation reservation owns its staged output until the initial commit.
+        if (m_initialOutputReservation) return processWaiting();
         return processBoundRelease(context);
     }
 

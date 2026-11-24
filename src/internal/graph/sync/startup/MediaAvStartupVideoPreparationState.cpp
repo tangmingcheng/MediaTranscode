@@ -262,6 +262,7 @@ MediaAvStartupVideoPreparationState::acknowledgeExtractorReanchor(
 {
     std::shared_ptr<MediaNodeWakeup> sequencer;
     std::shared_ptr<MediaNodeWakeup> filter;
+    std::shared_ptr<MediaNodeWakeup> extractor;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_phase == MediaAvStartupVideoPreparationPhase::Cancelled) {
@@ -282,9 +283,11 @@ MediaAvStartupVideoPreparationState::acknowledgeExtractorReanchor(
         m_extractorOutputsReanchored = false;
         sequencer = m_sequencerWakeup.lock();
         filter = m_outputWakeup.lock();
+        extractor = m_extractorWakeup.lock();
     }
     if (sequencer) sequencer->notify();
     if (filter) filter->notify();
+    if (extractor) extractor->notify();
     return ::media::Status::success();
 }
 
