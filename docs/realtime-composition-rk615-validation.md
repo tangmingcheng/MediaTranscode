@@ -36,3 +36,13 @@ __attribute__((destructor)) static void finish(void){
  for(unsigned i=cursor>512?cursor-512:0;i<cursor;i++){struct obs v=recent[i%512];fprintf(stderr,"rk615_send %u %lld %lld %d %d %lld\n",i,v.start,v.end,v.fd,v.ret,v.cpu);}
 }
 ```
+
+## 失败报文的期限分解
+
+共享 MediaDatagramPacingController::reserve 从报文的 canonicalDeadline 扣除本包服务时长，得到最晚允许提交时刻。markSubmitted 将完成时间加本包服务时长作为下一包的最早时刻；共享出口仲裁器同样从提交完成时间推算自己的下次可用时刻。两个限制同时生效，不能将同一包的服务时长累加两次。
+
+活动批次的最后提交完成时刻为 144165086975 ns。加上 216960 ns 恰等于失败包最早起发时刻 144165303935 ns；该值比 canonicalRelease 晚 33.075513 ms。批次记录的末包完成期限 144165558986 ns 减去同一服务时长等于失败包的最晚提交时刻 144165342026 ns。由此可直接核对最后一次预约的 38.091 µs 余量。前一包的完成时刻没有被错误地当成失败包的完成期限。
+
+从前一批次最后完成（144143512963 ns）到失败包最早起发共 21.790972 ms。其中 44 个成功报文的计划服务合计 9.546240 ms、起发迟到 7.678894 ms、提交区间 4.529358 ms，三者之和 21.754492 ms；以该起点计的剩余差额为 0.036480 ms。最终检查比最早起发晚 68.294 µs，超过最后的余量。这个窗口内可观察的主要额外时间分布在起发迟到和提交区间，单独优化末次检查仍会留下后续 40 个尚未提交的批中报文。此分解不能反推出每次等待的可消除部分。
+
+本次只读核实 RKMPP 为 Linux 5.10.110、八核在线，eth0 仍是 mq 下两个 pfifo_fast 队列，与 [rk532 定时发送能力实测](realtime-composition-rk532-txtime.md) 的出口配置一致。没有依据启用依赖 ETF 的批量定时预提交。
