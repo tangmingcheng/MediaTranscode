@@ -63,3 +63,11 @@
 若该投影证明完成，两个周期游标可常量存储归并，事件数由剩余媒体datagram数及Ni(Lbar)导出，而非经验迭代次数。所有时间差、release推进、实例数及需求累加均须checked；利用率和闭式有理数运算也需可表示性证明，现有部分MediaUInt128操作不能自动视为任意宽度算术。数学有限不代表已有在线CPU时限保证。
 
 成熟依据为[Network Calculus作者资料](https://leboudec.github.io/netcal/)的到达/服务合同区分及[ECRTS 2020忙窗分析](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ECRTS.2020.22)的适用假设。上述按组空隙是本仓库状态机到成熟方法的待审查适配，不声称文献已经证明本实现。后续独立审查须分别判定状态机计费、预测frontier映射及忙窗终止；三者未全部通过前保持完整设计FAIL。
+
+## RK639–640 后的时序边界核验
+
+出口硬期限取 min(协议完成期限，max(报文物化时刻，允许释放时刻) + 部署驻留上限)，由 MediaDatagramWireDeadlinePlan::canonicalDeadline 在物化时确定。提前准备编码数据不会重置该期限。TS 的 transportDecodeLead 参与 emit、启动时钟映射及 PCR 对应关系，单独增大它会改变接收端解码前的到达数据量。RK640 的 200 ms 对照不能证明在保留 100 ms 出口驻留时可以独立采用 200 ms 的 TS 提前量。
+
+核验目标机当前 FFmpeg 的 out/dependency-work/ffmpeg-retry/libavcodec/rkmppenc.c，第 609 行起将正 rc_buffer_size 除以 max_bps 并按整数秒设置 rc:stats_time。这个值是码控统计窗口，不能作为接收解码缓冲的初始延迟。当前 MPP 的 h264e_sps.c 写出 nal/vcl HRD 存在位；在该 H.264 编码目录内未发现这两个标志对应的 HRD 参数写入。此为源码核验，未检验 RK639/640 输出的 SPS/SEI。Windows NVENC 的 MediaEncoderCompletionAdapter 核对 CPB 的平均/最大码率和容量，用于已打开编码器的完成契约；此处未取得整个节目各 PID 到达与移除的缓冲模型。两个独立审查均不支持从这些事实直接增大 TS 解码提前量。
+
+若继续沿提前准备方向实现，必须保留原线上的 release/dispatch 和 generation，提前准备的数据占用原有或经规划的 AU 数与字节配额。RK639 的失败帧在前帧占用出口时已经入队，仅把该帧更早送入队列不能消除 5.149122 ms 的服务缺口。发送阶段仍应以实际前缀服务和真实平台调度为依据。目标机 CPU0/4/6 的空闲状态均报告 WFI 1 微秒与 cpu-sleep 220 微秒，均启用；既有 [RK532](realtime-composition-rk532-txtime.md) 的 CPU4 定时对照中深睡使用增量为零。静态退出延迟数字不足以支持更改整机电源策略。
