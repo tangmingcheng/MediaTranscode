@@ -1,0 +1,5 @@
+# W633 Windows 四源 H.264/HEVC RTP 至 H.264 720p30 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP
+
+同 [W614](realtime-composition-w614-validation.md) 的完整两轮命令，轮次及隔离构建根改为 w633，生产源码 e39935b9，出口 50 Mbps、最大驻留 100 ms。VS2026 Release 全量构建成功。FFmpeg 首轮 PID 23316/21176/24680/39536，重入 PID 35668/38264/14988/34176，八源全部自然退出 0。CLI 39840，VLC 38196。VLC 第 301/3901/4801/9001 帧为四格、全黑、四格、全黑，两次四格亮度标准差分别为 18.60/15.45/23.82/19.14 与 14.80/14.77/20.63/16.67。第二次全失源后按 r449 身份校验并发送 Ctrl+C，CLI 退出 0，VLC 由 RC quit 关闭。录制 325.86 秒，按 W614 的 silencedetect 命令检出静音 117.687483–154.549955 秒、272.211270–325.864331 秒。workerErrors=0，deadline_misses=0，末次滤后相位 13606 ns；实测报告样本为进程平均整机 CPU 1.604132%、峰值工作集 302137344 字节。
+
+抓包命令为 D:/Wireshark/dumpcap.exe -i '\Device\NPF_Loopback' -f 'udp and (dst port 42024 or dst port 42025)' -a duration:310 -w out/acceptance/composition-w633.pcapng。310 秒内捕获 197938 包、丢弃 0；两端口分别为 197864、74 包。以 tshark -T fields -e frame.time_epoch -e ip.len -e udp.dstport，按抓包时间和 IPv4 长度扫描所有连续闭区间，取区间总字节数减 6250000 字节/秒乘区间跨度的最大值。时间戳顺序无反转，峰值为 1356 字节。结论仅覆盖该时段 Windows 回环观测点，非物理网卡证据。抓包先于 CLI 停止，末尾全黑期间未全程抓包。
