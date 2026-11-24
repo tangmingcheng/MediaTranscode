@@ -4,7 +4,21 @@
 
 参考旧包`/home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910`，统一为下面两个Python 3入口。旧`package_media_transcode_beta.sh`已替换，不再手工补文档/示例/校验清单。`_package_support.py`是共享校验模块，不是第三个打包阶段。
 
-## 目标机上的候选包
+## 当前候选包
+
+目标机 192.168.130.229，根目录 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。源码 e39935b9 的 [C 调用](docs/realtime-composition-rk612-validation.md) 与 [独立 CLI](docs/realtime-composition-rk617-validation.md) 均通过构建产物双轮四源实流验证。两阶段脚本已生成以下文件，SDK 清单、归档哈希与新解包目录的动态依赖闭包均已核验。解包入口的实流复验待完成；既往间歇性发送超期仍为风险。
+
+| 用途 | 相对根目录的路径 |
+|---|---|
+| SDK 静态库 | `media-transcode-rkmpp-e39935b9-20261124/lib/libmedia_transcode_beta.a` |
+| 公共头 | `media-transcode-rkmpp-e39935b9-20261124/include/media_transcode_beta/realtime.h` |
+| C 调用示例与参数 | `media-transcode-rkmpp-e39935b9-20261124/examples/rkmpp_composition.c`、同目录 `rkmpp_composition.md` |
+| 可移植归档 | `media-transcode-rkmpp-e39935b9-20261124-portable.tar.gz` |
+| 解包运行目录 | `unpacked-e39935b9-20261124/media-transcode-rkmpp-e39935b9-20261124-portable/` |
+
+归档 SHA-256 为 `f49781af0f691384e883f110aab39e1482e36179d209649da9e7c381c1d7a6bf`。
+
+## 旧候选包与回退路径
 
 目标机 `192.168.130.229` 的交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。表中候选包对应源码版本 `55af0d2d`。目标机已用 `sha256sum -c --quiet SHA256SUMS` 核验该 SDK 清单，并单独核对了下列可移植归档的 SHA-256。
 
