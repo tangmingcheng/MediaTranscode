@@ -209,11 +209,6 @@ void releaseHeader(void* opaque, std::uint8_t*)
         if (actual != *plan_.geometry.effectiveColorRange.color)
             return ::media::Result<FramePtr>::failure(::media::ErrorInfo::invalidArgument(
                 "Runtime composition tile colorimetry differs from the frozen canvas contract"));
-        observation.tile(index);
-        auto status = MediaCanvasComposeObservation::measure(Stage::Validate, [&] {
-            return adapter_->validate(tile, *target, plan_.geometry.tiles[index]);
-        });
-        if (!status) return ::media::Result<FramePtr>::failure(status.error());
     }
     observation.tile(std::nullopt);
     auto status = adapter_->copyBatch({*black_, *target,

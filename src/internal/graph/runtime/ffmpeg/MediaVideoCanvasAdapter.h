@@ -59,7 +59,11 @@ public:
             if (!batch.tiles[i].frame) continue;
             if (!batch.tiles[i].readiness)
                 return ::media::Status::failure(::media::ErrorInfo::notInitialized("Canvas tile lacks producer readiness"));
-            status = validate(*batch.tiles[i].frame, batch.target, batch.rectangles[i]);
+            MediaCanvasComposeObservation::setTile(i);
+            status = MediaCanvasComposeObservation::measure(MediaCanvasComposeObservation::Stage::Validate, [&] {
+                return validate(*batch.tiles[i].frame, batch.target, batch.rectangles[i]);
+            });
+            MediaCanvasComposeObservation::setTile(std::nullopt);
             if (!status) return status;
         }
         return executeBatch(batch);
