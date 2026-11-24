@@ -121,3 +121,27 @@ try:
 finally:
  h[:]=old;cfg(0x89b0);cfg(0x89b1);print('restored',tuple(h));s.close()
 ```
+
+## rk628 隔离 fq 经物理出口的实测
+
+目标 eth0 实际路由经网关 192.168.130.254；只在新建 ipvlan L2 子接口 mt628 上运行 ip link set dev mt628 txqueuelen 100 up 和 tc qdisc replace dev mt628 root fq。AF_PACKET 诊断 socket 绑定子接口，使用真实源地址、出口 MAC 和网关 MAC 构造三份 UDP 载荷，请求自 150 ms 后起每隔 30 ms 发送。目标执行的诊断如下。
+
+```python
+import socket,struct,time
+s=socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.htons(0x0800));s.bind(('mt628',0))
+s.setsockopt(1,61,struct.pack('iI',time.CLOCK_MONOTONIC,2))
+mac=bytes.fromhex('74eacbbadc73b668dd159ef00800')
+src=socket.inet_aton('192.168.130.229');dst=socket.inet_aton('192.168.96.122')
+target=time.monotonic_ns()+150000000
+for i in range(3):
+ p=('rk628-%d'%i).encode();udp=struct.pack('!HHHH',64942,64943,8+len(p),0)+p
+ h=struct.pack('!BBHHHBBH4s4s',69,0,20+len(udp),628+i,0,64,17,0,src,dst)
+ x=sum(struct.unpack('!10H',h));x=(x&65535)+(x>>16);x=(x&65535)+(x>>16)
+ frame=mac+h[:10]+struct.pack('!H',65535-x)+h[12:]+udp
+ print(s.sendmsg([frame],[(1,61,struct.pack('Q',target+i*30000000))]),time.monotonic_ns()-target)
+time.sleep(.35);s.close()
+```
+
+Windows UdpClient 收到 rk628-0/1/2，用户态计时不稳定。重复同一目标命令，在以太网用本页 dumpcap 接口执行 -f 'udp and src host 192.168.130.229 and dst port 64943' -c 3 -a duration:50，以 tshark -T fields -e frame.time_relative -e udp.payload 核对。三包提交时均早于第一目标至少 149.828 ms，子接口 fq 统计 throttled 3。接收端抓到 3 包、丢弃 0，相对时间为 0、29.8604、59.8764 ms，载荷次序正确。由此确认目标可借独立 fq 子接口经物理网卡形成预期的报文间隔。尚无两机同步时钟证据，不判断绝对到达时刻。
+
+另用生产同类的 AF_INET UDP 做路径对照，拟以 SO_BINDTODEVICE 绑定子接口，用专属路由表和 oif 规则选择路由。目标报告 RTNETLINK Operation not supported，普通 ip rule show 同样失败。此轮在实际发送前中止，40 秒抓包为 0。未证明普通 UDP 能走通该配置。各次子接口均经 trap 删除，已核实 eth0 仍用原 mq/pfifo_fast 拓扑。无四源媒体验收。
