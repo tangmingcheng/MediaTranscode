@@ -185,3 +185,11 @@ rk629/rk630 的 UDP 载荷为 1316 字节。生产单个满载 IPv4 报文按 13
 64 报全部关联，63 个间隔最小/中位/最大为 204.170/217.003/222.837 µs，总跨度 13.656649 ms。实测峰值为 1441.1375 字节，比一报预算多 85.1375 字节。仅以 fq 的未来时间能力，无法把该发包路径认定为满足一报突发上限。此项为父接口软件证据，未取得物理出线时间。
 
 在隔离子接口另试 tc qdisc replace dev mt628 root handle 1: tbf rate 50mbit burst 1370 limit 87680，目标返回 Specified qdisc kind is unknown，未执行后续子队列添加。/proc/config.gz 确认 CONFIG_NET_SCH_TBF、CBS、ETF 均未启用，FQ 内建。临时子接口已删除。无抓包文件和媒体运行。
+
+## rk632 既有 HTB 的对照
+
+/proc/config.gz 确认目标内建 HTB、FQ、CAKE。ethtool -k eth0 显示 hw-tc-offload: on；两个物理 TX 队列的 tx_maxrate 均读回 0。没有证据表明部署正在使用硬件限速。
+
+复用 rk631 的物理父接口观测脚本、临时子接口、默认路由约束与 64 报负载。替换队列配置为 tc qdisc replace dev mt628 root handle 1: htb default 1、tc class add dev mt628 parent 1: classid 1:1 htb rate 50mbit ceil 50mbit burst 1 cburst 1 quantum 1370、tc qdisc add dev mt628 parent 1:1 handle 10: fq。对照一次，峰值为 1377.600 字节；最短间隔 213.504 µs。
+
+仅在 HTB class 命令增加 overhead 24，按以太网帧之外的前导码/SFD、FCS 和帧间隙计费。相同配置连续运行三轮，每轮都是 64 报全部采得；峰值依次为 1356.000、1356.000、1452.34375 字节；最短间隔分别为 224.295、218.753、201.545 µs。目标 class 读回 overhead 24；HTB 显示 dropped 0。第三轮仍超出单报预算 96.34375 字节，两次通过的窄样本不能证明守住边界。该软件队列组合不作为四源修复。实验结束已核实隔离子接口删除；未修改物理队列、运行媒体或产生抓包。
