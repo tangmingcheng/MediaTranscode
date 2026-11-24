@@ -17,3 +17,9 @@ AU 4576 的 ready_master_ns=155306894539，emit_master_ns=155316051651，原始�
 MediaTsPendingEmission 将前缀 release 与 schedule.prepareAccessUnit 返回的 deadline 逐次核对，MediaTsPrefixPublicationPlanner 使用 max(prefixRelease, publishedWork.availableAt) 计算预计起点，并把原 prefixRelease 放入发布窗口。提前发布描述符本身无法提前这个起发下界。该分析使用同轮保存的错误时间戳，未改发送策略。
 
 进一步核对 MediaTsDatagramEmissionSchedule::accessUnitReservation，媒体预约的 notBefore 与 reservationCompletion 都取 active.timelineAvailableAt。纯媒体前缀提交更新累计字节，但此处不会再按这些字节为下一前缀增加一次串行服务时长。维护组完成时则可把自身 timelineAvailableAt 交回当前 AU。本轮未留存该 AU 各次维护组的前后时间，不能把 33.336384 ms 全部归于某一次 PCR/PSI 维护。
+
+### 协议释放时刻的来源
+
+在当前 MediaTsDatagramEmissionSchedule 中，全局可用时刻初始化为 origin。打开一个 AU 时取 max(本帧 emitOnMaster, 之前的全局可用时刻)；插入一组维护包时取 max(该组计划时刻, 当前父级可用时刻)。普通媒体和维护包在各自组内提交时沿用该时刻，完成组后将它交还父级。MediaRtpWireDatagramMaterializer 生成媒体 RTP 条目时沿用输入的 canonicalRelease。因此，按当前实现追查失败报文 155349388035 ns 的来源，应核对这一代先前 AU 的 emitOnMaster 和维护组的计划时刻，包含进入当前 AU 时已继承的全局值。逐包实际提交耗时可以推迟物理发送，但不会直接累加到这个协议释放字段。缺少匹配记录时不能判为特定维护包导致。
+
+planBatch 先用一个报文检查维护是否已到期或是否还能满足维护的最迟起发时间，再按可用字节、最大批量和剩余服务时间二分选择可容纳的最大连续前缀。durationForPayload 的第二个参数 1 表示一次物化批次；媒体报文数由有效载荷长度计算。本次源码核对未发现它把整个前缀按单个媒体报文计费。
