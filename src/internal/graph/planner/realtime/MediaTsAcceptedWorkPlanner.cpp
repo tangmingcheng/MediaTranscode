@@ -13,14 +13,19 @@ namespace {
 {
     if (release.nanoseconds() < 0 || deadline < release || duration.nanoseconds() <= 0)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("TS accepted service timing is invalid"));
-    auto finish = (std::max)(available, release).checkedAdd(duration);
+    const auto start = (std::max)(available, release);
+    auto finish = start.checkedAdd(duration);
     if (!finish) return ::media::Status::failure(finish.error());
     if (finish.value() > deadline) {
+        const auto latestStartNs = deadline.nanoseconds() - duration.nanoseconds();
+        const auto shortfallNs = finish.value().nanoseconds() - deadline.nanoseconds();
         std::ostringstream message;
         message << "TS accepted-work admission check exceeds original deadline"
             << " stage=" << stage << " publication=" << publication
             << " available_ns=" << available.nanoseconds() << " release_ns=" << release.nanoseconds()
-            << " deadline_ns=" << deadline.nanoseconds() << " duration_ns=" << duration.nanoseconds();
+            << " deadline_ns=" << deadline.nanoseconds() << " duration_ns=" << duration.nanoseconds()
+            << " earliest_start_ns=" << start.nanoseconds() << " latest_start_ns=" << latestStartNs
+            << " service_shortfall_ns=" << shortfallNs;
         if (observation) {
             message << " admission_path=" << (afterMaintenance ? "after_maintenance" : "pending_media")
                     << " observed_now_ns=" << observation->observedNow.nanoseconds()
