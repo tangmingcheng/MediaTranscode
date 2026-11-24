@@ -6,7 +6,7 @@
 
 ## 当前候选包
 
-目标机 192.168.130.229，根目录 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。源码 e39935b9 的 [C 调用](docs/realtime-composition-rk612-validation.md) 与 [独立 CLI](docs/realtime-composition-rk617-validation.md) 均通过构建产物双轮四源实流验证。两阶段脚本已生成以下文件，SDK 清单、归档哈希与新解包目录的动态依赖闭包均已核验。解包入口的实流复验待完成；既往间歇性发送超期仍为风险。
+目标机 192.168.130.229，根目录 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。源码 e39935b9 的 [C 调用](docs/realtime-composition-rk612-validation.md) 与 [独立 CLI](docs/realtime-composition-rk617-validation.md) 均通过构建产物双轮四源实流验证。两阶段脚本已生成以下文件，SDK 清单、归档哈希与新解包目录的动态依赖闭包均已核验。[解包 CLI 实流复验](docs/realtime-composition-rk618-validation.md) 在四源重入时复现发送超期，正式交付门禁未通过。
 
 | 用途 | 相对根目录的路径 |
 |---|---|
