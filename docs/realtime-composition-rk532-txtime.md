@@ -89,3 +89,35 @@ MediaDatagramTransmitSession::close 取消尚待重试的预留、结算观测�
 物理 eth0 保持 mq/pfifo_fast。PID 4045806 对 192.168.96.122:62029 用相同时间戳标志 sendto 三个带序号的 UDP 报文，无未来时间戳。按 ee_data 配对，SCHED 至 SND 的内核软件时间戳差分别为 13417、2041、1750 ns。Windows UdpClient.Receive 的首次监听超时，未证实该轮用户态收包。复核进程 4049531 发送 rk582b-0/1/2，获得相同的三对通知。在 Windows 以 rk532 的同一接口执行 dumpcap -f 'udp and src host 192.168.130.229 and dst port 62029' -c 3 -a duration:55 -w out/acceptance/rk582-confirm.pcapng，捕获 3、丢弃 0。tshark -r out/acceptance/rk582-confirm.pcapng -T fields -e ip.src -e ip.dst -e udp.payload 核对载荷、顺序和地址均匹配。两台机器间没有比较时钟。
 
 当前 MediaLinuxDatagramTransmitPort 对软件发送观测检查 SCM_TSTAMP_SND 与报文 ID；诊断额外启用的 SCHED 仅用来对照。回环已证实仅收到 SCHED 时未来报文仍可待发，物理出口已证实可取得 SND。把此能力用于输出代次交接，仍需要覆盖所有提前提交报文，并处理缺失、异步错误及原截止时间；当前实测没有证明物理 eth0 上的未来报文间隔。实验未修改物理网卡配置。
+
+## rk627 物理 eth0 现有队列提前发送对照
+
+目标接口仍是 mq 加两片 pfifo_fast。诊断 socket 配置 SO_TXTIME（CLOCK_MONOTONIC、REPORT_ERRORS）以及硬件发送时间戳、OPT_ID、OPT_TSONLY；指定第一包 120 ms 后起发，后两包各晚 20 ms，发送 rk627-0/1/2 到 T-ROG UDP 64943。Windows 使用 UdpClient 在该端口接收三次并关闭，实收三个载荷，顺序一致。该轮只在字典中看到一个 ID，因此另运行一次输出每条原始通知。
+
+复核轮取到三个硬件 SND 通知，ee_data 均为 0；PHC 同秒内纳秒部分为 248189296、248200096、248216096，间隔分别为 10.8、16.0 µs。三个通知在第一个请求起发时刻前至少 119.54 ms 已全部可读。因此即使不依赖逐包 ID 关联，也能确认当前物理出口没有执行本轮未来起发时间。此处重复 ID 的适用范围限于本次选项组合和目标机，尚未定位其原因。每轮临时开启的网卡时间戳均恢复并读回 0/0/0，无抓包、录制或临时文件。此次诊断没有运行四源 CLI。
+
+```python
+import socket,fcntl,ctypes as c,struct,time
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);h=(c.c_int*3)();b=c.create_string_buffer(40);b.value=b'eth0';c.c_void_p.from_buffer(b,16).value=c.addressof(h)
+def cfg(cmd):fcntl.ioctl(s,cmd,b)
+cfg(0x89b1);old=tuple(h);assert old==(0,0,0)
+try:
+ h[1]=1;cfg(0x89b0);s.setsockopt(1,37,1|64|128|2048);s.setsockopt(1,61,struct.pack('iI',time.CLOCK_MONOTONIC,2))
+ target=time.monotonic_ns()+120000000;got={}
+ for i in range(3):
+  s.sendmsg([('rk627-%d'%i).encode()],[(1,61,struct.pack('Q',target+i*20000000))],0,('192.168.96.122',64943))
+ end=time.monotonic()+.5
+ while time.monotonic()<end and len(got)<3:
+  try: _,anc,fl,_=s.recvmsg(8,512,socket.MSG_ERRQUEUE|socket.MSG_DONTWAIT)
+  except BlockingIOError:time.sleep(.0002);continue
+  e=t=None
+  for l,k,v in anc:
+   if (l,k)==(0,11):e=struct.unpack('=IBBBBII',v[:16])
+   if (l,k)==(1,37):t=struct.unpack('6q',v[:48])
+  print("notification",e,t,"read offset ns",time.monotonic_ns()-target)
+  if e and t and e[0]==42 and e[1]==4 and e[5]==0 and (t[4] or t[5]):got[e[6]]=(t[4]*10**9+t[5],time.monotonic_ns()-target)
+ print('by id (PHC ns, notification read relative to first requested launch ns)',got)
+ if len(got)==3:print('actual gaps ns',*[got[i][0]-got[i-1][0] for i in (1,2)])
+finally:
+ h[:]=old;cfg(0x89b0);cfg(0x89b1);print('restored',tuple(h));s.close()
+```
