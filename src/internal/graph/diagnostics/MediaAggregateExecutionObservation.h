@@ -16,8 +16,8 @@ namespace media::ffmpeg::graph {
 // they are not device execution times. No media references or scheduling inputs.
 class MediaAggregateExecutionObservation final {
 public:
-    enum class Stage { Process, Purge, Bind, Consume, Activate, Video, Audio, Canvas, Emit, Count };
-    struct Cursor { std::optional<std::int64_t> video; std::optional<std::int64_t> audio; };
+    enum class Stage { Process, Purge, Bind, Consume, Activate, Video, Audio, Canvas, Emit, SourceEpoch, ReserveVideo, Count };
+    struct Cursor { std::optional<std::int64_t> video; std::optional<std::int64_t> audio; std::optional<std::size_t> source{}; };
 
     template<class Function>
     auto measure(Stage stage, Cursor cursor, Function&& function)
@@ -26,7 +26,8 @@ public:
         const auto begin = mediaSteadyClockNowNs();
         auto result = function();
         Record record{begin, mediaSteadyClockNowNs(), cursor, cursor};
-        record.error = result ? ::media::ErrorCode::None : result.error().code;
+        if constexpr (requires { result.error().code; })
+            record.error = result ? ::media::ErrorCode::None : result.error().code;
         retain(m_stages[static_cast<std::size_t>(stage)], record);
         return result;
     }
@@ -72,7 +73,7 @@ public:
     void log(std::uint32_t node, std::uint64_t generation) const noexcept
     {
         static constexpr std::array names{
-            "process", "purge", "bind", "consume", "activate", "build_video", "build_audio", "canvas", "emit"};
+            "process", "purge", "bind", "consume", "activate", "build_video", "build_audio", "canvas", "emit", "source_epoch", "reserve_video"};
         static_assert(names.size() == static_cast<std::size_t>(Stage::Count));
         for (std::size_t i = 0; i < names.size(); ++i) logInterval(node, generation, names[i], m_stages[i]);
         logInterval(node, generation, "between_calls_previous_return", m_betweenCalls);
@@ -121,6 +122,7 @@ private:
                     << " video_cursor=" << (record.cursor.video ? std::to_string(*record.cursor.video) : "not_owned") << " audio_cursor=" << (record.cursor.audio ? std::to_string(*record.cursor.audio) : "not_owned")
                     << " next_video_cursor=" << (record.nextCursor.video ? std::to_string(*record.nextCursor.video) : "not_owned") << " next_audio_cursor=" << (record.nextCursor.audio ? std::to_string(*record.nextCursor.audio) : "not_owned")
                     << " error=" << ::media::errorCodeName(record.error);
+            if (record.cursor.source) message << " source_index=" << *record.cursor.source;
             if (record.state) {
                 const auto state = *record.state;
                 message << " return_state=" << (state == MediaNodeProcessState::Progress ? "progress" :

@@ -29,7 +29,8 @@ namespace media::ffmpeg::graph {
     for (std::size_t i = 0; i < m_sources.size(); ++i) {
         auto& source = m_sources[i];
         contributions.push_back({i, plan().canvas.tiles[i], MediaCanonicalVideoGeneratedBlack{}});
-        const auto snapshot = m_dependencies.sources[i].group->epochTransitionSnapshot();
+        const auto snapshot = m_executionObservation.measure(ExecutionStage::SourceEpoch,
+            {m_nextVideoFrame, std::nullopt, i}, [&] { return m_dependencies.sources[i].group->epochTransitionSnapshot(); });
         if (!snapshot.outputPermitted || !snapshot.playbackEpoch()) continue;
         const auto& epoch = *snapshot.playbackEpoch();
         if (plan().sources[i].videoProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint) {
@@ -118,7 +119,10 @@ namespace media::ffmpeg::graph {
             source.firstIntervalMiss->firstRealFrame = source.generationObservation.firstRealFrame;
         }
     }
-    auto reservation = context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
+    auto reservation = m_executionObservation.measure(ExecutionStage::ReserveVideo,
+        {m_nextVideoFrame, std::nullopt}, [&] {
+            return context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
+        });
     if (!reservation) return ::media::Result<MediaBufferRef>::failure(reservation.error());
     auto frame = m_executionObservation.measure(ExecutionStage::Canvas,
         {m_nextVideoFrame, std::nullopt}, [&] { return m_canvas->compose(tiles.view()); });

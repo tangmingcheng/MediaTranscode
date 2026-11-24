@@ -1,0 +1,5 @@
+# RK649 四源 H.264/HEVC 至 4K30 H.264 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP
+
+沿用 [RK641](realtime-composition-rk641-validation.md) 四路 FFmpeg、realtime CLI、VLC 和监控命令，运行编号改为 rk649，目标机执行 bash run.sh >runner.log 2>&1。出口 50 Mbps，最大驻留 100 ms。runner 3743464、目标源 3743466/3743467、CLI 3743468、监控 3743470、Windows 源 10036/39296、VLC 5092。
+
+CLI 自行退出 1，节点 96 在 unpublished_AU_conservative_possible_report_allowance 的准入检查中报告服务时间缺口 1.628870 ms。聚合节点 6 共构建 6 次，build_video 最大 14.656470 ms，canvas 最大 14.463967 ms。24 次源 epoch 查询最大 1.166 µs，6 次视频预留最大 11.375 µs。相邻调用间隔最大 61.948303 ms，各最大值可以来自不同帧。本轮未复现 RK648 的 169.93 ms 构帧耗时，无法归因该历史样本。CLI 整机平均 CPU 43.09%，峰值工作集 55,271,424 B，workerErrors=1。提前退出，未完成失源、重入或持续音画漂移验收。
