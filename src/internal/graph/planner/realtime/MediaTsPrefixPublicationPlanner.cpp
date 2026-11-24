@@ -28,13 +28,16 @@ MediaTsPrefixPublicationPlanner::plan(
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS prefix publication requires valid AU and maintenance timing facts"));
 
-    // Test the original AU deadline before returning a maintenance boundary.
+    const char* publicationKind = order == MediaTsPublicationOrder::PreserveSelectedMaintenance
+        ? "maintenance" : "media";
+    // Check expiry before a media prefix may yield to maintenance.
     // Otherwise a missed AU could be kept waiting indefinitely for maintenance.
     if (observedNow >= accessUnitDeadline) {
         std::ostringstream message;
-        message << "MPEG-TS access unit expired before prefix publication"
+        message << "MPEG-TS deadline expired before prefix publication"
+                << " publication_kind=" << publicationKind
                 << " prefix_release_ns=" << prefixRelease.nanoseconds()
-                << " au_deadline_ns=" << accessUnitDeadline.nanoseconds()
+                << " publication_deadline_ns=" << accessUnitDeadline.nanoseconds()
                 << " observed_ns=" << observedNow.nanoseconds();
         return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
@@ -71,6 +74,7 @@ MediaTsPrefixPublicationPlanner::plan(
     if (earliestCompletion.value() > accessUnitDeadline) {
         std::ostringstream message;
         message << "MPEG-TS publication exceeds its original deadline under conservative service admission"
+                << " publication_kind=" << publicationKind
                 << " release_ns=" << prefixRelease.nanoseconds()
                 << " observed_ns=" << observedNow.nanoseconds()
                 << " earliest_service_start_ns=" << earliestStart.nanoseconds()
