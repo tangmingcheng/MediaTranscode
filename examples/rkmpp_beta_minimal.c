@@ -2,7 +2,7 @@
 
 #include <media_transcode_beta/realtime.h>
 
-#include <errno.h>
+#include "realtime_example_arguments.h"
 #include <inttypes.h>
 #include <poll.h>
 #include <signal.h>
@@ -127,17 +127,6 @@ static void list_outputs(mt_beta_realtime_session* session)
     fflush(stdout);
 }
 
-static int parse_id(const char* text, uint64_t* value)
-{
-    if (text == NULL || text[0] < '0' || text[0] > '9') return 0;
-    char* end = NULL;
-    errno = 0;
-    const uintmax_t parsed = strtoumax(text, &end, 10);
-    if (errno != 0 || *end != '\0' || parsed == 0 || parsed > UINT64_MAX) return 0;
-    *value = (uint64_t)parsed;
-    return 1;
-}
-
 static void run_command(mt_beta_realtime_session* session, char* line)
 {
     char* cursor = NULL;
@@ -153,10 +142,10 @@ static void run_command(mt_beta_realtime_session* session, char* line)
         return;
     }
     mt_beta_status status;
-    if (strcmp(command, "remove") == 0 && port_text == NULL && parse_id(argument, &id)) {
+    if (strcmp(command, "remove") == 0 && port_text == NULL && parse_positive_decimal(argument, &id)) {
         status = mt_beta_realtime_remove_output(session, id);
     } else if (strcmp(command, "add") == 0 && argument != NULL && profile_text != NULL && extra == NULL &&
-        parse_id(port_text, &id) && id < UINT16_MAX &&
+        parse_positive_decimal(port_text, &id) && id < UINT16_MAX &&
         (strcmp(argument, "h264") == 0 || strcmp(argument, "hevc") == 0)) {
         const uint16_t port = (uint16_t)id;
         const mt_beta_video_codec codec = strcmp(argument, "h264") == 0
@@ -172,8 +161,13 @@ static void run_command(mt_beta_realtime_session* session, char* line)
     fflush(stdout);
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
+    uint32_t residence_ms;
+    if (argc != 2 || !parse_residence_argument(argv[1], &residence_ms)) {
+        fprintf(stderr, "usage: %s --maximum-wire-residence-ms=<ms>\n", argv[0]);
+        return 2;
+    }
     (void)signal(SIGINT, on_signal);
     (void)signal(SIGTERM, on_signal);
     mt_beta_realtime_config config = {0};
@@ -197,7 +191,7 @@ int main(void)
     config.output.rate_control_mode = MT_BETA_RATE_CONTROL_CBR;
     config.output.rate_control.cbr.bitrate_bps = UINT64_C(6000000);
     config.deployment.provisioned_egress_capacity_bps = UINT64_C(50000000);
-    config.deployment.maximum_wire_residence_ms = 100;
+    config.deployment.maximum_wire_residence_ms = residence_ms;
 
     const mt_beta_realtime_callbacks callbacks = {on_event, NULL};
     mt_beta_realtime_session* session = NULL;

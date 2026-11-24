@@ -2,7 +2,7 @@
 
 基于旧包 `media-transcode-beta-rkmpp-ba190e3c-20260908/examples/beta_minimal.c` 的配置、事件回调及快照循环更新，源码为 `rkmpp_beta_minimal.c`；发布包内命名为 `examples/beta_minimal.c`。须使用同包新版头文件及库，旧结构字段不再适用。新版mt_beta_video_output增加profile指针字段，调用方必须使用同包头文件重新编译，不能混用旧二进制结构。
 
-示例配置沿用原部署事实：H264 RTP 输入 `192.168.130.229:61884`，PT96、90kHz；初始 HEVC MPEG-TS/RTP 发往 `192.168.96.122:6200`，1920×1080、25fps、CBR6Mbps、GOP50，出口50Mbps、最大wire residence100ms。按实际部署修改这些已有配置字段，库内部时序与容量仍由planner推导。
+示例配置沿用原部署事实：H264 RTP 输入 `192.168.130.229:61884`，PT96、90kHz；初始 HEVC MPEG-TS/RTP 发往 `192.168.96.122:6200`，1920×1080、25fps、CBR6Mbps、GOP50，出口50Mbps；出口最大驻留时间由调用方通过命令行提供。按实际部署修改这些已有配置字段，库内部时序与容量仍由planner推导。
 
 ## 先看这三步
 
@@ -50,7 +50,7 @@ ffenv on
 gcc -std=c11 -Wall -Wextra -Werror -Iinclude -c examples/beta_minimal.c -o /home/tang/beta_minimal.o
 g++ /home/tang/beta_minimal.o lib/libmedia_transcode_beta.a $(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample) -pthread -ldl -o bin/beta_minimal
 rm /home/tang/beta_minimal.o
-./bin/beta_minimal
+./bin/beta_minimal --maximum-wire-residence-ms=100
 ```
 
 先启动示例，再发送真实源。固定120秒源命令：
@@ -92,3 +92,5 @@ EOF不停止媒体会话；验收由120秒源自然结束驱动。裸RTP没有�
 ## 同包 realtime CLI 的 profile
 
 新版CLI初始输出以及标准输入的add命令均可使用--profile，例如--video-codec hevc --profile main，或--video-codec h264 --profile baseline。未传--profile表示调用方不约束，和库的NULL/空串语义一致；实际支持值由所选编码器在准备阶段校验。库和CLI共用实时请求、planner及编码组契约。
+
+运行示例时必须传入部署允许的出口驻留时间（正整数毫秒），例如 `./bin/beta_minimal --maximum-wire-residence-ms=100`。100 ms 仅用于演示。编译时将 `realtime_example_arguments.h` 放在示例源码同一目录。

@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <media_transcode_beta/realtime.h>
-#include <errno.h>
+#include "realtime_example_arguments.h"
 #include <inttypes.h>
 #include <signal.h>
 #include <stdio.h>
@@ -29,17 +29,15 @@ static void on_event(void* user_data, const mt_beta_realtime_event* event)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && argc != 4) {
-        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address> [output-rtp-port]\n", argv[0]);
+    uint32_t residence_ms;
+    if ((argc != 4 && argc != 5) || !parse_residence_argument(argv[3], &residence_ms)) {
+        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address> --maximum-wire-residence-ms=<ms> [output-rtp-port]\n", argv[0]);
         return 2;
     }
     uint16_t output_port = 62024;
-    if (argc == 4) {
-        char* end = NULL;
-        errno = 0;
-        const unsigned long port = strtoul(argv[3], &end, 10);
-        if (argv[3][0] < '0' || argv[3][0] > '9' || *end != '\0' ||
-            errno != 0 || port == 0 || port > UINT16_MAX || port % 2 != 0) {
+    if (argc == 5) {
+        uint64_t port;
+        if (!parse_positive_decimal(argv[4], &port) || port > UINT16_MAX || port % 2 != 0) {
             fprintf(stderr, "output RTP port must be an even decimal number from 2 to 65534\n");
             return 2;
         }
@@ -85,7 +83,7 @@ int main(int argc, char** argv)
     config.output.rate_control.vbr.min_bitrate_bps = UINT64_C(8000000);
     config.output.rate_control.vbr.max_bitrate_bps = UINT64_C(12000000);
     config.deployment.provisioned_egress_capacity_bps = UINT64_C(50000000);
-    config.deployment.maximum_wire_residence_ms = 100;
+    config.deployment.maximum_wire_residence_ms = residence_ms;
 
     struct sigaction action = {0};
     action.sa_handler = on_signal;

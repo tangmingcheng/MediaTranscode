@@ -44,7 +44,8 @@ def main():
                source / "include/media_transcode_beta/realtime.h",
                source / "examples/rkmpp_composition.c", source / "examples/rkmpp_composition.md",
                source / "LICENSE.txt", args.validation_record.resolve(strict=True)]
-    for path in inputs:
+    example_arguments = source / "examples/realtime_example_arguments.h"
+    for path in [*inputs, example_arguments]:
         if not path.is_file():
             raise ValueError("Missing build/source input: " + str(path))
     require_elf(inputs[3])
@@ -73,7 +74,7 @@ def main():
         shutil.copy2(work / "merged.a", out / "lib/libmedia_transcode_beta.a")
     shutil.copy2(inputs[3], out / "bin" / inputs[3].name)
     shutil.copy2(inputs[4], out / "include/media_transcode_beta/realtime.h")
-    for path in inputs[5:7]:
+    for path in [*inputs[5:7], example_arguments]:
         shutil.copy2(path, out / "examples" / path.name)
     shutil.copy2(inputs[7], out / "LICENSE.txt")
     shutil.copy2(inputs[8], out / "VALIDATION.md")
