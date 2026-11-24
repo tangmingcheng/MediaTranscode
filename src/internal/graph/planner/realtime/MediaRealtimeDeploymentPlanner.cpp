@@ -13,6 +13,7 @@
 #include "internal/graph/protocol/rtp/MediaRtcpWireGeometry.h"
 
 #include <algorithm>
+#include <sstream>
 #include <limits>
 #include <string>
 #include <utility>
@@ -636,24 +637,42 @@ template <typename Emission>
     std::uint64_t provisionedWireCapacityBytesPerSecond,
     MediaRunningTime maximumResidence)
 {
+    using Result = ::media::Result<MediaRealtimeDeploymentLatencyBudget>;
     if (wire.sustainedWireBytesPerSecond == 0 ||
         wire.peakWireBytesPerSecond == 0 || wire.burstWireBytes == 0 ||
         wire.maximumWireDatagramBytes == 0 ||
-        provisionedWireCapacityBytesPerSecond <
-            wire.peakWireBytesPerSecond) {
-        return ::media::Result<MediaRealtimeDeploymentLatencyBudget>::failure(
-            ::media::ErrorInfo::unsupported(
-                "prepared wire demand exceeds the configured managed service rate"));
+        provisionedWireCapacityBytesPerSecond < wire.peakWireBytesPerSecond) {
+        std::ostringstream message;
+        message << "prepared wire demand exceeds the configured managed service rate"
+                << " peak_Bps=" << wire.peakWireBytesPerSecond
+                << " provisioned_Bps=" << provisionedWireCapacityBytesPerSecond;
+        return Result::failure(::media::ErrorInfo::unsupported(message.str()));
     }
     auto requiredPacingRate =
         MediaDatagramPacingRatePlanner::requiredWireBytesPerSecond(
             wire, maximumResidence);
-    if (!requiredPacingRate ||
-        requiredPacingRate.value() > provisionedWireCapacityBytesPerSecond) {
-        return ::media::Result<MediaRealtimeDeploymentLatencyBudget>::failure(
-            !requiredPacingRate ? requiredPacingRate.error() :
-            ::media::ErrorInfo::unsupported(
-                "prepared burst cannot be drained within the immutable residence by the provisioned service"));
+    if (!requiredPacingRate) return Result::failure(requiredPacingRate.error());
+    if (requiredPacingRate.value() > provisionedWireCapacityBytesPerSecond) {
+        auto minimumBurstService = MediaCheckedArithmetic::ceilScale(
+            wire.burstWireBytes, NanosecondsPerSecond, provisionedWireCapacityBytesPerSecond,
+            "prepared burst serialization at provisioned capacity");
+        const auto allowed = static_cast<std::uint64_t>(maximumResidence.nanoseconds());
+        std::ostringstream message;
+        message << "prepared wire demand exceeds the configured managed service rate"
+                << " required_pacing_Bps=" << requiredPacingRate.value()
+                << " provisioned_Bps=" << provisionedWireCapacityBytesPerSecond
+                << " peak_Bps=" << wire.peakWireBytesPerSecond
+                << " sustained_Bps=" << wire.sustainedWireBytesPerSecond
+                << " prepared_burst_bytes=" << wire.burstWireBytes
+                << " maximum_residence_ns=" << allowed;
+        if (minimumBurstService) {
+            const auto service = minimumBurstService.value();
+            message << " minimum_burst_service_ns=" << service
+                    << " burst_service_shortfall_ns=" << (service > allowed ? service - allowed : 0);
+        } else {
+            message << " minimum_burst_service_ns=unrepresentable";
+        }
+        return Result::failure(::media::ErrorInfo::unsupported(message.str()));
     }
     auto burstDrain = MediaCheckedArithmetic::ceilScale(
         wire.burstWireBytes, NanosecondsPerSecond,
