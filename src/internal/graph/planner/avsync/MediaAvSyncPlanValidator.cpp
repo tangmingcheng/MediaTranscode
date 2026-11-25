@@ -233,10 +233,6 @@ bool validByteCapacity(const std::optional<std::size_t>& units,
         !positive(startup.keyFrameWaitNs) ||
         !positive(startup.maximumInitialSkewNs) || !positive(startup.outputLeadNs) ||
         !positive(startup.maximumGapNs) ||
-        *startup.maximumGapNs >= *startup.prerollNs ||
-        *startup.maximumInitialSkewNs >= *startup.outputLeadNs ||
-        *startup.prerollNs >= *startup.keyFrameWaitNs ||
-        *startup.keyFrameWaitNs > *startup.maximumWaitNs ||
         !positive(startup.videoCapacity) ||
         !validByteCapacity(startup.videoCapacity, startup.maximumVideoUnitBytes,
                            startup.videoByteCapacity) ||
@@ -245,6 +241,21 @@ bool validByteCapacity(const std::optional<std::size_t>& units,
         !startup.allowDegradedClock || *startup.allowDegradedClock) {
         return invalid("ordered startup thresholds");
     }
+
+    const auto ordered = [](const char* relation, MediaRunningTime lhs, MediaRunningTime rhs) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            std::string("Incomplete or inconsistent A/V synchronization plan: ordered startup thresholds: ") +
+            relation + " lhs_ns=" + std::to_string(lhs.nanoseconds()) +
+            " rhs_ns=" + std::to_string(rhs.nanoseconds())));
+    };
+    if (*startup.maximumGapNs >= *startup.prerollNs)
+        return ordered("maximumGap < preroll", *startup.maximumGapNs, *startup.prerollNs);
+    if (*startup.maximumInitialSkewNs >= *startup.outputLeadNs)
+        return ordered("maximumInitialSkew < outputLead", *startup.maximumInitialSkewNs, *startup.outputLeadNs);
+    if (*startup.prerollNs >= *startup.keyFrameWaitNs)
+        return ordered("preroll < keyFrameWait", *startup.prerollNs, *startup.keyFrameWaitNs);
+    if (*startup.keyFrameWaitNs > *startup.maximumWaitNs)
+        return ordered("keyFrameWait <= maximumWait", *startup.keyFrameWaitNs, *startup.maximumWaitNs);
 
     if (hasAudio) {
         if (auto status = validateAudioServo(plan, finalized); !status) return status;
