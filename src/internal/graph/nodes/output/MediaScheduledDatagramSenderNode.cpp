@@ -157,7 +157,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_endpointDatagrams.clear();
     m_endpointBytes.clear();
     m_endpointIds.clear();
-    m_submitEntries.clear();
+    m_submitEntry = {};
     m_queuedWireBatches.clear();
     m_burstWireBytes = 0;
     m_maximumBatchDatagrams = 0;
@@ -170,7 +170,6 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_state = SubmitState::WaitReservation;
     m_nextDatagram = 0;
     m_groupBegin = 0;
-    m_groupCount = 0;
     m_groupPacingReservation.reset();
     m_groupEndpointId = 0;
     m_groupNotBefore = MediaRunningTime::fromNanoseconds(0);
@@ -301,14 +300,11 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_maximumBacklogBytes = plan.shaping.backlog().maximumBytes;
     const auto snapshot = m_serviceLedger->snapshot();
     m_nextScheduledSequence = snapshot.nextGlobalSequence;
-    if (m_maximumBatchDatagrams > m_submitEntries.max_size() ||
-        m_maximumBacklogDatagrams > m_queuedWireBatches.max_size()) {
+    if (m_maximumBacklogDatagrams > m_queuedWireBatches.max_size()) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "scheduled datagram sender batch capacity is not representable"));
     }
     try {
-        m_submitEntries.reserve(
-            static_cast<std::size_t>(m_maximumBatchDatagrams));
         m_queuedWireBatches.reserve(
             static_cast<std::size_t>(m_maximumBacklogDatagrams));
     } catch (const std::bad_alloc&) {
@@ -395,7 +391,6 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "scheduled wire job exceeds the activated batch or burst envelope"));
     }
-    m_groupCount = 1;
     m_groupEndpointId = first.endpointId();
     m_reservationObservation.snapshotStartedAt = mediaDiagnosticMasterClockNow(*m_clock);
     auto queue = m_serviceLedger->pacingQueueSnapshot(*m_clock);
@@ -426,6 +421,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         return ::media::Status::failure(::media::ErrorInfo::ioFailure(
             "scheduled wire job cannot satisfy its GBRA completion deadline"));
     }
+    m_submitEntry = {first.bytes(), first.globalSequence(), m_groupDeadline, std::nullopt};
     m_groupDeadlineSubmitAttempted = false;
     return ::media::Status::success();
 }
@@ -888,20 +884,10 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 return failTerminal(publication.error());
             }
             const bool retry = m_session->hasPendingRetry();
-            if (!retry) {
-                m_submitEntries.clear();
-                for (std::size_t offset = 0; offset < m_groupCount; ++offset) {
-                    const auto& datagram =
-                        m_pendingBatch->m_datagrams[m_groupBegin + offset];
-                    m_submitEntries.push_back(MediaDatagramTransmitJobEntry{
-                        datagram.bytes(), datagram.globalSequence(),
-                        m_groupDeadline, std::nullopt});
-                }
-            }
             permit.submissionStarted();
             auto submitted = retry
                 ? m_session->retryPending(now.value())
-                : m_session->trySubmitNew(m_groupEndpointId, m_submitEntries, now.value());
+                : m_session->trySubmitNew(m_groupEndpointId, {&m_submitEntry, 1}, now.value());
             auto physicalCompletedAt = m_clock->now();
             if (!physicalCompletedAt) {
                 m_batchObservation.accountingIncomplete = true;
@@ -938,7 +924,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             m_batchObservation.observe(submittedSequence, m_groupNotBefore,
                 now.value(), physicalCompletedAt.value(), m_reservationObservation);
             auto committed = recordSubmittedPrefix(
-                m_groupCount, physicalCompletedAt.value(), scopeAvailableAt);
+                1, physicalCompletedAt.value(), scopeAvailableAt);
             // The transport has confirmed submission. Retain its prefix even
             // when scope accounting failed, then preserve that original error.
             if (!charged || !committed) {
@@ -1222,9 +1208,8 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
     m_queuedWireBatches.clear();
     m_queuedWireDatagrams = 0;
     m_queuedWireBytes = 0;
-    m_submitEntries.clear();
+    m_submitEntry = {};
     m_nextDatagram = 0;
-    m_groupCount = 0;
     m_groupPacingReservation.reset();
     m_nextScheduledSequence.reset();
     m_state = SubmitState::WaitReservation;

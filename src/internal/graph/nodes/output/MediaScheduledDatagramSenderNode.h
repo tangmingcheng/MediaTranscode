@@ -122,7 +122,7 @@ private:
     std::unordered_map<std::uint64_t, std::uint64_t> m_endpointDatagrams;
     std::unordered_map<std::uint64_t, std::uint64_t> m_endpointBytes;
     std::vector<std::uint64_t> m_endpointIds;
-    std::vector<MediaDatagramTransmitJobEntry> m_submitEntries;
+    MediaDatagramTransmitJobEntry m_submitEntry{};
     struct QueuedWireBatch final {
         std::uint64_t firstGlobalSequence;
         std::uint64_t lastGlobalSequence;
@@ -144,7 +144,6 @@ private:
     SubmitState m_state = SubmitState::WaitReservation;
     std::size_t m_nextDatagram = 0;
     std::size_t m_groupBegin = 0;
-    std::size_t m_groupCount = 0;
     std::uint64_t m_groupEndpointId = 0;
     std::optional<MediaDatagramPacingReservation> m_groupPacingReservation;
     MediaRunningTime m_groupReservedAt = MediaRunningTime::fromNanoseconds(0);
