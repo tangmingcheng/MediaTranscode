@@ -109,3 +109,16 @@ RK665 的首音频头比首视频头早 48.204606 ms，两头到齐后才证实 
 可进一步评估的范围限于有 prepared completion 契约的规范视频帧。MediaAvAggregateTimeline::videoPresentation(plan, 0) 给出首输入 PTS；MediaVideoEncoderCompletionContract 约束当前编码实例保持顺序且输出 DTS 等于输入 PTS。两项合用能推导媒体排序下界，但仍缺少对控制消息的因果保证。消费端直接读取 planner 常量，可能在尚未到达的视频 Abort/Flush 之前发布不可撤回的音频。
 
 实施前须先证明视频生产者如何在原有有界视频边上传递首个下界及其代次、时间线和编码实例生命周期，并界定先到控制事件优先、下界提交后再到控制事件的可见语义。若这个顺序会改变现有终止语义，应保留双头屏障，转而评估在物理时钟开始前预备两个真实编码首项。当前 aggregate 在发布激活后才取得输出提交许可并产帧，简单地把 activateInitial 推迟到收到编码包会形成环路。两种方向都不得改写已发布 epoch 或重置包截止时间。此设计审查尚未通过实施门禁；RK663、RK664 的稳态发送超期仍需单独处理。
+
+## RK674 后的首帧预卷实施边界
+
+两个只读审查结论一致。当前 MediaAvContinuousAggregateNode 的 activateInitial 既开启聚合输出提交许可，又向音频聚合及协议消费者发布同一组的激活事件。MediaAvAggregateTimeline 根据这组 masterRelease 选源。MediaProtocolOutputRuntimeAuthority 校验事件与组 epoch 完全相符。将 activateInitial 移到首包之后会使产生首包所需的许可一直不可用。只改 scheduler 的时间偏移则会使复用维护、适配器及 RTCP 使用不同的发送时间映射。
+
+| 阶段 | 复用对象与状态变化 | 核验条件 |
+|---|---|---|
+| 采样 | 聚合组在现有源就绪条件下激活，沿既有采样 epoch 产生规范帧 | 同一源输入仍选择原区间，选中音频保持原样本索引 |
+| 首个可发布音视频头 | scheduler 使用已有有界音视频头存储，并在发送映射激活前允许取头；校验 generation、控制事件及编码排序 | 不额外持有源帧；缺头期间 Abort、Flush、EOF、容量耗尽均有终止路径 |
+| 网络激活 | planner 指定独立的网络激活所有者；复用 MediaPlaybackActivation 的映射与现有协议激活产品，在同代首头到齐后绑定一次；保留协议准备和物理服务预算 | scheduler、progress、adapter、mux、PCR/RTCP 和出口权限看到同一网络映射，首次媒体发布之前维护事件不能抢先用旧映射 |
+| 持续输出 | 只读已提交的网络映射；各源失源、全黑静音、重入继续使用原采样时钟 | 线上 PCR、PTS/DTS、RTCP 与 A/V 连续，真实发送仍满足 50 Mbps 与 100 ms；稳定期失败不触发重锚 |
+
+这里需要单独计量采样至网络输出的新增启动延迟。首个完整编码头不提供复用完成或物理发送保证。RK674 在首视频头之前音频已等 28.502139 ms；RK666 则由视频等待音频。不得以单一路径优先、虚构暖机帧或观测毫秒常数代替前述提交边界。两次方向审查均不支持局部平移时间戳。此项为共享架构设计，尚未实现；后续 Windows 与 RKMPP 均须覆盖首次启动和重入链路。
