@@ -121,23 +121,31 @@ bool sameEndpoint(const MediaDatagramRemoteEndpointFact& left,
         sourceToSender->policy != edgePolicies.atomicMetadata) {
         return invalid("Common datagram execution edges differ from their planner product");
     }
+    const auto sharesActivation = [&](const MediaNode& consumer) {
+        const auto* port = consumer.findInputPort("activation");
+        if (!MediaGraphShapeQuery::validPort(port, MediaPortDirection::Input,
+                MediaStreamKind::Metadata, MediaEdgeKind::Event, MediaPayloadKind::GraphEvent))
+            return false;
+        const auto* edge = MediaGraphShapeQuery::singleIncomingEdge(graph, port->id);
+        return edge && edge->from.portId == activation->from.portId &&
+            edge->policy == edgePolicies.atomicMetadata;
+    };
     for (const MediaNode* protocolSource : shape.nodes(MediaNodeKind::ProjectMpegTsPlanSource)) {
         const auto* transport = protocolSource->findInputPort("transport_plan");
-        const auto* protocolActivation = protocolSource->findInputPort("activation");
         if (protocolSource->inputPorts.size() != 2 ||
             !MediaGraphShapeQuery::validPort(transport, MediaPortDirection::Input,
                 MediaStreamKind::Metadata, MediaEdgeKind::Metadata,
-                MediaPayloadKind::DatagramTransportPlan) || !protocolActivation)
+                MediaPayloadKind::DatagramTransportPlan) || !sharesActivation(*protocolSource))
             return invalid("MPEG-TS runtime plan requires its typed transport input");
         const auto* transportEdge = MediaGraphShapeQuery::singleIncomingEdge(graph, transport->id);
-        const auto* activationEdge = MediaGraphShapeQuery::singleIncomingEdge(graph, protocolActivation->id);
         if (!transportEdge || transportEdge->from.portId != sourcePlan->id ||
-            transportEdge->policy != edgePolicies.atomicMetadata || !activationEdge ||
-            activationEdge->from.portId != activation->from.portId)
+            transportEdge->policy != edgePolicies.atomicMetadata)
             return invalid("MPEG-TS runtime and transport plans require one activation authority");
     }
     std::size_t wireEdges = 0;
     for (const MediaNode* materializer : shape.nodes(materializerKind)) {
+        if (materializerKind == MediaNodeKind::RtpDatagramMaterializer && !sharesActivation(*materializer))
+            return invalid("RTP materializer and transport plan require one activation authority");
         const MediaPort* plan = materializer->findInputPort("transport_plan");
         const MediaPort* wire = materializer->findOutputPort("wire_batch");
         const MediaEdge* planEdge = plan
