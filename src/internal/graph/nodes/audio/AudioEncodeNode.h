@@ -20,6 +20,13 @@ public:
                             std::size_t capacity,
                             std::optional<MediaAudioEncoderFifoRetentionPlan> retention) noexcept;
 
+    struct StartupObservation {
+        bool packetTraced = false;
+        std::uint64_t submittedFrames = 0;
+        std::uint64_t primingPackets = 0;
+        std::int64_t firstSubmitReturnNs = 0;
+        std::optional<std::int64_t> firstReceiveNs;
+    } startup;
     bool receivePending = false;
     AudioEncoderFrameQueue frameQueue;
     ::media::ffmpeg::FramePtr pendingFrame;
@@ -83,7 +90,6 @@ private:
     bool m_queuedFrameBeforeCodecTraced = false;
     bool m_codecBoundTraced = false;
     bool m_firstFrameTraced = false;
-    bool m_firstPacketTraced = false;
     MediaAudioStageObservation m_inputObservation;
     MediaAudioStageObservation m_submitObservation;
     MediaAudioStageObservation m_packetObservation;

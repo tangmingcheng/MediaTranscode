@@ -16,6 +16,8 @@ extern "C" {
 #include <libavutil/error.h>
 }
 
+#include "internal/graph/time/MediaSteadyClock.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -44,6 +46,7 @@ void AudioEncodeLineageState::clearOwnedLineage(
 void AudioEncodeLineageState::clearLineageStorage(
     bool resetFrameQueue) noexcept
 {
+    startup = {};
     receivePending = false;
     if (resetFrameQueue) {
         frameQueue.reset();
@@ -196,7 +199,6 @@ void AudioEncodeNode::resetRuntimeState() noexcept
     m_queuedFrameBeforeCodecTraced = false;
     m_codecBoundTraced = false;
     m_firstFrameTraced = false;
-    m_firstPacketTraced = false;
     m_inputObservation = {};
     m_submitObservation = {};
     m_packetObservation = {};
@@ -434,6 +436,11 @@ void AudioEncodeNode::resetRuntimeState() noexcept
         return ::media::Result<MediaNodeProcessResult>::failure(
             FFmpegGraphError::fromCode(sendRet, "avcodec_send_frame(audio queued)"));
     }
+    if (!m_lineageState->startup.packetTraced) {
+        if (m_lineageState->startup.submittedFrames == 0)
+            m_lineageState->startup.firstSubmitReturnNs = mediaSteadyClockNowNs();
+        ++m_lineageState->startup.submittedFrames;
+    }
     if (submission) std::move(*submission).commit();
     if (m_activeOrigin && !m_pendingFragments.empty()) {
         m_submitObservation.observe(m_activeOrigin->generation,
@@ -477,6 +484,8 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             return ::media::Result<bool>::failure(FFmpegGraphError::fromCode(ret, "avcodec_receive_packet(audio)"));
         }
 
+        if (!m_lineageState->startup.packetTraced && !m_lineageState->startup.firstReceiveNs)
+            m_lineageState->startup.firstReceiveNs = mediaSteadyClockNowNs();
         auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Audio, std::nullopt);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
@@ -510,7 +519,10 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             auto mapped = m_submittedLineage.map(
                 output->pts(), output->duration());
             if (!mapped) return ::media::Result<bool>::failure(mapped.error());
-            if (!mapped.value()) continue;
+            if (!mapped.value()) {
+                if (!m_lineageState->startup.packetTraced) ++m_lineageState->startup.primingPackets;
+                continue;
+            }
             m_packetObservation.observe(m_activeOrigin->generation,
                 {mapped.value()->front().interval.begin, mapped.value()->back().interval.end,
                  m_activeOrigin->outputSampleRate});
@@ -519,12 +531,19 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             if (!encoded) return ::media::Result<bool>::failure(encoded.error());
             output = std::move(encoded).value();
         }
-        if (!m_firstPacketTraced) {
-            m_firstPacketTraced = true;
+        if (!m_lineageState->startup.packetTraced) {
+            m_lineageState->startup.packetTraced = true;
             mediaGraphDiagnosticLog(
                 MediaGraphDiagnosticLevel::State,
                 MediaGraphDiagnosticPhase::RuntimeNode,
-                "audio_encode_trace stage=first_packet");
+                "audio_encode_trace stage=first_packet generation=" +
+                    (m_activeOrigin ? std::to_string(m_activeOrigin->generation) : "none") +
+                    " submitted_frames=" +
+                    std::to_string(m_lineageState->startup.submittedFrames) +
+                    " priming_packets=" + std::to_string(m_lineageState->startup.primingPackets) +
+                    " first_submit_return_ns=" + std::to_string(m_lineageState->startup.firstSubmitReturnNs) +
+                    " first_receive_ns=" + std::to_string(*m_lineageState->startup.firstReceiveNs) +
+                    " packet_ready_ns=" + std::to_string(mediaSteadyClockNowNs()));
         }
         auto pushStatus = emitOutput(context, "packet", output);
         if (!pushStatus) {
