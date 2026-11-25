@@ -11,6 +11,14 @@ struct MediaPlaybackEpoch final {
     MediaRunningTime masterRelease;
     std::uint64_t generation;
 
+    ::media::Result<MediaRunningTime> mapCanonicalToMaster(
+        MediaRunningTime canonicalTime) const noexcept
+    {
+        auto fromStart = canonicalTime.checkedSubtract(sourceStart);
+        if (!fromStart) return fromStart;
+        return masterRelease.checkedAdd(fromStart.value());
+    }
+
     bool operator==(const MediaPlaybackEpoch&) const = default;
 };
 

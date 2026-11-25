@@ -35,15 +35,6 @@ namespace {
     return origin.masterRelease.checkedAdd(offset.value());
 }
 
-::media::Result<MediaRunningTime> mapCanonicalToMaster(
-    const MediaPlaybackEpoch& epoch,
-    MediaRunningTime canonicalTime)
-{
-    auto fromStart = canonicalTime.checkedSubtract(epoch.sourceStart);
-    if (!fromStart) return fromStart;
-    return epoch.masterRelease.checkedAdd(fromStart.value());
-}
-
 bool isClosingOrOldGeneration(
     const MediaBoundCanonicalAudioBuffer& audio,
     const MediaAvEpochTransitionSnapshot& transition) noexcept
@@ -202,8 +193,7 @@ bool MediaAudioDriftControllerNode::pendingOutputIsCurrent(
         fragments.back().interval.end, 1,
         fragments.back().interval.sampleRate);
     if (!sourceEnd) return ::media::Status::failure(sourceEnd.error());
-    auto sourceEndMaster = mapCanonicalToMaster(
-        activated.activation.epoch(), sourceEnd.value());
+    auto sourceEndMaster = activated.activation.epoch().mapCanonicalToMaster(sourceEnd.value());
     if (!sourceEndMaster) {
         return ::media::Status::failure(sourceEndMaster.error());
     }

@@ -610,9 +610,11 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
         return ::media::Result<std::optional<Input>>::failure(
             audioDispatch.error());
     }
-    auto videoTime = m_group->mapCanonicalToMaster(videoDispatch.value());
-    auto audioTime = m_group->mapCanonicalToMaster(audioDispatch.value());
+    auto epoch = m_group->playbackEpoch();
+    if (!epoch) return ::media::Result<std::optional<Input>>::failure(epoch.error());
+    auto videoTime = epoch.value().mapCanonicalToMaster(videoDispatch.value());
     if (!videoTime) return ::media::Result<std::optional<Input>>::failure(videoTime.error());
+    auto audioTime = epoch.value().mapCanonicalToMaster(audioDispatch.value());
     if (!audioTime) return ::media::Result<std::optional<Input>>::failure(audioTime.error());
     if (videoTime.value() != audioTime.value()) {
         return ::media::Result<std::optional<Input>>::success(

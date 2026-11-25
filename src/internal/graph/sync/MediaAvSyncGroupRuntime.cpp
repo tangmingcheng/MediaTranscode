@@ -378,9 +378,7 @@ MediaAvSyncGroupRuntime::progressGenerationPurge()
 {
     auto epoch = playbackEpoch();
     if (!epoch) return ::media::Result<MediaRunningTime>::failure(epoch.error());
-    auto fromStart = canonicalTime.checkedSubtract(epoch.value().sourceStart);
-    if (!fromStart) return fromStart;
-    return epoch.value().masterRelease.checkedAdd(fromStart.value());
+    return epoch.value().mapCanonicalToMaster(canonicalTime);
 }
 
 bool MediaAvSyncGroupRuntime::preservesActivatedOutput() const noexcept
