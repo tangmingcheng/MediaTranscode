@@ -37,6 +37,7 @@ public:
     std::shared_ptr<MediaGraphPayloadCreditLease> pendingPayloadCredit;
     std::shared_ptr<const MediaCanonicalLineage> pendingLineage;
     std::optional<MediaVideoPresentationProgress> pendingPresentationProgress;
+    MediaEncoderInputObservation pendingInputObservation;
     MediaVideoEncodedProgressState encodedProgress;
     std::set<std::uint64_t> lineageGenerations;
     AVBufferRef* pendingSubmissionLineage = nullptr;

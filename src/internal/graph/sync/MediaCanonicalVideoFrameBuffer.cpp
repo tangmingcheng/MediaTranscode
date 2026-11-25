@@ -1,11 +1,13 @@
 #include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
+#include "internal/graph/diagnostics/MediaAccessUnitProcessingTrace.h"
 
 namespace media::ffmpeg::graph {
 
 MediaCanonicalVideoFrameBuffer::MediaCanonicalVideoFrameBuffer(
     MediaBufferRef media, std::shared_ptr<const MediaCanonicalLineage> lineage,
     std::optional<MediaVideoPresentationProgress> progress)
-    : m_media(std::move(media)), m_lineage(std::move(lineage)), m_progress(progress)
+    : m_media(std::move(media)), m_lineage(std::move(lineage)), m_progress(progress),
+      m_diagnosticCreatedSteadyNs(mediaAccessUnitObservationNow())
 {
     setStreamKind(MediaStreamKind::Video);
     setPayloadKind(MediaPayloadKind::Frame);

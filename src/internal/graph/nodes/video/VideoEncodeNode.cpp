@@ -89,6 +89,7 @@ void VideoEncodeLineageState::clearOwnedLineage(
 void VideoEncodeLineageState::clearLineageStorage() noexcept
 {
     encodedProgress.suspendForReset();
+    pendingInputObservation = {};
     pendingPresentationProgress.reset();
     av_buffer_unref(&pendingSubmissionLineage);
     for (AVBufferRef* opaque : submissionOrderLineage) {
@@ -388,6 +389,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     }
 
     const MediaBufferRef& buffer = *input.value();
+    const auto dequeuedSteadyNs = mediaAccessUnitObservationNow();
     if (tryBindCodecContext(buffer)) {
         m_lineageState->bindCodec(buffer, codecContext());
         const auto* metadata = dynamic_cast<const FFmpegCodecContextBuffer*>(buffer.get());
@@ -516,6 +518,8 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     m_lineageState->pendingPayloadCredit = inputPayloadCredit;
     m_lineageState->pendingLineage = std::move(pendingLineage);
     const auto* canonicalFrame = dynamic_cast<const MediaCanonicalVideoFrameBuffer*>(buffer.get());
+    m_lineageState->pendingInputObservation = {
+        canonicalFrame ? canonicalFrame->diagnosticCreatedSteadyNs() : std::nullopt, dequeuedSteadyNs};
     m_lineageState->pendingPresentationProgress = canonicalFrame
         ? canonicalFrame->presentationProgress() : std::nullopt;
 
@@ -608,6 +612,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             FFmpegGraphError::fromCode(sendRet, "avcodec_send_frame(video)"));
     }
     if (sendRet == 0) {
+        if (acceptedInterval) acceptedInterval->input = m_lineageState->pendingInputObservation;
         if (m_lineageRegistry && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
             m_lineageRegistry->observeAcceptedSend(
                 m_lineageState->pendingSubmissionLineage ? m_lineageState->pendingSubmissionLineage : frame->opaque_ref,

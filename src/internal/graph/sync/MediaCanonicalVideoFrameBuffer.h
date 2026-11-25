@@ -15,6 +15,7 @@ public:
         std::shared_ptr<const MediaCanonicalLineage> lineage,
         std::optional<MediaVideoPresentationProgress> progress);
     MediaBufferType type() const noexcept override;
+    std::optional<std::int64_t> diagnosticCreatedSteadyNs() const noexcept { return m_diagnosticCreatedSteadyNs; }
     const MediaBufferRef& media() const noexcept { return m_media; }
     const std::shared_ptr<const MediaCanonicalLineage>& lineage() const noexcept { return m_lineage; }
     const std::optional<MediaVideoPresentationProgress>& presentationProgress() const noexcept
@@ -26,6 +27,7 @@ private:
     MediaBufferRef m_media;
     std::shared_ptr<const MediaCanonicalLineage> m_lineage;
     const std::optional<MediaVideoPresentationProgress> m_progress;
+    const std::optional<std::int64_t> m_diagnosticCreatedSteadyNs;
 };
 
 } // namespace media::ffmpeg::graph
