@@ -142,10 +142,10 @@ static void run_command(mt_beta_realtime_session* session, char* line)
         return;
     }
     mt_beta_status status;
-    if (strcmp(command, "remove") == 0 && port_text == NULL && parse_positive_decimal(argument, &id)) {
+    if (strcmp(command, "remove") == 0 && port_text == NULL && parse_unsigned_decimal(argument, &id) && id != 0) {
         status = mt_beta_realtime_remove_output(session, id);
     } else if (strcmp(command, "add") == 0 && argument != NULL && profile_text != NULL && extra == NULL &&
-        parse_positive_decimal(port_text, &id) && id < UINT16_MAX &&
+        parse_unsigned_decimal(port_text, &id) && id != 0 && id < UINT16_MAX &&
         (strcmp(argument, "h264") == 0 || strcmp(argument, "hevc") == 0)) {
         const uint16_t port = (uint16_t)id;
         const mt_beta_video_codec codec = strcmp(argument, "h264") == 0
@@ -163,9 +163,9 @@ static void run_command(mt_beta_realtime_session* session, char* line)
 
 int main(int argc, char** argv)
 {
-    uint32_t residence_ms;
-    if (argc != 2 || !parse_residence_argument(argv[1], &residence_ms)) {
-        fprintf(stderr, "usage: %s --maximum-wire-residence-ms=<ms>\n", argv[0]);
+    uint32_t residence_ms = 0;
+    if (argc > 2 || (argc == 2 && !parse_residence_argument(argv[1], &residence_ms))) {
+        fprintf(stderr, "usage: %s [--maximum-wire-residence-ms=<ms>]\n", argv[0]);
         return 2;
     }
     (void)signal(SIGINT, on_signal);

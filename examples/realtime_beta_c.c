@@ -122,10 +122,10 @@ static void print_usage(const char* program)
         stderr,
         "CBR:\n  %s media_id bind_ip input_port input_codec input_pt input_clock "
         "destination_ip destination_port output_codec width height fps_num "
-        "fps_den gop cbr target_bps egress_bps residence_ms\n"
+        "fps_den gop cbr target_bps egress_bps [residence_ms]\n"
         "VBR:\n  %s media_id bind_ip input_port input_codec input_pt input_clock "
         "destination_ip destination_port output_codec width height fps_num "
-        "fps_den gop vbr min_bps target_bps max_bps egress_bps residence_ms\n",
+        "fps_den gop vbr min_bps target_bps max_bps egress_bps [residence_ms]\n",
         program,
         program);
 }
@@ -139,8 +139,8 @@ int main(int argc, char** argv)
     mt_beta_status status;
     int stop_sent = 0;
     int terminal_state = MT_BETA_REALTIME_FAILED;
-    const int is_cbr = argc == 19 && strcmp(argv[15], "cbr") == 0;
-    const int is_vbr = argc == 21 && strcmp(argv[15], "vbr") == 0;
+    const int is_cbr = (argc == 18 || argc == 19) && strcmp(argv[15], "cbr") == 0;
+    const int is_vbr = (argc == 20 || argc == 21) && strcmp(argv[15], "vbr") == 0;
 
     if (!is_cbr && !is_vbr) {
         print_usage(argv[0]);
@@ -170,7 +170,7 @@ int main(int argc, char** argv)
         config.output.rate_control_mode = MT_BETA_RATE_CONTROL_CBR;
         if (!parse_u64(argv[16], &config.output.rate_control.cbr.bitrate_bps) ||
             !parse_u64(argv[17], &config.deployment.provisioned_egress_capacity_bps) ||
-            !parse_u32(argv[18], &config.deployment.maximum_wire_residence_ms)) {
+            (argc == 19 && !parse_u32(argv[18], &config.deployment.maximum_wire_residence_ms))) {
             print_usage(argv[0]);
             return 2;
         }
@@ -180,7 +180,7 @@ int main(int argc, char** argv)
             !parse_u64(argv[17], &config.output.rate_control.vbr.target_bitrate_bps) ||
             !parse_u64(argv[18], &config.output.rate_control.vbr.max_bitrate_bps) ||
             !parse_u64(argv[19], &config.deployment.provisioned_egress_capacity_bps) ||
-            !parse_u32(argv[20], &config.deployment.maximum_wire_residence_ms)) {
+            (argc == 21 && !parse_u32(argv[20], &config.deployment.maximum_wire_residence_ms))) {
             print_usage(argv[0]);
             return 2;
         }

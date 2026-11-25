@@ -29,15 +29,18 @@ static void on_event(void* user_data, const mt_beta_realtime_event* event)
 
 int main(int argc, char** argv)
 {
-    uint32_t residence_ms;
-    if ((argc != 4 && argc != 5) || !parse_residence_argument(argv[3], &residence_ms)) {
-        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address> --maximum-wire-residence-ms=<ms> [output-rtp-port]\n", argv[0]);
+    uint32_t residence_ms = 0;
+    int port_index = 3;
+    if (argc > 3 && parse_residence_argument(argv[3], &residence_ms))
+        ++port_index;
+    if (argc < 3 || argc > port_index + 1) {
+        fprintf(stderr, "usage: %s <RTP-bind-address> <output-address> [--maximum-wire-residence-ms=<ms>] [output-rtp-port]\n", argv[0]);
         return 2;
     }
     uint16_t output_port = 62024;
-    if (argc == 5) {
+    if (argc > port_index) {
         uint64_t port;
-        if (!parse_positive_decimal(argv[4], &port) || port > UINT16_MAX || port % 2 != 0) {
+        if (!parse_unsigned_decimal(argv[port_index], &port) || port == 0 || port > UINT16_MAX || port % 2 != 0) {
             fprintf(stderr, "output RTP port must be an even decimal number from 2 to 65534\n");
             return 2;
         }

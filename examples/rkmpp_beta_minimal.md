@@ -93,4 +93,4 @@ EOF不停止媒体会话；验收由120秒源自然结束驱动。裸RTP没有�
 
 新版CLI初始输出以及标准输入的add命令均可使用--profile，例如--video-codec hevc --profile main，或--video-codec h264 --profile baseline。未传--profile表示调用方不约束，和库的NULL/空串语义一致；实际支持值由所选编码器在准备阶段校验。库和CLI共用实时请求、planner及编码组契约。
 
-运行示例时必须传入部署允许的出口驻留时间（正整数毫秒），例如 `./bin/beta_minimal --maximum-wire-residence-ms=100`。100 ms 仅用于演示。编译时将 `realtime_example_arguments.h` 放在示例源码同一目录。
+省略参数或传入 0 时，planner 自动计算出口驻留目标。部署有明确上限时可传入正整数毫秒，例如 `./bin/beta_minimal --maximum-wire-residence-ms=100`。100 ms 仅用于演示。编译时将 `realtime_example_arguments.h` 放在示例源码同一目录。

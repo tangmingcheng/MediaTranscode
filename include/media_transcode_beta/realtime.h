@@ -182,6 +182,7 @@ typedef struct mt_beta_video_output {
 
 typedef struct mt_beta_realtime_deployment {
     uint64_t provisioned_egress_capacity_bps;
+    /* Zero selects the residence computed from the prepared wire traffic envelope. */
     uint32_t maximum_wire_residence_ms;
 } mt_beta_realtime_deployment;
 

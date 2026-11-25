@@ -144,8 +144,7 @@ std::string codecName(mt_beta_video_codec codec)
     using Result = ::media::Result<ffmpeg::graph::MediaRealtimeRtpTranscodeRequest>;
     if (auto status = requireText(mediaId, "media id"); !status)
         return Result::failure(status.error());
-    if (deployment.provisioned_egress_capacity_bps < 8U ||
-        !deployment.maximum_wire_residence_ms) {
+    if (deployment.provisioned_egress_capacity_bps < 8U) {
         return Result::failure(::media::ErrorInfo::invalidArgument("deployment facts are invalid"));
     }
     auto output = MediaRealtimeBetaRequestMapper::mapOutput(videoOutput);
@@ -161,7 +160,8 @@ std::string codecName(mt_beta_video_codec codec)
     request.input.analyzeDurationUs = profile.analyzeDurationUs;
     request.input.probeSizeBytes = profile.probeSizeBytes;
     request.deployment.provisionedEgressCapacityBitsPerSecond = deployment.provisioned_egress_capacity_bps;
-    request.deployment.maximumWireResidence = ffmpeg::graph::MediaRunningTime::fromNanoseconds(
+    if (deployment.maximum_wire_residence_ms != 0)
+        request.deployment.maximumWireResidence = ffmpeg::graph::MediaRunningTime::fromNanoseconds(
         static_cast<std::int64_t>(deployment.maximum_wire_residence_ms) * 1'000'000);
     return Result::success(std::move(request));
 }

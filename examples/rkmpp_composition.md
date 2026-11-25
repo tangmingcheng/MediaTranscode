@@ -2,7 +2,7 @@
 
 `rkmpp_composition.c`直接调用公共 C API，不调用 CLI，也不创建第二套媒体管线。使用与本包版本对应的 VALIDATION.md 核对四源重入和音频恢复结果。
 
-使用同一包的头文件和静态库，按现场修改 main 中的显式配置；这些数值是演示部署，不是库默认值。示例要求传入本机 RTP 绑定地址、接收端地址及部署允许的出口驻留上限（正整数毫秒）。例如现场预算为 100 ms 时运行 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122 --maximum-wire-residence-ms=100 42024`。末尾的偶数 RTP 端口可省略，示例端口为 62024，接收端同时预留相邻 RTCP 端口。预算适用于出口排队；请按业务延迟要求选取，并使用同包的示例头文件与库。
+使用同一包的头文件和静态库，按现场修改 main 中的显式配置；这些数值是演示部署，不是库默认值。示例要求传入本机 RTP 绑定地址和接收端地址。省略驻留参数或给 0 时按准备好的媒体突发和发送速率计算出口驻留目标。例如现场预算为 100 ms 时运行 `./bin/rkmpp_composition 192.168.130.229 192.168.96.122 --maximum-wire-residence-ms=100 42024`。末尾的偶数 RTP 端口可省略，示例端口为 62024，接收端同时预留相邻 RTCP 端口。预算适用于出口排队；请按业务延迟要求选取，并使用同包的示例头文件与库。
 
 如果两路源在 RKMPP 本机发送到回环地址，另外两路从 Windows 发送到 RKMPP 网卡地址，可在调用 start 前设置如下。发送端的 RTP 目的地址须与对应绑定地址一致。源 2 的视频和所选音频继续使用 argv[1]，argv[2] 仍是接收合屏输出的地址。
 
@@ -60,7 +60,7 @@ inputs[1].video.bind_address = "127.0.0.1";
 | rate_control.vbr.target/min/max_bitrate_bps | VBR目标/最低/最高bit/s | 8000000/8000000/12000000 |
 | rate_control.cbr.bitrate_bps | 仅选择CBR时填写该union分支 | 例如8000000；不要同时填VBR分支 |
 | deployment.provisioned_egress_capacity_bps | 部署提供给会话的出口服务容量bit/s | 50000000，不是根据目标码率随意乘系数 |
-| deployment.maximum_wire_residence_ms | 允许的出口最大驻留预算ms | 必填 argv[3]，格式为 `--maximum-wire-residence-ms=<ms>`，只约束出口驻留 |
+| deployment.maximum_wire_residence_ms | 允许的出口最大驻留预算ms | 可选，0 表示自动规划，格式为 `--maximum-wire-residence-ms=<ms>`，只约束出口驻留 |
 
 不要求调用方传内部队列容量、编码器延迟、封装包数或时钟策略。未暴露的音频输出编码、采样率及声道等由当前准备链路决定并校验；不能把示例实测的AAC44100Hz双声道写成适用所有源的公共保证。参数合法不等于目标硬件一定支持，必须处理异步准备失败。
 

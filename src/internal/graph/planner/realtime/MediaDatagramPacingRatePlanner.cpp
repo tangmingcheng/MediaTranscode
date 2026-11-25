@@ -31,16 +31,24 @@ MediaDatagramPacingRatePlanner::requiredWireBytesPerSecond(
         static_cast<std::uint64_t>(maximumResidence.nanoseconds()),
         "Datagram immutable-residence burst drain rate");
     if (!burstDrainRate) return burstDrainRate;
+    auto baseline = baselineWireBytesPerSecond(wire);
+    if (!baseline) return baseline;
+    return ::media::Result<std::uint64_t>::success((std::max)({
+        baseline.value(), burstDrainRate.value()}));
+}
+
+::media::Result<std::uint64_t>
+MediaDatagramPacingRatePlanner::baselineWireBytesPerSecond(
+    const MediaWireTrafficEnvelope& wire)
+{
     auto noFeedbackPacingRate = MediaCheckedArithmetic::ceilScale(
         wire.sustainedWireBytesPerSecond,
         WebRtcNoFeedbackPacingNumerator,
         WebRtcNoFeedbackPacingDenominator,
         "WebRTC no-feedback default pacing rate");
     if (!noFeedbackPacingRate) return noFeedbackPacingRate;
-    return ::media::Result<std::uint64_t>::success((std::max)({
-        wire.peakWireBytesPerSecond,
-        burstDrainRate.value(),
-        noFeedbackPacingRate.value()}));
+    return ::media::Result<std::uint64_t>::success(
+        (std::max)(wire.peakWireBytesPerSecond, noFeedbackPacingRate.value()));
 }
 
 } // namespace media::ffmpeg::graph

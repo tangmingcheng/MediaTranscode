@@ -635,7 +635,7 @@ template <typename Emission>
 ::media::Result<MediaRealtimeDeploymentLatencyBudget> pacingLatency(
     const MediaWireTrafficEnvelope& wire,
     std::uint64_t provisionedWireCapacityBytesPerSecond,
-    MediaRunningTime maximumResidence)
+    std::optional<MediaRunningTime> configuredResidence)
 {
     using Result = ::media::Result<MediaRealtimeDeploymentLatencyBudget>;
     if (wire.sustainedWireBytesPerSecond == 0 ||
@@ -648,6 +648,20 @@ template <typename Emission>
                 << " provisioned_Bps=" << provisionedWireCapacityBytesPerSecond;
         return Result::failure(::media::ErrorInfo::unsupported(message.str()));
     }
+    if (!configuredResidence) {
+        auto baseline = MediaDatagramPacingRatePlanner::baselineWireBytesPerSecond(wire);
+        if (!baseline) return Result::failure(baseline.error());
+        auto drain = MediaCheckedArithmetic::ceilScale(
+            wire.burstWireBytes, NanosecondsPerSecond, baseline.value(),
+            "automatic prepared wire burst residence");
+        if (!drain) return Result::failure(drain.error());
+        if (drain.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "automatic wire residence exceeds running-time range"));
+        configuredResidence = MediaRunningTime::fromNanoseconds(
+            static_cast<std::int64_t>(drain.value()));
+    }
+    const auto maximumResidence = *configuredResidence;
     auto requiredPacingRate =
         MediaDatagramPacingRatePlanner::requiredWireBytesPerSecond(
             wire, maximumResidence);
@@ -723,13 +737,12 @@ MediaRealtimeDeploymentPlanner::planBase(
     const MediaPreparedRealtimeEmissionSet& emission)
 {
     if (!request.deployment.provisionedEgressCapacityBitsPerSecond ||
-        !request.deployment.maximumWireResidence ||
         *request.deployment.provisionedEgressCapacityBitsPerSecond < 8 ||
-        *request.deployment.maximumWireResidence <=
-            MediaRunningTime::fromNanoseconds(0)) {
+        (request.deployment.maximumWireResidence &&
+         *request.deployment.maximumWireResidence <= MediaRunningTime::fromNanoseconds(0))) {
         return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
             ::media::ErrorInfo::invalidArgument(
-                "realtime Datagram deployment requires provisioned egress capacity and maximum wire residence facts"));
+                "realtime Datagram deployment requires an egress capacity of at least 8 bps and a positive residence when explicitly configured"));
     }
     auto route = MediaDatagramRouteProbe::probe(request);
     if (!route) {
@@ -747,7 +760,7 @@ MediaRealtimeDeploymentPlanner::planBase(
     auto latency = wire
         ? pacingLatency(
               wire.value(), provisionedWireCapacityBytesPerSecond,
-              *request.deployment.maximumWireResidence)
+              request.deployment.maximumWireResidence)
         : ::media::Result<MediaRealtimeDeploymentLatencyBudget>::failure(
               wire.error());
     if (!wire || !latency) {

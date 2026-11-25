@@ -10,6 +10,9 @@ namespace media::ffmpeg::graph {
 
 class MediaDatagramPacingRatePlanner final {
 public:
+    static ::media::Result<std::uint64_t> baselineWireBytesPerSecond(
+        const MediaWireTrafficEnvelope& wire);
+
     static ::media::Result<std::uint64_t> requiredWireBytesPerSecond(
         const MediaWireTrafficEnvelope& wire,
         MediaRunningTime maximumResidence);

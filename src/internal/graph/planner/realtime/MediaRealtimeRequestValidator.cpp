@@ -125,12 +125,11 @@ bool audioTranscodeControlSpecified(
     const MediaRealtimeRtpTranscodeRequest& request)
 {
     if (!request.deployment.provisionedEgressCapacityBitsPerSecond ||
-        !request.deployment.maximumWireResidence ||
         *request.deployment.provisionedEgressCapacityBitsPerSecond < 8 ||
-        *request.deployment.maximumWireResidence <=
-            MediaRunningTime::fromNanoseconds(0)) {
+        (request.deployment.maximumWireResidence &&
+         *request.deployment.maximumWireResidence <= MediaRunningTime::fromNanoseconds(0))) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Realtime Datagram deployment requires positive provisioned egress capacity and maximum wire residence facts"));
+            "Realtime Datagram deployment requires an egress capacity of at least 8 bps and a positive residence when explicitly configured"));
     }
     return ::media::Status::success();
 }
