@@ -50,7 +50,7 @@ inputs[1].video.bind_address = "127.0.0.1";
 | audio_bitrate_bps | 正的音频目标bit/s，必须能精确表示为整数kbps | 192000；不是音频CBR保证 |
 | preparation_storage_limit_bytes | 全部输入共享的引擎准备存储预算byte | 2147483648；不是进程RSS或GPU/驱动内存上限 |
 | output.protocol | 输出封装/传输枚举 | 本例MPEGTS_RTP；MPEGTS_UDP等其他枚举须以对应链路证据为准 |
-| destination_address/port | 接收端地址/RTP端口 | argv[2] 与可选 argv[3]；RTP 62024 时 RTCP 为 62025 |
+| destination_address/port | 接收端地址/RTP端口 | 地址取 argv[2]。可选的 argv[4] 为 2–65534 的偶数 RTP 端口，省略时使用 62024；RTCP 使用 RTP 端口加 1 |
 | output.codec | 输出视频编码目标 | H264；可按目标改为HEVC |
 | output.profile | 编码profile约束 | NULL表示调用方不约束；不是保证选定某profile，支持值取决于编码器 |
 | width/height | 完整输出画布像素尺寸，不是每格尺寸 | 1280×720 |
@@ -60,7 +60,7 @@ inputs[1].video.bind_address = "127.0.0.1";
 | rate_control.vbr.target/min/max_bitrate_bps | VBR目标/最低/最高bit/s | 8000000/8000000/12000000 |
 | rate_control.cbr.bitrate_bps | 仅选择CBR时填写该union分支 | 例如8000000；不要同时填VBR分支 |
 | deployment.provisioned_egress_capacity_bps | 部署提供给会话的出口服务容量bit/s | 50000000，不是根据目标码率随意乘系数 |
-| deployment.maximum_wire_residence_ms | 允许的出口最大驻留预算ms | 调用方传入的 --maximum-wire-residence-ms 值；仅约束出口驻留 |
+| deployment.maximum_wire_residence_ms | 允许的出口最大驻留预算ms | 必填 argv[3]，格式为 `--maximum-wire-residence-ms=<ms>`，只约束出口驻留 |
 
 不要求调用方传内部队列容量、编码器延迟、封装包数或时钟策略。未暴露的音频输出编码、采样率及声道等由当前准备链路决定并校验；不能把示例实测的AAC44100Hz双声道写成适用所有源的公共保证。参数合法不等于目标硬件一定支持，必须处理异步准备失败。
 
