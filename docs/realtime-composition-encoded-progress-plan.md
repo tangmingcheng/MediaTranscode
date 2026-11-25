@@ -101,3 +101,11 @@ RKMPP读取同一post-SET GET_CFG事务的readonly `split_state_known`、`effect
 目标rk445增量构建508项exit0，CLI SHA256 0d95cbf3a32d82d51eb602ed7f5548143677af4eb2bf6cc689c37e4d84293222；ldd实际选择已校验隔离FFmpeg/MPP。原规格四源及选中源完整重入完成，实际prepared授权、首AU匹配、成功水位放行均记录，caller_stop/exit0、errors0、ledger353683归零；压力6及解码警告保留。详见realtime-composition-rk445-validation.md。当前共享Windows复验及整体剩余门禁尚未完成。
 
 构建日志原始告警汇总：AVCodec::sample_fmts deprecated 15、supported_samplerates deprecated 6、pix_fmts deprecated 12；error行0。rk445构建/传输临时文件清单为目标out/dependency-work/rk445-source.tar、rk445-build.log、rk445-build.exit及本机out/dependency-work/rk445-source.tar；结果已记录后按清单删除，源码和回退保留。
+
+## RK665 首个视频 AU 到达前的排序权限
+
+RK665 的首音频头比首视频头早 48.204606 ms，两头到齐后才证实 dispatch 相等。现有初始平局规则优先音频。共享 scheduler 的 selectMediaHead 在缺视频时仅使用已提交视频 AU 的后继下界；首次激活只授予 generation，不提供该下界。validateMediaCanonicalLineage 允许有符号的 presentation/decode，因此把 activation.sourceStart 当成通用 DTS 下界会错误处理重排源。两位独立审查者均否决直接放宽缺头分支。参见 [RK665](realtime-composition-rk665-capi-validation.md)、[GStreamer Aggregator 的串行输入与事件顺序](https://gstreamer.freedesktop.org/documentation/base/gstaggregator.html)。
+
+可进一步评估的范围限于有 prepared completion 契约的规范视频帧。MediaAvAggregateTimeline::videoPresentation(plan, 0) 给出首输入 PTS；MediaVideoEncoderCompletionContract 约束当前编码实例保持顺序且输出 DTS 等于输入 PTS。两项合用能推导媒体排序下界，但仍缺少对控制消息的因果保证。消费端直接读取 planner 常量，可能在尚未到达的视频 Abort/Flush 之前发布不可撤回的音频。
+
+实施前须先证明视频生产者如何在原有有界视频边上传递首个下界及其代次、时间线和编码实例生命周期，并界定先到控制事件优先、下界提交后再到控制事件的可见语义。若这个顺序会改变现有终止语义，应保留双头屏障，转而评估在物理时钟开始前预备两个真实编码首项。当前 aggregate 在发布激活后才取得输出提交许可并产帧，简单地把 activateInitial 推迟到收到编码包会形成环路。两种方向都不得改写已发布 epoch 或重置包截止时间。此设计审查尚未通过实施门禁；RK663、RK664 的稳态发送超期仍需单独处理。
