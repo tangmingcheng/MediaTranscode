@@ -212,7 +212,7 @@ void releaseHeader(void* opaque, std::uint8_t*)
     }
     observation.tile(std::nullopt);
     auto status = adapter_->copyBatch({*black_, *target,
-        {0, 0, plan_.geometry.width, plan_.geometry.height}, tiles, plan_.geometry.tiles, !plan_.tilesCoverCanvas || present != tiles.size()});
+        {0, 0, plan_.geometry.width, plan_.geometry.height}, tiles, plan_.geometry.tiles, !plan_.geometry.tilesCoverCanvas || present != tiles.size()});
     if (!status) return ::media::Result<FramePtr>::failure(status.error());
     observation.tile(std::nullopt);
     return MediaCanvasComposeObservation::measure(Stage::Publish, [&] { return publish(*target); });

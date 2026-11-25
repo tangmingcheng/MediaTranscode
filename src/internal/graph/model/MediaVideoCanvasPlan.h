@@ -31,6 +31,7 @@ struct MediaVideoCanvasGeometry final {
     MediaVideoColorRangeFact effectiveColorRange;
     std::vector<MediaVideoCanvasRectangle> tiles;
     MediaRational sampleAspectRatio;
+    bool tilesCoverCanvas;
 };
 
 struct MediaVideoCanvasStorage final {
@@ -43,7 +44,6 @@ struct MediaVideoCanvasStorage final {
 struct MediaVideoCanvasPlan final {
     MediaVideoCanvasGeometry geometry;
     MediaVideoCanvasStorage storage;
-    bool tilesCoverCanvas;
 };
 
 } // namespace media::ffmpeg::graph

@@ -6,7 +6,7 @@ namespace media::ffmpeg::graph {
 namespace {
 bool samePlan(const MediaVideoCanvasPlan& left, const MediaVideoCanvasPlan& right)
 {
-    if (left.tilesCoverCanvas != right.tilesCoverCanvas ||
+    if (left.geometry.tilesCoverCanvas != right.geometry.tilesCoverCanvas ||
         left.geometry.hardwareFormat != right.geometry.hardwareFormat || left.geometry.softwareFormat != right.geometry.softwareFormat ||
         left.geometry.width != right.geometry.width || left.geometry.height != right.geometry.height ||
         left.geometry.sampleAspectRatio != right.geometry.sampleAspectRatio ||

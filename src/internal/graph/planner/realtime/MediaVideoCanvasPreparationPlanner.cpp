@@ -30,6 +30,8 @@ namespace media::ffmpeg::graph {
         }
         if (disjoint) remainingArea -= static_cast<std::int64_t>(tile.width) * tile.height;
     }
+    if (geometry.tilesCoverCanvas != (disjoint && remainingArea == 0))
+        return Result::failure(::media::ErrorInfo::invalidArgument("Canvas coverage differs from planned rectangles"));
     auto pool = MediaEncoderHardwareFramesPoolPlanner::plan(retention.encoderPool);
     if (!pool) return Result::failure(pool.error());
     const auto staging = av_image_get_buffer_size(geometry.softwareFormat,
@@ -58,7 +60,7 @@ namespace media::ffmpeg::graph {
             "Canvas preparation payload exceeds addressable storage"));
     return Result::success(MediaVideoCanvasPreparationPlan(
         {geometry, {retention.writableSurfaces, allocation.surfaceBytes,
-            allocation.stagingBytes, retention.maximumPublishedLeases}, disjoint && remainingArea == 0},
+            allocation.stagingBytes, retention.maximumPublishedLeases}},
         static_cast<std::size_t>(retained.value()), static_cast<std::size_t>(transient.value())));
 }
 } // namespace media::ffmpeg::graph

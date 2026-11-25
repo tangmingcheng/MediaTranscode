@@ -36,7 +36,7 @@ namespace media::ffmpeg::graph {
     if (widthUnits < columns || heightUnits < rows)
         return invalid("Fixed canvas cannot hold a chroma-aligned cell for each source");
     MediaVideoCanvasGeometryPlan result{{hardwareFormat, softwareFormat,
-        output.size.width, output.size.height, effectiveColorRange, {}, {1, 1}}, {1, 1}, {}};
+        output.size.width, output.size.height, effectiveColorRange, {}, {1, 1}, sources.size() == static_cast<std::size_t>(columns * rows)}, {1, 1}, {}};
     result.cells.reserve(sources.size());
     result.geometry.tiles.reserve(sources.size());
     for (std::size_t index = 0; index < sources.size(); ++index) {
@@ -64,6 +64,7 @@ namespace media::ffmpeg::graph {
         const int height = static_cast<int>(std::min<std::int64_t>(cell.height, fittedHeight)) / alignY * alignY;
         if (width <= 0 || height <= 0)
             return invalid("Source display aspect ratio collapses below the output chroma grid");
+        result.geometry.tilesCoverCanvas &= width == cell.width && height == cell.height;
         result.cells.push_back(cell);
         result.geometry.tiles.push_back({cell.x + (cell.width - width) / (2 * alignX) * alignX,
             cell.y + (cell.height - height) / (2 * alignY) * alignY, width, height});
