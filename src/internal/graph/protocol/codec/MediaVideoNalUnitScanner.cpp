@@ -1,3 +1,4 @@
+#include "internal/graph/protocol/codec/MediaAnnexBStartCode.h"
 #include "internal/graph/protocol/codec/MediaVideoNalUnitScanner.h"
 #include <limits>
 #include <new>
@@ -22,17 +23,6 @@ bool validNal(std::span<const std::uint8_t> nal,
         (nal[1] & 0x07U) != 0;
 }
 
-std::size_t startCodeSize(std::span<const std::uint8_t> bytes,
-                          std::size_t offset) noexcept
-{
-    if (offset + 4U <= bytes.size() && bytes[offset] == 0 &&
-        bytes[offset + 1U] == 0 && bytes[offset + 2U] == 0 &&
-        bytes[offset + 3U] == 1) return 4U;
-    if (offset + 3U <= bytes.size() && bytes[offset] == 0 &&
-        bytes[offset + 1U] == 0 && bytes[offset + 2U] == 1) return 3U;
-    return 0;
-}
-
 } // namespace
 
 ::media::Status MediaVideoNalUnitScanner::visit(
@@ -44,13 +34,12 @@ std::size_t startCodeSize(std::span<const std::uint8_t> bytes,
     if (layout.kind() == MediaEncodedPacketLayoutKind::StartCodeDelimited) {
         auto valid = MediaAnnexBAccessUnitValidator::validate(bytes, codec);
         if (!valid) return valid;
-        std::size_t cursor = 0;
-        while (cursor < bytes.size()) {
-            const auto begin = cursor + startCodeSize(bytes, cursor);
-            std::size_t end = begin + headerBytes(codec);
-            while (end < bytes.size() && startCodeSize(bytes, end) == 0) ++end;
+        auto marker = MediaAnnexBStartCode::find(bytes, 0);
+        while (marker) {
+            const auto begin = marker->offset + marker->size;
+            marker = MediaAnnexBStartCode::find(bytes, begin + headerBytes(codec));
+            const auto end = marker ? marker->offset : bytes.size();
             visitor(state, bytes.subspan(begin, end - begin));
-            cursor = end;
         }
         return ::media::Status::success();
     }

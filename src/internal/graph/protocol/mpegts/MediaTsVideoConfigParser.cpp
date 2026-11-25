@@ -1,3 +1,4 @@
+#include "internal/graph/protocol/codec/MediaAnnexBStartCode.h"
 #include "internal/graph/protocol/mpegts/MediaTsVideoConfigParser.h"
 
 #include <algorithm>
@@ -206,29 +207,11 @@ bool avccProfileHasExtension(std::uint8_t profile) noexcept
             std::move(parameterSets[2])});
 }
 
-struct StartCode final {
-    std::size_t offset;
-    std::size_t size;
-};
-
-std::optional<StartCode> findStartCode(ByteSpan bytes, std::size_t from) noexcept
-{
-    for (std::size_t index = from; index + 3 <= bytes.size(); ++index) {
-        if (bytes[index] != 0 || bytes[index + 1] != 0) continue;
-        if (index + 4 <= bytes.size() && bytes[index + 2] == 0 &&
-            bytes[index + 3] == 1) {
-            return StartCode{index, 4};
-        }
-        if (bytes[index + 2] == 1) return StartCode{index, 3};
-    }
-    return std::nullopt;
-}
-
 ::media::Result<MediaTsMaterializedVideoConfig> parseAnnexB(
     const MediaTsVideoElementaryStreamContract& contract,
     ByteSpan bytes)
 {
-    auto start = findStartCode(bytes, 0);
+    auto start = MediaAnnexBStartCode::find(bytes, 0);
     if (!start || start->offset != 0) {
         return ::media::Result<MediaTsMaterializedVideoConfig>::failure(
             invalidVideoConfig("is not an Annex-B parameter-set configuration"));
@@ -238,7 +221,7 @@ std::optional<StartCode> findStartCode(ByteSpan bytes, std::size_t from) noexcep
         codec == MediaTsVideoCodec::H264 ? 2 : 3);
     while (start) {
         const std::size_t payloadOffset = start->offset + start->size;
-        const auto next = findStartCode(bytes, payloadOffset);
+        const auto next = MediaAnnexBStartCode::find(bytes, payloadOffset);
         const std::size_t payloadEnd = next ? next->offset : bytes.size();
         if (payloadOffset >= payloadEnd) {
             return ::media::Result<MediaTsMaterializedVideoConfig>::failure(
