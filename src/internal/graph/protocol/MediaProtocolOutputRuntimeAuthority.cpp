@@ -88,22 +88,23 @@ MediaAvProtocolOutputRuntimeAuthority::validateActivation(
             ::media::ErrorInfo::invalidArgument(
                 "A/V protocol output authority requires an active sync group"));
     }
-    auto current = m_group->playbackEpoch();
-    if (!current) {
-        return ::media::Result<MediaProtocolOutputActivation>::failure(
-            current.error());
-    }
-    if (current.value() != activated->epoch()) {
+    auto current = currentActivation();
+    if (!current) return current;
+    const auto& epoch = activated->epoch();
+    const auto& authoritative = current.value();
+    if (epoch.sourceStart != authoritative.sourceStart ||
+        epoch.masterRelease != authoritative.masterRelease ||
+        epoch.generation != authoritative.generation) {
         return ::media::Result<MediaProtocolOutputActivation>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "A/V protocol output activation differs from its group epoch"));
     }
-    return ::media::Result<MediaProtocolOutputActivation>::success(
-        MediaProtocolOutputActivation{
-            current.value().sourceStart,
-            current.value().masterRelease,
-            current.value().generation,
-            activated->completedTransitionSequence()});
+    if (activated->completedTransitionSequence() != authoritative.completedTransitionSequence) {
+        return ::media::Result<MediaProtocolOutputActivation>::failure(
+            ::media::ErrorInfo::invalidArgument(
+                "A/V protocol output activation differs from its completed transition"));
+    }
+    return current;
 }
 
 ::media::Result<MediaProtocolOutputActivation>
