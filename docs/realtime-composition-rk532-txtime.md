@@ -193,3 +193,11 @@ rk629/rk630 的 UDP 载荷为 1316 字节。生产单个满载 IPv4 报文按 13
 复用 rk631 的物理父接口观测脚本、临时子接口、默认路由约束与 64 报负载。替换队列配置为 tc qdisc replace dev mt628 root handle 1: htb default 1、tc class add dev mt628 parent 1: classid 1:1 htb rate 50mbit ceil 50mbit burst 1 cburst 1 quantum 1370、tc qdisc add dev mt628 parent 1:1 handle 10: fq。对照一次，峰值为 1377.600 字节；最短间隔 213.504 µs。
 
 仅在 HTB class 命令增加 overhead 24，按以太网帧之外的前导码/SFD、FCS 和帧间隙计费。相同配置连续运行三轮，每轮都是 64 报全部采得；峰值依次为 1356.000、1356.000、1452.34375 字节；最短间隔分别为 224.295、218.753、201.545 µs。目标 class 读回 overhead 24；HTB 显示 dropped 0。第三轮仍超出单报预算 96.34375 字节，两次通过的窄样本不能证明守住边界。该软件队列组合不作为四源修复。实验结束已核实隔离子接口删除；未修改物理队列、运行媒体或产生抓包。
+
+## RK660 后的硬件定时发送能力核查
+
+目标 192.168.130.229 的出口是 eth0。只读查询 cat /sys/kernel/debug/stmmaceth/eth0/dma_cap 得到 EST=Y、TBS=Y；/proc/kallsyms 包含 dwmac4_set_tbs、dwmac4_enable_tbs、tc_setup_etf。ethtool -T eth0 报告硬件发送时间戳和 PTP Hardware Clock 0。前两项将定时发送候选定位到具体硬件及驱动，时间戳能力本身仅用于观测。
+
+运行内核 uname -r 为 5.10.110-g1cf46ce40714-dirty，/proc/config.gz 中 NET_SCH_ETF、NET_SCH_MQPRIO 和 NET_SCH_TAPRIO 均未启用，匹配的模块目录内未找到 ETF。/lib/modules/$(uname -r)/build 指向 /usr/src/linux-headers-5.10.110-i0，其 include/generated/utsrelease.h 给出 5.10.110-i0。该目录不足以证明模块 ABI 匹配。eth1 当时为 down。未加载模块、替换物理出口队列或运行媒体。
+
+若使用硬件发包时间，需匹配运行内核的 ETF、验证所选 TX 队列接受 offload，并证明发送时钟与网卡时钟的关系。在这些条件成立后才能用实际出线间距、迟包错误及跨批截止验证批量预提交。当前应用提交 SCM_TXTIME 的单调时钟路径也须核对 ETF 接受的时钟域。[iproute2 ETF 文档](https://man7.org/linux/man-pages/man8/tc-etf.8.html)
