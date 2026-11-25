@@ -155,6 +155,9 @@ private:
 
     std::optional<MediaAvSyncGroupKey> m_groupKey;
     MediaRunningTime m_protocolPreparationLead = MediaRunningTime::fromNanoseconds(0);
+    MediaBufferRef m_preparedNetworkActivation;
+    std::optional<MediaRunningTime> m_encodedActivationLead;
+    ::media::Result<MediaNodeProcessResult> activateEncodedHeads(MediaGraphExecutionContext& context);
     MediaRunningTime m_transportLead = MediaRunningTime::fromNanoseconds(0);
     std::shared_ptr<MediaAvSyncGroupRuntime> m_group;
     std::shared_ptr<MediaAvSchedulerGenerationState> m_generationSession;

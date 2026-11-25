@@ -4,6 +4,7 @@
 #include "internal/graph/runtime/buffer/MediaVideoOutputActivatedBuffer.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -47,6 +48,56 @@ MediaAvProtocolOutputRuntimeAuthority::create(
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>(
             new MediaAvProtocolOutputRuntimeAuthority(
                 std::move(sessionKey), std::move(group))));
+}
+
+::media::Result<MediaBufferRef>
+MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
+    std::uint64_t generation, MediaRunningTime firstDispatch,
+    MediaRunningTime activationLead)
+{
+    using Result = ::media::Result<MediaBufferRef>;
+    if (m_group->plan().domainRole != MediaAvSyncDomainRole::ContinuousOutput ||
+        activationLead <= MediaRunningTime::fromNanoseconds(0))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Encoded A/V activation requires a continuous output domain and a positive planned lead"));
+    auto sample = m_group->reserveActivatedOutput();
+    if (!sample) return Result::failure(sample.error());
+    const auto& origin = sample.value().activation;
+    if (origin.epoch().generation != generation)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Encoded A/V activation generation differs from its sample epoch"));
+    std::lock_guard lock(m_encodedActivationMutex);
+    if (m_encodedActivation)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Continuous A/V output already has a network activation"));
+    auto current = now();
+    if (!current) return Result::failure(current.error());
+    auto earliestDispatch = current.value().checkedAdd(activationLead);
+    if (!earliestDispatch) return Result::failure(earliestDispatch.error());
+    auto offset = firstDispatch.checkedSubtract(origin.epoch().sourceStart);
+    if (!offset) return Result::failure(offset.error());
+    auto release = earliestDispatch.value().checkedSubtract(offset.value());
+    if (!release) return Result::failure(release.error());
+    const auto network = origin.reanchor((std::max)(release.value(), origin.epoch().masterRelease));
+    return MediaPlaybackEpochActivatedBuffer::create(
+        m_group->key(), network, sample.value().completedTransitionSequence);
+}
+
+::media::Status MediaAvProtocolOutputRuntimeAuthority::bindEncodedOutput(
+    const MediaBufferRef& prepared, const MediaAvActivatedOutputPermitReservation& sample)
+{
+    const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(prepared.get());
+    if (!event || event->groupKey() != m_group->key() ||
+        event->completedTransitionSequence() != sample.completedTransitionSequence ||
+        event->activation() != sample.activation.reanchor(event->epoch().masterRelease))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Prepared continuous network activation differs from its reserved sample epoch"));
+    std::lock_guard lock(m_encodedActivationMutex);
+    if (m_encodedActivation) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+        "Continuous network activation is already bound"));
+    m_encodedActivation = MediaProtocolOutputActivation{event->epoch().sourceStart,
+        event->epoch().masterRelease, event->epoch().generation, event->completedTransitionSequence()};
+    return ::media::Status::success();
 }
 
 const MediaProtocolOutputSessionKey&
@@ -110,6 +161,12 @@ MediaAvProtocolOutputRuntimeAuthority::validateActivation(
 ::media::Result<MediaProtocolOutputActivation>
 MediaAvProtocolOutputRuntimeAuthority::currentActivation() const
 {
+    if (m_group->plan().domainRole == MediaAvSyncDomainRole::ContinuousOutput) {
+        std::lock_guard lock(m_encodedActivationMutex);
+        if (!m_encodedActivation) return ::media::Result<MediaProtocolOutputActivation>::failure(
+            ::media::ErrorInfo::notInitialized("Continuous A/V network output has no encoded activation"));
+        return ::media::Result<MediaProtocolOutputActivation>::success(*m_encodedActivation);
+    }
     const auto transition = m_group->epochTransitionSnapshot();
     const auto* epoch = transition.playbackEpoch();
     if (!epoch) {
@@ -132,6 +189,12 @@ MediaAvProtocolOutputRuntimeAuthority::reserveCommit(
     if (!permit) {
         return ::media::Result<MediaProtocolOutputCommitReservation>::failure(
             permit.error());
+    }
+    if (m_group->plan().domainRole == MediaAvSyncDomainRole::ContinuousOutput) {
+        std::lock_guard lock(m_encodedActivationMutex);
+        if (!m_encodedActivation || m_encodedActivation->generation != generation)
+            return ::media::Result<MediaProtocolOutputCommitReservation>::failure(
+                ::media::ErrorInfo::notInitialized("Network output requires its encoded activation"));
     }
     return ::media::Result<MediaProtocolOutputCommitReservation>::success(
         MediaProtocolOutputCommitReservation(std::move(permit).value()));

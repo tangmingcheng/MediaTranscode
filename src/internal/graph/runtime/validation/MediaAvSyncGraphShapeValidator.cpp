@@ -156,6 +156,15 @@ bool isSynchronizedNode(MediaNodeKind kind) noexcept
         const auto& aggregate = *continuousOutput->aggregatePlan;
         if (aggregate.preparationLead != activation.value())
             return invalid("Aggregate activation differs from its encoded output scheduling contract");
+        const auto* scheduler = graph.findNode(continuousOutput->registration.outputScheduler);
+        if (!scheduler || scheduler->outputPorts.size() != 2 ||
+            !scheduler->findOutputPort("scheduled") ||
+            !MediaGraphShapeQuery::validPort(scheduler->findOutputPort("activation"),
+                MediaPortDirection::Output, MediaStreamKind::Metadata, MediaEdgeKind::Event,
+                MediaPayloadKind::GraphEvent) ||
+            scheduler->options.value("av_scheduler.activation_lead_ns") !=
+                std::to_string(activation.value().nanoseconds()))
+            return invalid("Continuous scheduler activation differs from its planned ports or lead");
         const auto aggregateId = continuousOutput->registration.activationOwner;
         const auto* aggregateNode = graph.findNode(aggregateId);
         const auto audioId = continuousOutput->registration.audioAggregate;

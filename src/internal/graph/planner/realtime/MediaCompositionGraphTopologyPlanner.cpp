@@ -93,7 +93,7 @@ template<bool Updating> ::media::Status compileTopology(
         !attach(key(D::Scheduler,O::VideoPacket),key(D::VideoOutput,V::Encode),"packet") ||
         !attach(key(D::Scheduler,O::AudioPacket),key(D::AudioOutput,facts.audioShape.has(A::Canonicalizer)?A::Canonicalizer:A::Encode),
             facts.audioShape.has(A::Canonicalizer)?"canonical":"packet") ||
-        !attach(key(D::Execution,O::Activation),key(D::Aggregate,G::VideoAggregate),"activated"))
+        !attach(key(D::Execution,O::Activation),key(D::Scheduler,O::Scheduler),"activation"))
         return invalid("Composition output attachment has no unique declared owner");
     // Every protocol external role is resolved explicitly. Equal role names in
     // different segments never imply equal nodes or equal ports.
@@ -101,7 +101,7 @@ template<bool Updating> ::media::Status compileTopology(
         if(locate(key(D::Protocol,role)))continue;
         bool attached=false;
         switch(role){
-        case O::Activation:attached=attach(key(D::Protocol,role),key(D::Aggregate,G::VideoAggregate),"activated");break;
+        case O::Activation:attached=attach(key(D::Protocol,role),key(D::Scheduler,O::Scheduler),"activation");break;
         case O::VideoCodec:attached=attach(key(D::Protocol,role),key(D::VideoOutput,V::Encode),"codec");break;
         case O::AudioCodec:attached=attach(key(D::Protocol,role),key(D::AudioOutput,A::Encode),"codec");break;
         case O::VideoPacket:attached=attach(key(D::Protocol,role),key(D::Scheduler,O::Router),"video");break;

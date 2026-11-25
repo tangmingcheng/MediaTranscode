@@ -423,6 +423,14 @@ template<class Bind>
         {prefix + ".output.scheduler", attached(GraphDomain::Scheduler,OutputRole::VideoPacket), attached(GraphDomain::Scheduler,OutputRole::AudioPacket)},
         outputSegment);
     if (!scheduled) return Result::failure(scheduled.error());
+    if (auto status = addOutputPortChecked(graph, owner, scheduled.value().scheduler,
+            "activation", MediaStreamKind::Metadata, MediaEdgeKind::Event,
+            MediaPayloadKind::GraphEvent, true, false); !status)
+        return Result::failure(status.error());
+    if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner,
+            scheduled.value().scheduler, "av_scheduler.activation_lead_ns",
+            std::to_string(outputRuntime.activationOutputLead.nanoseconds())); !status)
+        return Result::failure(status.error());
     outputMembers.insert(outputMembers.end(), scheduled.value().outputMembers.begin(), scheduled.value().outputMembers.end());
     graphBindings.bindOutput(GraphDomain::Scheduler,[&](std::size_t role){return scheduled.value().bindings.endpoint(static_cast<OutputRole>(role));});
     std::optional<MediaNodeId> publisher;

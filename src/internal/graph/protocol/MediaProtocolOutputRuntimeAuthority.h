@@ -88,6 +88,11 @@ public:
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>> create(
         std::shared_ptr<MediaAvSyncGroupRuntime> group);
 
+    ::media::Result<MediaBufferRef> prepareEncodedOutput(
+        std::uint64_t generation, MediaRunningTime firstDispatch,
+        MediaRunningTime activationLead);
+    ::media::Status bindEncodedOutput(
+        const MediaBufferRef& prepared, const MediaAvActivatedOutputPermitReservation& sample);
     const MediaProtocolOutputSessionKey& sessionKey() const noexcept override;
     MediaTranscodeStreamSet streamSet() const noexcept override;
     MediaClockDomainIdentity clockDomainIdentity() const noexcept override;
@@ -112,6 +117,8 @@ private:
 
     MediaProtocolOutputSessionKey m_sessionKey;
     std::shared_ptr<MediaAvSyncGroupRuntime> m_group;
+    mutable std::mutex m_encodedActivationMutex;
+    std::optional<MediaProtocolOutputActivation> m_encodedActivation;
 };
 
 class MediaVideoProtocolOutputRuntimeAuthority final

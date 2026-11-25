@@ -11,6 +11,10 @@
 #include "internal/graph/sync/MediaCanonicalLineage.h"
 #include "internal/graph/diagnostics/MediaAccessUnitProcessingTrace.h"
 
+#include "internal/graph/runtime/channel/MediaAtomicOutputTransaction.h"
+#include "internal/graph/runtime/buffer/MediaPlaybackEpochActivatedBuffer.h"
+
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 
@@ -104,14 +108,105 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
                 "A/V scheduler requires exactly one video and one audio input"));
     }
     auto outputs = context.outputChannels(nodeId());
-    if (outputs.size() != 1 || !outputs.front() ||
-        outputs.front()->policy().queuePolicy.overflowPolicy !=
+    m_encodedActivationLead.reset();
+    if (m_group->plan().domainRole == MediaAvSyncDomainRole::ContinuousOutput) {
+        auto lead = requiredPositiveInt64NodeOption(nodeOptions(context),
+            "MediaAvOutputSchedulerNode", "av_scheduler.activation_lead_ns");
+        if (!lead) return ::media::Status::failure(lead.error());
+        m_encodedActivationLead = MediaRunningTime::fromNanoseconds(lead.value());
+        if (context.graph()->findNode(nodeId())->outputPorts.size() != 2 ||
+            !context.findOutputChannel(nodeId(), "activation"))
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Continuous output scheduler requires a network activation port"));
+    }
+    const auto* scheduled = context.findOutputChannel(nodeId(), "scheduled");
+    if ((!m_encodedActivationLead && outputs.size() != 1) || !scheduled ||
+        scheduled->policy().queuePolicy.overflowPolicy !=
             MediaQueueOverflowPolicy::BlockProducer) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "A/V scheduler output requires one BlockProducer edge"));
     }
     return ::media::Status::success();
+}
+
+::media::Result<MediaNodeProcessResult> MediaAvOutputSchedulerNode::activateEncodedHeads(
+    MediaGraphExecutionContext& context)
+{
+    using Result = ::media::Result<MediaNodeProcessResult>;
+    for (auto input : {Input::Video, Input::Audio}) {
+        auto filled = fillHead(context, input);
+        if (!filled) return Result::failure(filled.error());
+    }
+    observeMissingMediaWait();
+    const auto& video = m_generationData->videoHead;
+    const auto& audio = m_generationData->audioHead;
+    auto control = arbitrateControlHeads();
+    if (!control) return Result::failure(control.error());
+    if (control.value()) {
+        const auto& head = *control.value() == Input::Video ? video : audio;
+        const auto* terminal = static_cast<const MediaControlBuffer*>(head->buffer().get());
+        if (terminal->controlKind() == MediaControlBufferKind::Abort) {
+            m_group->markAborted();
+            clearSchedulingState();
+            return Result::failure(::media::ErrorInfo::cancelled(
+                "Continuous output aborted before network activation"));
+        }
+        if (terminal->controlKind() != MediaControlBufferKind::Eof)
+            return processTerminal(context, *control.value());
+    }
+    if (control.value() || m_generationData->videoEof || m_generationData->audioEof)
+        return Result::failure(::media::ErrorInfo::notInitialized(
+            "Continuous output reached end of input before both encoded heads arrived"));
+    if (!video || !audio) return processWaiting();
+    if (video->generation() != audio->generation())
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Continuous output requires both initial encoded heads in one generation"));
+    auto videoDispatch = video->canonicalDispatchTime();
+    if (!videoDispatch) return Result::failure(videoDispatch.error());
+    auto audioDispatch = audio->canonicalDispatchTime();
+    if (!audioDispatch) return Result::failure(audioDispatch.error());
+    auto* authority = dynamic_cast<MediaAvProtocolOutputRuntimeAuthority*>(m_outputAuthority.get());
+    if (!authority) return Result::failure(::media::ErrorInfo::notInitialized(
+        "Continuous output requires its registered A/V protocol authority"));
+    const auto firstDispatch = (std::min)(videoDispatch.value(), audioDispatch.value());
+    if (!m_preparedNetworkActivation) {
+        auto prepared = authority->prepareEncodedOutput(
+            video->generation(), firstDispatch, *m_encodedActivationLead);
+        if (!prepared) return Result::failure(prepared.error());
+        m_preparedNetworkActivation = std::move(prepared).value();
+    }
+    const auto& event = static_cast<const MediaPlaybackEpochActivatedBuffer&>(*m_preparedNetworkActivation);
+    auto dispatch = event.epoch().mapCanonicalToMaster(firstDispatch);
+    if (!dispatch) return Result::failure(dispatch.error());
+    auto emit = dispatch.value().checkedSubtract(m_transportLead);
+    if (!emit) return Result::failure(emit.error());
+    const auto* port = context.graph()->findOutputPort(nodeId(), "activation");
+    if (!port) return Result::failure(::media::ErrorInfo::internalError(
+        "Continuous scheduler has no configured activation output"));
+    std::vector<MediaAtomicOutputBatch> batches;
+    for (auto* channel : context.outputChannels(nodeId()))
+        if (channel && channel->binding().from.portId == port->id)
+            batches.push_back({channel, std::span(&m_preparedNetworkActivation, 1)});
+    if (batches.empty()) return Result::failure(::media::ErrorInfo::invalidArgument(
+        "Continuous scheduler activation has no consumers"));
+    {
+        auto sample = m_group->reserveActivatedOutput();
+        if (!sample) return Result::failure(sample.error());
+        auto publication = MediaAtomicOutputTransaction::acquire("Encoded output activation", batches);
+        if (!publication) return Result::failure(publication.error());
+        auto now = authority->now();
+        if (!now) return Result::failure(now.error());
+        if (now.value() >= emit.value()) return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Initial encoded activation missed its original first emission time"));
+        if (!publication.value()) return Result::success({MediaNodeProcessState::Waiting,
+            authority->deadlineWait(emit.value(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+        auto bound = authority->bindEncodedOutput(m_preparedNetworkActivation, sample.value());
+        if (!bound) return Result::failure(bound.error());
+        publication.value()->commitReserved();
+    }
+    m_preparedNetworkActivation.reset();
+    return processProgress(configureActiveScheduling());
 }
 
 ::media::Status MediaAvOutputSchedulerNode::configureActiveScheduling()
@@ -178,6 +273,8 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
                 ? processProgress() : processWaiting();
         }
     }
+    if (m_encodedActivationLead && !m_generationData->activation)
+        return activateEncodedHeads(context);
     if (auto configured = configureActiveScheduling(); !configured) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             configured.error());
@@ -944,6 +1041,7 @@ void MediaAvOutputSchedulerNode::abort(
 
 ::media::Status MediaAvOutputSchedulerNode::resetState()
 {
+    m_preparedNetworkActivation.reset();
     m_audioInputObservation = {};
     m_currentWait.reset();
     m_maximumWait.reset();
@@ -964,6 +1062,7 @@ void MediaAvOutputSchedulerNode::refreshGenerationSession() noexcept
 void MediaAvOutputSchedulerNode::clearSchedulingState() noexcept
 {
     m_currentWait.reset();
+    m_preparedNetworkActivation.reset();
     m_generationData->activation.reset();
     m_generationData->videoProgress.reset();
     m_generationData->videoHead.reset();
