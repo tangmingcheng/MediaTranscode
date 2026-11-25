@@ -28,6 +28,10 @@ namespace media::ffmpeg::graph {
     generations.resize(m_sources.size());
     for (std::size_t i = 0; i < m_sources.size(); ++i) {
         auto& source = m_sources[i];
+        const auto releaseCandidate = [&] {
+            m_executionObservation.measure(ExecutionStage::ReleaseCandidate,
+                {m_nextVideoFrame, std::nullopt, i}, [&] { source.video.pop_front(); });
+        };
         contributions.push_back({i, plan().canvas.tiles[i], MediaCanonicalVideoGeneratedBlack{}});
         const auto snapshot = m_executionObservation.measure(ExecutionStage::SourceEpoch,
             {m_nextVideoFrame, std::nullopt, i}, [&] { return m_dependencies.sources[i].group->epochTransitionSnapshot(); });
@@ -39,7 +43,7 @@ namespace media::ffmpeg::graph {
                 const auto display = current ? current->displayLineage() : nullptr;
                 if (!display || !display->accessUnit)
                     return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::invalidArgument("Missing aggregate display evidence"));
-                if (display->accessUnit->generation != epoch.generation) { source.video.pop_front(); continue; }
+                if (display->accessUnit->generation != epoch.generation) { releaseCandidate(); continue; }
                 auto relative = display->presentation.checkedSubtract(epoch.sourceStart);
                 if (!relative) return ::media::Result<MediaBufferRef>::failure(relative.error());
                 auto begin = epoch.masterRelease.checkedAdd(relative.value());
@@ -54,7 +58,7 @@ namespace media::ffmpeg::graph {
                     if (!nextRelative) return ::media::Result<MediaBufferRef>::failure(nextRelative.error());
                     auto nextBegin = epoch.masterRelease.checkedAdd(nextRelative.value());
                     if (!nextBegin) return ::media::Result<MediaBufferRef>::failure(nextBegin.error());
-                    if (nextBegin.value() <= target.value()) { source.video.pop_front(); continue; }
+                    if (nextBegin.value() <= target.value()) { releaseCandidate(); continue; }
                 }
                 tiles[i] = {FFmpegFrameView::frame(source.video.front()),
                     FFmpegFrameView::readiness(source.video.front())};
@@ -72,7 +76,7 @@ namespace media::ffmpeg::graph {
         while (!source.video.empty()) {
             const auto lineage = FFmpegFrameView::canonicalLineage(source.video.front());
             if (lineage->generation != epoch.generation) {
-                source.video.pop_front();
+                releaseCandidate();
                 continue;
             }
             auto interval = MediaAvAggregateTimeline::sourceInterval(
@@ -84,7 +88,7 @@ namespace media::ffmpeg::graph {
             // half-open interval. Never extend its lifetime across a real gap.
             if (interval.value().end <= target.value()) {
                 ++expiredCandidates;
-                source.video.pop_front();
+                releaseCandidate();
                 continue;
             }
             if (interval.value().begin <= target.value()) {
@@ -150,7 +154,10 @@ namespace media::ffmpeg::graph {
     auto output = MediaCanonicalVideoFrameBuffer::create(std::move(wrapped).value(), std::move(lineage).value(), MediaVideoPresentationProgress{next.value()});
     if (!output) return output;
     m_pending = Pending{PendingKind::Video, output.value(), std::move(generations)};
-    if (auto status = MediaAvAggregateMetadataBudget::validate(plan(), m_sources.view(), {}, m_pending ? m_pending->buffer : MediaBufferRef{}); !status) {
+    if (auto status = m_executionObservation.measure(ExecutionStage::ValidateVideoMetadata,
+            {m_nextVideoFrame, std::nullopt}, [&] {
+                return MediaAvAggregateMetadataBudget::validate(plan(), m_sources.view(), {}, m_pending->buffer);
+            }); !status) {
         m_pending.reset();
         return ::media::Result<MediaBufferRef>::failure(status.error());
     }

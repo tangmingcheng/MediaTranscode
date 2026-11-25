@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <type_traits>
 
 namespace media::ffmpeg::graph {
 
@@ -16,7 +17,7 @@ namespace media::ffmpeg::graph {
 // they are not device execution times. No media references or scheduling inputs.
 class MediaAggregateExecutionObservation final {
 public:
-    enum class Stage { Process, Purge, Bind, Consume, Activate, Video, Audio, Canvas, Emit, SourceEpoch, ReserveVideo, Count };
+    enum class Stage { Process, Purge, Bind, Consume, Activate, Video, Audio, Canvas, Emit, SourceEpoch, ReserveVideo, ReleaseCandidate, ValidateVideoMetadata, Count };
     struct Cursor { std::optional<std::int64_t> video; std::optional<std::int64_t> audio; std::optional<std::size_t> source{}; };
 
     template<class Function>
@@ -24,12 +25,18 @@ public:
     {
         if (!enabled()) return function();
         const auto begin = mediaSteadyClockNowNs();
-        auto result = function();
-        Record record{begin, mediaSteadyClockNowNs(), cursor, cursor};
-        if constexpr (requires { result.error().code; })
-            record.error = result ? ::media::ErrorCode::None : result.error().code;
-        retain(m_stages[static_cast<std::size_t>(stage)], record);
-        return result;
+        auto& maximum = m_stages[static_cast<std::size_t>(stage)];
+        if constexpr (std::is_void_v<decltype(function())>) {
+            function();
+            retain(maximum, Record{begin, mediaSteadyClockNowNs(), cursor, cursor});
+        } else {
+            auto result = function();
+            Record record{begin, mediaSteadyClockNowNs(), cursor, cursor};
+            if constexpr (requires { result.error().code; })
+                record.error = result ? ::media::ErrorCode::None : result.error().code;
+            retain(maximum, record);
+            return result;
+        }
     }
 
     template<class Function>
@@ -73,7 +80,7 @@ public:
     void log(std::uint32_t node, std::uint64_t generation) const noexcept
     {
         static constexpr std::array names{
-            "process", "purge", "bind", "consume", "activate", "build_video", "build_audio", "canvas", "emit", "source_epoch", "reserve_video"};
+            "process", "purge", "bind", "consume", "activate", "build_video", "build_audio", "canvas", "emit", "source_epoch", "reserve_video", "release_candidate", "validate_video_metadata"};
         static_assert(names.size() == static_cast<std::size_t>(Stage::Count));
         for (std::size_t i = 0; i < names.size(); ++i) logInterval(node, generation, names[i], m_stages[i]);
         logInterval(node, generation, "between_calls_previous_return", m_betweenCalls);
