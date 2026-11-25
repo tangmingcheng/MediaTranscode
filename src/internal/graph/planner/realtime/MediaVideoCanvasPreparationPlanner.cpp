@@ -14,6 +14,22 @@ namespace media::ffmpeg::graph {
     using Result = ::media::Result<MediaVideoCanvasPreparationPlan>;
     if (auto status = MediaVideoCanvasGeometryValidator::validate(geometry); !status)
         return Result::failure(status.error());
+    // Validated rectangles fit inside the canvas. Full area proves coverage
+    // only when no two tiles overlap.
+    std::int64_t remainingArea = static_cast<std::int64_t>(geometry.width) * geometry.height;
+    bool disjoint = true;
+    for (std::size_t i = 0; i < geometry.tiles.size() && disjoint; ++i) {
+        const auto& tile = geometry.tiles[i];
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto& other = geometry.tiles[j];
+            if (tile.x < other.x + other.width && other.x < tile.x + tile.width &&
+                tile.y < other.y + other.height && other.y < tile.y + tile.height) {
+                disjoint = false;
+                break;
+            }
+        }
+        if (disjoint) remainingArea -= static_cast<std::int64_t>(tile.width) * tile.height;
+    }
     auto pool = MediaEncoderHardwareFramesPoolPlanner::plan(retention.encoderPool);
     if (!pool) return Result::failure(pool.error());
     const auto staging = av_image_get_buffer_size(geometry.softwareFormat,
@@ -42,7 +58,7 @@ namespace media::ffmpeg::graph {
             "Canvas preparation payload exceeds addressable storage"));
     return Result::success(MediaVideoCanvasPreparationPlan(
         {geometry, {retention.writableSurfaces, allocation.surfaceBytes,
-            allocation.stagingBytes, retention.maximumPublishedLeases}},
+            allocation.stagingBytes, retention.maximumPublishedLeases}, disjoint && remainingArea == 0},
         static_cast<std::size_t>(retained.value()), static_cast<std::size_t>(transient.value())));
 }
 } // namespace media::ffmpeg::graph

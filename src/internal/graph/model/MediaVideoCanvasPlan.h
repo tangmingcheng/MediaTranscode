@@ -43,6 +43,7 @@ struct MediaVideoCanvasStorage final {
 struct MediaVideoCanvasPlan final {
     MediaVideoCanvasGeometry geometry;
     MediaVideoCanvasStorage storage;
+    bool tilesCoverCanvas;
 };
 
 } // namespace media::ffmpeg::graph

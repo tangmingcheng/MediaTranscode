@@ -140,7 +140,7 @@ void releaseHeader(void* opaque, std::uint8_t*)
     status = created.value()->validate(*black.value(), *surfaces.front(), full);
     if (!status) return status;
     if (auto checked = check(); !checked) return checked;
-    status = created.value()->copyBatch({*black.value(), *surfaces.front(), full, {}, {}});
+    status = created.value()->copyBatch({*black.value(), *surfaces.front(), full, {}, {}, true});
     if (!status) return status;
     if (auto checked = check(); !checked) return checked;
     frames_ = makeBufferRef(productionHwFrames);
@@ -191,9 +191,9 @@ void releaseHeader(void* opaque, std::uint8_t*)
     if (!black_) return ::media::Result<FramePtr>::failure(::media::ErrorInfo::notInitialized("canvas is not prepared"));
     if (tiles.size() != plan_.geometry.tiles.size())
         return ::media::Result<FramePtr>::failure(::media::ErrorInfo::invalidArgument("canvas tile count differs from plan"));
-    bool any = false;
-    for (const auto& tile : tiles) any |= tile.frame != nullptr;
-    if (!any) return MediaCanvasComposeObservation::measure(Stage::Publish, [&] { return cloneBlack(); });
+    std::size_t present = 0;
+    for (const auto& tile : tiles) if (tile.frame) ++present;
+    if (present == 0) return MediaCanvasComposeObservation::measure(Stage::Publish, [&] { return cloneBlack(); });
     if (outstanding_->load() >= plan_.storage.maximumHeaderCount)
         return ::media::Result<FramePtr>::failure(::media::ErrorInfo::wouldBlock("canvas pending header bound reached"));
     AVFrame* target = nullptr;
@@ -212,7 +212,7 @@ void releaseHeader(void* opaque, std::uint8_t*)
     }
     observation.tile(std::nullopt);
     auto status = adapter_->copyBatch({*black_, *target,
-        {0, 0, plan_.geometry.width, plan_.geometry.height}, tiles, plan_.geometry.tiles});
+        {0, 0, plan_.geometry.width, plan_.geometry.height}, tiles, plan_.geometry.tiles, !plan_.tilesCoverCanvas || present != tiles.size()});
     if (!status) return ::media::Result<FramePtr>::failure(status.error());
     observation.tile(std::nullopt);
     return MediaCanvasComposeObservation::measure(Stage::Publish, [&] { return publish(*target); });

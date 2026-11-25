@@ -173,7 +173,7 @@ public:
             im_job_handle_t& job;
             ~CancelJob() { if (job) imcancelJob(job); }
         } cancel{job};
-        bool background = true;
+        bool background = batch.copyBackground;
         std::size_t count = 0;
         auto status = batch.visit([&](const AVFrame& source, const MediaVideoCanvasRectangle& rect,
             const MediaVideoFrameReadiness& readiness) {

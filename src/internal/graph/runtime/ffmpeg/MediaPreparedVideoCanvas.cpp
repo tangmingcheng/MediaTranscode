@@ -6,7 +6,8 @@ namespace media::ffmpeg::graph {
 namespace {
 bool samePlan(const MediaVideoCanvasPlan& left, const MediaVideoCanvasPlan& right)
 {
-    if (left.geometry.hardwareFormat != right.geometry.hardwareFormat || left.geometry.softwareFormat != right.geometry.softwareFormat ||
+    if (left.tilesCoverCanvas != right.tilesCoverCanvas ||
+        left.geometry.hardwareFormat != right.geometry.hardwareFormat || left.geometry.softwareFormat != right.geometry.softwareFormat ||
         left.geometry.width != right.geometry.width || left.geometry.height != right.geometry.height ||
         left.geometry.sampleAspectRatio != right.geometry.sampleAspectRatio ||
         left.geometry.effectiveColorRange != right.geometry.effectiveColorRange || left.storage.surfaceCount != right.storage.surfaceCount ||
@@ -62,7 +63,7 @@ try {
         if (auto checked = control.check("Canvas tile preparation"); !checked) return Result::failure(checked.error());
     }
     status = producer->adapter_->copyBatch({*producer->black_, *producer->surfaces_.front(),
-        {0, 0, plan.geometry.width, plan.geometry.height}, preparedTiles, plan.geometry.tiles});
+        {0, 0, plan.geometry.width, plan.geometry.height}, preparedTiles, plan.geometry.tiles, true});
     if (!status) return Result::failure(status.error());
     if (auto checked = control.check("Canvas preparation"); !checked) return Result::failure(checked.error());
     prepared->producer_ = std::move(producer);

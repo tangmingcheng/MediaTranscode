@@ -24,14 +24,16 @@ struct MediaVideoCanvasCopyBatch final {
     std::span<const MediaVideoCanvasTile> tiles;
     std::span<const MediaVideoCanvasRectangle> rectangles;
 
+    bool copyBackground;
+
     template<class Function>
     ::media::Status visit(Function&& operation) const
     {
         using Observation = MediaCanvasComposeObservation;
         Observation::setTile(std::nullopt);
         const auto completed = MediaVideoFrameReadiness::completed();
-        auto status = Observation::measure(Observation::Stage::Black,
-            [&] { return operation(black, full, completed); });
+        auto status = copyBackground ? Observation::measure(Observation::Stage::Black,
+            [&] { return operation(black, full, completed); }) : ::media::Status::success();
         for (std::size_t i = 0; status && i < tiles.size(); ++i) {
             if (!tiles[i].frame) continue;
             Observation::setTile(i);
