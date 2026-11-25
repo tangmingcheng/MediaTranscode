@@ -55,14 +55,16 @@ public:
     {
         if (batch.tiles.size() != batch.rectangles.size())
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Canvas batch geometry count differs"));
-        auto status = validate(batch.black, batch.target, batch.full);
-        if (!status) return status;
+        if (batch.copyBackground) {
+            auto status = validate(batch.black, batch.target, batch.full);
+            if (!status) return status;
+        }
         for (std::size_t i = 0; i < batch.tiles.size(); ++i) {
             if (!batch.tiles[i].frame) continue;
             if (!batch.tiles[i].readiness)
                 return ::media::Status::failure(::media::ErrorInfo::notInitialized("Canvas tile lacks producer readiness"));
             MediaCanvasComposeObservation::setTile(i);
-            status = MediaCanvasComposeObservation::measure(MediaCanvasComposeObservation::Stage::Validate, [&] {
+            auto status = MediaCanvasComposeObservation::measure(MediaCanvasComposeObservation::Stage::Validate, [&] {
                 return validate(*batch.tiles[i].frame, batch.target, batch.rectangles[i]);
             });
             MediaCanvasComposeObservation::setTile(std::nullopt);
