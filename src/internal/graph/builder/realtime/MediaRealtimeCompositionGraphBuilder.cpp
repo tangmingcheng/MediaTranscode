@@ -425,7 +425,7 @@ template<class Bind>
     if (!scheduled) return Result::failure(scheduled.error());
     if (auto status = addOutputPortChecked(graph, owner, scheduled.value().scheduler,
             "activation", MediaStreamKind::Metadata, MediaEdgeKind::Event,
-            MediaPayloadKind::GraphEvent, true, false); !status)
+            MediaPayloadKind::GraphEvent, true, true); !status)
         return Result::failure(status.error());
     if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner,
             scheduled.value().scheduler, "av_scheduler.activation_lead_ns",
