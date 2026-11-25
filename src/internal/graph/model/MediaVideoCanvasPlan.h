@@ -8,6 +8,8 @@
 
 namespace media::ffmpeg::graph {
 
+inline constexpr std::size_t MaximumFixedCanvasTiles = 4;
+
 struct MediaVideoCanvasRectangle final {
     int x;
     int y;

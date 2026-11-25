@@ -21,7 +21,7 @@ namespace media::ffmpeg::graph {
     const auto hardwareFormat = av_get_pix_fmt(output.pixelFormat.c_str());
     const auto softwareFormat = av_get_pix_fmt(output.surfacePixelFormat.c_str());
     const auto* descriptor = av_pix_fmt_desc_get(softwareFormat);
-    if (sources.size() < 2 || sources.size() > 4 || !output.isHardwareBacked() ||
+    if (sources.size() < 2 || sources.size() > MaximumFixedCanvasTiles || !output.isHardwareBacked() ||
         !descriptor || (descriptor->flags & AV_PIX_FMT_FLAG_HWACCEL) ||
         output.size.width <= 0 || output.size.height <= 0)
         return invalid("Fixed canvas requires two to four sources and explicit output surface facts");

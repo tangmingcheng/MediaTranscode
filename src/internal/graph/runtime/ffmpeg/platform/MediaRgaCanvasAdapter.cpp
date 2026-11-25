@@ -10,6 +10,7 @@ extern "C" {
 #include <linux/dma-buf.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <limits>
@@ -157,19 +158,58 @@ public:
     ::media::Status validate(const AVFrame& source, const AVFrame& target,
         const MediaVideoCanvasRectangle& rectangle) override
     {
-        ImportedBuffer dst;
-        return dst.finish(process(source, target, rectangle, dst, false));
+        ImportedBuffer src, dst;
+        auto status = prepare(source, target, rectangle, src, dst);
+        return dst.finish(src.finish(std::move(status)));
     }
     ::media::Status executeBatch(const MediaVideoCanvasCopyBatch& batch) override
     {
+        // The clear overlaps every tile and must complete before the tile job.
         ImportedBuffer dst;
-        auto status = batch.visit([&](const AVFrame& source, const MediaVideoCanvasRectangle& rectangle,
+        std::array<ImportedBuffer, MaximumFixedCanvasTiles> sources;
+        if (batch.tiles.size() > sources.size()) return invalid("RGA tile count exceeds the planned fixed grid");
+        im_job_handle_t job = 0;
+        struct CancelJob {
+            im_job_handle_t& job;
+            ~CancelJob() { if (job) imcancelJob(job); }
+        } cancel{job};
+        bool background = true;
+        std::size_t count = 0;
+        auto status = batch.visit([&](const AVFrame& source, const MediaVideoCanvasRectangle& rect,
             const MediaVideoFrameReadiness& readiness) {
-                if (readiness.kind() != MediaVideoFrameReadiness::Kind::Completed)
-                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                        "RGA canvas requires a completed producer operation"));
-                return process(source, batch.target, rectangle, dst, true);
-            });
+            if (readiness.kind() != MediaVideoFrameReadiness::Kind::Completed)
+                return invalid("RGA canvas requires a completed producer operation");
+            const im_rect from{0, 0, rect.width, rect.height};
+            const im_rect to{rect.x, rect.y, rect.width, rect.height};
+            if (background) {
+                background = false;
+                ImportedBuffer black;
+                auto result = prepare(source, batch.target, rect, black, dst);
+                if (result) result = rgaStatus(improcess(black.image, dst.image, {}, from, to, {}, IM_SYNC),
+                    "RGA canvas synchronous background copy");
+                return black.finish(std::move(result));
+            }
+            if (!job && !(job = imbeginJob()))
+                return ::media::Status::failure(::media::ErrorInfo::hardwareUnavailable("RGA canvas begin tile job"));
+            auto& src = sources[count++];
+            auto result = prepare(source, batch.target, rect, src, dst);
+            if (!result) return result;
+            return rgaStatus(improcessTask(job, src.image, dst.image, {}, from, to, {}, nullptr, 0),
+                "RGA canvas append tile");
+        });
+        if (job && status) {
+            // Deployed librga removes the valid job from its map before the submit ioctl.
+            status = MediaCanvasComposeObservation::measure(MediaCanvasComposeObservation::Stage::BatchCompletion,
+                [&] { return rgaStatus(imendJob(std::exchange(job, 0), IM_SYNC), "RGA canvas synchronous tile job"); });
+        } else if (job) {
+            auto cleanup = rgaStatus(imcancelJob(std::exchange(job, 0)), "RGA canvas cancel tile job");
+            if (!cleanup) {
+                auto error = status.error();
+                error.message += "; " + cleanup.error().describe();
+                status = ::media::Status::failure(std::move(error));
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) status = sources[i].finish(std::move(status));
         return dst.finish(std::move(status));
     }
     ::media::Status upload(const AVFrame& source, AVFrame& target) override
@@ -221,8 +261,8 @@ private:
         if (unmapResult < 0) return ::media::Status::failure(::media::ErrorInfo::ioFailure("canvas DRM munmap", errno));
         return ::media::Status::success();
     }
-    ::media::Status process(const AVFrame& source, const AVFrame& target,
-        const MediaVideoCanvasRectangle& rectangle, ImportedBuffer& dst, bool execute)
+    ::media::Status prepare(const AVFrame& source, const AVFrame& target,
+        const MediaVideoCanvasRectangle& rectangle, ImportedBuffer& src, ImportedBuffer& dst)
     {
         const auto* pool = reinterpret_cast<const AVHWFramesContext*>(frames_->data);
         if (!source.hw_frames_ctx || !target.hw_frames_ctx ||
@@ -232,19 +272,15 @@ private:
             rectangle.width > target.width || rectangle.height > target.height ||
             rectangle.x > target.width - rectangle.width || rectangle.y > target.height - rectangle.height)
             return invalid("RGA canvas tile format or rectangle differs from plan");
-        ImportedBuffer src;
         auto status = describe(source, src);
         if (!status) return status;
         if (!dst.handle) {
             status = describe(target, dst);
-            if (!status) return src.finish(std::move(status));
+            if (!status) return status;
         }
         const im_rect srcRect{0, 0, rectangle.width, rectangle.height};
         const im_rect dstRect{rectangle.x, rectangle.y, rectangle.width, rectangle.height};
-        status = rgaStatus(imcheck_t(src.image, dst.image, {}, srcRect, dstRect, {}, IM_SYNC), "RGA canvas capability check");
-        if (status && execute)
-            status = rgaStatus(improcess(src.image, dst.image, {}, srcRect, dstRect, {}, IM_SYNC), "RGA canvas synchronous rectangle copy");
-        return src.finish(std::move(status));
+        return rgaStatus(imcheck_t(src.image, dst.image, {}, srcRect, dstRect, {}, IM_SYNC), "RGA canvas capability check");
     }
     BufferRefPtr frames_;
 };
