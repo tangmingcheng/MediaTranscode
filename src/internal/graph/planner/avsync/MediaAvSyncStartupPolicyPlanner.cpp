@@ -94,7 +94,7 @@ constexpr MediaRunningTime runningTime(std::int64_t nanoseconds) noexcept
 ::media::Result<MediaAvSyncStartupPolicy> MediaAvSyncStartupPolicyPlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaAvSourceCapacityFacts& capacity,
-    const MediaRealtimeDeploymentEnvelope& deployment)
+    MediaRunningTime outputLead)
 {
     using Result = ::media::Result<MediaAvSyncStartupPolicy>;
     const auto members = request.parameters.execution.streamSet;
@@ -109,7 +109,7 @@ constexpr MediaRunningTime runningTime(std::int64_t nanoseconds) noexcept
     auto route=MediaStartupRoutePlanner::bind(capacity.route.shape,capacity.route.metadata,capacity.route.atomicMetadata);
     if(!route)return Result::failure(route.error());
     auto policy = makePolicy(capacity.startup,
-        deployment.encode().transportTiming.senderTransportLead, *members,
+        outputLead, *members,
         capacity.route.shape.readiness);
     if (!policy) return policy;
     if (policy.value().maximumWaitNs != capacity.acquisitionWindow)
@@ -122,7 +122,7 @@ constexpr MediaRunningTime runningTime(std::int64_t nanoseconds) noexcept
 MediaAvSyncStartupPolicyPlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaRealtimeGraphResourceLedgerPlan& ledger,
-    const MediaRealtimeDeploymentEnvelope& deployment)
+    MediaRunningTime outputLead)
 {
     const auto members = request.parameters.execution.streamSet;
     if (members != MediaTranscodeStreamSet::AudioVideo &&
@@ -155,7 +155,7 @@ MediaAvSyncStartupPolicyPlanner::plan(
         retention.audio ? std::optional{retention.audio->maximumUnitBytes} : std::nullopt,
         retention.audio ? std::optional{retention.audio->maximumBytes} : std::nullopt,
         capacity.value().maximumGap},
-        deployment.encode().transportTiming.senderTransportLead, *members,
+        outputLead, *members,
         MediaVideoStartupReadiness::IntervalCoverage);
     if (policy && policy.value().maximumWaitNs != retention.acquisitionWindow) {
         return ::media::Result<MediaAvSyncStartupPolicy>::failure(

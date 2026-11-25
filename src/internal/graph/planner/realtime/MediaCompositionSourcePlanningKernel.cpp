@@ -135,7 +135,7 @@ try {
         return Result::failure(::media::ErrorInfo::invalidArgument("Source facts require independent audio retention"));
     auto startup = MediaAvSyncStartupPolicyPlanner::prepare(*members,
         cadence ? MediaVideoStartupReadiness::IntervalCoverage : MediaVideoStartupReadiness::DecodedPresentationSpan,
-        request.deployment.encode().transportTiming.senderTransportLead);
+        request.activationOutputLead);
     if (!startup) return Result::failure(startup.error());
     auto sync = MediaAvSyncPlanner::prepareFixed(request.sourceRequest, nullptr,
         MediaAvSourceContributionDomain{}, nullptr, std::move(startup).value(),
@@ -207,7 +207,7 @@ try {
     const auto members = fixed.runtime.synchronization.members;
     const bool hasAudio = members == MediaTranscodeStreamSet::AudioVideo;
     auto startup = std::visit([&](const auto& facts) {
-        return MediaAvSyncStartupPolicyPlanner::plan(fixed.sourceRequest, facts.get(), fixed.deployment);
+        return MediaAvSyncStartupPolicyPlanner::plan(fixed.sourceRequest, facts.get(), fixed.runtime.activationOutputLead);
     }, capacity);
     if (!startup) return Result::failure(startup.error());
     if (hasAudio != (fixed.audioRetention != nullptr) ||
@@ -287,7 +287,7 @@ try {
     if (auto status = validateDecodedStartup(startupFrame(products.video,
             products.branchConnections.videoFrameShape.has(MediaVideoBranchRole::ReleasedFrame)), prepared.audioRetention, prepared.deployment,
             capacity.startup); !status) return status;
-    auto startup = MediaAvSyncStartupPolicyPlanner::plan(prepared.sourceRequest, capacity, prepared.deployment);
+    auto startup = MediaAvSyncStartupPolicyPlanner::plan(prepared.sourceRequest, capacity, products.runtime.activationOutputLead);
     if (!startup) return ::media::Status::failure(startup.error());
     const MediaRealtimeAvSourceClockRequest clockRequest{{
         products.inputType, RealtimeInputStreamLayout::SeparateStreams, products.input,

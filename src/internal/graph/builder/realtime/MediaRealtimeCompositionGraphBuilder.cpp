@@ -90,6 +90,7 @@ bool sameAudioFrames(const MediaResolvedAudioOutputPlan& a,
         const bool hasAudio = runtime->synchronization.members == MediaTranscodeStreamSet::AudioVideo;
         if (!runtime->groupKey.valid() || runtime->groupKey != input.groupKey ||
             runtime->activationOutputLead != output.activationOutputLead ||
+            runtime->synchronization.startup.outputLeadNs != runtime->activationOutputLead ||
             !groups.insert(input.groupKey.value()).second ||
             !source.video.available || source.videoStreamIndex < 0 ||
             !source.video.decoder.preparedInputRetention ||

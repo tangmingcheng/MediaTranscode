@@ -328,7 +328,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     auto startup = preparedDemuxFacts
         ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger->get(), deployment)
         : std::visit([&](const auto& facts) {
-            return MediaAvSyncStartupPolicyPlanner::plan(request, facts.get(), deployment);
+            return MediaAvSyncStartupPolicyPlanner::plan(request, facts.get(), deployment.encode().transportTiming.senderTransportLead);
         }, capacity);
     if (!startup) return Result::failure(startup.error());
     const auto quantities = static_cast<const MediaAvSyncStartupCapacity&>(startup.value());
