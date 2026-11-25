@@ -89,7 +89,7 @@ def main():
     require_elf(out / "bin/rkmpp_composition")
     metadata = {"format": 1, "kind": "rkmpp-sdk", "declared_source_revision": args.source_revision,
                 "build_dir": str(build), "source_dir": str(source), "architecture": "aarch64",
-                "input_sha256": {str(p): digest(p) for p in inputs},
+                "input_sha256": {str(p): digest(p) for p in [*inputs, example_arguments]},
                 "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                 "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
     (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
