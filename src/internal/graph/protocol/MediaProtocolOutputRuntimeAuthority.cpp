@@ -109,18 +109,18 @@ MediaAvProtocolOutputRuntimeAuthority::validateActivation(
 ::media::Result<MediaProtocolOutputActivation>
 MediaAvProtocolOutputRuntimeAuthority::currentActivation() const
 {
-    auto epoch = m_group->playbackEpoch();
+    const auto transition = m_group->epochTransitionSnapshot();
+    const auto* epoch = transition.playbackEpoch();
     if (!epoch) {
         return ::media::Result<MediaProtocolOutputActivation>::failure(
-            epoch.error());
+            ::media::ErrorInfo::notInitialized("A/V sync group has no active playback epoch"));
     }
     return ::media::Result<MediaProtocolOutputActivation>::success(
         MediaProtocolOutputActivation{
-            epoch.value().sourceStart,
-            epoch.value().masterRelease,
-            epoch.value().generation,
-            m_group->epochTransitionSnapshot()
-                .completedTransitionSequence});
+            epoch->sourceStart,
+            epoch->masterRelease,
+            epoch->generation,
+            transition.completedTransitionSequence});
 }
 
 ::media::Result<MediaProtocolOutputCommitReservation>
