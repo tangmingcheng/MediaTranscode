@@ -25,6 +25,14 @@ struct MediaProtocolOutputActivation final {
     std::uint64_t generation;
     std::optional<std::uint64_t> completedTransitionSequence;
 
+    ::media::Result<MediaPlaybackEpoch> playbackEpochFor(std::uint64_t mediaGeneration) const
+    {
+        if (mediaGeneration != generation)
+            return ::media::Result<MediaPlaybackEpoch>::failure(::media::ErrorInfo::invalidArgument(
+                "Media generation differs from the protocol output activation"));
+        return ::media::Result<MediaPlaybackEpoch>::success({sourceStart, masterRelease, generation});
+    }
+
     friend bool operator==(const MediaProtocolOutputActivation&,
                            const MediaProtocolOutputActivation&) = default;
 };

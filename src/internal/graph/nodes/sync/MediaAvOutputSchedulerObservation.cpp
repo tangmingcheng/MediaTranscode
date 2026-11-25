@@ -1,14 +1,14 @@
 #include "internal/graph/nodes/sync/MediaAvOutputSchedulerNode.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
-#include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
+#include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <sstream>
 
 namespace media::ffmpeg::graph {
 void MediaAvOutputSchedulerNode::observeMissingMediaWait()
 {
-    if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State) || !m_group) return;
-    const auto now = m_group->clock()->now();
+    if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State) || !m_outputAuthority) return;
+    const auto now = m_outputAuthority->now();
     if (!now) return;
     const auto observeHead = [&](auto& held, const auto& other, bool otherEof) {
         if (!held || !held->canonical()) return;
@@ -33,9 +33,13 @@ void MediaAvOutputSchedulerNode::observeMissingMediaWait()
             m_currentWait->endMaster = now.value().nanoseconds();
             if (restored && restored->canonical()) {
                 const auto dispatch = restored->canonicalDispatchTime();
-                if (dispatch) {
-                    const auto mapped = m_group->mapCanonicalToMaster(dispatch.value());
-                    if (mapped) m_currentWait->resumedDispatch = mapped.value().nanoseconds();
+                const auto activation = m_outputAuthority->currentActivation();
+                if (dispatch && activation) {
+                    const auto epoch = activation.value().playbackEpochFor(restored->generation());
+                    if (epoch) {
+                        const auto mapped = epoch.value().mapCanonicalToMaster(dispatch.value());
+                        if (mapped) m_currentWait->resumedDispatch = mapped.value().nanoseconds();
+                    }
                 }
             }
             if (!m_maximumWait || m_currentWait->end - m_currentWait->begin >
@@ -54,7 +58,11 @@ void MediaAvOutputSchedulerNode::observeMissingMediaWait()
     if (!unit) return;
     const auto dispatch = unit->canonicalDispatch();
     if (!dispatch) return;
-    const auto mapped = m_group->mapCanonicalToMaster(dispatch.value());
+    const auto activation = m_outputAuthority->currentActivation();
+    if (!activation) return;
+    const auto epoch = activation.value().playbackEpochFor(unit->generation());
+    if (!epoch) return;
+    const auto mapped = epoch.value().mapCanonicalToMaster(dispatch.value());
     if (!mapped) return;
     m_currentWait = MissingWaitObservation{unit->generation(), unit->canonicalSequence().value(), *missing,
         steady, steady, mapped.value().nanoseconds(), now.value().nanoseconds(), now.value().nanoseconds(), std::nullopt};

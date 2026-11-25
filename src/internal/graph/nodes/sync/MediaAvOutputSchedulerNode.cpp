@@ -116,7 +116,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
 
 ::media::Status MediaAvOutputSchedulerNode::configureActiveScheduling()
 {
-    if (m_generationData->activeGeneration) return ::media::Status::success();
+    if (m_generationData->activation) return ::media::Status::success();
     if (!m_group) {
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
             "MediaAvOutputSchedulerNode requires an active sync group"));
@@ -126,8 +126,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
     if (!activation) {
         return ::media::Status::failure(activation.error());
     }
-    m_generationData->activeGeneration =
-        activation.value().activation.generation;
+    m_generationData->activation = activation.value().activation;
     return ::media::Status::success();
 }
 
@@ -222,7 +221,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::internalError(
                 "A/V scheduler retained commit lost its output transfer transaction"));
     }
-    if (!m_group || !m_generationData->activeGeneration) {
+    if (!m_group || !m_generationData->activation) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no active scheduling state"));
@@ -260,7 +259,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
     if (m_generationData->videoEof && m_generationData->audioEof && !m_generationData->videoHead && !m_generationData->audioHead) {
         if (!m_generationData->terminal) {
             m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
-                MediaControlBufferKind::Eof, *m_generationData->activeGeneration);
+                MediaControlBufferKind::Eof, m_generationData->activation->generation);
         }
         return emitWithCommit(
             context, m_generationData->terminal,
@@ -286,9 +285,9 @@ bool MediaAvOutputSchedulerNode::pendingOutputIsCurrent(
         return scheduled->generation() ==
             *m_generationData->pendingCommit->generation;
     }
-    return m_generationData->activeGeneration &&
+    return m_generationData->activation &&
         *m_generationData->pendingCommit->generation ==
-            *m_generationData->activeGeneration;
+            m_generationData->activation->generation;
 }
 
 ::media::Result<bool> MediaAvOutputSchedulerNode::fillHead(
@@ -320,7 +319,7 @@ bool MediaAvOutputSchedulerNode::pendingOutputIsCurrent(
         if (const auto* unit = head->canonical(); unit && unit->audioSampleInterval())
             m_audioInputObservation.observe(unit->generation(), *unit->audioSampleInterval());
     }
-    const auto arrived = m_group->clock()->now();
+    const auto arrived = m_outputAuthority->now();
     head->recordArrival(arrived ? std::optional<MediaRunningTime>(arrived.value()) : std::nullopt);
     if (head->kind() != MediaAvSchedulerHeadKind::Control) {
         logMediaHeadArrival(input);
@@ -334,23 +333,23 @@ try
     auto& emitted = input == Input::Video
         ? m_generationData->firstVideoHeadDiagnosticEmitted
         : m_generationData->firstAudioHeadDiagnosticEmitted;
-    if (!m_group || !mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+    if (!m_outputAuthority || !mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
     const auto& head = input == Input::Video ? m_generationData->videoHead : m_generationData->audioHead;
     if (!head || head->kind() == MediaAvSchedulerHeadKind::Control) return;
 
-    const auto epoch = m_group->playbackEpoch();
+    const auto activation = m_outputAuthority->currentActivation();
     const auto mapArrivalTime = [&](MediaRunningTime canonical)
         -> std::optional<MediaRunningTime> {
-        if (!epoch || epoch.value().generation != head->generation()) return std::nullopt;
-        const auto offset = canonical.checkedSubtract(epoch.value().sourceStart);
-        if (!offset) return std::nullopt;
-        const auto mapped = epoch.value().masterRelease.checkedAdd(offset.value());
+        if (!activation) return std::nullopt;
+        auto epoch = activation.value().playbackEpochFor(head->generation());
+        if (!epoch) return std::nullopt;
+        const auto mapped = epoch.value().mapCanonicalToMaster(canonical);
         return mapped ? std::optional<MediaRunningTime>(mapped.value()) : std::nullopt;
     };
     const auto dispatch = head->canonicalDispatchTime();
     const auto dispatchMaster = dispatch
         ? mapArrivalTime(dispatch.value()) : std::nullopt;
-    const auto now = m_group->clock()->now();
+    const auto now = m_outputAuthority->now();
     const bool late = now && dispatchMaster && now.value() >= *dispatchMaster;
     if (emitted && !late) return;
     const auto observedSteady = mediaAccessUnitObservationNow();
@@ -360,7 +359,7 @@ try
         << (input == Input::Video ? "video" : "audio")
         << "_head generation=" << head->generation()
         << " mapping_epoch_generation="
-        << (epoch ? std::to_string(epoch.value().generation) : "unavailable")
+        << (activation ? std::to_string(activation.value().generation) : "unavailable")
         << " canonical_target_ns=" << head->canonicalPresentation().nanoseconds()
         << " canonical_dispatch_ns="
         << (dispatch ? std::to_string(dispatch.value().nanoseconds()) : "error")
@@ -404,7 +403,7 @@ catch (...) {
 
 void MediaAvOutputSchedulerNode::logMissingMediaWait()
 {
-    if (!m_group) return;
+    if (!m_outputAuthority) return;
     const std::optional<Input> missing =
         !m_generationData->videoHead && !m_generationData->videoEof ? std::optional<Input>(Input::Video) :
         !m_generationData->audioHead && !m_generationData->audioEof ? std::optional<Input>(Input::Audio) :
@@ -412,7 +411,7 @@ void MediaAvOutputSchedulerNode::logMissingMediaWait()
     if (!missing || m_generationData->missingMediaWait == missing) return;
 
     const auto& present = *missing == Input::Video ? m_generationData->audioHead : m_generationData->videoHead;
-    const auto now = m_group->clock()->now();
+    const auto now = m_outputAuthority->now();
     std::ostringstream out;
     out << "av_scheduler_trace stage=missing_media_wait missing="
         << (*missing == Input::Video ? "video" : "audio")
@@ -420,27 +419,24 @@ void MediaAvOutputSchedulerNode::logMissingMediaWait()
         << (now ? std::to_string(now.value().nanoseconds()) : "error");
     if (present && present->kind() != MediaAvSchedulerHeadKind::Control) {
         const auto dispatch = present->canonicalDispatchTime();
-        const auto targetMaster = m_group->mapCanonicalToMaster(
-            present->canonicalPresentation());
+        const auto activation = m_outputAuthority->currentActivation();
+        const auto masterTimeText = [&](MediaRunningTime canonical) -> std::string {
+            if (!activation) return "unavailable";
+            auto epoch = activation.value().playbackEpochFor(present->generation());
+            if (!epoch)
+                return "unavailable";
+            auto mapped = epoch.value().mapCanonicalToMaster(canonical);
+            return mapped ? std::to_string(mapped.value().nanoseconds()) : "error";
+        };
         out << " present_generation=" << present->generation()
             << " present_canonical_target_ns="
             << present->canonicalPresentation().nanoseconds()
             << " present_canonical_dispatch_ns="
             << (dispatch ? std::to_string(dispatch.value().nanoseconds()) : "error")
             << " present_target_master_ns="
-            << (targetMaster
-                    ? std::to_string(targetMaster.value().nanoseconds())
-                    : "error");
-        if (dispatch) {
-            const auto dispatchMaster = m_group->mapCanonicalToMaster(
-                dispatch.value());
-            out << " present_dispatch_master_ns="
-                << (dispatchMaster
-                        ? std::to_string(dispatchMaster.value().nanoseconds())
-                        : "error");
-        } else {
-            out << " present_dispatch_master_ns=error";
-        }
+            << masterTimeText(present->canonicalPresentation())
+            << " present_dispatch_master_ns="
+            << (dispatch ? masterTimeText(dispatch.value()) : "error");
     }
     mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
                             MediaGraphDiagnosticPhase::RuntimeNode,
@@ -578,8 +574,8 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
             ::media::ErrorInfo::internalError(
                 "A/V scheduler media selection received a control head"));
     }
-    if (m_generationData->videoHead && m_generationData->activeGeneration &&
-        m_generationData->videoHead->generation() == *m_generationData->activeGeneration) {
+    if (m_generationData->videoHead && m_generationData->activation &&
+        m_generationData->videoHead->generation() == m_generationData->activation->generation) {
         auto checked = prepareVideoProgress(*m_generationData->videoHead->canonical());
         if (!checked) return ::media::Result<std::optional<Input>>::failure(checked.error());
     }
@@ -610,7 +606,7 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
         return ::media::Result<std::optional<Input>>::failure(
             audioDispatch.error());
     }
-    auto epoch = m_group->playbackEpoch();
+    const auto epoch = m_generationData->activation->playbackEpochFor(videoGeneration);
     if (!epoch) return ::media::Result<std::optional<Input>>::failure(epoch.error());
     auto videoTime = epoch.value().mapCanonicalToMaster(videoDispatch.value());
     if (!videoTime) return ::media::Result<std::optional<Input>>::failure(videoTime.error());
@@ -640,17 +636,19 @@ MediaAvOutputSchedulerNode::processSelected(
 {
     const auto& head = input == Input::Video ? m_generationData->videoHead : m_generationData->audioHead;
     const auto* unit = head->canonical();
-    if (!unit || !m_generationData->activeGeneration ||
-        unit->generation() != *m_generationData->activeGeneration)
+    if (!unit || !m_generationData->activation ||
+        unit->generation() != m_generationData->activation->generation)
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument("Encoded scheduler requires the active canonical generation"));
-    auto presentation = m_group->mapCanonicalToMaster(unit->canonicalPresentation());
+    const auto epoch = m_generationData->activation->playbackEpochFor(unit->generation());
+    if (!epoch) return ::media::Result<MediaNodeProcessResult>::failure(epoch.error());
+    auto presentation = epoch.value().mapCanonicalToMaster(unit->canonicalPresentation());
     if (!presentation) return ::media::Result<MediaNodeProcessResult>::failure(presentation.error());
     auto canonicalDispatch = unit->canonicalDispatch();
     if (!canonicalDispatch) return ::media::Result<MediaNodeProcessResult>::failure(canonicalDispatch.error());
     auto progress = prepareVideoProgress(*unit);
     if (!progress) return ::media::Result<MediaNodeProcessResult>::failure(progress.error());
-    auto dispatch = m_group->mapCanonicalToMaster(canonicalDispatch.value());
+    auto dispatch = epoch.value().mapCanonicalToMaster(canonicalDispatch.value());
     if (!dispatch) return ::media::Result<MediaNodeProcessResult>::failure(dispatch.error());
     auto schedule = MediaOutputSchedule::create(presentation.value(), dispatch.value(), m_transportLead);
     if (!schedule) return ::media::Result<MediaNodeProcessResult>::failure(schedule.error());
@@ -690,14 +688,14 @@ MediaAvOutputSchedulerNode::processTerminal(
             if (m_group->plan().domainRole != MediaAvSyncDomainRole::SharedSourceOutput)
                 return ::media::Result<MediaNodeProcessResult>::failure(
                     ::media::ErrorInfo::invalidArgument("Output-only scheduler cannot flush a source lifecycle"));
-            if (!m_generationData->activeGeneration) {
+            if (!m_generationData->activation) {
                 return ::media::Result<MediaNodeProcessResult>::failure(
                     ::media::ErrorInfo::notInitialized(
                         "A/V scheduler flush has no active generation"));
             }
             auto requested = m_group->requestReacquisition(
                 MediaAvReacquisitionRequest{
-                *m_generationData->activeGeneration,
+                m_generationData->activation->generation,
                 MediaAvReacquisitionReason::Flush});
             if (!requested) {
                 return ::media::Result<MediaNodeProcessResult>::failure(
@@ -736,8 +734,8 @@ MediaAvOutputSchedulerNode::emitWithCommit(
     if (const auto* scheduled =
             dynamic_cast<const MediaScheduledAccessUnit*>(output.get())) {
         commit.generation = scheduled->generation();
-    } else {
-        commit.generation = m_generationData->activeGeneration;
+    } else if (m_generationData->activation) {
+        commit.generation = m_generationData->activation->generation;
     }
     m_generationData->pendingCommit = std::move(commit);
     auto status = emitOutput(context, "scheduled", output);
@@ -796,7 +794,7 @@ MediaAvOutputSchedulerNode::reserveOutputCommit(
     try {
         if (const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
             scheduled && m_group && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
-            const auto now = m_group->clock()->now();
+            const auto now = m_outputAuthority->now();
             if (now && now.value() >= scheduled->dispatchOnMaster()) {
                 std::ostringstream out;
                 out << "av_scheduler_trace stage=late_output_commit stream="
@@ -966,7 +964,7 @@ void MediaAvOutputSchedulerNode::refreshGenerationSession() noexcept
 void MediaAvOutputSchedulerNode::clearSchedulingState() noexcept
 {
     m_currentWait.reset();
-    m_generationData->activeGeneration.reset();
+    m_generationData->activation.reset();
     m_generationData->videoProgress.reset();
     m_generationData->videoHead.reset();
     m_generationData->audioHead.reset();

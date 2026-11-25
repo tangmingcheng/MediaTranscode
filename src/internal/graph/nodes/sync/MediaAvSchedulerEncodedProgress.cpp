@@ -1,4 +1,5 @@
 #include "internal/graph/nodes/sync/MediaAvOutputSchedulerNode.h"
+#include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 #include "internal/graph/sync/MediaCanonicalLineage.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
@@ -32,14 +33,16 @@ void MediaAvOutputSchedulerNode::observeVideoProgressRelease() noexcept
     using Result = ::media::Result<bool>;
     const auto& progress = m_generationData->videoProgress;
     const auto& audio = m_generationData->audioHead;
-    if (!progress || !audio || !m_generationData->activeGeneration ||
-        progress->generation != *m_generationData->activeGeneration ||
+    if (!progress || !audio || !m_generationData->activation ||
+        progress->generation != m_generationData->activation->generation ||
         audio->generation() != progress->generation) return Result::success(false);
     auto dispatch = audio->canonicalDispatchTime();
     if (!dispatch) return Result::failure(dispatch.error());
-    auto audioMaster = m_group->mapCanonicalToMaster(dispatch.value());
+    const auto epoch = m_generationData->activation->playbackEpochFor(progress->generation);
+    if (!epoch) return Result::failure(epoch.error());
+    auto audioMaster = epoch.value().mapCanonicalToMaster(dispatch.value());
     if (!audioMaster) return Result::failure(audioMaster.error());
-    auto boundMaster = m_group->mapCanonicalToMaster(progress->followingAccessUnitsLowerBound);
+    auto boundMaster = epoch.value().mapCanonicalToMaster(progress->followingAccessUnitsLowerBound);
     if (!boundMaster) return Result::failure(boundMaster.error());
     return Result::success(audioMaster.value() < boundMaster.value());
 }

@@ -5,6 +5,7 @@
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/nodes/sync/MediaAvSchedulerPendingCommit.h"
 #include "internal/graph/nodes/sync/MediaAvSchedulerHead.h"
+#include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/sync/MediaAvSyncGroupKey.h"
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/sync/MediaProtocolOutputGenerationState.h"
@@ -28,7 +29,7 @@ class MediaAvSchedulerGenerationState final
 private:
     friend class MediaAvOutputSchedulerNode;
     struct Data final {
-        std::optional<std::uint64_t> activeGeneration;
+        std::optional<MediaProtocolOutputActivation> activation;
         std::optional<MediaAvSchedulerHead> videoHead;
         std::optional<MediaAvSchedulerHead> audioHead;
         MediaBufferRef terminal;
