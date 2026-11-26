@@ -52,3 +52,9 @@ cursor 17 最慢构帧 99.908835 ms，其中四个候选归还合计 95.800958 m
 FFmpeg 当前上游 av_buffer_pool_get 的空池分支仍在释放 pool->mutex 前执行 pool_alloc_buffer。此次检索未找到可直接更新以消除该临界区的已合入修复。目标机 hwcontext_rkmpp.c 的分配器在固定池模式中先检查 nb_frames，再写 frames[nb_frames] 并递增；仅将底层分配移到锁外会改变对这段共享状态的串行保护，还可能导致并行扩容。不能以修改通用 libavutil 锁范围来修复本链路。[FFmpeg 上游实现](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/buffer.c)
 
 目标机 hwcontext.c 在初始化正数 initial_pool_size 时，同时取得指定数量的帧后才归还。RKMPP 分配器为该输出构造一个 DRM 对象，objects[0].size 来自 mpp_buffer_get_size。可从同一目标后端取得表面的实际字节，并采用 FFmpeg 已有的固定池准备语义。尚缺生产滤镜 sink 初始化之前绑定数量和跨代物理额度的项目实现。未调整目标机或本机依赖。
+
+### 数量绑定时点与 FFmpeg 字段语义
+
+VideoFilterGraphBuilder::build 在 parseFilterDescription 成功之后、avfilter_graph_config 之前已经持有实际滤镜实例；这里能设置已规划的输出池参数。目标机 rkrga_common.c 的配置路径调用 init_hwframes_ctx（第 1147 行），随后初始化新的输出帧上下文。运行时拿到已配置的 sink 才写 initial_pool_size 已错过分配时点。
+
+AVFilterContext::extra_hw_frames 定义的是滤镜内部需求之外供下游持有的数量。FFmpeg 的 ff_filter_init_hw_frames 对 initial_pool_size 为零的动态池保留原状，只有固定池分支才加上额外帧数。由此，即便在 builder 的正确时点设置 extra_hw_frames，也不能仅靠调用通用 helper 把当前 RGA 动态池变为固定池。若采用固定池，目标后端必须显式提供固定池能力；planner 必须先分清内部在途和下游持有的数量，配置后从生产 sink 验证总容量。依赖能力识别也需覆盖此行为，现有 matchesRuntime 仅核对版本文本及库配置字符串。[FFmpeg 上游实现](https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/avfilter.c)
