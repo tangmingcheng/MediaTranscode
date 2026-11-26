@@ -10,6 +10,7 @@
 #include "media_transcode/Result.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <variant>
 
@@ -67,4 +68,8 @@ struct MediaProjectMpegTsRuntimeOutputPlan final {
 cloneMediaProjectMpegTsRuntimeOutputPlan(
     const MediaProjectMpegTsRuntimeOutputPlan& source);
 
+::media::Result<std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan>>
+bindMediaTsEncodedTransportLead(
+    std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> admitted,
+    MediaRunningTime lead);
 } // namespace media::ffmpeg::graph
