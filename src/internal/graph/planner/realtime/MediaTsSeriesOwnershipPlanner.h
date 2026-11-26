@@ -20,6 +20,6 @@ class MediaTsSeriesOwnershipPlanner final {
 public:
     static ::media::Result<MediaTsSeriesOwnershipPlan> plan(const MediaGraph& graph,
         MediaNodeId transportSource, MediaNodeId mux, std::size_t muxQueueSlots,
-        std::size_t maximumOutstandingDatagrams);
+        std::size_t maximumOutstandingDatagrams, bool hasAudio);
 };
 } // namespace media::ffmpeg::graph

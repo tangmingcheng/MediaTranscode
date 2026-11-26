@@ -778,6 +778,24 @@ MediaTsMuxSession::materializeMaintenanceThrough(
     return ::media::Result<std::size_t>::success(packetCount);
 }
 
+bool MediaTsMuxSession::canPrepareFollowing() const noexcept
+{
+    return m_state == State::Open && m_pendingEmission && m_pendingObservation &&
+        m_pendingEmission->pendingBytes() == 0 && !m_following && m_plan.audioVideoProgram();
+}
+
+::media::Status MediaTsMuxSession::prepareFollowing(const MediaTsAccessUnitView& unit,
+    const MediaAccessUnitMuxObservation& observation)
+{
+    if (!canPrepareFollowing() || unit.generation != m_activation.generation ||
+        unit.stream == m_pendingObservation->stream) return ::media::Status::success();
+    auto prepared = prepareAccessUnit(unit, observation);
+    if (!prepared) return ::media::Status::failure(prepared.error());
+    m_following.emplace(PreparedFollowing{std::move(prepared).value(), unit.stream,
+        observation.processing.canonicalSequence});
+    return ::media::Status::success();
+}
+
 ::media::Result<MediaTsPendingEmission> MediaTsMuxSession::prepareAccessUnit(
     const MediaTsAccessUnitView& unit, const MediaAccessUnitMuxObservation& observation)
 {
@@ -901,7 +919,15 @@ MediaTsMuxSession::writeAccessUnit(
     if (!advanced) {
         return ::media::Result<AdvanceResult>::failure(advanced.error());
     }
-    auto prepared = prepareAccessUnit(unit, observation);
+    if (m_following && (m_following->stream != unit.stream ||
+        m_following->canonicalSequence != observation.processing.canonicalSequence ||
+        unit.generation != m_activation.generation || m_following->emission.notBefore() != unit.emitOnMaster ||
+        m_following->emission.completionDeadline() != unit.dispatchOnMaster))
+        return advanceFailure(invalid("MPEG-TS prepared access unit differs from the FIFO head"));
+    auto prepared = m_following
+        ? ::media::Result<MediaTsPendingEmission>::success(std::move(m_following->emission))
+        : prepareAccessUnit(unit, observation);
+    m_following.reset();
     if (!prepared) {
         if (prepared.error().code == ::media::ErrorCode::WouldBlock)
             return ::media::Result<AdvanceResult>::failure(prepared.error());
@@ -940,6 +966,8 @@ MediaTsMuxSession::writeAccessUnit(
         return ::media::Status::failure(*m_failure);
     }
     if (m_state == State::Created) return stateFailure("finish before start");
+    if (m_following)
+        return poison(invalid("MPEG-TS mux session cannot finish with a prepared FIFO access unit"));
     if (m_pendingEmission) {
         return poison(invalid(
             "MPEG-TS mux session cannot finish with a pending datagram"));
@@ -980,6 +1008,7 @@ void MediaTsMuxSession::abort() noexcept
     logAccessUnitObservations(true);
     m_emissionDiagnostics.recordPendingBytes(0);
     logEmissionFinal("aborted");
+    m_following.reset();
     m_pendingEmission.reset();
     m_emissionSchedule.reset();
     m_protocolBatches.clear();

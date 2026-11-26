@@ -165,7 +165,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
 }
 
 ::media::Result<MediaMuxSessionPollResult> FFmpegFileMuxSession::poll(
-    MediaGraphExecutionContext&)
+    MediaGraphExecutionContext&, const MediaChannel*)
 {
     if (m_terminalFailure) {
         return ::media::Result<MediaMuxSessionPollResult>::failure(*m_terminalFailure);

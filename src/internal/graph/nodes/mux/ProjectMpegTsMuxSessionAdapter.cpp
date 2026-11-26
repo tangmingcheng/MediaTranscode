@@ -1,5 +1,6 @@
 #include "internal/graph/utils/MediaCleanupError.h"
 #include "internal/graph/nodes/mux/ProjectMpegTsMuxSessionAdapter.h"
+#include "internal/graph/runtime/channel/MediaChannel.h"
 
 #include "internal/graph/nodes/mux/CloseOnceOutputByteSink.h"
 #include "internal/graph/nodes/mux/MediaTsFfmpegStreamConfigMaterializer.h"
@@ -603,14 +604,14 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
 }
 
 ::media::Result<MediaMuxSessionPollResult>
-ProjectMpegTsMuxSessionAdapter::poll(MediaGraphExecutionContext& context)
+ProjectMpegTsMuxSessionAdapter::poll(MediaGraphExecutionContext& context, const MediaChannel* packetInput)
 {
-    return pollInternal(context, true);
+    return pollInternal(context, true, packetInput);
 }
 
 ::media::Result<MediaMuxSessionPollResult>
 ProjectMpegTsMuxSessionAdapter::pollInternal(
-    MediaGraphExecutionContext& context, bool consumeOutput)
+    MediaGraphExecutionContext& context, bool consumeOutput, const MediaChannel* packetInput)
 {
     std::optional<MediaProtocolOutputSessionKey> plannedSession;
     {
@@ -701,6 +702,21 @@ ProjectMpegTsMuxSessionAdapter::pollInternal(
             if (!now) {
                 return ::media::Result<MediaMuxSessionPollResult>::failure(
                     now.error());
+            }
+            if (packetInput && m_session->canPrepareFollowing()) {
+                auto head = packetInput->peek(packetInput->readablePrefix(), 0);
+                if (!head) return pollFailure(head.error());
+                if (const auto* next = dynamic_cast<const MediaTsAccessUnitBuffer*>(head.value().get())) {
+                    auto unit = next->view();
+                    if (!unit) return pollFailure(unit.error());
+                    const auto& v = unit.value();
+                    auto prepared = m_session->prepareFollowing(v, {next->processingTrace(), v.generation, v.stream,
+                        v.emitOnMaster.nanoseconds(), v.dispatchOnMaster.nanoseconds(), now.value().nanoseconds(), {}, {}});
+                    if (!prepared && prepared.error().code != ::media::ErrorCode::WouldBlock)
+                        return pollFailure(prepared.error());
+                    now = m_outputAuthority->now();
+                    if (!now) return pollFailure(now.error());
+                }
             }
             auto polled = m_session->poll(now.value());
             if (!polled) {
@@ -825,7 +841,7 @@ bool ProjectMpegTsMuxSessionAdapter::bindingsReady() const noexcept
         return fail(::media::ErrorInfo::notInitialized(
             "project MPEG-TS mux session cannot flush before activation"));
     }
-    auto polled = pollInternal(context, false);
+    auto polled = pollInternal(context, false, nullptr);
     return polled ? ::media::Status::success()
                   : ::media::Status::failure(polled.error());
 }

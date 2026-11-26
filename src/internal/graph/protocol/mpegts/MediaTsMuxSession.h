@@ -62,6 +62,9 @@ public:
     ::media::Status finish();
     void abort() noexcept;
     bool hasPendingEmission() const noexcept;
+    bool canPrepareFollowing() const noexcept;
+    ::media::Status prepareFollowing(const MediaTsAccessUnitView& unit,
+        const MediaAccessUnitMuxObservation& observation);
     bool hasScheduledBatch() const noexcept;
     ::media::Result<MediaBufferRef> takeScheduledBatch();
 
@@ -121,6 +124,12 @@ private:
     MediaFixedCapacityStorage<MediaBufferRef> m_protocolBatches;
     std::uint64_t m_protocolBatchBytes = 0;
     std::optional<MediaTsDatagramEmissionSchedule> m_emissionSchedule;
+    struct PreparedFollowing {
+        MediaTsPendingEmission emission;
+        MediaScheduledStream stream;
+        std::uint64_t canonicalSequence;
+    };
+    std::optional<PreparedFollowing> m_following;
     std::optional<MediaTsPendingEmission> m_pendingEmission;
     std::optional<MediaAccessUnitMuxObservation> m_pendingObservation;
     using CompletedObservation = std::pair<MediaAccessUnitMuxObservation, MediaTsPrefixCommitObservation>;

@@ -384,7 +384,7 @@ void FileMuxNode::observeClosedInputs(MediaGraphExecutionContext& context)
 ::media::Result<MediaNodeProcessResult> FileMuxNode::pollOrWait(
     MediaGraphExecutionContext& context)
 {
-    auto polled = m_session->poll(context);
+    auto polled = m_session->poll(context, context.findInputChannel(nodeId(), "packet"));
     if (!polled) {
         if (m_generationPurge && polled.error().code == ::media::ErrorCode::WouldBlock)
             return processWaiting();

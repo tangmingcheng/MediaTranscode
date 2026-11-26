@@ -117,7 +117,7 @@ template <std::size_t N>
 }
 ::media::Result<MediaTsSeriesOwnershipPlan> MediaTsSeriesOwnershipPlanner::plan(
     const MediaGraph& graph, MediaNodeId source, MediaNodeId mux,
-    std::size_t queued, std::size_t outstanding)
+    std::size_t queued, std::size_t outstanding, bool hasAudio)
 {
     using Result = ::media::Result<MediaTsSeriesOwnershipPlan>;
     const auto invalid = [] { return Result::failure(::media::ErrorInfo::invalidArgument(
@@ -161,12 +161,12 @@ template <std::size_t N>
         }
         if (inputs != 1) return invalid();
     }
-    // Structural slots of the verified node kinds: one pending emission, one
+    // Structural slots of the verified node kinds: one pending emission per program stream, one
     // sequential maintenance cursor, one publication, one current protocol.
     // Prepared/current and publication/front are aliases. Reserved wire owners
     // share the global bound; after global commit one sender call can still own
     // the protocol model until its protocol commit returns.
-    MediaTsSeriesOwnershipPlan product{queued, 1,
+    MediaTsSeriesOwnershipPlan product{queued, hasAudio ? 2u : 1u,
         MediaTsTransportPacketizer::maintenancePreparationSlots(), 1,
         protocol->policy.queuePolicy.capacity, 1, outstanding, 1};
     auto total = product.total();

@@ -8,6 +8,7 @@
 
 namespace media::ffmpeg::graph {
 
+class MediaChannel;
 class MediaGraphExecutionContext;
 
 enum class MediaMuxCompletionIntent { EndOfInput, RequestedStop };
@@ -29,7 +30,7 @@ public:
     virtual ::media::Status write(MediaGraphExecutionContext& context,
                                   const MediaBufferRef& buffer) = 0;
     virtual ::media::Result<MediaMuxSessionPollResult> poll(
-        MediaGraphExecutionContext& context) = 0;
+        MediaGraphExecutionContext& context, const MediaChannel* packetInput) = 0;
     virtual bool hasPendingOutput() const noexcept = 0;
     virtual bool bindingsReady() const noexcept = 0;
     virtual ::media::Status flush(MediaGraphExecutionContext& context) = 0;

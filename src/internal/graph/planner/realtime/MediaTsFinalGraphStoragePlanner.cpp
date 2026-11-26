@@ -22,6 +22,7 @@ namespace media::ffmpeg::graph {
         ::media::ErrorInfo::invalidArgument("Final TS storage belongs to another session"));
     std::optional<MediaTsMuxQueueStoragePlan> storage;
     std::optional<MediaNodeId> muxOwner;
+    bool hasAudio = false;
     std::size_t maximumPackets = 0;
     std::size_t maximumDatagrams = 0;
     for (const auto& edge : graph.edges()) {
@@ -65,6 +66,7 @@ namespace media::ffmpeg::graph {
         maximumPackets = (std::max)(bounds.video.maximumPackets, maintenancePackets);
         // Maintenance cannot produce more datagrams than its packet count.
         maximumDatagrams = (std::max)(bounds.video.maximumDatagrams, maintenancePackets);
+        hasAudio = bounds.audio.has_value();
         if (bounds.audio) {
             maximumPackets = (std::max)(maximumPackets, bounds.audio->maximumPackets);
             maximumDatagrams = (std::max)(maximumDatagrams, bounds.audio->maximumDatagrams);
@@ -83,7 +85,7 @@ namespace media::ffmpeg::graph {
     if (!muxOwner || network.value().maximumBacklogDatagrams > (std::numeric_limits<std::size_t>::max)())
         return Result::failure(::media::ErrorInfo::invalidArgument("TS final ownership facts are not representable"));
     auto ownership = MediaTsSeriesOwnershipPlanner::plan(graph, source, *muxOwner, storage->slots,
-        static_cast<std::size_t>(network.value().maximumBacklogDatagrams));
+        static_cast<std::size_t>(network.value().maximumBacklogDatagrams), hasAudio);
     if (!ownership) return Result::failure(ownership.error());
     auto live = ownership.value().total();
     if (!live) return Result::failure(live.error());

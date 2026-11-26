@@ -102,7 +102,7 @@ public:
     ::media::Status write(MediaGraphExecutionContext& context,
                           const MediaBufferRef& buffer) override;
     ::media::Result<MediaMuxSessionPollResult> poll(
-        MediaGraphExecutionContext& context) override;
+        MediaGraphExecutionContext& context, const MediaChannel* packetInput) override;
     bool hasPendingOutput() const noexcept override;
     bool bindingsReady() const noexcept override;
     ::media::Status flush(MediaGraphExecutionContext& context) override;
@@ -115,7 +115,7 @@ private:
     using TimelineState =
         ProjectMpegTsGenerationSessionState::TimelineState;
     ::media::Result<MediaMuxSessionPollResult> pollInternal(
-        MediaGraphExecutionContext& context, bool consumeOutput);
+        MediaGraphExecutionContext& context, bool consumeOutput, const MediaChannel* packetInput);
     ::media::Status bindRuntimePlan(MediaGraphExecutionContext& context,
                                     const MediaBufferRef& buffer);
     ::media::Status bindSink(const MediaBufferRef& buffer);
