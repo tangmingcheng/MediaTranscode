@@ -27,6 +27,11 @@ MediaQueuePushOutcome MediaSpscQueue::pushOutcome(MediaBufferRef buffer)
     return m_queue.pop(out);
 }
 
+MediaBufferRef MediaSpscQueue::peek(std::size_t offset) const
+{
+    return m_queue.peek(offset);
+}
+
 bool MediaSpscQueue::tryPop(MediaBufferRef& out)
 {
     return m_queue.tryPop(out);

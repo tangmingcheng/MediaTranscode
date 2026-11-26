@@ -201,6 +201,12 @@ MediaQueuePushOutcome MediaBlockingQueue::pushOutcome(MediaBufferRef buffer)
     return ::media::Status::success();
 }
 
+MediaBufferRef MediaBlockingQueue::peek(std::size_t offset) const
+{
+    std::lock_guard lock(m_mutex);
+    return !m_aborted && offset < m_storage.size() ? m_storage.at(offset) : MediaBufferRef{};
+}
+
 bool MediaBlockingQueue::tryPop(MediaBufferRef& out)
 {
     std::lock_guard lock(m_mutex);

@@ -236,6 +236,27 @@ bool MediaChannel::popTerminalLocked(MediaBufferRef& out) noexcept
     return status;
 }
 
+MediaChannel::Prefix MediaChannel::readablePrefix() const
+{
+    std::lock_guard lock(m_mutationMutex);
+    const auto size = m_queue ? m_queue->size() + (m_terminal && m_authorizedCapacity == 0 ? 1 : 0) : 0;
+    return {size, m_metrics.popped.load(), m_metrics.cleared.load(), m_metrics.queue.dropped.load()};
+}
+
+::media::Result<MediaBufferRef> MediaChannel::peek(Prefix prefix, std::size_t offset) const
+{
+    using Result = ::media::Result<MediaBufferRef>;
+    std::lock_guard lock(m_mutationMutex);
+    if (!m_queue || m_queue->aborted() || prefix.popped != m_metrics.popped ||
+        prefix.cleared != m_metrics.cleared || prefix.dropped != m_metrics.queue.dropped)
+        return Result::failure(::media::ErrorInfo::cancelled("Channel prefix was invalidated during inspection"));
+    if (offset >= prefix.size) return Result::success({});
+    if (auto item = m_queue->peek(offset)) return Result::success(std::move(item));
+    if (offset == m_queue->size() && m_terminal && m_authorizedCapacity == 0)
+        return Result::success(m_terminal);
+    return Result::failure(::media::ErrorInfo::internalError("Visible channel prefix entry is missing"));
+}
+
 bool MediaChannel::tryPop(MediaBufferRef& out)
 {
     std::lock_guard lock(m_mutationMutex);

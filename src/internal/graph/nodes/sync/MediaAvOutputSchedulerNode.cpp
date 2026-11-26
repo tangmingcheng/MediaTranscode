@@ -164,8 +164,12 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         "Continuous output requires its registered A/V protocol authority"));
     auto& candidate = m_generationData->preparedNetworkActivation;
     if (!candidate) {
+        const auto* videoQueue = context.findInputChannel(nodeId(), "video");
+        const auto* audioQueue = context.findInputChannel(nodeId(), "audio");
+        if (!videoQueue || !audioQueue)
+            return Result::failure(::media::ErrorInfo::notInitialized("Continuous scheduler requires both encoded input queues"));
         auto prepared = authority->prepareEncodedOutput(
-            *video->canonical(), *audio->canonical(), *m_encodedActivationLead, m_transportLead);
+            *video->canonical(), *audio->canonical(), *m_encodedActivationLead, m_transportLead, *videoQueue, *audioQueue);
         if (!prepared) return Result::failure(prepared.error());
         candidate = std::move(prepared).value();
     }

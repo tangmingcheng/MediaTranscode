@@ -9,13 +9,13 @@
 namespace media::ffmpeg::graph {
 
 ::media::Result<MediaRunningTime> MediaTsEncodedStartupPlan::selectTransportLead(
-    std::span<const MediaCanonicalAccessUnitBuffer* const> orderedUnits) const
+    MediaTsStartupPrefix& prefix) const
 {
     using Result = ::media::Result<MediaRunningTime>;
     const auto* program = mux.audioVideoProgram();
-    if (!program || orderedUnits.empty() || !orderedUnits.front())
+    if (!program)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS startup requires an encoded A/V prefix"));
-    const auto generation = orderedUnits.front()->generation();
+    std::optional<std::uint64_t> generation;
     bool sawVideo = false;
     bool sawAudio = false;
     struct ServiceWindow {
@@ -35,8 +35,13 @@ namespace media::ffmpeg::graph {
     };
     ServiceWindow minimum, paced;
     std::optional<MediaRunningTime> previous;
-    for (const auto* unit : orderedUnits) {
-        if (!unit || unit->generation() != generation)
+    for (;;) {
+        auto next = prefix.next();
+        if (!next) return Result::failure(next.error());
+        const auto* unit = next.value();
+        if (!unit) break;
+        if (!generation) generation = unit->generation();
+        if (unit->generation() != *generation)
             return Result::failure(::media::ErrorInfo::invalidArgument("TS startup prefix crosses a generation"));
         const auto* buffer = dynamic_cast<const FFmpegPacketBuffer*>(unit->media().get());
         if (!buffer || !buffer->packet() || !buffer->packet()->data || buffer->packet()->size <= 0)

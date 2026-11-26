@@ -8,7 +8,8 @@
 
 #include "internal/graph/planner/realtime/MediaTsEncodedStartupPlan.h"
 #include <algorithm>
-#include <array>
+#include "internal/graph/runtime/channel/MediaChannel.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include <chrono>
 #include <utility>
 
@@ -54,10 +55,66 @@ MediaAvProtocolOutputRuntimeAuthority::create(
                 std::move(sessionKey), std::move(group), std::move(tsStartup))));
 }
 
+namespace {
+
+class QueuedTsStartupPrefix final : public MediaTsStartupPrefix {
+    struct Stream {
+        const MediaCanonicalAccessUnitBuffer* head;
+        const MediaChannel& queue;
+        MediaChannel::Prefix prefix;
+        std::size_t offset = 0;
+        MediaBufferRef lease{};
+    };
+public:
+    QueuedTsStartupPrefix(const MediaCanonicalAccessUnitBuffer& video, const MediaChannel& videoQueue,
+        const MediaCanonicalAccessUnitBuffer& audio, const MediaChannel& audioQueue, bool lookAhead)
+        : m_video{&video, videoQueue, lookAhead ? videoQueue.readablePrefix() : MediaChannel::Prefix{}},
+          m_audio{&audio, audioQueue, lookAhead ? audioQueue.readablePrefix() : MediaChannel::Prefix{}} {}
+
+    ::media::Result<const MediaCanonicalAccessUnitBuffer*> next() override
+    {
+        using Result = ::media::Result<const MediaCanonicalAccessUnitBuffer*>;
+        if (m_previous) {
+            auto& stream = *m_previous;
+            stream.lease.reset();
+            if (stream.prefix.size) {
+                auto item = stream.queue.peek(stream.prefix, stream.offset++);
+                if (!item) return Result::failure(item.error());
+                stream.lease = std::move(item).value();
+            }
+            stream.head = dynamic_cast<const MediaCanonicalAccessUnitBuffer*>(stream.lease.get());
+            if (stream.lease && !stream.head && !dynamic_cast<const MediaControlBuffer*>(stream.lease.get()))
+                return Result::failure(::media::ErrorInfo::invalidArgument("Unexpected buffer in encoded startup queue"));
+            if (stream.head && stream.head->stream() != (&stream == &m_video ? MediaScheduledStream::Video : MediaScheduledStream::Audio))
+                return Result::failure(::media::ErrorInfo::invalidArgument("Encoded startup queue stream mismatch"));
+        }
+        if (!m_video.head && !m_audio.head) return Result::success(nullptr);
+        m_previous = m_video.head ? &m_video : &m_audio;
+        if (m_video.head && m_audio.head) {
+            auto video = m_video.head->canonicalDispatch();
+            auto audio = m_audio.head->canonicalDispatch();
+            if (!video || !audio) return Result::failure(!video ? video.error() : audio.error());
+            if (audio.value() < video.value()) m_previous = &m_audio;
+        }
+        return Result::success(m_previous->head);
+    }
+private:
+    Stream m_video, m_audio;
+    Stream* m_previous = nullptr;
+};
+
+} // namespace
+
+bool MediaAvProtocolOutputRuntimeAuthority::hasAutomaticTsStartup() const noexcept
+{
+    return m_tsStartup && m_tsStartup->preparedTransportLead < m_tsStartup->encodedReservationLead;
+}
+
 ::media::Result<MediaEncodedOutputActivationCandidate>
 MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
-    MediaRunningTime activationLead, MediaRunningTime transportLead)
+    MediaRunningTime activationLead, MediaRunningTime transportLead,
+    const MediaChannel& videoQueue, const MediaChannel& audioQueue)
 {
     using Result = ::media::Result<MediaEncodedOutputActivationCandidate>;
     if (m_group->plan().domainRole != MediaAvSyncDomainRole::ContinuousOutput ||
@@ -77,8 +134,7 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
         if (m_tsStartup->mux.transportDecodeLead() != transportLead)
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "TS startup and scheduler disagree on the admitted transport lead"));
-        std::array<const MediaCanonicalAccessUnitBuffer*, 2> prefix{&video, &audio};
-        if (audioDispatch.value() < videoDispatch.value()) std::swap(prefix[0], prefix[1]);
+        QueuedTsStartupPrefix prefix(video, videoQueue, audio, audioQueue, hasAutomaticTsStartup());
         auto selected = m_tsStartup->selectTransportLead(prefix);
         if (!selected) return Result::failure(selected.error());
         auto preparation = activationLead.checkedSubtract(transportLead);

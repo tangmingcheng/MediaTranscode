@@ -28,6 +28,7 @@ public:
     virtual MediaQueuePushOutcome pushOutcome(MediaBufferRef buffer) = 0;
     virtual ::media::Status pop(MediaBufferRef& out) = 0;
     virtual bool tryPop(MediaBufferRef& out) = 0;
+    virtual MediaBufferRef peek(std::size_t offset) const = 0;
 
     virtual void close() = 0;
     virtual void abort() = 0;

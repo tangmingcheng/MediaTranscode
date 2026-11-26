@@ -7,6 +7,12 @@ namespace media::ffmpeg::graph {
 
 class MediaCanonicalAccessUnitBuffer;
 
+class MediaTsStartupPrefix {
+public:
+    virtual ~MediaTsStartupPrefix() = default;
+    virtual ::media::Result<const MediaCanonicalAccessUnitBuffer*> next() = 0;
+};
+
 struct MediaTsEncodedStartupPlan final {
     MediaTsMuxPlan mux;
     MediaTsMaterializedVideoConfig videoConfig;
@@ -15,7 +21,7 @@ struct MediaTsEncodedStartupPlan final {
     MediaRunningTime encodedReservationLead;
 
     ::media::Result<MediaRunningTime> selectTransportLead(
-        std::span<const MediaCanonicalAccessUnitBuffer* const> orderedUnits) const;
+        MediaTsStartupPrefix& prefix) const;
 };
 
 } // namespace media::ffmpeg::graph

@@ -23,6 +23,7 @@ public:
     MediaQueuePushOutcome pushOutcome(MediaBufferRef buffer) override;
     ::media::Status pop(MediaBufferRef& out) override;
     bool tryPop(MediaBufferRef& out) override;
+    MediaBufferRef peek(std::size_t offset) const override;
 
     void close() override;
     void abort() override;

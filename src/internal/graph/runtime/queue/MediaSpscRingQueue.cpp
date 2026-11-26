@@ -182,6 +182,15 @@ MediaQueuePushOutcome MediaSpscRingQueue::pushOutcome(MediaBufferRef buffer)
     return ::media::Status::success();
 }
 
+MediaBufferRef MediaSpscRingQueue::peek(std::size_t offset) const
+{
+    std::lock_guard lock(m_mutex);
+    if (m_aborted || offset >= sizeLocked()) return {};
+    const auto read = m_read.load(std::memory_order_relaxed);
+    const auto untilWrap = m_capacity - read;
+    return m_ring[offset < untilWrap ? read + offset : offset - untilWrap];
+}
+
 bool MediaSpscRingQueue::tryPop(MediaBufferRef& out)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

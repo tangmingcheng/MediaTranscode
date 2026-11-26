@@ -89,6 +89,7 @@ public:
     virtual void markAborted() noexcept = 0;
 };
 
+class MediaChannel;
 class MediaAvSyncGroupRuntime;
 
 class MediaAvProtocolOutputRuntimeAuthority final
@@ -98,9 +99,11 @@ public:
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>> create(
         std::shared_ptr<MediaAvSyncGroupRuntime> group, std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup);
 
+    bool hasAutomaticTsStartup() const noexcept;
     ::media::Result<MediaEncodedOutputActivationCandidate> prepareEncodedOutput(
         const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
-        MediaRunningTime activationLead, MediaRunningTime transportLead);
+        MediaRunningTime activationLead, MediaRunningTime transportLead,
+        const MediaChannel& videoQueue, const MediaChannel& audioQueue);
     ::media::Status bindEncodedOutput(
         const MediaEncodedOutputActivationCandidate& prepared, const MediaAvActivatedOutputPermitReservation& sample);
     const MediaProtocolOutputSessionKey& sessionKey() const noexcept override;

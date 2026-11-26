@@ -43,6 +43,12 @@ public:
     MediaChannelPushResult pushOutcome(MediaBufferRef buffer);
     ::media::Status pop(MediaBufferRef& out);
     bool tryPop(MediaBufferRef& out);
+    struct Prefix {
+        std::size_t size;
+        std::uint64_t popped, cleared, dropped;
+    };
+    Prefix readablePrefix() const;
+    ::media::Result<MediaBufferRef> peek(Prefix prefix, std::size_t offset) const;
 
     // Revoke new producers now; expose exactly one terminal after all accepted
     // and already-authorized media. The terminal owns no media payload credit.
