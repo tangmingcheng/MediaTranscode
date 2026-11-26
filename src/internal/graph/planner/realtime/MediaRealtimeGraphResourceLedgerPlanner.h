@@ -68,10 +68,15 @@ struct MediaRealtimeVideoSurfaceFootprintFact final {
     std::string authority;
 };
 
+struct MediaRealtimeGraphResidence final {
+    MediaRunningTime queueResidence;
+    MediaRunningTime maximumGap;
+};
+
 class MediaRealtimeGraphResourceLedgerPlanner final {
 public:
     static ::media::Result<MediaRealtimeGraphResourceLedgerPlan> plan(
-        MediaRealtimeDeploymentLatencyBudget latency,
+        MediaRealtimeGraphResidence timing,
         const MediaPreparedRealtimeEmissionSet& emission,
         const std::vector<MediaRealtimeVideoSurfaceFootprintFact>& videoSurfaces,
         bool hardwareSurface);

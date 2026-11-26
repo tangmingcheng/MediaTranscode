@@ -262,7 +262,8 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
             return PreparedResult::failure(status.error());
     }
     const auto& outputFrame = *encoder.inputFrame;
-    auto outputLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(deployment.value().encode().latency,
+    auto outputLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(
+        {deployment.value().encode().transportTiming.senderTransportLead, deployment.value().encode().latency.maximumResidence},
         emission.value(), {{outputFrame.size.width, outputFrame.size.height,
             outputFrame.surfacePixelFormat.empty() ? outputFrame.pixelFormat : outputFrame.surfacePixelFormat,
             cadence, "prepared-composition-output-frame-contract"}}, encoder.hardware());

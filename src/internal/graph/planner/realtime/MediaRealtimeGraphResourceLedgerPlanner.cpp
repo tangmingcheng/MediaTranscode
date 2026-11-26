@@ -52,7 +52,7 @@ constexpr std::uint64_t RetainLatestItemCount = 1;
 
 ::media::Result<MediaRealtimeGraphResourceLedgerPlan>
 MediaRealtimeGraphResourceLedgerPlanner::plan(
-    MediaRealtimeDeploymentLatencyBudget latency,
+    MediaRealtimeGraphResidence timing,
     const MediaPreparedRealtimeEmissionSet& emission,
     const std::vector<MediaRealtimeVideoSurfaceFootprintFact>& videoSurfaces,
     bool hardwareSurface)
@@ -65,7 +65,9 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
             return Result::failure(status.error());
         }
     }
-    const auto residence = latency.maximumResidence;
+    if (timing.maximumGap.nanoseconds() <= 0)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Graph media capacity requires a positive maximum gap"));
+    const auto residence = timing.queueResidence;
     auto encodedVideoUnits = residenceUnits(
         emission.video.accessUnitsPerSecondNumerator,
         emission.video.accessUnitsPerSecondDenominator,
@@ -223,7 +225,7 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
                 : std::nullopt,
             emission.audio ? std::optional<std::uint64_t>(audioBytes)
                            : std::nullopt,
-            residence};
+            timing.maximumGap};
         return Result::success(MediaRealtimeGraphResourceLedgerPlan{
             MediaGraphQueueParameters{
                 static_cast<std::size_t>(RetainLatestItemCount),

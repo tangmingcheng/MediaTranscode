@@ -68,8 +68,9 @@ try {
         }
         // This ledger supplies source queue and startup policy only. Composition's
         // final graph admission uses independently compiled per-producer facts.
+        const auto sourceResidence = original.deployment.encode().latency.maximumResidence;
         auto plannedLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(
-            original.deployment.encode().latency, emission, surfaces,
+            {sourceResidence, sourceResidence}, emission, surfaces,
             original.video.decoder.hardware());
         if (!plannedLedger) return Result::failure(plannedLedger.error());
         ledger.emplace(std::move(plannedLedger).value());
