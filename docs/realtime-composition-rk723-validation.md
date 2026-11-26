@@ -61,3 +61,7 @@ RKMPP 源 PID 165169、165170，CLI 165171，监控 165173、165175。Windows �
 当前 MediaAvSyncStartupPolicyPlanner::prepare 给出 500 ms preroll。纯视频的 DecodedPresentationSpan 使用最后一个显示点与第一个显示点的差，因此这段源文件需要至少 16 个点覆盖 15 个间隔。按 RK723 的单元字节数，16 个点需要 49,766,400 字节逻辑启动载荷。该计算只描述源文件前缀和该策略，无法证明 RTP 运行期间的最大密度、音视频对齐容量或物理 DMA 占用。
 
 MediaCompositionSourceFixedRequest 已持有逐源 timing；MediaRealtimeCompositionSourceFactsPlanner 仅在它为 MediaObservedVideoCadence 时写入源帧率。规划时需要区分有观测帧率与只有显示点的来源；不能直接使用输出帧率补齐。源的启动容量与支持聚合器保留当前帧和后继帧的队列容量具有不同依据。
+
+生产入口进一步核对：MediaRealtimeCompositionInputPreparer 对所有源选择 SourcePresentation；MediaRawRtpInputPreparer 仅在 CanonicalIntervals 下创建 frameRateObserver。因此当前合屏交给 solver 的 timing 是空标记 MediaSourcePresentationTiming，不携带显示点序列。锁内 MediaPreparedRtpStreamStorageSnapshot 也只有对象计数及高水位。底层保有待重放的报文，但这两种 planner 产品均未提供按媒体时间统计的逐源帧密度。单路转码的现有观察器由相邻非同值 marker 时间戳的最后一次差值计算有理帧率，不能给出一个启动窗口内的最大帧数。把它直接用于合屏会丢失 VFR 的密度变化；显示时间回退也会在无符号差值中表现为大正数。
+
+现场补查命令 `D:/mabs/local64/bin-video/ffprobe.exe -v error -select_streams v:0 -read_intervals '%+#12' -show_packets -show_entries packet=pts_time,dts_time -of csv=p=0 D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4`。前 12 包 PTS/DTS 相同且递增，只能证实这个输入前缀，不覆盖发送顺序与显示顺序不同的媒体。后续规划需要独立的启动密度证据或由实际可用存储限定的启动协议，同时保留按显示时间放行的条件。
