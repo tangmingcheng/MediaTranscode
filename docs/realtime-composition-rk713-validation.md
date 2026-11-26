@@ -144,3 +144,9 @@ cursor 21 构建时间 876985109723449–876985238246191 ns，耗时 128.522742 
 最终图在 MediaRealtimeCompositionResourcePlanner.cpp 中已按每个滤镜生产者复核可达持有量，并求得 filterReferences。此数约束已发布对象的逻辑驻留；MediaVideoFrameOwnershipStoragePlan 记录引用和所有权附件。两者都不能直接作为 DMA 内存额度。准备阶段 MediaRealtimeCompositionSourcePreparer 已从实际滤镜取得并验证 tile，可复用现有 canvas 对 DRM 对象大小的读回逻辑取得该样本的物理分配字节。准备图和运行图分别创建，须在生产 sink 再次核对，且一次采样不能证明整个池的上界。
 
 实施前还需查明滤镜内部未发布输出是否与账本中的对象重叠，以及源重入期间两个池是否共存。数量与字节均有依据后才可预留，否则全量预热可能引入新的内存峰值。本次为源码与目标机核查，RK713 原验收结果仍为失败。
+
+### RGA 输出帧和旧池的生命周期
+
+目标机 rkrga_common.c 的非 overlay 缩放路径每次调用一次 query_frame 获取 DST。成功路径将同一 DST 放入 FIFO；async_depth=0 时本次调用内取出、imsync、向下游传帧，最后清空 aframe.dst->frame。同步前后指向同一表面，不能把 FIFO 项、滤镜输出和下游帧分别算作三次 DMA 分配。此结论只覆盖该非 overlay 成功路径，内部在途表面与最终图 receive reservation 是否覆盖同一操作仍须绑定核对。
+
+目标机 libavutil/buffer.c 的 av_buffer_pool_get 在持有 pool->mutex 期间执行空池分支 pool_alloc_buffer，与归还操作竞争同一池锁。此源码证实分配可以阻塞同池归还；此前采样未能确定每次竞争的持锁者身份。VideoFilterNode 在 drain 后 resetFilterGraph，重建时另取 sink。销毁图只会解除图自身的引用；旧代下游帧可能延长旧池寿命。物理预算必须跟随池的实际所有权释放，并核对旧代最后一个引用与新池创建的先后。不能仅因图已 reset 就把旧池预算重新发给新池。[FFmpeg 缓冲池生命周期](https://ffmpeg.org/doxygen/trunk/group__lavu__bufferpool.html)
