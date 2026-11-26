@@ -53,3 +53,5 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput 在首对 A/V 头到
 MediaEncoderEmissionPreflightAdapter 将 VBV 字节数加一帧峰值流量用于 RC 突发估算，也将其换算为 super_frame_retry_bits。RK694 的 I/P 重试阈值读回均为 800000 bit，即 100000 B；第二帧实际 283746 B，不能以重试阈值保证逐帧大小。MediaEncoderPacketCapacityPreflight 在 RKMPP 用对齐表面容量、在 NVENC 用 SDK 建议的输出存储容量规划内存，这些数据也不能证明编码器会产生同等大小的流量突发。
 
 后续规划需区分编码突发约束、内存容量与部署可接受延迟，并在承诺时间线前核对跨多个 AU 的累计服务需求。单纯替换为 RC 阈值、使用表面字节数推导日常延迟或按本次第二帧放大窗口，都不能验证持续吞吐与期限。
+
+目标机核实 MPP 源码提交 560734e83，与 RK694 运行日志版本相符。mpp/codec/rc/rc_model_v2.c 第 1315 行先检查 reenc_cnt >= max_reencode_times 并返回 MPP_OK，随后才调用 check_super_frame。第 1788 行附近仅在 QP 尚可提高且重算比例非零时继续重编码。这条重试路径没有在耗尽后强制包大小合规。此结论只覆盖该后端版本和路径。
