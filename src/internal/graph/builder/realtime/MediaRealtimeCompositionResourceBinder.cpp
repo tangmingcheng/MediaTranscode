@@ -106,7 +106,7 @@ namespace media::ffmpeg::graph {
         auto config = MediaTsFfmpegStreamConfigMaterializer::video(ts->protocol.muxPlan(), *parameters.value());
         if (!config) return Result::failure(config.error());
         const auto& output = options.outputRuntime;
-        auto transport = output.datagramTransport.activate(output.assembly.initialGeneration);
+        auto transport = output.datagramTransport.activate(options.aggregate.initialGeneration);
         if (!transport) return Result::failure(transport.error());
         auto service = MediaTsPrefixServicePlan::create(*ts, transport.value().shaping,
             output.datagramTransport.remoteEndpoints());
