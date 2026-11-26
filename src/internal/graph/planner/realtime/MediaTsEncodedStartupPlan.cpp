@@ -36,11 +36,17 @@ namespace media::ffmpeg::graph {
     auto span = (std::max)(videoDispatch, audioDispatch).checkedSubtract((std::min)(videoDispatch, audioDispatch));
     if (!span) return Result::failure(span.error());
     const auto sharedWindow = [&](MediaRunningTime videoTime, MediaRunningTime audioTime) -> Result {
-        auto sum = videoTime.checkedAdd(audioTime);
-        if (!sum) return Result::failure(sum.error());
-        auto overlap = sum.value().checkedSubtract(span.value());
-        if (!overlap) return Result::failure(overlap.error());
-        return Result::success((std::max)({videoTime, audioTime, overlap.value()}));
+        const bool videoFirst = videoDispatch <= audioDispatch;
+        const auto first = videoFirst ? videoTime : audioTime;
+        const auto second = videoFirst ? audioTime : videoTime;
+        // Carry only service that remains when the next access unit becomes eligible.
+        // Disjoint service intervals need no combined-duration representation.
+        const auto idleOrService = (std::min)(span.value(), first);
+        auto outstanding = first.checkedSubtract(idleOrService);
+        if (!outstanding) return Result::failure(outstanding.error());
+        auto accumulated = outstanding.value().checkedAdd(second);
+        if (!accumulated) return Result::failure(accumulated.error());
+        return Result::success((std::max)(first, accumulated.value()));
     };
     auto minimum = sharedWindow(videoCost.value().mediaDuration, audioCost.value().mediaDuration);
     if (!minimum) return Result::failure(minimum.error());
