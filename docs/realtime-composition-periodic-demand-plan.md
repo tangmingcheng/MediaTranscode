@@ -71,3 +71,12 @@
 核验目标机当前 FFmpeg 的 out/dependency-work/ffmpeg-retry/libavcodec/rkmppenc.c，第 609 行起将正 rc_buffer_size 除以 max_bps 并按整数秒设置 rc:stats_time。这个值是码控统计窗口，不能作为接收解码缓冲的初始延迟。当前 MPP 的 h264e_sps.c 写出 nal/vcl HRD 存在位；在该 H.264 编码目录内未发现这两个标志对应的 HRD 参数写入。此为源码核验，未检验 RK639/640 输出的 SPS/SEI。Windows NVENC 的 MediaEncoderCompletionAdapter 核对 CPB 的平均/最大码率和容量，用于已打开编码器的完成契约；此处未取得整个节目各 PID 到达与移除的缓冲模型。两个独立审查均不支持从这些事实直接增大 TS 解码提前量。
 
 若继续沿提前准备方向实现，必须保留原线上的 release/dispatch 和 generation，提前准备的数据占用原有或经规划的 AU 数与字节配额。RK639 的失败帧在前帧占用出口时已经入队，仅把该帧更早送入队列不能消除 5.149122 ms 的服务缺口。发送阶段仍应以实际前缀服务和真实平台调度为依据。目标机 CPU0/4/6 的空闲状态均报告 WFI 1 微秒与 cpu-sleep 220 微秒，均启用；既有 [RK532](realtime-composition-rk532-txtime.md) 的 CPU4 定时对照中深睡使用增量为零。静态退出延迟数字不足以支持更改整机电源策略。
+
+## RK707 后的编码前瞻与准入
+
+RK707 的第二个视频 AU 在空队列下至少需要 47.827840 ms；该代固定窗口为 39.756653 ms。启动选择器目前按调度顺序计算已可见 A/V 前缀的累计服务，但取样由两轨首包就绪触发。同一组输入在 RK697 和 RK707 得到了不同窗口。两轮都未记录启动前缀的完整成员，不能据此断言第二帧在哪轮已进入取样。见 [RK697](realtime-composition-rk697-validation.md) 与 [RK707](realtime-composition-rk707-validation.md)。
+
+- **发送与存储的边界。** MediaRealtimeDeploymentPlanner::pacingLatency 从突发字节量和整形速率导出 preparedTransportLead。MediaRealtimeCompositionResourcePlanner::outputResidence 从 encodedReservationLead 和两轨节奏推导持有额度。前者可用作启动观察的目标时长；后者限定存储。两者均无法保证在截止前取得指定数量的未来帧。RK694 真实输出已超过 MPP 的单帧重编码阈值。
+- **启动观察。** 复用 QueuedTsStartupPrefix 的有界快照，按各轨 canonicalDispatch 与 canonicalDuration 计算连续覆盖，保留现有累计服务计算。达到共同覆盖目标即可封闭观察；遇到队列容量、控制边界或观察截止时，按已取得的前缀评估可行性。首包缺失沿用既有终止语义。观察期间保留通道所有权，只持有已核算的头部与查看引用。不得因一轨已满阻塞另一轨，也不得轮询非空队列直到期限。GStreamer 的实时延迟与缓冲设计可作为多分支协商和有界缓存依据；其文档没有规定本项目的观察时长。[GStreamer latency](https://gstreamer.freedesktop.org/documentation/additional/design/latency.html)；[GStreamer buffering](https://gstreamer.freedesktop.org/documentation/additional/design/buffering.html)。
+- **实现前的检查。** 调度节点需要可区分“前缀仍可增长”“现在提交候选”“原期限不可行”的结果，并在输入变化或有限截止时被唤醒。要先核验首个编码头到达时可支配的启动时间，以及共享额度耗尽但通道未满时的退出路径。观察时间应计入实际首帧延迟。选择器只对已观测前缀负责，启动后仍逐 AU 验证。
+- **逐帧提前发送另有前提。** 当前时钟校验 dispatch−emit 等于固定 lead，mux 要求 AU release 全局单调。扩展可行区间需同时证明各 PID 的到达、移除和缓冲占用，保留 PCR/PSI/RTCP 服务及原始 DTS。MediaMpegTsTimingPolicy 目前只有 PCR/PSI 周期和释放抖动约束。两名独立审查者分别核对了启动可见性与接收缓冲边界。逐帧提前发送尚未具备实施证据。[ITU-T H.222.0 §2.4.2](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-H.222.0-202308-S%21%21PDF-E&lang=e&type=items)。
