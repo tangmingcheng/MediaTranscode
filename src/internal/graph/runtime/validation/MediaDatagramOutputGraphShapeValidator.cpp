@@ -65,6 +65,9 @@ bool sameEndpoint(const MediaDatagramRemoteEndpointFact& left,
         if (!final) return ::media::Status::failure(final.error());
         expected = std::move(final).value();
     }
+    if (decoded.value().encode().wireTraffic != expected.encode().wireTraffic) {
+        return invalid("Datagram wire traffic envelope differs from its planner product");
+    }
     if (decoded.value().sessionKey() != planTemplate.sessionKey() ||
         decoded.value().serviceScopeId() != planTemplate.serviceScopeId() ||
         decoded.value().encode().deployment !=
