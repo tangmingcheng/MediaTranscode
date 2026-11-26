@@ -102,7 +102,8 @@ private:
     ::media::Result<std::size_t> materializeMaintenanceThrough(
         MediaRunningTime deadline,
         MediaRunningTime availableThrough);
-    ::media::Status completePending();
+    ::media::Status retireEmission(MediaTsPendingEmission& emission,
+        const MediaAccessUnitMuxObservation& observation);
     ::media::Status poison(::media::ErrorInfo error);
     ::media::Status stateFailure(const char* action);
     ::media::Result<AdvanceResult> advanceFailure(::media::ErrorInfo error);
@@ -135,6 +136,11 @@ private:
         std::optional<std::int64_t> begin, end, activated, firstPoll;
     };
     std::optional<PreparationObservation> m_preparationObservation;
+    struct RetiringEmission {
+        MediaTsPendingEmission emission;
+        MediaAccessUnitMuxObservation observation;
+    };
+    std::optional<RetiringEmission> m_retiring;
     std::optional<PreparedFollowing> m_following;
     std::optional<MediaTsPendingEmission> m_pendingEmission;
     std::optional<MediaAccessUnitMuxObservation> m_pendingObservation;

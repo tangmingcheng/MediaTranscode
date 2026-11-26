@@ -571,31 +571,19 @@ MediaTsMuxSession::maintenanceObligations(
         advanced.value().nextDeadline, advanced.value().packetsWritten});
 }
 
-::media::Status MediaTsMuxSession::completePending()
+::media::Status MediaTsMuxSession::retireEmission(
+    MediaTsPendingEmission& emission, const MediaAccessUnitMuxObservation& observation)
 {
-    if (!m_pendingEmission || !m_pendingEmission->finished()) {
-        return poison(invalid(
-            "MPEG-TS pending emission cannot complete before its cursor"));
-    }
-    auto clock = m_pendingEmission->takePacketClock();
-    if (!clock) {
-        return poison(invalid(
-            "MPEG-TS access-unit emission lost its clock transaction"));
-    }
-    auto emissionCommitted = m_emissionSchedule
-        ? m_emissionSchedule->completeAccessUnit()
-        : ::media::Status::failure(invalid(
-              "MPEG-TS access-unit emission schedule is absent"));
-    if (!emissionCommitted) return poison(emissionCommitted.error());
+    if (!emission.finished())
+        return poison(invalid("MPEG-TS access unit still awaits sender completion"));
+    auto clock = emission.takePacketClock();
+    if (!clock)
+        return poison(invalid("MPEG-TS access-unit emission lost its clock transaction"));
     auto committed = m_clock.commitPacket(std::move(*clock));
     if (!committed) return poison(committed.error());
-    if (m_pendingObservation)
-        m_previousCompletedByStream[static_cast<std::size_t>(m_pendingObservation->stream)].emplace(*m_pendingObservation, m_pendingEmission->commitObservation());
+    m_previousCompletedByStream[static_cast<std::size_t>(observation.stream)].emplace(
+        observation, emission.commitObservation());
     m_emissionDiagnostics.recordAccessUnitCompleted();
-    m_lastAccessUnitEmission = m_pendingEmission->notBefore();
-    m_pendingEmission.reset();
-    m_pendingObservation.reset();
-    m_emissionDiagnostics.recordPendingBytes(0);
     return ::media::Status::success();
 }
 
@@ -614,19 +602,43 @@ MediaTsMuxSession::acceptedWorkObservation(MediaRunningTime observedNow)
 ::media::Result<MediaTsMuxSession::AdvanceResult>
 MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
 {
-    if (!m_pendingEmission || !m_emissionSchedule)
+    if (!m_pendingEmission || !m_pendingObservation || !m_emissionSchedule)
         return advanceFailure(invalid("MPEG-TS mux session has no pending canonical emission"));
     if (m_preparationObservation && !m_preparationObservation->firstPoll)
         m_preparationObservation->firstPoll = mediaAccessUnitObservationNow();
-    auto committed = m_pendingEmission->waitForCommit(m_producerWakeup);
-    if (!committed) {
-        if (committed.error().code == ::media::ErrorCode::WouldBlock)
-            return ::media::Result<AdvanceResult>::failure(committed.error());
-        return advanceFailure(committed.error());
+    if (m_retiring) {
+        auto receipt = m_retiring->emission.waitForCommit(m_producerWakeup);
+        if (receipt) {
+            auto retired = retireEmission(m_retiring->emission, m_retiring->observation);
+            if (!retired) return advanceFailure(retired.error());
+            m_retiring.reset();
+        } else if (receipt.error().code != ::media::ErrorCode::WouldBlock) {
+            return advanceFailure(receipt.error());
+        } else if (m_pendingEmission->pendingBytes() == 0) {
+            return ::media::Result<AdvanceResult>::failure(receipt.error());
+        }
     }
-    if (m_pendingEmission->finished()) {
-        auto completed = completePending();
-        if (!completed) return ::media::Result<AdvanceResult>::failure(completed.error());
+    auto committed = m_pendingEmission->waitForCommit(m_producerWakeup);
+    if (!committed && committed.error().code != ::media::ErrorCode::WouldBlock)
+        return advanceFailure(committed.error());
+    if (!committed && (!m_following || m_pendingEmission->pendingBytes() != 0))
+        return ::media::Result<AdvanceResult>::failure(committed.error());
+    if (m_pendingEmission->pendingBytes() == 0) {
+        auto scheduled = m_emissionSchedule->completeAccessUnit();
+        if (!scheduled) return advanceFailure(scheduled.error());
+        m_lastAccessUnitEmission = m_pendingEmission->notBefore();
+        if (committed) {
+            auto retired = retireEmission(*m_pendingEmission, *m_pendingObservation);
+            if (!retired) return advanceFailure(retired.error());
+        } else {
+            // Publication consumed the full schedule. Keep the sender receipt
+            // alive while the already prepared opposite track takes its turn.
+            m_retiring.emplace(RetiringEmission{
+                std::move(*m_pendingEmission), *m_pendingObservation});
+        }
+        m_pendingEmission.reset();
+        m_pendingObservation.reset();
+        m_emissionDiagnostics.recordPendingBytes(0);
         return ::media::Result<AdvanceResult>::success(
             AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0});
     }
@@ -783,7 +795,7 @@ MediaTsMuxSession::materializeMaintenanceThrough(
 bool MediaTsMuxSession::canPrepareFollowing() const noexcept
 {
     return m_state == State::Open && m_pendingEmission && m_pendingObservation &&
-        m_pendingEmission->pendingBytes() == 0 && !m_following && m_plan.audioVideoProgram();
+        m_pendingEmission->pendingBytes() == 0 && !m_retiring && !m_following && m_plan.audioVideoProgram();
 }
 
 ::media::Status MediaTsMuxSession::prepareFollowing(const MediaTsAccessUnitView& unit,
@@ -975,6 +987,8 @@ MediaTsMuxSession::writeAccessUnit(
         return ::media::Status::failure(*m_failure);
     }
     if (m_state == State::Created) return stateFailure("finish before start");
+    if (m_retiring)
+        return poison(invalid("MPEG-TS mux session cannot finish with an outstanding sender receipt"));
     if (m_following)
         return poison(invalid("MPEG-TS mux session cannot finish with a prepared FIFO access unit"));
     if (m_pendingEmission) {
@@ -993,6 +1007,12 @@ void MediaTsMuxSession::logAccessUnitObservations(bool aborted) noexcept
     // Finished sessions have no failed/aborted AU to diagnose. Both paths
     // consume the fixed snapshots so later teardown cannot log them twice.
     if (m_state != State::Finished) {
+        if (m_retiring) {
+            const auto stage = aborted ? "retiring_au_abort" : "retiring_au_failure";
+            m_retiring->observation.log(stage);
+            m_retiring->emission.commitObservation().log(stage, m_retiring->observation);
+            m_retiring.reset();
+        }
         if (m_pendingObservation) {
             if (m_preparationObservation) {
                 try {
@@ -1033,6 +1053,7 @@ void MediaTsMuxSession::abort() noexcept
     logAccessUnitObservations(true);
     m_emissionDiagnostics.recordPendingBytes(0);
     logEmissionFinal("aborted");
+    m_retiring.reset();
     m_following.reset();
     m_pendingEmission.reset();
     m_emissionSchedule.reset();
