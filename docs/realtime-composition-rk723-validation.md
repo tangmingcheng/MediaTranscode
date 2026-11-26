@@ -51,3 +51,13 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 RKMPP 源 PID 165169、165170，CLI 165171，监控 165173、165175。Windows 源 PID 35344、29652，VLC 39140。CLI 自行退出 1；两路目标源测试结束后停止并返回 255。VLC 接收文件为 0 B，无画面和有效 A/V 漂移。最后一次 ps 采样为运行 3 秒、CPU 38.0%（单核口径）、RSS 46196 KiB。
 
 首错节点 36，MediaAvStartupCoordinatorNode，atomic_startup code=12，generation=1。stream=video identity=composition-rk723.source.1.input.video sequence=3 buffered_units=2 capacity_units=2 buffered_bytes=6220800 incoming_bytes=3110400 capacity_bytes=6220800。第二路纯视频输入收到第三个单元时，两项容量同时耗尽。encodedPacketsPushed=0、droppedBuffers=0、backpressureItems=147。该结果确定两帧结构下限不能覆盖这次真实启动，不能据此把三帧定为通用容量。目标机临时候选改动已回退，恢复后的 Release 增量构建成功。
+
+## 启动时间跨度核对
+
+源 1 在目标机通过 stream copy 发送。对原文件运行以下只读命令，前 16 个显示时间戳从 0.000000 秒到 0.500000 秒，第二个为 0.033333 秒；本机同名指定源的 r_frame_rate 与 avg_frame_rate 均为 30/1。
+
+`/home/tang/MediaTranscode-composition-09093919/out/dependency-work/prefix-ffmpeg-cancel-20261118/bin/ffprobe -v error -select_streams v:0 -read_intervals '%+#32' -show_frames -show_entries frame=best_effort_timestamp_time -of csv=p=0 /home/tang/test-continuous-120s.mp4 | head -18`
+
+当前 MediaAvSyncStartupPolicyPlanner::prepare 给出 500 ms preroll。纯视频的 DecodedPresentationSpan 使用最后一个显示点与第一个显示点的差，因此这段源文件需要至少 16 个点覆盖 15 个间隔。按 RK723 的单元字节数，16 个点需要 49,766,400 字节逻辑启动载荷。该计算只描述源文件前缀和该策略，无法证明 RTP 运行期间的最大密度、音视频对齐容量或物理 DMA 占用。
+
+MediaCompositionSourceFixedRequest 已持有逐源 timing；MediaRealtimeCompositionSourceFactsPlanner 仅在它为 MediaObservedVideoCadence 时写入源帧率。规划时需要区分有观测帧率与只有显示点的来源；不能直接使用输出帧率补齐。源的启动容量与支持聚合器保留当前帧和后继帧的队列容量具有不同依据。
