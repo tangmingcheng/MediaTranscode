@@ -45,3 +45,11 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 
 原始错误 TS accepted-work admission check exceeds original deadline，stage=unmaterialized_PES，generation=1，stream=video，canonical_sequence=2，random_access=0。编码包 283746 B，至少 290084 TS B、221 个数据报，minimum_media_service_ns=47827840；release_ns=5973465994，deadline_ns=6013222647，transport_window_ns=39756653。即使出口按峰值服务，仍差 8.071187 ms。首批样本不能证明后续 VBR 包可按期发送。
 远端源退出 255，runner 已结束，核实远端本轮目录与本机临时产物清理完成。
+
+## 发送窗口来源核查
+
+MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput 在首对 A/V 头到达时调用 selectTransportLead，写入该代的 activation。MediaTsMuxSession 针对每个 PES 都使用同一 mux plan 的 transportDecodeLead。RK694 的 39.756653 ms 因而是该代已经选定的窗口；错误记录没有分解出启动计算中哪个候选项取胜。47.827840 ms 是 mux 在封装前由实际第二帧算出的最少媒体发送时间，失败条件不依赖线程调度。
+
+MediaEncoderEmissionPreflightAdapter 将 VBV 字节数加一帧峰值流量用于 RC 突发估算，也将其换算为 super_frame_retry_bits。RK694 的 I/P 重试阈值读回均为 800000 bit，即 100000 B；第二帧实际 283746 B，不能以重试阈值保证逐帧大小。MediaEncoderPacketCapacityPreflight 在 RKMPP 用对齐表面容量、在 NVENC 用 SDK 建议的输出存储容量规划内存，这些数据也不能证明编码器会产生同等大小的流量突发。
+
+后续规划需区分编码突发约束、内存容量与部署可接受延迟，并在承诺时间线前核对跨多个 AU 的累计服务需求。单纯替换为 RC 阈值、使用表面字节数推导日常延迟或按本次第二帧放大窗口，都不能验证持续吞吐与期限。
