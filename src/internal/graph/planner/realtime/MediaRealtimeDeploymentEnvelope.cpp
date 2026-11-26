@@ -87,7 +87,8 @@ MediaRealtimeDeploymentEnvelope::decode(
                 static_cast<std::uint32_t>(localPorts.portCount) - 1U <=
             static_cast<std::uint32_t>(
                 (std::numeric_limits<std::uint16_t>::max)()));
-    const bool validLatency = !latency.authority.empty() &&
+    const bool validLatency = (latency.residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate ||
+        latency.residenceOrigin == MediaWireResidenceOrigin::DeploymentLimit) && !latency.authority.empty() &&
         positive(latency.targetResidence) &&
         latency.maximumResidence >= latency.targetResidence &&
         positive(latency.maximumReleaseJitter) &&

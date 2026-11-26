@@ -648,6 +648,8 @@ template <typename Emission>
                 << " provisioned_Bps=" << provisionedWireCapacityBytesPerSecond;
         return Result::failure(::media::ErrorInfo::unsupported(message.str()));
     }
+    const auto residenceOrigin = configuredResidence ? MediaWireResidenceOrigin::DeploymentLimit
+                                                     : MediaWireResidenceOrigin::PreparedTrafficEstimate;
     if (!configuredResidence) {
         auto baseline = MediaDatagramPacingRatePlanner::baselineWireBytesPerSecond(wire);
         if (!baseline) return Result::failure(baseline.error());
@@ -726,7 +728,7 @@ template <typename Emission>
         "webrtc-no-feedback-default-2.5x+prepared-peak-and-burst-over-immutable-residence+webrtc-queue-time-admission+itu-y1221-gbra+rfc1363-maximum-rate-leaky-bucket",
         MediaRunningTime::fromNanoseconds(
             static_cast<std::int64_t>(packetSerialization.value())),
-        "prepared-deadline-admitted-rate-maximum-datagram-serialization"});
+        "prepared-deadline-admitted-rate-maximum-datagram-serialization", residenceOrigin});
 }
 
 } // namespace

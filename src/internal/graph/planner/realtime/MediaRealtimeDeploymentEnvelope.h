@@ -50,6 +50,8 @@ enum class MediaRealtimeTransmitEvidencePolicy : std::uint8_t {
     Fail = 3
 };
 
+enum class MediaWireResidenceOrigin : std::uint8_t { Unknown, PreparedTrafficEstimate, DeploymentLimit };
+
 struct MediaRealtimeDeploymentLatencyBudget final {
     MediaRunningTime targetResidence = MediaRunningTime::fromNanoseconds(0);
     MediaRunningTime maximumResidence = MediaRunningTime::fromNanoseconds(0);
@@ -57,6 +59,7 @@ struct MediaRealtimeDeploymentLatencyBudget final {
     MediaRunningTime maximumReleaseJitter =
         MediaRunningTime::fromNanoseconds(0);
     std::string releaseJitterAuthority;
+    MediaWireResidenceOrigin residenceOrigin = MediaWireResidenceOrigin::Unknown;
     friend bool operator==(const MediaRealtimeDeploymentLatencyBudget&,
                            const MediaRealtimeDeploymentLatencyBudget&) = default;
 };

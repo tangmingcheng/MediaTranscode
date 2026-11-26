@@ -103,6 +103,7 @@ template <typename Value>
              set(graph, nodeId, key("local.authority"), d.localPorts.authority),
              put("latency.target_ns", d.latency.targetResidence.nanoseconds()),
              put("latency.maximum_ns", d.latency.maximumResidence.nanoseconds()),
+             put("latency.residence_origin", static_cast<unsigned>(d.latency.residenceOrigin)),
              set(graph, nodeId, key("latency.authority"), d.latency.authority),
              put("latency.release_jitter_ns",
                  d.latency.maximumReleaseJitter.nanoseconds()),
@@ -213,6 +214,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
     auto localAuthority = required(node.options, key("local.authority"));
     auto targetLatency = parse<std::int64_t>(node.options, key("latency.target_ns"));
     auto maximumLatency = parse<std::int64_t>(node.options, key("latency.maximum_ns"));
+    auto residenceOrigin = parse<std::uint8_t>(node.options, key("latency.residence_origin"));
     auto latencyAuthority = required(node.options, key("latency.authority"));
     auto releaseJitter = parse<std::int64_t>(
         node.options, key("latency.release_jitter_ns"));
@@ -256,6 +258,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
     REQUIRE_VALUE(resourcesAuthority); REQUIRE_VALUE(localFamily);
     REQUIRE_VALUE(localAddress); REQUIRE_VALUE(firstPort); REQUIRE_VALUE(portCount);
     REQUIRE_VALUE(localAuthority); REQUIRE_VALUE(targetLatency); REQUIRE_VALUE(maximumLatency);
+    REQUIRE_VALUE(residenceOrigin);
     REQUIRE_VALUE(latencyAuthority); REQUIRE_VALUE(releaseJitter);
     REQUIRE_VALUE(releaseJitterAuthority); REQUIRE_VALUE(runDatagrams);
     REQUIRE_VALUE(drain); REQUIRE_VALUE(evidencePolicy); REQUIRE_VALUE(observationAuthority);
@@ -367,7 +370,8 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
          MediaRunningTime::fromNanoseconds(maximumLatency.value()),
          std::move(latencyAuthority).value(),
          MediaRunningTime::fromNanoseconds(releaseJitter.value()),
-         std::move(releaseJitterAuthority).value()},
+         std::move(releaseJitterAuthority).value(),
+         static_cast<MediaWireResidenceOrigin>(residenceOrigin.value())},
         {runDatagrams.value(),
          MediaRunningTime::fromNanoseconds(drain.value()),
          static_cast<MediaRealtimeTransmitEvidencePolicy>(evidencePolicy.value()),
