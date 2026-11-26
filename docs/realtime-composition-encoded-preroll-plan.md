@@ -30,3 +30,13 @@
 VideoEncodeNode 在调用 receivePacket 之前先申请包额度，遇到 WouldBlock 会等待额度释放。MediaFinalGraphResourceLedgerCompiler 的 minimumProgressObjects 只在建图时检查账户上限是否足以运行；运行时计数不为编码器单独保留最后一个名额。因此以 RK684 的 3 个视频包额度为例，暂存 3 个已编码包后再等第 4 个，若同一账户没有其他可释放引用，会形成相互等待。该例是代码路径分析，本轮未观察到这种死锁。
 
 预滚持有带原额度的引用。每个账户可继续等待的前提，是所有必需上游仍有可行的生产路径；仅用当前队列长度或瞬时空余额判断不足。达到已规划的对象或字节边界时，用已有数据结束收集并执行准入；如果最低必要输入还不齐，应暴露不满足的额度及所属流。预滚期间不调用 reserveRetentionGrowth 来获得额外名额：该接口对已有账户增加预算并检查总量溢出，调用者另需证明新增预算的来源。在合屏现有静态准入中，运行时追加量没有对应的独立物理容量证明。
+
+### RK685 后的运行期边界
+
+RK685 的失败发生在建立 PES cursor 之前。该批工作仅媒体服务就至少需要 47.827840 ms，超过已发布时钟允许的 39.756653 ms。失败日志不能识别该 AU 与启动双头的关系；首次检查通过和后续检查失败也可能涉及两个检查采用的 PES 时钟细节差异。
+
+逐批检查出口债务已有生产入口。MediaTsMuxSession 在 poll 中先获取 unpublishedTail 和 acceptedWorkObservation，再调用 validateTail 与 planBatch；维护包的分支另行校验 maintenanceFinish。重复实现一套队列准入或减小单批数据报数，都无法缩短整个 PES 的必要串行发送时间。
+
+调度器在 processMedia 中固定 dispatch，以 transportLead 反推 emit，并在 emit 减去 protocolPreparationLead 时才放行给协议节点。preparePacket 核对 dispatch 与 emit 之差，PCR 原点也由同一 transportDecodeLead 推得。第一次发布前可以协商共同窗口，并同时核对音视频持有额度和网络账本。按真实量调节后续未发布批次时，已发布 PCR 和已经接纳的报文截止仍须兑现。若同代改变时钟契约，必须标明生效的 AU 边界，在 scheduler、mux 和 sender 一起交接旧工作与新工作。单独延后 dispatch 会改变音视频时间轴，单独提早 emit 可能与已经发布的 PCR 冲突。
+
+设计审查结论：双头协商仅覆盖启动。实时队列反馈适合为尚未发布的数据选择发送批量。整场硬截止还需可证明的到达上界、服务下界及资源合同；RKMPP 编码器的 super_frame_retry_bits 和有限次重编码不能证明单帧最大输出。参见 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html) 与 [RFC 2212](https://www.rfc-editor.org/rfc/rfc2212.html)。
