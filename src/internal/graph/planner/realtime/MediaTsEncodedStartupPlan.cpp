@@ -77,7 +77,14 @@ namespace media::ffmpeg::graph {
         if (preparedTransportLead != encodedReservationLead) {
             auto duration = service.pacedMediaDuration(cost.value().payloadBytes);
             if (!duration) return Result::failure(duration.error());
-            added = paced.add(elapsed.value(), duration.value());
+            // This AU may use any release within the admitted transport window.
+            // Reuse the mux's RTCP interval bound before its actual releases are known.
+            auto range = service.durationForReleaseRange(cost.value().payloadBytes, cost.value().datagrams,
+                MediaRunningTime::fromNanoseconds(0), encodedReservationLead);
+            if (!range) return Result::failure(range.error());
+            auto withReports = duration.value().checkedAdd(range.value().reportAllowance);
+            if (!withReports) return Result::failure(withReports.error());
+            added = paced.add(elapsed.value(), withReports.value());
             if (!added) return Result::failure(added.error());
         }
     }
