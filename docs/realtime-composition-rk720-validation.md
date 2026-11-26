@@ -54,3 +54,9 @@ CLI 自行退出 1。原始错误 TS accepted-work admission check exceeds origi
 已核对 9810 的计算。MediaCompositionPayloadResidenceCompiler 把视频和音频合屏节点登记为同一个 shared owner；MediaGraphPayloadResidencePlanner::evaluate 对任一可达的持有节点计入整个 owner 的 maximumReferences 一次。其数值来自 aggregate.storage.maximumRetainedObjects，包含所有源的视频候选槽、所选音频候选槽以及两个额外对象。因此每个可达该视频合屏节点的滤镜都会计入整份共享额度。这是逻辑引用账本的保守归属，不能按源相加得出设备需求。9810 还包括可达边和其他持有者；本轮没有测出其中各项的具体数值。
 
 可直接复用的逐源候选槽上界是 aggregate.sources[i].maximumVideoCandidates。MediaAvContinuousAggregateNode 用该数量建立该路固定容量容器，并在消费其视频端口时检查容器空间；来源为显示时点的源使用 runtime.queues.frame。规划独立表面时应先限定本源视频候选槽，再分析滤镜到该槽之间的可达边、在途输出、引用别名及旧代生命周期，不能直接把该槽数当作整个池的数量。现有 shared owner 仍用于原逻辑资源准入。
+
+### 候选槽数的上游来源
+
+沿四源 decoded presentation 路径核对，MediaCompositionSourceCapacityPlanner 在同一个候选增量 k 上生成 acquiring/output、packet/metadata 和 display 容量，其中 frame 队列为 2+k。2 是启动和合屏保留当前及后继显示点的结构下限；MediaAvContinuousAggregatePlanner 的显示点分支原样使用该 frame 队列数。MediaCompositionBatchAdmissionSolver 先找到可行下界，再在表示范围和共享准备存储预算内搜索最大的可行增量并 seal。同一路帧数不能仅由 RTP 输入等待毫秒和输出帧率相乘推得；源的显示点路径允许未声明固定输入帧率。
+
+因此要约束设备分配，应在候选容量选择和最终图复核两个位置一致处理。只在最终 bind 按已选 frame 队列数配置硬件池，会把按准备存储选出的增长量转换为 DMA 承诺。应分别核算启动持有、运行时下游独立表面、当前生成中的表面以及实际可用的设备预算；硬件预算不足时，候选选择需要反馈背压或判定不可行，不能只扩大准备存储限额。此项为源码核查，尚未取得本轮 k 的数值，未改变运行策略。
