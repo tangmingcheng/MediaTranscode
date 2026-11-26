@@ -108,14 +108,14 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     auto event = MediaPlaybackEpochActivatedBuffer::create(
         m_group->key(), network, sample.value().completedTransitionSequence);
     if (!event) return Result::failure(event.error());
-    return Result::success({std::move(event).value(), emit.value()});
+    return Result::success({std::move(event).value(), emit.value(), transportLead});
 }
 
 ::media::Status MediaAvProtocolOutputRuntimeAuthority::bindEncodedOutput(
-    const MediaBufferRef& prepared, const MediaAvActivatedOutputPermitReservation& sample)
+    const MediaEncodedOutputActivationCandidate& prepared, const MediaAvActivatedOutputPermitReservation& sample)
 {
-    const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(prepared.get());
-    if (!event || event->groupKey() != m_group->key() ||
+    const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(prepared.event.get());
+    if (!event || prepared.transportLead.nanoseconds() <= 0 || event->groupKey() != m_group->key() ||
         event->completedTransitionSequence() != sample.completedTransitionSequence ||
         event->activation() != sample.activation.reanchor(event->epoch().masterRelease))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
@@ -124,7 +124,7 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     if (m_encodedActivation) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
         "Continuous network activation is already bound"));
     m_encodedActivation = MediaProtocolOutputActivation{event->epoch().sourceStart,
-        event->epoch().masterRelease, event->epoch().generation, event->completedTransitionSequence()};
+        event->epoch().masterRelease, event->epoch().generation, event->completedTransitionSequence(), prepared.transportLead};
     return ::media::Status::success();
 }
 

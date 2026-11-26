@@ -25,6 +25,7 @@ struct MediaTsEncodedStartupPlan;
 struct MediaEncodedOutputActivationCandidate final {
     MediaBufferRef event;
     MediaRunningTime firstEmit;
+    MediaRunningTime transportLead;
 };
 
 struct MediaProtocolOutputActivation final {
@@ -32,6 +33,7 @@ struct MediaProtocolOutputActivation final {
     MediaRunningTime masterRelease;
     std::uint64_t generation;
     std::optional<std::uint64_t> completedTransitionSequence;
+    std::optional<MediaRunningTime> encodedTransportLead = std::nullopt;
 
     ::media::Result<MediaPlaybackEpoch> playbackEpochFor(std::uint64_t mediaGeneration) const
     {
@@ -100,7 +102,7 @@ public:
         const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
         MediaRunningTime activationLead, MediaRunningTime transportLead);
     ::media::Status bindEncodedOutput(
-        const MediaBufferRef& prepared, const MediaAvActivatedOutputPermitReservation& sample);
+        const MediaEncodedOutputActivationCandidate& prepared, const MediaAvActivatedOutputPermitReservation& sample);
     const MediaProtocolOutputSessionKey& sessionKey() const noexcept override;
     MediaTranscodeStreamSet streamSet() const noexcept override;
     MediaClockDomainIdentity clockDomainIdentity() const noexcept override;

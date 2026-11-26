@@ -189,7 +189,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             "Initial encoded activation missed its original first emission time"));
         if (!publication.value()) return Result::success({MediaNodeProcessState::Waiting,
             authority->deadlineWait(candidate->firstEmit, MediaNodeDeadlineWakePolicy::InputOrDeadline)});
-        auto bound = authority->bindEncodedOutput(candidate->event, sample.value());
+        auto bound = authority->bindEncodedOutput(*candidate, sample.value());
         if (!bound) return Result::failure(bound.error());
         publication.value()->commitReserved();
     }
@@ -209,7 +209,11 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
     if (!activation) {
         return ::media::Status::failure(activation.error());
     }
-    m_generationData->activation = activation.value().activation;
+    const auto& bound = activation.value().activation;
+    if (m_encodedActivationLead && !bound.encodedTransportLead)
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "Continuous encoded output activation has no transport lead"));
+    m_generationData->activation = bound;
     return ::media::Status::success();
 }
 
@@ -735,7 +739,8 @@ MediaAvOutputSchedulerNode::processSelected(
     if (!progress) return ::media::Result<MediaNodeProcessResult>::failure(progress.error());
     auto dispatch = epoch.value().mapCanonicalToMaster(canonicalDispatch.value());
     if (!dispatch) return ::media::Result<MediaNodeProcessResult>::failure(dispatch.error());
-    auto schedule = MediaOutputSchedule::create(presentation.value(), dispatch.value(), m_transportLead);
+    auto schedule = MediaOutputSchedule::create(presentation.value(), dispatch.value(),
+        m_generationData->activation->encodedTransportLead.value_or(m_transportLead));
     if (!schedule) return ::media::Result<MediaNodeProcessResult>::failure(schedule.error());
     auto release = MediaOutputSchedule::releaseTime(schedule.value().emit, m_protocolPreparationLead);
     if (!release) return ::media::Result<MediaNodeProcessResult>::failure(release.error());

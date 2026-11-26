@@ -9,6 +9,9 @@ inline ::media::Result<MediaRunningTime> mediaTsTransportEmissionOrigin(
     const MediaTsMuxPlan& plan,
     const MediaProtocolOutputActivation& activation)
 {
+    if (activation.encodedTransportLead && *activation.encodedTransportLead != plan.transportDecodeLead())
+        return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS plan and encoded activation disagree on transport lead"));
     auto decodeOrigin = activation.masterRelease.checkedSubtract(
         plan.transportDecodeLead());
     if (!decodeOrigin) {
