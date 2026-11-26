@@ -4,6 +4,11 @@
 
 namespace media::ffmpeg::graph {
 struct MediaPreparedRealtimeEmissionSet;
+struct MediaTsMediaSeriesSize final {
+    std::size_t packets;
+    std::size_t datagrams;
+};
+
 struct MediaTsMediaSeriesBound final {
     std::size_t maximumFramedPayloadBytes;
     std::size_t maximumPackets;
@@ -20,6 +25,9 @@ struct MediaTsProtocolSeriesBounds final {
 };
 class MediaTsProtocolSeriesBoundsPlanner final {
 public:
+    static ::media::Result<MediaTsMediaSeriesSize> measurePes(
+        std::size_t framedPayloadBytes, std::size_t packetsPerDatagram,
+        bool carriesDts, bool randomAccess, bool discontinuity);
     static ::media::Status validate(const MediaTsMuxPlan& mux,
         const MediaTsProtocolSeriesBounds& bounds);
     static ::media::Result<MediaTsProtocolSeriesBounds> plan(

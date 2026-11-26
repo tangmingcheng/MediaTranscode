@@ -11,25 +11,34 @@
 #include "internal/graph/runtime/buffer/FFmpegCodecParametersSnapshot.h"
 
 namespace media::ffmpeg::graph {
-namespace {
-::media::Result<MediaTsMediaSeriesBound> series(std::size_t framedBytes,
-    std::size_t packetsPerDatagram, bool randomAccess)
+::media::Result<MediaTsMediaSeriesSize> MediaTsProtocolSeriesBoundsPlanner::measurePes(std::size_t framedBytes,
+    std::size_t packetsPerDatagram, bool carriesDts, bool randomAccess, bool discontinuity)
 {
-    using Result = ::media::Result<MediaTsMediaSeriesBound>;
-    // A series must also fit after a generation transition and with both timestamps.
-    const auto header = MediaTsPesSerializer::headerBytes(true);
+    using Result = ::media::Result<MediaTsMediaSeriesSize>;
+    const auto header = MediaTsPesSerializer::headerBytes(carriesDts);
     if (!framedBytes || !packetsPerDatagram ||
         framedBytes > (std::numeric_limits<std::size_t>::max)() - header)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS series geometry is not representable"));
     auto packets = MediaTsTransportPacketBuilder::payloadPacketCount(
-        framedBytes + header, randomAccess, true);
+        framedBytes + header, randomAccess, discontinuity);
     if (!packets) return Result::failure(packets.error());
     if (packets.value() > (std::numeric_limits<std::size_t>::max)() /
             sizeof(std::array<std::uint8_t, 188>))
         return Result::failure(::media::ErrorInfo::invalidArgument("TS packet backing size is not representable"));
     const auto datagrams = packets.value() / packetsPerDatagram +
         (packets.value() % packetsPerDatagram != 0);
-    return Result::success({framedBytes, packets.value(), datagrams});
+    return Result::success({packets.value(), datagrams});
+}
+namespace {
+::media::Result<MediaTsMediaSeriesBound> series(std::size_t framedBytes,
+    std::size_t packetsPerDatagram, bool randomAccess)
+{
+    using Result = ::media::Result<MediaTsMediaSeriesBound>;
+    // Reserve for both timestamps and the first PES after a generation transition.
+    auto size = MediaTsProtocolSeriesBoundsPlanner::measurePes(
+        framedBytes, packetsPerDatagram, true, randomAccess, true);
+    if (!size) return Result::failure(size.error());
+    return Result::success({framedBytes, size.value().packets, size.value().datagrams});
 }
 using MaintenanceResult = ::media::Result<std::array<std::size_t, 3>>;
 MaintenanceResult maintenance(const MediaTsMuxPlan& mux)
