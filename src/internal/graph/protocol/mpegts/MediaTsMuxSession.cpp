@@ -868,6 +868,12 @@ MediaTsMuxSession::writeAccessUnit(
         std::ostringstream message;
         message << "TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES"
                 << " generation=" << unit.generation
+                << " stream=" << observation.streamName()
+                << " canonical_sequence=" << observation.processing.canonicalSequence
+                << " random_access=" << unit.randomAccess
+                << " encoded_bytes=" << unit.payload.size()
+                << " framed_bytes=" << framedBytes.size()
+                << " carries_dts=" << (packetClock.extendedPts != packetClock.extendedDts)
                 << " release_ns=" << unit.emitOnMaster.nanoseconds()
                 << " deadline_ns=" << unit.dispatchOnMaster.nanoseconds()
                 << " minimum_ts_bytes=" << minimum.value().payloadBytes
