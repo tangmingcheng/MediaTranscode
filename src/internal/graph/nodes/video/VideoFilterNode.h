@@ -100,7 +100,8 @@ private:
     ::media::Status submitPendingFrame(MediaGraphExecutionContext& context);
     ::media::Status attachPendingLineage();
     ::media::Status flushGraph(MediaGraphExecutionContext& context);
-    ::media::Status drainFrames(MediaGraphExecutionContext& context, bool* produced = nullptr);
+    ::media::Status drainFrames(MediaGraphExecutionContext& context, bool* produced = nullptr,
+        std::optional<MediaGraphPayloadReservation> firstOutput = std::nullopt);
     ::media::Status emitFrame(
         MediaGraphExecutionContext& context,
         ::media::ffmpeg::FramePtr frame,

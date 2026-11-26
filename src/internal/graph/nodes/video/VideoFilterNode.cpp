@@ -636,7 +636,12 @@ void VideoFilterNode::resetRuntimeState() noexcept
         if (!attached) return attached;
     }
 
+    std::optional<MediaGraphPayloadReservation> firstOutput;
     if (m_executionPlan->inputConsumption) {
+        // A synchronous filter can allocate its output during submission.
+        auto reserved = context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
+        if (!reserved) return ::media::Status::failure(reserved.error());
+        firstOutput.emplace(std::move(reserved).value());
         auto references = MediaFfmpegPayloadReferences::capture(*m_lineageState->pendingFrame, sourceReferenceResource());
         if (!references) return ::media::Status::failure(references.error());
         m_lineageState->pendingInputAllocations = std::move(references).value();
@@ -659,7 +664,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
     m_lineageState->pendingFrame.reset();
     if (m_executionPlan->inputConsumption)
         m_lineageState->acceptedInputOutputCount = 0;
-    auto drained = drainFrames(context);
+    auto drained = drainFrames(context, nullptr, std::move(firstOutput));
     if (!drained) return drained;
     failure.value().release();
     return drained;
@@ -685,7 +690,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
     return drained;
 }
 
-::media::Status VideoFilterNode::drainFrames(MediaGraphExecutionContext& context, bool* produced)
+::media::Status VideoFilterNode::drainFrames(MediaGraphExecutionContext& context, bool* produced,
+    std::optional<MediaGraphPayloadReservation> firstOutput)
 {
     if (produced) *produced = false;
     if (!m_lineageState->graphInitialized) {
@@ -693,8 +699,10 @@ void VideoFilterNode::resetRuntimeState() noexcept
     }
 
     while (true) {
-        auto reservation = context.reservePayload(
-            nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
+        auto reservation = firstOutput
+            ? ::media::Result<MediaGraphPayloadReservation>::success(std::move(*firstOutput))
+            : context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
+        firstOutput.reset();
         if (!reservation) {
             return ::media::Status::failure(reservation.error());
         }
