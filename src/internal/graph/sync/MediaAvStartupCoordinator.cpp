@@ -11,6 +11,7 @@
 #include <limits>
 #include <initializer_list>
 #include <new>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -416,8 +417,23 @@ try {
         ? m_config.videoByteCapacity
         : m_config.audio->byteCapacity;
     if (store.size() >= capacity || unit.payloadBytes > byteCapacity - bufferedBytes) {
-        auto failed = markFailed(MediaAvSyncErrorCode::StartupCapacityExceeded,
-                                 "startup buffer capacity exceeded");
+        std::string reason = "startup buffer capacity exceeded";
+        try {
+            std::ostringstream detail;
+            detail << "startup buffer capacity exceeded stream="
+                   << (unit.stream == MediaAvStartupStream::Video ? "video" : "audio")
+                   << " identity=" << unit.identity.view()
+                   << " sequence=" << unit.sequence
+                   << " buffered_units=" << store.size() << " capacity_units=" << capacity
+                   << " buffered_bytes=" << bufferedBytes << " incoming_bytes=" << unit.payloadBytes
+                   << " capacity_bytes=" << byteCapacity;
+            if (detail) reason = std::move(detail).str();
+        } catch (const std::bad_alloc&) {
+            // Preserve the capacity failure when optional diagnostics cannot be allocated.
+        } catch (const std::length_error&) {
+            // Preserve the capacity failure when the diagnostic string cannot be represented.
+        }
+        auto failed = markFailed(MediaAvSyncErrorCode::StartupCapacityExceeded, std::move(reason));
         return MediaAvSyncResult<MediaAvStartupDecision>::failure(failed.error());
     }
     const auto payloadBytes = unit.payloadBytes;
