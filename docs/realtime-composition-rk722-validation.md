@@ -54,3 +54,9 @@ shell 116553，目标源 116556、116557，CLI 116558，监控 116560、116561�
 首个失败为节点 60 MediaAvStartupCoordinatorNode，CLI 自行退出 1。原始错误 A/V sync code=12 operation=atomic_startup source_clock_mode=0 state=3 expected_stream= observed_stream= expected_generation=1 source_epoch_ns=0 running_epoch_ns=0 running_bounds_ns=[0,10000000000] detail=startup buffer capacity exceeded。encodedPacketsPushed=0、droppedBuffers=0、backpressureItems=147，VLC 0 B，无运行期音频漂移数据。第 9 秒 CPU 13.0%（单核口径），RSS 51652 KiB。最小候选满足结构和存储可行性但不能满足本次实际启动；需将启动期容量与稳定运行期设备表面上限分别规划。未进入慢归还观测阶段。原规格未通过。
 
 目标源退出码均为 255，本轮目标 PID 已退出，目标测试目录和本机本轮产物已清理。已反向撤回目标机诊断改动并完成 Release 增量构建。撤回后文件原始哈希与先前记录有差异，统一 CRLF 后 SHA256 为 d496f10d96e6fbc9b980973151956e5195d420311ea392ad30124a3adec19235，与本机生产源码一致。
+
+## 源码核对
+
+MediaAvStartupCoordinator::submit 的容量检查按当前单元选择视频或音频存储。条目数达到上限，或新单元的 payloadBytes 超过剩余字节，均返回同一条 startup buffer capacity exceeded。RK722 的日志无法区分这四种情况，也无法确定是哪个源先耗尽；不能据此认定视频表面不足。
+
+MediaCompositionSourceCapacityPlanner::plan 将同一个 2 + increment 同时传给 planDecodedSource 的视频容量和源分支 frame 队列；音频启动容量则取 session.audioRetention。改变 increment 还会改变 RTP acquiring、output 和图队列。RK722 改的是一个求解变量，却同时改变了多个容量，无法把失败归因给其中一个。下一次同规格对照需在失败时记录流身份、单元数与上限、已持有与新到字节数及字节上限，再决定哪个规划产品应独立计算。
