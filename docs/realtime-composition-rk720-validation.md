@@ -48,3 +48,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 CLI 自行退出 1。原始错误 TS accepted-work admission check exceeds original deadline stage=unpublished_AU_conservative_possible_report_allowance publication=0 available_ns=8082601414 release_ns=8070768354 deadline_ns=8080733558 duration_ns=2154880 earliest_start_ns=8082601414 latest_start_ns=8078578678 service_shortfall_ns=4022736 admission_path=pending_media observed_now_ns=8082601414 projected_available_ns=8082601414 watermark_sequence=362 watermark_pacing_not_before_ns=8070768354 watermark_submitted_ns=8071249551 watermark_publication=88 watermark_leading_report=0 remaining_ts_bytes=12972 remaining_media_datagrams=10 media_service_ns=2139520 rtcp_allowance_ns=15360。cursor 23 构帧 195.504342 ms，四次归还 195.384757 ms，最长源 0 单次 171.153545 ms。未按 AU 关联这两个事件。第 9 秒 CPU 58.1%（单核口径），RSS 69952 KiB，音频 filtered_phase_ns=13606，VLC 0 B。原规格 FAIL。
 
 失败后按 PID 停源，目标两源退出 255，两端本轮临时产物及进程已核对清理。
+
+### 逐源滤镜物理数量的账本边界
+
+已核对 9810 的计算。MediaCompositionPayloadResidenceCompiler 把视频和音频合屏节点登记为同一个 shared owner；MediaGraphPayloadResidencePlanner::evaluate 对任一可达的持有节点计入整个 owner 的 maximumReferences 一次。其数值来自 aggregate.storage.maximumRetainedObjects，包含所有源的视频候选槽、所选音频候选槽以及两个额外对象。因此每个可达该视频合屏节点的滤镜都会计入整份共享额度。这是逻辑引用账本的保守归属，不能按源相加得出设备需求。9810 还包括可达边和其他持有者；本轮没有测出其中各项的具体数值。
+
+可直接复用的逐源候选槽上界是 aggregate.sources[i].maximumVideoCandidates。MediaAvContinuousAggregateNode 用该数量建立该路固定容量容器，并在消费其视频端口时检查容器空间；来源为显示时点的源使用 runtime.queues.frame。规划独立表面时应先限定本源视频候选槽，再分析滤镜到该槽之间的可达边、在途输出、引用别名及旧代生命周期，不能直接把该槽数当作整个池的数量。现有 shared owner 仍用于原逻辑资源准入。
