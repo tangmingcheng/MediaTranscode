@@ -18,6 +18,11 @@ struct MediaDatagramSubmittedService final {
     // members may advance the scope immediately afterwards; this is no lease.
     std::optional<MediaRunningTime> scopeAvailableAt;
 
+    // Correlate this exact submitted packet with its pacer and TS publication.
+    MediaRunningTime pacingNotBefore;
+    std::optional<std::uint64_t> publicationIdentity;
+    bool leadingReport;
+
     friend bool operator==(const MediaDatagramSubmittedService&,
                            const MediaDatagramSubmittedService&) = default;
 

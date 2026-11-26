@@ -662,11 +662,16 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
     }
     if (!m_pendingBatch->m_commitSlice) return ::media::Status::failure(::media::ErrorInfo::internalError(
         "submitted batch has no bound commit slice"));
+    const auto& protocol = m_pendingBatch->m_datagrams[m_nextDatagram].protocolDeadlineObservation();
     auto committed = m_pendingBatch->m_commitSlice->commitSubmittedPrefix(
         count, MediaDatagramSubmittedService{
             m_pendingBatch->m_datagrams[m_nextDatagram].generation(),
             m_groupPacingReservation->globalSequence, submitCompletedAt,
-            m_groupPacingReservation->serviceDuration, scopeAvailableAt});
+            m_groupPacingReservation->serviceDuration, scopeAvailableAt,
+            m_groupPacingReservation->notBefore,
+            protocol && protocol->publication
+                ? std::optional(protocol->publication->publicationIdentity) : std::nullopt,
+            protocol && protocol->protectsMediaPublication});
     if (!committed) return committed;
 
     std::uint64_t submittedBytes = 0;

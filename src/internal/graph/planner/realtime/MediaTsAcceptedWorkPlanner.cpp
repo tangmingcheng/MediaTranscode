@@ -30,6 +30,15 @@ namespace {
             message << " admission_path=" << (afterMaintenance ? "after_maintenance" : "pending_media")
                     << " observed_now_ns=" << observation->observedNow.nanoseconds()
                     << " projected_available_ns=" << observation->projectedAvailableAt.nanoseconds();
+            if (observation->submittedService) {
+                const auto& packet = *observation->submittedService;
+                message << " watermark_sequence=" << packet.globalSequence
+                        << " watermark_pacing_not_before_ns=" << packet.pacingNotBefore.nanoseconds()
+                        << " watermark_submitted_ns=" << packet.submittedAt.nanoseconds();
+                if (packet.publicationIdentity)
+                    message << " watermark_publication=" << *packet.publicationIdentity
+                            << " watermark_leading_report=" << packet.leadingReport;
+            }
         }
         if (range) {
             message << " remaining_ts_bytes=" << range->payloadBytes
