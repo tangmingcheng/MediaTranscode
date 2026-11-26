@@ -13,6 +13,7 @@
 
 #include <limits>
 #include <new>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -859,6 +860,22 @@ MediaTsMuxSession::writeAccessUnit(
     auto header = MediaTsPesSerializer::header(
         unit.stream, clock.value().clock(), framedBytes.size());
     if (!header) return advanceFailure(header.error());
+    const auto& packetClock = clock.value().clock();
+    auto minimum = m_prefixService.minimumServiceForPes(framedBytes.size(),
+        packetClock.extendedPts != packetClock.extendedDts, unit.randomAccess);
+    if (!minimum) return advanceFailure(minimum.error());
+    if (minimum.value().mediaDuration > m_plan.transportDecodeLead()) {
+        std::ostringstream message;
+        message << "TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES"
+                << " generation=" << unit.generation
+                << " release_ns=" << unit.emitOnMaster.nanoseconds()
+                << " deadline_ns=" << unit.dispatchOnMaster.nanoseconds()
+                << " minimum_ts_bytes=" << minimum.value().payloadBytes
+                << " minimum_media_datagrams=" << minimum.value().datagrams
+                << " minimum_media_service_ns=" << minimum.value().mediaDuration.nanoseconds()
+                << " transport_window_ns=" << m_plan.transportDecodeLead().nanoseconds();
+        return advanceFailure(::media::ErrorInfo::invalidArgument(message.str()));
+    }
     auto cursor = m_packetizer.beginPes(
         unit.stream, header.value(), framedBytes, unit.randomAccess);
     if (!cursor) {

@@ -32,6 +32,9 @@ public:
     static ::media::Result<MediaTsPrefixServicePlan> create(
         const MediaProjectMpegTsRuntimeOutputPlan& output, const MediaDatagramShapingPlan& shaping,
         std::span<const MediaDatagramRemoteEndpointFact> endpoints);
+    // Earliest possible serialization of this PES, before control traffic, discontinuity or queue debt.
+    ::media::Result<MediaTsReleaseRangeService> minimumServiceForPes(
+        std::size_t framedBytes, bool carriesDts, bool randomAccess) const;
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
     ::media::Result<MediaTsReleaseRangeService> durationForReleaseRange(std::size_t payloadBytes,

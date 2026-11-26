@@ -5,6 +5,8 @@
 #include "internal/graph/planner/realtime/MediaRealtimeProtocolOutputPlan.h"
 #include "internal/graph/planner/realtime/MediaDatagramTransportPlan.h"
 
+#include "internal/graph/planner/realtime/MediaTsProtocolSeriesBounds.h"
+
 #include <algorithm>
 #include <limits>
 
@@ -111,6 +113,18 @@ namespace {
         Endpoint{mediaEndpointId, network.value(), endpoint->maximumDatagramBytes},
         controlEndpoint, static_cast<std::size_t>(shaping.batch().maximumDatagrams),
         report ? std::optional{report->minimumReportInterval} : std::nullopt));
+}
+
+::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::minimumServiceForPes(
+    std::size_t framedBytes, bool carriesDts, bool randomAccess) const
+{
+    using Result = ::media::Result<MediaTsReleaseRangeService>;
+    auto geometry = MediaTsProtocolSeriesBoundsPlanner::measurePes(
+        framedBytes, m_maximumPayload / m_packetBytes, carriesDts, randomAccess, false);
+    if (!geometry) return Result::failure(geometry.error());
+    if (geometry.value().packets > (std::numeric_limits<std::size_t>::max)() / m_packetBytes)
+        return Result::failure(::media::ErrorInfo::invalidArgument("TS PES service size overflows"));
+    return durationWithReports(geometry.value().packets * m_packetBytes, 0);
 }
 
 ::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::durationForPayload(
