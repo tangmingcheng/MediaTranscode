@@ -15,8 +15,7 @@ struct MediaTsEncodedStartupPlan final {
     MediaRunningTime encodedReservationLead;
 
     ::media::Result<MediaRunningTime> selectTransportLead(
-        const MediaCanonicalAccessUnitBuffer& video, MediaRunningTime videoDispatch,
-        const MediaCanonicalAccessUnitBuffer& audio, MediaRunningTime audioDispatch) const;
+        std::span<const MediaCanonicalAccessUnitBuffer* const> orderedUnits) const;
 };
 
 } // namespace media::ffmpeg::graph

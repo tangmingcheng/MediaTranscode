@@ -8,6 +8,7 @@
 
 #include "internal/graph/planner/realtime/MediaTsEncodedStartupPlan.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <utility>
 
@@ -76,7 +77,9 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
         if (m_tsStartup->mux.transportDecodeLead() != transportLead)
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "TS startup and scheduler disagree on the admitted transport lead"));
-        auto selected = m_tsStartup->selectTransportLead(video, videoDispatch.value(), audio, audioDispatch.value());
+        std::array<const MediaCanonicalAccessUnitBuffer*, 2> prefix{&video, &audio};
+        if (audioDispatch.value() < videoDispatch.value()) std::swap(prefix[0], prefix[1]);
+        auto selected = m_tsStartup->selectTransportLead(prefix);
         if (!selected) return Result::failure(selected.error());
         auto preparation = activationLead.checkedSubtract(transportLead);
         if (!preparation || preparation.value().nanoseconds() <= 0)
