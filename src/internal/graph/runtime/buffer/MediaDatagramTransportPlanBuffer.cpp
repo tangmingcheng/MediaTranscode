@@ -103,20 +103,7 @@ MediaDatagramTransportPlanBuffer::MediaDatagramTransportPlanBuffer(
 ::media::Result<std::uint64_t> MediaDatagramTransportPlanBuffer::endpointId(
     MediaDatagramProtocolEndpointRole role) const noexcept
 {
-    if (role == MediaDatagramProtocolEndpointRole::Unknown) {
-        return ::media::Result<std::uint64_t>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "Datagram transport buffer endpoint role must be explicit"));
-    }
-    for (const auto& endpoint : m_endpoints) {
-        if (endpoint.role == role) {
-            return ::media::Result<std::uint64_t>::success(
-                endpoint.endpointId);
-        }
-    }
-    return ::media::Result<std::uint64_t>::failure(
-        ::media::ErrorInfo::notInitialized(
-            "Datagram transport buffer endpoint role is absent"));
+    return mediaDatagramEndpointId(m_endpoints, role);
 }
 
 } // namespace media::ffmpeg::graph

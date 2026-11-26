@@ -27,6 +27,8 @@ public:
     {
         return m_globalSequence;
     }
+    std::span<const MediaDatagramRemoteEndpointFact> remoteEndpoints() const noexcept
+    { return m_endpoints; }
     ::media::Result<std::uint64_t> endpointId(
         MediaDatagramProtocolEndpointRole role) const noexcept;
 

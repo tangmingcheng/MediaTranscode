@@ -3,7 +3,12 @@
 #include "internal/graph/planner/realtime/MediaDatagramShapingPlan.h"
 #include "internal/graph/planner/realtime/MediaTsDatagramEmissionPlan.h"
 
+#include <span>
+
 namespace media::ffmpeg::graph {
+
+struct MediaProjectMpegTsRuntimeOutputPlan;
+struct MediaDatagramRemoteEndpointFact;
 
 struct MediaTsPrefixReportFacts final {
     std::uint64_t endpointId;
@@ -25,10 +30,8 @@ struct MediaTsReleaseRangeService final {
 class MediaTsPrefixServicePlan final {
 public:
     static ::media::Result<MediaTsPrefixServicePlan> create(
-        const MediaTsDatagramEmissionPlan& emission,
-        const MediaDatagramShapingPlan& shaping,
-        std::uint64_t mediaEndpointId,
-        std::optional<MediaTsPrefixReportFacts> report);
+        const MediaProjectMpegTsRuntimeOutputPlan& output, const MediaDatagramShapingPlan& shaping,
+        std::span<const MediaDatagramRemoteEndpointFact> endpoints);
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
     ::media::Result<MediaTsReleaseRangeService> durationForReleaseRange(std::size_t payloadBytes,
@@ -40,6 +43,12 @@ public:
     std::size_t maximumBatchDatagrams() const noexcept { return m_maximumBatchDatagrams; }
 
 private:
+    static ::media::Result<MediaTsPrefixServicePlan> create(
+        const MediaTsDatagramEmissionPlan& emission,
+        const MediaDatagramShapingPlan& shaping,
+        std::uint64_t mediaEndpointId,
+        std::optional<MediaTsPrefixReportFacts> report);
+
     ::media::Result<MediaTsReleaseRangeService> durationWithReports(std::size_t payloadBytes, std::size_t reports) const;
     struct Endpoint final {
         std::uint64_t id;

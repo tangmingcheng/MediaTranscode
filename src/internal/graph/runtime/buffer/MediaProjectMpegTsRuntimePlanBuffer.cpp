@@ -31,20 +31,8 @@ MediaProjectMpegTsRuntimePlanBuffer::create(
             ::media::ErrorInfo::invalidArgument(
                 "MPEG-TS runtime plan requires a positive epoch generation"));
     }
-    const auto* rtp = std::get_if<MediaMpegTsRtpOutputPlan>(&outputPlan->transport);
-    auto mediaEndpoint = transportPlan.endpointId(rtp
-        ? MediaDatagramProtocolEndpointRole::MpegTsRtp
-        : MediaDatagramProtocolEndpointRole::MpegTsUdp);
-    if (!mediaEndpoint) return ::media::Result<MediaBufferRef>::failure(mediaEndpoint.error());
-    std::optional<MediaTsPrefixReportFacts> report;
-    if (rtp) {
-        auto endpoint = transportPlan.endpointId(MediaDatagramProtocolEndpointRole::MpegTsRtcp);
-        if (!endpoint) return ::media::Result<MediaBufferRef>::failure(endpoint.error());
-        report.emplace(MediaTsPrefixReportFacts{endpoint.value(), rtp->cname().size(),
-            rtp->rtcpReporting().minimumAdmissionInterval()});
-    }
-    auto service = MediaTsPrefixServicePlan::create(outputPlan->emission,
-        transportPlan.plan().shaping, mediaEndpoint.value(), report);
+    auto service = MediaTsPrefixServicePlan::create(*outputPlan, transportPlan.plan().shaping,
+        transportPlan.remoteEndpoints());
     if (!service) return ::media::Result<MediaBufferRef>::failure(service.error());
     return ::media::Result<MediaBufferRef>::success(
         std::shared_ptr<MediaProjectMpegTsRuntimePlanBuffer>(

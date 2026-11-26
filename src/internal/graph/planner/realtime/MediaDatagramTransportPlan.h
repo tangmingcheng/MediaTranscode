@@ -7,6 +7,7 @@
 #include "internal/graph/planner/realtime/MediaRawRtpStoragePlanner.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,10 @@ struct MediaDatagramRemoteEndpointFact final {
     std::string numericAddress;
     std::uint16_t port;
 };
+
+::media::Result<std::uint64_t> mediaDatagramEndpointId(
+    std::span<const MediaDatagramRemoteEndpointFact> endpoints,
+    MediaDatagramProtocolEndpointRole role) noexcept;
 
 struct MediaDatagramLocalEndpointPlan final {
     std::uint64_t endpointId;

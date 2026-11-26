@@ -2,6 +2,9 @@
 #include "internal/graph/protocol/rtp/MediaRtcpWireGeometry.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
+#include "internal/graph/planner/realtime/MediaRealtimeProtocolOutputPlan.h"
+#include "internal/graph/planner/realtime/MediaDatagramTransportPlan.h"
+
 #include <algorithm>
 #include <limits>
 
@@ -30,6 +33,26 @@ namespace {
         return Result::failure(::media::ErrorInfo::invalidArgument("TS service duration overflows"));
     return Result::success(MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(total.value())));
 }
+}
+
+::media::Result<MediaTsPrefixServicePlan> MediaTsPrefixServicePlan::create(
+    const MediaProjectMpegTsRuntimeOutputPlan& output, const MediaDatagramShapingPlan& shaping,
+    std::span<const MediaDatagramRemoteEndpointFact> endpoints)
+{
+    const auto* rtp = std::get_if<MediaMpegTsRtpOutputPlan>(&output.transport);
+    auto mediaEndpoint = mediaDatagramEndpointId(endpoints, rtp
+        ? MediaDatagramProtocolEndpointRole::MpegTsRtp
+        : MediaDatagramProtocolEndpointRole::MpegTsUdp);
+    if (!mediaEndpoint) return ::media::Result<MediaTsPrefixServicePlan>::failure(mediaEndpoint.error());
+    std::optional<MediaTsPrefixReportFacts> report;
+    if (rtp) {
+        auto endpoint = mediaDatagramEndpointId(endpoints, MediaDatagramProtocolEndpointRole::MpegTsRtcp);
+        if (!endpoint) return ::media::Result<MediaTsPrefixServicePlan>::failure(endpoint.error());
+        report.emplace(MediaTsPrefixReportFacts{endpoint.value(), rtp->cname().size(),
+            rtp->rtcpReporting().minimumAdmissionInterval()});
+    }
+    return create(output.emission,
+        shaping, mediaEndpoint.value(), report);
 }
 
 ::media::Result<MediaTsPrefixServicePlan> MediaTsPrefixServicePlan::create(

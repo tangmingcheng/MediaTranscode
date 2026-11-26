@@ -318,12 +318,19 @@ MediaDatagramTransportPlanTemplate::remoteEndpoints() const noexcept
 MediaDatagramTransportPlanTemplate::endpointId(
     MediaDatagramProtocolEndpointRole role) const noexcept
 {
+    return mediaDatagramEndpointId(m_encoding.remoteEndpoints, role);
+}
+
+::media::Result<std::uint64_t> mediaDatagramEndpointId(
+    std::span<const MediaDatagramRemoteEndpointFact> endpoints,
+    MediaDatagramProtocolEndpointRole role) noexcept
+{
     if (role == MediaDatagramProtocolEndpointRole::Unknown) {
         return ::media::Result<std::uint64_t>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "Datagram endpoint role must be explicit"));
     }
-    for (const auto& endpoint : m_encoding.remoteEndpoints) {
+    for (const auto& endpoint : endpoints) {
         if (endpoint.role == role) {
             return ::media::Result<std::uint64_t>::success(
                 endpoint.endpointId);
@@ -331,7 +338,7 @@ MediaDatagramTransportPlanTemplate::endpointId(
     }
     return ::media::Result<std::uint64_t>::failure(
         ::media::ErrorInfo::notInitialized(
-            "Datagram endpoint role is absent from the transport template"));
+            "Datagram endpoint role is absent from the transport plan"));
 }
 
 } // namespace media::ffmpeg::graph
