@@ -1,5 +1,6 @@
 #include "internal/graph/planner/realtime/MediaRealtimeAvSyncRuntimePlanValidator.h"
 
+#include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
 #include "internal/graph/planner/avsync/MediaAvGenerationTransitionPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncPlanValidator.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
@@ -194,6 +195,11 @@ namespace media::ffmpeg::graph {
         activatedTransport.value().shaping.generation() !=
             runtime.assembly.initialGeneration) {
         return invalid("Datagram transport product");
+    }
+    if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&runtime.protocolOutput)) {
+        auto service = MediaTsPrefixServicePlan::create(*ts, activatedTransport.value().shaping,
+            runtime.datagramTransport.remoteEndpoints());
+        if (!service) return ::media::Status::failure(service.error());
     }
     const auto expected = MediaAvGenerationTransitionPlanner::plan(
         runtime.protocolOutput,

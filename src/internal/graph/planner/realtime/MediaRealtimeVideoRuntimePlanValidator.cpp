@@ -1,5 +1,6 @@
 #include "internal/graph/planner/realtime/MediaRealtimeVideoRuntimePlanValidator.h"
 
+#include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
 #include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/model/MediaAtomicOutputPolicyContract.h"
@@ -88,6 +89,11 @@ namespace media::ffmpeg::graph {
         activatedTransport.value().shaping.generation() !=
             runtime.scheduling.initialGeneration) {
         return invalid("Datagram transport product");
+    }
+    if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&runtime.outputAdapter)) {
+        auto service = MediaTsPrefixServicePlan::create(*ts, activatedTransport.value().shaping,
+            runtime.datagramTransport.remoteEndpoints());
+        if (!service) return ::media::Status::failure(service.error());
     }
     auto expectedEdgesResult = MediaRealtimeEdgePolicyPlanner::
         planWithSynchronizedPacketMemoryBudget(
