@@ -65,3 +65,15 @@ MediaCompositionSourceFixedRequest 已持有逐源 timing；MediaRealtimeComposi
 生产入口进一步核对：MediaRealtimeCompositionInputPreparer 对所有源选择 SourcePresentation；MediaRawRtpInputPreparer 仅在 CanonicalIntervals 下创建 frameRateObserver。因此当前合屏交给 solver 的 timing 是空标记 MediaSourcePresentationTiming，不携带显示点序列。锁内 MediaPreparedRtpStreamStorageSnapshot 也只有对象计数及高水位。底层保有待重放的报文，但这两种 planner 产品均未提供按媒体时间统计的逐源帧密度。单路转码的现有观察器由相邻非同值 marker 时间戳的最后一次差值计算有理帧率，不能给出一个启动窗口内的最大帧数。把它直接用于合屏会丢失 VFR 的密度变化；显示时间回退也会在无符号差值中表现为大正数。
 
 现场补查命令 `D:/mabs/local64/bin-video/ffprobe.exe -v error -select_streams v:0 -read_intervals '%+#12' -show_packets -show_entries packet=pts_time,dts_time -of csv=p=0 D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4`。前 12 包 PTS/DTS 相同且递增，只能证实这个输入前缀，不覆盖发送顺序与显示顺序不同的媒体。后续规划需要独立的启动密度证据或由实际可用存储限定的启动协议，同时保留按显示时间放行的条件。
+
+## 输入信令交叉检查
+
+本机指定连续源的 H.264 SPS 含 frame_mbs_only_flag=1、fixed_frame_rate_flag=1、time_scale=60000、num_units_in_tick=1000。对同一源以两种 Windows 发送端的编码器和码控配置分别输出一个访问单元，H.264 NVENC 同样声明固定图像时序；HEVC NVENC 的 VUI 有 time_scale=30、num_units_in_tick=1，但 poc_proportional_to_timing_flag=0，且子层 0 的 fixed_pic_rate_general_flag 和 fixed_pic_rate_within_cvs_flag 均为 0。该组语法未声明固定显示间隔。H.264 固定标志约束 HRD 输出时间；如何映射为 RTP 显示时间还需结合发送会话事实。这些结果来自离线编码器信令检查，未采集运行中的 RTP。当前 MediaSpsVuiFacts 发布色彩范围与像素宽高比，没有输出时序证据。仅增加 SPS 固定帧率解析无法覆盖本次四源。
+
+三次 FFmpeg 检查均使用指定源，输出到 null muxer；两次 NVENC 命令退出 0，无临时媒体。具体参数如下。
+
+```powershell
+& 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -frames:v 1 -c:v copy -bsf:v trace_headers -f null NUL
+& 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -frames:v 1 -c:v h264_nvenc -rc cbr -b:v 8200k -g 60 -bsf:v trace_headers -f null -
+& 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -frames:v 1 -c:v hevc_nvenc -rc cbr -b:v 8000k -g 60 -bsf:v trace_headers -f null -
+```
