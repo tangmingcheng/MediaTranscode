@@ -1,0 +1,13 @@
+diff --git a/mpp/base/mpp_buffer_impl.c b/mpp/base/mpp_buffer_impl.c
+--- a/mpp/base/mpp_buffer_impl.c
++++ b/mpp/base/mpp_buffer_impl.c
+@@ -460,5 +460,8 @@
+     ret = func(group->allocator, info);
+     if (ret) {
+-        mpp_err_f("failed to create buffer with size %d\n", info->size);
++        mpp_err_f("failed to create buffer with size %zu group %u type %d mode %d "
++                  "tag %s caller %s allocator_ret %d\n",
++                  info->size, (unsigned)group->group_id, group->type, group->mode,
++                  tag ? tag : group->tag, caller ? caller : "(unknown)", ret);
+         mpp_mem_pool_put(pool_buf, p, caller);
+         ret = MPP_ERR_MALLOC;
