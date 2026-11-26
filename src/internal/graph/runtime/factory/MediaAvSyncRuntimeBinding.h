@@ -23,6 +23,7 @@ class MediaPreparedVideoDecoder;
 class MediaPreparedVideoCanvas;
 class MediaPreparedRtpSourceSession;
 class MediaMasterClock;
+struct MediaTsEncodedStartupPlan;
 
 struct MediaAvSyncComponentCoreRuntimeProduct final {};
 
@@ -73,6 +74,7 @@ struct MediaAvOutputDomainBinding final {
     std::shared_ptr<const MediaAvContinuousAggregatePlan> aggregatePlan;
     MediaBufferRef preparedVideoEncoder;
     std::shared_ptr<MediaPreparedVideoCanvas> preparedCanvas;
+    std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup;
 };
 
 using MediaAvRuntimeDomainRole = std::variant<

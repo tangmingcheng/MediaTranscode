@@ -6,6 +6,7 @@
 
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 
+#include "internal/graph/planner/realtime/MediaTsEncodedStartupPlan.h"
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -29,14 +30,14 @@ MediaProtocolOutputCommitReservation::MediaProtocolOutputCommitReservation(
 MediaAvProtocolOutputRuntimeAuthority::
 MediaAvProtocolOutputRuntimeAuthority(
     MediaProtocolOutputSessionKey sessionKey,
-    std::shared_ptr<MediaAvSyncGroupRuntime> group) noexcept
-    : m_sessionKey(std::move(sessionKey)), m_group(std::move(group))
+    std::shared_ptr<MediaAvSyncGroupRuntime> group, std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup) noexcept
+    : m_sessionKey(std::move(sessionKey)), m_group(std::move(group)), m_tsStartup(std::move(tsStartup))
 {
 }
 
 ::media::Result<std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>>
 MediaAvProtocolOutputRuntimeAuthority::create(
-    std::shared_ptr<MediaAvSyncGroupRuntime> group)
+    std::shared_ptr<MediaAvSyncGroupRuntime> group, std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup)
 {
     if (!group || !group->key().valid() || !group->clock()) {
         return ::media::Result<
@@ -49,7 +50,7 @@ MediaAvProtocolOutputRuntimeAuthority::create(
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>>::success(
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>(
             new MediaAvProtocolOutputRuntimeAuthority(
-                std::move(sessionKey), std::move(group))));
+                std::move(sessionKey), std::move(group), std::move(tsStartup))));
 }
 
 ::media::Result<MediaEncodedOutputActivationCandidate>
@@ -71,6 +72,15 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     if (!videoDispatch) return Result::failure(videoDispatch.error());
     auto audioDispatch = audio.canonicalDispatch();
     if (!audioDispatch) return Result::failure(audioDispatch.error());
+    if (m_tsStartup) {
+        auto minimum = m_tsStartup->minimumWindow(video, videoDispatch.value(), audio, audioDispatch.value());
+        if (!minimum) return Result::failure(minimum.error());
+        if (minimum.value() > transportLead)
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
+                std::to_string(minimum.value().nanoseconds()) + " transport_window_ns=" +
+                std::to_string(transportLead.nanoseconds())));
+    }
     const auto firstDispatch = (std::min)(videoDispatch.value(), audioDispatch.value());
     auto sample = m_group->reserveActivatedOutput();
     if (!sample) return Result::failure(sample.error());

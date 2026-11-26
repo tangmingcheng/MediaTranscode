@@ -13,6 +13,7 @@
 #include "internal/graph/planner/realtime/MediaAvAggregateFrameCreditPlanner.h"
 
 #include "internal/graph/runtime/session/MediaPreparedRtpSourceSession.h"
+#include "internal/graph/planner/realtime/MediaTsEncodedStartupPlan.h"
 #include <algorithm>
 #include <limits>
 #include <unordered_set>
@@ -98,11 +99,20 @@ namespace media::ffmpeg::graph {
     auto* encoder = dynamic_cast<FFmpegCodecContextBuffer*>(resources.videoEncoder.get());
     if (!encoder || !encoder->context() || encoder->ownership() != FFmpegCodecContextOwnership::Owned)
         return invalid("Composition requires the owned actual prepared output codec context");
+    std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup;
     if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&options.outputRuntime.protocolOutput)) {
         auto parameters = FFmpegCodecParametersMaterializer::fromContext(*encoder->context());
         if (!parameters) return Result::failure(parameters.error());
         auto config = MediaTsFfmpegStreamConfigMaterializer::video(ts->protocol.muxPlan(), *parameters.value());
         if (!config) return Result::failure(config.error());
+        const auto& output = options.outputRuntime;
+        auto transport = output.datagramTransport.activate(output.assembly.initialGeneration);
+        if (!transport) return Result::failure(transport.error());
+        auto service = MediaTsPrefixServicePlan::create(*ts, transport.value().shaping,
+            output.datagramTransport.remoteEndpoints());
+        if (!service) return Result::failure(service.error());
+        tsStartup = std::make_shared<const MediaTsEncodedStartupPlan>(MediaTsEncodedStartupPlan{
+            ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value()});
     }
     auto evidence = MediaVideoEncoderPreparer::inspect(*encoder->context(), options.outputVideo.encoder);
     if (!evidence) return Result::failure(evidence.error());
@@ -175,7 +185,7 @@ namespace media::ffmpeg::graph {
     auto& output = options.outputRuntime;
     domains.push_back({nullptr, output.groupKey, std::move(output.synchronization),
         std::move(output.edgePolicies), MediaAvOutputDomainBinding{std::move(topology.output_), std::move(aggregate),
-            std::move(resources.videoEncoder), std::move(resources.canvas)}});
+            std::move(resources.videoEncoder), std::move(resources.canvas), std::move(tsStartup)}});
     auto outputProduct = std::visit([]<typename Product>(Product&& product) -> MediaAvSyncRuntimeOutputProduct {
         return MediaAvSyncRuntimeOutputProduct(std::forward<Product>(product));
     }, std::move(output.protocolOutput));

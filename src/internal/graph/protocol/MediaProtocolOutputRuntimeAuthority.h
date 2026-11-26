@@ -20,6 +20,7 @@
 namespace media::ffmpeg::graph {
 
 class MediaCanonicalAccessUnitBuffer;
+struct MediaTsEncodedStartupPlan;
 
 struct MediaEncodedOutputActivationCandidate final {
     MediaBufferRef event;
@@ -93,7 +94,7 @@ class MediaAvProtocolOutputRuntimeAuthority final
 public:
     static ::media::Result<
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>> create(
-        std::shared_ptr<MediaAvSyncGroupRuntime> group);
+        std::shared_ptr<MediaAvSyncGroupRuntime> group, std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup);
 
     ::media::Result<MediaEncodedOutputActivationCandidate> prepareEncodedOutput(
         const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
@@ -120,10 +121,11 @@ public:
 private:
     MediaAvProtocolOutputRuntimeAuthority(
         MediaProtocolOutputSessionKey sessionKey,
-        std::shared_ptr<MediaAvSyncGroupRuntime> group) noexcept;
+        std::shared_ptr<MediaAvSyncGroupRuntime> group, std::shared_ptr<const MediaTsEncodedStartupPlan> tsStartup) noexcept;
 
     MediaProtocolOutputSessionKey m_sessionKey;
     std::shared_ptr<MediaAvSyncGroupRuntime> m_group;
+    const std::shared_ptr<const MediaTsEncodedStartupPlan> m_tsStartup;
     mutable std::mutex m_encodedActivationMutex;
     std::optional<MediaProtocolOutputActivation> m_encodedActivation;
 };

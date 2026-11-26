@@ -203,7 +203,13 @@ private:
             if (!registered) return ::media::Status::failure(registered.error());
             auto exactGroup = preparedContext.findAvSyncGroup(domain.groupKey);
             if (shared || output) {
-                auto authority = MediaAvProtocolOutputRuntimeAuthority::create(exactGroup);
+                const auto* continuous = std::get_if<MediaAvOutputDomainBinding>(&domain.role);
+                if (continuous && static_cast<bool>(continuous->tsStartup) !=
+                    std::holds_alternative<MediaProjectMpegTsRuntimeOutputPlan>(avSyncBinding->outputProduct))
+                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                        "Continuous output startup service must match its bound protocol"));
+                auto authority = MediaAvProtocolOutputRuntimeAuthority::create(exactGroup,
+                    continuous ? continuous->tsStartup : nullptr);
                 if (!authority) return ::media::Status::failure(authority.error());
                 preparedOutputAuthority = std::move(authority).value();
                 outputRegistered = true;
