@@ -12,6 +12,7 @@
 #include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
 #include "internal/graph/nodes/video/MediaVideoFrameContractValidator.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
+#include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "internal/graph/runtime/session/MediaPreparedRtpSourceSession.h"
 
 extern "C" {
@@ -98,6 +99,11 @@ struct PreparedTile final {
         (!tile->hw_frames_ctx || !firstFrame.hw_frames_ctx ||
          tile->hw_frames_ctx->data == firstFrame.hw_frames_ctx->data))
         return Result::failure(::media::ErrorInfo::invalidArgument("Prepared tile aliases its decoder pool"));
+    if (plan.filterExecution->output.allocation == MediaVideoFilterAllocation::IndependentOutputPool) {
+        auto allocation = readMediaVideoCanvasAllocation(*tile);
+        if (!allocation) return Result::failure(allocation.error());
+        plan.preparedFilterSurfaceBytes = allocation.value().surfaceBytes;
+    }
     if (auto valid = MediaVideoSourceProducerAdapter::validateOutput(*tile, producer.value().producer); !valid)
         return Result::failure(valid.error());
     plan.filterReadiness = producer.value().producer;

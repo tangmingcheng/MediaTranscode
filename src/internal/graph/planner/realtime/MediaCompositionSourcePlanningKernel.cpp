@@ -78,6 +78,12 @@ try {
         !request.video.filterExecution->inputConsumption)) ||
         request.video.transferDirection != MediaHardwareTransferDirection::None)
         return Result::failure(::media::ErrorInfo::notInitialized("Composition source producer readiness contract missing"));
+    const bool independentFilter = request.video.filterActive &&
+        request.video.filterExecution->output.allocation == MediaVideoFilterAllocation::IndependentOutputPool;
+    if (independentFilter != request.video.preparedFilterSurfaceBytes.has_value() ||
+        (independentFilter && *request.video.preparedFilterSurfaceBytes == 0))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Composition filter surface allocation evidence differs from its prepared producer"));
     if (request.video.decoderOutputAllocation &&
         (request.video.decoderOutputAllocation->decoder.decoderName != request.video.decoder.ffmpegName ||
          request.video.decoderOutputAllocation->frame != *request.video.decoder.outputFrame))

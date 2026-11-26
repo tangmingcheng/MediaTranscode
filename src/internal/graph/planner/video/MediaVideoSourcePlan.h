@@ -43,6 +43,9 @@ struct MediaVideoSourcePlan {
     std::optional<MediaVideoFilterExecutionPlan> filterExecution;
     std::optional<MediaVideoFrameOwnershipStoragePlan> decoderOwnershipStorage;
     std::optional<MediaVideoFrameOwnershipStoragePlan> filterOwnershipStorage;
+    // Physical bytes reported for the prepared independent output tile.
+    // This sample does not establish a hard bound for a production pool.
+    std::optional<std::uint64_t> preparedFilterSurfaceBytes;
 };
 
 } // namespace media::ffmpeg::graph
