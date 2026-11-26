@@ -159,35 +159,23 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         return Result::failure(::media::ErrorInfo::notInitialized(
             "Continuous output reached end of input before both encoded heads arrived"));
     if (!video || !audio) return processWaiting();
-    if (video->generation() != audio->generation())
-        return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Continuous output requires both initial encoded heads in one generation"));
-    auto videoDispatch = video->canonicalDispatchTime();
-    if (!videoDispatch) return Result::failure(videoDispatch.error());
-    auto audioDispatch = audio->canonicalDispatchTime();
-    if (!audioDispatch) return Result::failure(audioDispatch.error());
     auto* authority = dynamic_cast<MediaAvProtocolOutputRuntimeAuthority*>(m_outputAuthority.get());
     if (!authority) return Result::failure(::media::ErrorInfo::notInitialized(
         "Continuous output requires its registered A/V protocol authority"));
-    const auto firstDispatch = (std::min)(videoDispatch.value(), audioDispatch.value());
-    if (!m_preparedNetworkActivation) {
+    auto& candidate = m_generationData->preparedNetworkActivation;
+    if (!candidate) {
         auto prepared = authority->prepareEncodedOutput(
-            video->generation(), firstDispatch, *m_encodedActivationLead);
+            *video->canonical(), *audio->canonical(), *m_encodedActivationLead, m_transportLead);
         if (!prepared) return Result::failure(prepared.error());
-        m_preparedNetworkActivation = std::move(prepared).value();
+        candidate = std::move(prepared).value();
     }
-    const auto& event = static_cast<const MediaPlaybackEpochActivatedBuffer&>(*m_preparedNetworkActivation);
-    auto dispatch = event.epoch().mapCanonicalToMaster(firstDispatch);
-    if (!dispatch) return Result::failure(dispatch.error());
-    auto emit = dispatch.value().checkedSubtract(m_transportLead);
-    if (!emit) return Result::failure(emit.error());
     const auto* port = context.graph()->findOutputPort(nodeId(), "activation");
     if (!port) return Result::failure(::media::ErrorInfo::internalError(
         "Continuous scheduler has no configured activation output"));
     std::vector<MediaAtomicOutputBatch> batches;
     for (auto* channel : context.outputChannels(nodeId()))
         if (channel && channel->binding().from.portId == port->id)
-            batches.push_back({channel, std::span(&m_preparedNetworkActivation, 1)});
+            batches.push_back({channel, std::span(&candidate->event, 1)});
     if (batches.empty()) return Result::failure(::media::ErrorInfo::invalidArgument(
         "Continuous scheduler activation has no consumers"));
     {
@@ -197,15 +185,15 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         if (!publication) return Result::failure(publication.error());
         auto now = authority->now();
         if (!now) return Result::failure(now.error());
-        if (now.value() >= emit.value()) return Result::failure(::media::ErrorInfo::invalidArgument(
+        if (now.value() >= candidate->firstEmit) return Result::failure(::media::ErrorInfo::invalidArgument(
             "Initial encoded activation missed its original first emission time"));
         if (!publication.value()) return Result::success({MediaNodeProcessState::Waiting,
-            authority->deadlineWait(emit.value(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
-        auto bound = authority->bindEncodedOutput(m_preparedNetworkActivation, sample.value());
+            authority->deadlineWait(candidate->firstEmit, MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+        auto bound = authority->bindEncodedOutput(candidate->event, sample.value());
         if (!bound) return Result::failure(bound.error());
         publication.value()->commitReserved();
     }
-    m_preparedNetworkActivation.reset();
+    candidate.reset();
     return processProgress(configureActiveScheduling());
 }
 
@@ -1041,7 +1029,6 @@ void MediaAvOutputSchedulerNode::abort(
 
 ::media::Status MediaAvOutputSchedulerNode::resetState()
 {
-    m_preparedNetworkActivation.reset();
     m_audioInputObservation = {};
     m_currentWait.reset();
     m_maximumWait.reset();
@@ -1062,7 +1049,7 @@ void MediaAvOutputSchedulerNode::refreshGenerationSession() noexcept
 void MediaAvOutputSchedulerNode::clearSchedulingState() noexcept
 {
     m_currentWait.reset();
-    m_preparedNetworkActivation.reset();
+    m_generationData->preparedNetworkActivation.reset();
     m_generationData->activation.reset();
     m_generationData->videoProgress.reset();
     m_generationData->videoHead.reset();

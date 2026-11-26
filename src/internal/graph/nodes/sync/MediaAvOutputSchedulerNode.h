@@ -30,6 +30,7 @@ private:
     friend class MediaAvOutputSchedulerNode;
     struct Data final {
         std::optional<MediaProtocolOutputActivation> activation;
+        std::optional<MediaEncodedOutputActivationCandidate> preparedNetworkActivation;
         std::optional<MediaAvSchedulerHead> videoHead;
         std::optional<MediaAvSchedulerHead> audioHead;
         MediaBufferRef terminal;
@@ -155,7 +156,6 @@ private:
 
     std::optional<MediaAvSyncGroupKey> m_groupKey;
     MediaRunningTime m_protocolPreparationLead = MediaRunningTime::fromNanoseconds(0);
-    MediaBufferRef m_preparedNetworkActivation;
     std::optional<MediaRunningTime> m_encodedActivationLead;
     ::media::Result<MediaNodeProcessResult> activateEncodedHeads(MediaGraphExecutionContext& context);
     MediaRunningTime m_transportLead = MediaRunningTime::fromNanoseconds(0);

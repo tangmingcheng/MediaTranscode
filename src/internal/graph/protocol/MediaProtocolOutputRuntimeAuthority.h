@@ -19,6 +19,13 @@
 
 namespace media::ffmpeg::graph {
 
+class MediaCanonicalAccessUnitBuffer;
+
+struct MediaEncodedOutputActivationCandidate final {
+    MediaBufferRef event;
+    MediaRunningTime firstEmit;
+};
+
 struct MediaProtocolOutputActivation final {
     MediaRunningTime sourceStart;
     MediaRunningTime masterRelease;
@@ -88,9 +95,9 @@ public:
         std::shared_ptr<MediaAvProtocolOutputRuntimeAuthority>> create(
         std::shared_ptr<MediaAvSyncGroupRuntime> group);
 
-    ::media::Result<MediaBufferRef> prepareEncodedOutput(
-        std::uint64_t generation, MediaRunningTime firstDispatch,
-        MediaRunningTime activationLead);
+    ::media::Result<MediaEncodedOutputActivationCandidate> prepareEncodedOutput(
+        const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
+        MediaRunningTime activationLead, MediaRunningTime transportLead);
     ::media::Status bindEncodedOutput(
         const MediaBufferRef& prepared, const MediaAvActivatedOutputPermitReservation& sample);
     const MediaProtocolOutputSessionKey& sessionKey() const noexcept override;

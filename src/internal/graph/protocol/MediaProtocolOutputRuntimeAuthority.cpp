@@ -4,6 +4,8 @@
 #include "internal/graph/runtime/buffer/MediaVideoOutputActivatedBuffer.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
+#include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -50,16 +52,26 @@ MediaAvProtocolOutputRuntimeAuthority::create(
                 std::move(sessionKey), std::move(group))));
 }
 
-::media::Result<MediaBufferRef>
+::media::Result<MediaEncodedOutputActivationCandidate>
 MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
-    std::uint64_t generation, MediaRunningTime firstDispatch,
-    MediaRunningTime activationLead)
+    const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
+    MediaRunningTime activationLead, MediaRunningTime transportLead)
 {
-    using Result = ::media::Result<MediaBufferRef>;
+    using Result = ::media::Result<MediaEncodedOutputActivationCandidate>;
     if (m_group->plan().domainRole != MediaAvSyncDomainRole::ContinuousOutput ||
-        activationLead <= MediaRunningTime::fromNanoseconds(0))
+        activationLead.nanoseconds() <= 0 || transportLead.nanoseconds() <= 0)
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Encoded A/V activation requires a continuous output domain and a positive planned lead"));
+            "Encoded A/V activation requires a continuous output domain and positive planned leads"));
+    if (video.stream() != MediaScheduledStream::Video || audio.stream() != MediaScheduledStream::Audio ||
+        video.generation() != audio.generation())
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Continuous output requires both initial encoded heads in one generation"));
+    const auto generation = video.generation();
+    auto videoDispatch = video.canonicalDispatch();
+    if (!videoDispatch) return Result::failure(videoDispatch.error());
+    auto audioDispatch = audio.canonicalDispatch();
+    if (!audioDispatch) return Result::failure(audioDispatch.error());
+    const auto firstDispatch = (std::min)(videoDispatch.value(), audioDispatch.value());
     auto sample = m_group->reserveActivatedOutput();
     if (!sample) return Result::failure(sample.error());
     const auto& origin = sample.value().activation;
@@ -79,8 +91,14 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     auto release = earliestDispatch.value().checkedSubtract(offset.value());
     if (!release) return Result::failure(release.error());
     const auto network = origin.reanchor((std::max)(release.value(), origin.epoch().masterRelease));
-    return MediaPlaybackEpochActivatedBuffer::create(
+    auto dispatch = network.epoch().mapCanonicalToMaster(firstDispatch);
+    if (!dispatch) return Result::failure(dispatch.error());
+    auto emit = dispatch.value().checkedSubtract(transportLead);
+    if (!emit) return Result::failure(emit.error());
+    auto event = MediaPlaybackEpochActivatedBuffer::create(
         m_group->key(), network, sample.value().completedTransitionSequence);
+    if (!event) return Result::failure(event.error());
+    return Result::success({std::move(event).value(), emit.value()});
 }
 
 ::media::Status MediaAvProtocolOutputRuntimeAuthority::bindEncodedOutput(
