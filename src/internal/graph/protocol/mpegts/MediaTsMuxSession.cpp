@@ -778,45 +778,25 @@ MediaTsMuxSession::materializeMaintenanceThrough(
     return ::media::Result<std::size_t>::success(packetCount);
 }
 
-::media::Result<MediaTsMuxSession::AdvanceResult>
-MediaTsMuxSession::writeAccessUnit(
-    const MediaTsAccessUnitView& unit,
-    MediaRunningTime actualMasterNow,
-    const MediaAccessUnitMuxObservation& observation)
+::media::Result<MediaTsPendingEmission> MediaTsMuxSession::prepareAccessUnit(
+    const MediaTsAccessUnitView& unit, const MediaAccessUnitMuxObservation& observation)
 {
-    m_emissionDiagnostics.recordAccessUnitReady(
-        actualMasterNow, unit.emitOnMaster, unit.dispatchOnMaster);
-    if (m_pendingEmission) {
-        return advanceFailure(invalid(
-            "MPEG-TS mux session rejects a second access unit while emission is pending"));
-    }
-    const MediaRunningTime maintenanceAvailableThrough = (std::max)(
-        actualMasterNow, unit.emitOnMaster);
-    // PCR maintenance may already have advanced while waiting for this AU.
-    // Keep that clock monotonic without changing the AU's PTS/DTS or release.
-    const MediaRunningTime maintenanceThrough = m_lastAdvance
-        ? (std::max)(unit.emitOnMaster, *m_lastAdvance)
-        : unit.emitOnMaster;
-    auto advanced = advanceThroughAvailable(
-        maintenanceThrough, maintenanceAvailableThrough);
-    if (!advanced) {
-        return ::media::Result<AdvanceResult>::failure(advanced.error());
-    }
+    using Result = ::media::Result<MediaTsPendingEmission>;
     if (unit.generation != m_activation.generation || unit.payload.empty() ||
         (m_lastAccessUnitEmission &&
          unit.emitOnMaster < *m_lastAccessUnitEmission)) {
-        return advanceFailure(
+        return Result::failure(
             invalid("MPEG-TS access unit identity or order is invalid"));
     }
     if (unit.stream == MediaScheduledStream::Audio && unit.randomAccess) {
-        return advanceFailure(
+        return Result::failure(
             invalid("MPEG-TS audio access unit cannot be random access"));
     }
     auto clock = m_clock.preparePacket(
         unit.generation, unit.stream, unit.presentationOnMaster,
         unit.dispatchOnMaster, unit.emitOnMaster,
         m_plan.transportDecodeLead());
-    if (!clock) return advanceFailure(clock.error());
+    if (!clock) return Result::failure(clock.error());
 
     auto framed = [&]() -> ::media::Result<std::span<const std::uint8_t>> {
         switch (unit.stream) {
@@ -855,15 +835,15 @@ MediaTsMuxSession::writeAccessUnit(
                 invalid("MPEG-TS access unit stream is unsupported"));
         }
     }();
-    if (!framed) return advanceFailure(framed.error());
+    if (!framed) return Result::failure(framed.error());
     const auto framedBytes = framed.value();
     auto header = MediaTsPesSerializer::header(
         unit.stream, clock.value().clock(), framedBytes.size());
-    if (!header) return advanceFailure(header.error());
+    if (!header) return Result::failure(header.error());
     const auto& packetClock = clock.value().clock();
     auto minimum = m_prefixService.minimumServiceForPes(framedBytes.size(),
         packetClock.extendedPts != packetClock.extendedDts, unit.randomAccess);
-    if (!minimum) return advanceFailure(minimum.error());
+    if (!minimum) return Result::failure(minimum.error());
     if (minimum.value().mediaDuration > m_plan.transportDecodeLead()) {
         std::ostringstream message;
         message << "TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES"
@@ -880,26 +860,55 @@ MediaTsMuxSession::writeAccessUnit(
                 << " minimum_media_datagrams=" << minimum.value().datagrams
                 << " minimum_media_service_ns=" << minimum.value().mediaDuration.nanoseconds()
                 << " transport_window_ns=" << m_plan.transportDecodeLead().nanoseconds();
-        return advanceFailure(::media::ErrorInfo::invalidArgument(message.str()));
+        return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
     auto cursor = m_packetizer.beginPes(
         unit.stream, header.value(), framedBytes, unit.randomAccess);
-    if (!cursor) {
-        if (cursor.error().code == ::media::ErrorCode::WouldBlock)
-            return ::media::Result<AdvanceResult>::failure(cursor.error());
-        return advanceFailure(cursor.error());
-    }
+    if (!cursor) return Result::failure(cursor.error());
     auto packetCursor = std::move(cursor).value();
     auto deferred = packetCursor.deferFirstReservation();
-    if (!deferred) return advanceFailure(deferred.error());
-    m_pendingObservation = observation;
-    m_pendingEmission.emplace(
+    if (!deferred) return Result::failure(deferred.error());
+    return Result::success(MediaTsPendingEmission(
         std::move(packetCursor), unit.emitOnMaster, unit.dispatchOnMaster,
         std::move(clock).value(), m_emissionPlan.packetSizeBytes(),
         m_plan.parameters().maximumPacketsPerDatagram,
         unit.stream == MediaScheduledStream::Video && unit.randomAccess
             ? MediaWireMediaBoundary::VideoRandomAccessUnitEnd
-            : MediaWireMediaBoundary::None);
+            : MediaWireMediaBoundary::None));
+}
+
+::media::Result<MediaTsMuxSession::AdvanceResult>
+MediaTsMuxSession::writeAccessUnit(
+    const MediaTsAccessUnitView& unit,
+    MediaRunningTime actualMasterNow,
+    const MediaAccessUnitMuxObservation& observation)
+{
+    m_emissionDiagnostics.recordAccessUnitReady(
+        actualMasterNow, unit.emitOnMaster, unit.dispatchOnMaster);
+    if (m_pendingEmission) {
+        return advanceFailure(invalid(
+            "MPEG-TS mux session rejects a second access unit while emission is pending"));
+    }
+    const MediaRunningTime maintenanceAvailableThrough = (std::max)(
+        actualMasterNow, unit.emitOnMaster);
+    // PCR maintenance may already have advanced while waiting for this AU.
+    // Keep that clock monotonic without changing the AU's PTS/DTS or release.
+    const MediaRunningTime maintenanceThrough = m_lastAdvance
+        ? (std::max)(unit.emitOnMaster, *m_lastAdvance)
+        : unit.emitOnMaster;
+    auto advanced = advanceThroughAvailable(
+        maintenanceThrough, maintenanceAvailableThrough);
+    if (!advanced) {
+        return ::media::Result<AdvanceResult>::failure(advanced.error());
+    }
+    auto prepared = prepareAccessUnit(unit, observation);
+    if (!prepared) {
+        if (prepared.error().code == ::media::ErrorCode::WouldBlock)
+            return ::media::Result<AdvanceResult>::failure(prepared.error());
+        return advanceFailure(prepared.error());
+    }
+    m_pendingObservation = observation;
+    m_pendingEmission.emplace(std::move(prepared).value());
     m_emissionDiagnostics.recordPendingBytes(
         m_pendingEmission->pendingBytes());
     auto schedulingNow = m_masterClock->now();

@@ -66,6 +66,8 @@ public:
     ::media::Result<MediaBufferRef> takeScheduledBatch();
 
 private:
+    ::media::Result<MediaTsPendingEmission> prepareAccessUnit(
+        const MediaTsAccessUnitView& unit, const MediaAccessUnitMuxObservation& observation);
     enum class State : std::uint8_t { Created, Open, Finished, Poisoned };
 
     MediaTsMuxSession(Binding binding,
