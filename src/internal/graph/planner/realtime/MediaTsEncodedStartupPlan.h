@@ -17,6 +17,7 @@ struct MediaTsEncodedStartupPlan final {
     MediaTsMuxPlan mux;
     MediaTsMaterializedVideoConfig videoConfig;
     MediaTsPrefixServicePlan service;
+    std::uint64_t demandWireBytesPerSecond;
     MediaRunningTime preparedTransportLead;
     MediaRunningTime encodedReservationLead;
 

@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
 #include "internal/graph/planner/realtime/MediaOutputReservationStoragePlanner.h"
 #include "internal/graph/planner/realtime/MediaTsFinalGraphStoragePlanner.h"
 #include "internal/graph/planner/capability/MediaVideoEncoderPreparer.h"
@@ -115,9 +116,12 @@ namespace media::ffmpeg::graph {
         auto service = MediaTsPrefixServicePlan::create(*ts, transport.value().shaping,
             output.datagramTransport.remoteEndpoints());
         if (!service) return Result::failure(service.error());
+        auto demandRate = MediaDatagramPacingRatePlanner::requiredWireBytesPerSecond(
+            output.datagramTransport.encode().wireTraffic, budget.maximumResidence);
+        if (!demandRate) return Result::failure(demandRate.error());
         tsStartup = std::make_shared<const MediaTsEncodedStartupPlan>(MediaTsEncodedStartupPlan{
             ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value(),
-            budget.maximumResidence, transport.value().encodedReservationLead});
+            demandRate.value(), budget.maximumResidence, transport.value().encodedReservationLead});
     }
     auto evidence = MediaVideoEncoderPreparer::inspect(*encoder->context(), options.outputVideo.encoder);
     if (!evidence) return Result::failure(evidence.error());

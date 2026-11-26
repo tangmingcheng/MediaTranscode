@@ -85,7 +85,7 @@ namespace media::ffmpeg::graph {
         auto added = minimum.add(elapsed.value(), cost.value().mediaDuration);
         if (!added) return Result::failure(added.error());
         if (preparedTransportLead != encodedReservationLead) {
-            auto duration = service.pacedMediaDuration(cost.value().payloadBytes);
+            auto duration = service.mediaDurationAtRate(cost.value().payloadBytes, demandWireBytesPerSecond);
             if (!duration) return Result::failure(duration.error());
             // This AU may use any release within the admitted transport window.
             // Reuse the mux's RTCP interval bound before its actual releases are known.
@@ -109,8 +109,8 @@ namespace media::ffmpeg::graph {
             "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
             std::to_string(minimum.maximum.nanoseconds()) + " transport_window_ns=" +
             std::to_string(admitted.nanoseconds())));
-    // The sender increases its nominal pacing rate under queue pressure. The
-    // immutable admission bound still applies when nominal service needs longer.
+    // Budget the observed burst at the admitted demand rate. The sender can
+    // use the provisioned peak while retaining the original wire deadlines.
     const auto selected = (std::min)(admitted,
         (std::max)({paced.maximum, preparedTransportLead, mux.startupEmissionPreroll()}));
     if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
@@ -121,7 +121,8 @@ namespace media::ffmpeg::graph {
                 << " video_last=" << videoPrefix.lastSequence << " audio_count=" << audioPrefix.count
                 << " audio_first=" << audioPrefix.firstSequence << " audio_last=" << audioPrefix.lastSequence
                 << " minimum_ns=" << minimum.maximum.nanoseconds();
-            if (preparedTransportLead != admitted) out << " paced_ns=" << paced.maximum.nanoseconds();
+            if (preparedTransportLead != admitted)
+                out << " demand_rate_Bps=" << demandWireBytesPerSecond << " paced_ns=" << paced.maximum.nanoseconds();
             out
                 << " prepared_ns=" << preparedTransportLead.nanoseconds() << " admitted_ns=" << admitted.nanoseconds()
                 << " preroll_ns=" << mux.startupEmissionPreroll().nanoseconds() << " selected_ns=" << selected.nanoseconds();

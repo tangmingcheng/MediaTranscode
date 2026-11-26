@@ -108,7 +108,7 @@ namespace {
         reportDuration = MediaRunningTime::fromNanoseconds(duration.value());
         controlEndpoint = Endpoint{report->endpointId, headers.value(), control->maximumDatagramBytes};
     }
-    return Result::success(MediaTsPrefixServicePlan(rate, shaping.serviceCurve().pacingWireBytesPerSecond,
+    return Result::success(MediaTsPrefixServicePlan(rate,
         emission.maximumPayloadBytes(),
         emission.packetSizeBytes(), overhead.value(), reportDuration,
         Endpoint{mediaEndpointId, network.value(), endpoint->maximumDatagramBytes},
@@ -168,17 +168,15 @@ namespace {
 ::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::mediaDurationAtRate(
     std::size_t payloadBytes, std::uint64_t rate) const
 {
+    if (!rate || rate > m_rate)
+        return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
+            "TS service rate is outside the deployed range"));
     if (!payloadBytes || payloadBytes % m_packetBytes)
         return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
             "TS media service requires complete transport packets"));
     const auto tail = payloadBytes % m_maximumPayload;
     return datagramDuration(m_maximumPayload, tail ? tail : m_maximumPayload,
         payloadBytes / m_maximumPayload + (tail != 0), m_overhead, rate);
-}
-
-::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::pacedMediaDuration(std::size_t payloadBytes) const
-{
-    return mediaDurationAtRate(payloadBytes, m_pacingRate);
 }
 
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationWithReports(
