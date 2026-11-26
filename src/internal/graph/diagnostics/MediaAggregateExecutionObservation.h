@@ -24,16 +24,30 @@ public:
     auto measure(Stage stage, Cursor cursor, Function&& function)
     {
         if (!enabled()) return function();
+        if (stage == Stage::Video) m_videoReleases = {};
         const auto begin = mediaSteadyClockNowNs();
         auto& maximum = m_stages[static_cast<std::size_t>(stage)];
         if constexpr (std::is_void_v<decltype(function())>) {
             function();
-            retain(maximum, Record{begin, mediaSteadyClockNowNs(), cursor, cursor});
+            const auto end = mediaSteadyClockNowNs();
+            retain(maximum, Record{begin, end, cursor, cursor});
+            if (stage == Stage::ReleaseCandidate && begin >= 0 && end >= begin) {
+                const auto elapsed = end - begin;
+                ++m_videoReleases.count;
+                m_videoReleases.total += elapsed;
+                if (!m_videoReleases.source || elapsed > m_videoReleases.longest) {
+                    m_videoReleases.longest = elapsed;
+                    m_videoReleases.source = cursor.source;
+                }
+            }
         } else {
             auto result = function();
             Record record{begin, mediaSteadyClockNowNs(), cursor, cursor};
             if constexpr (requires { result.error().code; })
                 record.error = result ? ::media::ErrorCode::None : result.error().code;
+            if (stage == Stage::Video && record.begin >= 0 && record.end >= record.begin &&
+                (!maximum.record || record.end - record.begin > maximum.record->end - maximum.record->begin))
+                m_slowestVideoReleases = m_videoReleases;
             retain(maximum, record);
             return result;
         }
@@ -84,6 +98,22 @@ public:
         static_assert(names.size() == static_cast<std::size_t>(Stage::Count));
         for (std::size_t i = 0; i < names.size(); ++i) logInterval(node, generation, names[i], m_stages[i]);
         logInterval(node, generation, "between_calls_previous_return", m_betweenCalls);
+        const auto& video = m_stages[static_cast<std::size_t>(Stage::Video)].record;
+        if (video && video->cursor.video) {
+            try {
+                std::ostringstream out;
+                out << "aggregate_video_candidate_releases node=" << node << " generation=" << generation
+                    << " video_cursor=" << *video->cursor.video << " build_ns=" << video->end - video->begin
+                    << " release_count=" << m_slowestVideoReleases.count
+                    << " release_total_ns=" << m_slowestVideoReleases.total;
+                if (m_slowestVideoReleases.source)
+                    out << " longest_release_ns=" << m_slowestVideoReleases.longest
+                        << " longest_release_source=" << *m_slowestVideoReleases.source;
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+            } catch (...) {
+                // Preserve teardown even when the diagnostic sink is unavailable.
+            }
+        }
     }
 
 private:
@@ -149,6 +179,12 @@ private:
         }
     }
     std::array<Maximum, static_cast<std::size_t>(Stage::Count)> m_stages;
+    struct CandidateReleases {
+        std::uint64_t count = 0;
+        std::int64_t total = 0, longest = 0;
+        std::optional<std::size_t> source;
+    };
+    CandidateReleases m_videoReleases, m_slowestVideoReleases;
     Maximum m_betweenCalls;
     std::optional<Record> m_previous;
     bool m_enteredOnProcess = false;
