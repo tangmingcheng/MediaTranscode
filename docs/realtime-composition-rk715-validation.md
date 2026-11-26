@@ -46,3 +46,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 cursor 17 最慢构帧 99.908835 ms，其中四个候选归还合计 95.800958 ms，最长 42.792321 ms（源 0）。该最大值和 mux 错误尚未按同一视频单元对应。上一轮前移逻辑预留后仍出现慢归还。15 秒采样 CPU 30.3%（单核口径），RSS 85268 KiB；音频 sequence 154 filtered_phase_ns=9070；VLC 接收文件观测为 0 B，无解码画面、音频或持续稳定性验收。原规格复验 FAIL。
 
 目标机两路源均自然退出 0。两端本轮进程及产物已核对清理。
+
+### 上游实现及目标机分配器核验
+
+FFmpeg 当前上游 av_buffer_pool_get 的空池分支仍在释放 pool->mutex 前执行 pool_alloc_buffer。此次检索未找到可直接更新以消除该临界区的已合入修复。目标机 hwcontext_rkmpp.c 的分配器在固定池模式中先检查 nb_frames，再写 frames[nb_frames] 并递增；仅将底层分配移到锁外会改变对这段共享状态的串行保护，还可能导致并行扩容。不能以修改通用 libavutil 锁范围来修复本链路。[FFmpeg 上游实现](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/buffer.c)
+
+目标机 hwcontext.c 在初始化正数 initial_pool_size 时，同时取得指定数量的帧后才归还。RKMPP 分配器为该输出构造一个 DRM 对象，objects[0].size 来自 mpp_buffer_get_size。可从同一目标后端取得表面的实际字节，并采用 FFmpeg 已有的固定池准备语义。尚缺生产滤镜 sink 初始化之前绑定数量和跨代物理额度的项目实现。未调整目标机或本机依赖。
