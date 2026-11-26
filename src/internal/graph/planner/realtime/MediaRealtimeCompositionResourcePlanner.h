@@ -10,6 +10,7 @@ namespace media::ffmpeg::graph {
 struct MediaCompositionOutputResidence final {
     std::uint64_t videoFrames;
     std::uint64_t audioFrames;
+    std::uint64_t videoPackets;
 };
 class MediaRealtimeCompositionResourcePlanner final {
 public:

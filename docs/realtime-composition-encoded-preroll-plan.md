@@ -18,3 +18,9 @@
 沿用 RK683 的四源 4K、50 Mbps 出口规格。检查首次大帧、后续连续大帧、全失源和局部重入，记录每个失败点的就绪时刻、实际服务字节、前序债务和原截止。核对 VLC 快照、选中音频、持续漂移、内存与 CPU。显式 100 ms 运行另行验收。共享路径需要同规格 Windows realtime 对照。
 
 行业依据为 [GStreamer 延迟协商](https://gstreamer.freedesktop.org/documentation/additional/design/latency.html) 和 [WebRTC paced sending](https://webrtc.googlesource.com/src/+/main/modules/pacing/g3doc/index.md)。前者协调多个分支的播放延迟，后者利用实际队列工作量处理编码突发。两者都不能把一次成功观测转成硬实时承诺。
+
+## RK684 之后的资源核对
+
+合屏输出的生产者额度由 MediaRealtimeCompositionResourcePlanner 计算。编码视频包额度为 ceil(驻留秒数 × 访问单元频率) + 1，编码器保留的视频帧数来自 encoder readback。按本轮 30 fps，把 39.756653 ms 换为仅媒体服务下界 74.019840 ms，前一项从 3 个变为 4 个。此数只说明现有公式的资源影响；实际所需的启动窗口仍要计入多帧、音频和出口工作。
+
+网络 ledger 还用驻留时长和峰值流量计算字节与报文数，并单独保留单次原子工作量的存储上界。输入启动容量的 maximumGap 也引用了 maximumResidence。协商输出时间时应核对现有已接纳额度或显式重新准入；直接覆盖共享 maximumResidence 会连带更改输入允许的间隙。

@@ -38,7 +38,10 @@ using Arithmetic = MediaCheckedArithmetic;
     auto audio = residenceUnits(output.audio->accessUnitsPerSecondNumerator,
         output.audio->accessUnitsPerSecondDenominator, latency);
     if (!audio) return Result::failure(audio.error());
-    return Result::success({output.video.maximumEncoderRetainedFrames, audio.value()});
+    auto videoPackets = residenceUnits(output.video.accessUnitsPerSecondNumerator,
+        output.video.accessUnitsPerSecondDenominator, latency);
+    if (!videoPackets) return Result::failure(videoPackets.error());
+    return Result::success({output.video.maximumEncoderRetainedFrames, audio.value(), videoPackets.value()});
 }
 
 ::media::Result<MediaFinalGraphResourceAdmissionPlan> MediaRealtimeCompositionResourcePlanner::plan(
@@ -72,7 +75,7 @@ try {
     if (!outputRetention) return Result::failure(outputRetention.error());
     MediaFinalGraphResourceAdmissionPlan result{
         MediaRealtimeGraphResourceBudgetScope::EngineManagedPayloadAndReservedStorage,
-        0, output.video.maximumEncoderRetainedFrames, outputRetention.value().audioFrames, output.hardwareMemory,
+        0, outputRetention.value().videoFrames, outputRetention.value().audioFrames, output.hardwareMemory,
         true, retention.encoderPool, {}, {}, {}, {}};
     for (const auto& source : sources) {
         if (source.preparationStorage.empty())
@@ -319,17 +322,14 @@ try {
             }
         } else if (node.kind == MediaNodeKind::VideoEncode || node.kind == MediaNodeKind::AudioEncode) {
             const bool video = node.kind == MediaNodeKind::VideoEncode;
-            auto objects = video ? residenceUnits(output.video.accessUnitsPerSecondNumerator,
-                output.video.accessUnitsPerSecondDenominator, latency)
-                : ::media::Result<std::uint64_t>::success(outputRetention.value().audioFrames);
-            if (!objects) return Result::failure(objects.error());
+            const auto objects = video ? outputRetention.value().videoPackets : outputRetention.value().audioFrames;
             // receive_packet reserves exactly one output packet before calling
             // FFmpeg; downstream draining does not require another packet owner.
             constexpr std::uint64_t receivePacketReservation = 1;
             if (auto status = addOwner({node.id, video ? MediaStreamKind::Video : MediaStreamKind::Audio,
                     MediaPayloadKind::Packet, video ? output.video.maximumAccessUnitPayloadBytes
                         : output.audio->maximumAccessUnitPayloadBytes, std::nullopt,
-                    video ? output.video.authority : output.audio->authority}, objects.value(), receivePacketReservation,
+                    video ? output.video.authority : output.audio->authority}, objects, receivePacketReservation,
                     "unique-prepared-output-emission+" + latency.authority); !status)
                 return Result::failure(status.error());
         } else return invalid("Composition output has a producer without authoritative allocation facts");
