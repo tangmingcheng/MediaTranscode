@@ -1,0 +1,32 @@
+diff --git a/libavfilter/rkrga_common.c b/libavfilter/rkrga_common.c
+--- a/libavfilter/rkrga_common.c
++++ b/libavfilter/rkrga_common.c
+@@ -789,6 +789,17 @@ static av_cold int init_hwframes_ctx(AVFilterContext *avctx)
+     rkmpp_fc = hwfc_out->hwctx;
+     rkmpp_fc->flags |= MPP_BUFFER_FLAGS_CACHABLE;
+ 
++    /* Synchronous scaling has one destination in flight before publication.
++     * extra_hw_frames counts downstream holders in addition to that frame. */
++    if (!strcmp(avctx->filter->name, "scale_rkrga") &&
++        r->async_depth == 0 && avctx->extra_hw_frames >= 0) {
++        if (avctx->extra_hw_frames == INT_MAX) {
++            av_buffer_unref(&hwfc_out_ref);
++            return AVERROR(EINVAL);
++        }
++        hwfc_out->initial_pool_size = 1 + avctx->extra_hw_frames;
++    }
++
+     ret = av_hwframe_ctx_init(hwfc_out_ref);
+     if (ret < 0) {
+         av_buffer_unref(&hwfc_out_ref);
+diff --git a/libavutil/hwcontext_rkmpp.c b/libavutil/hwcontext_rkmpp.c
+--- a/libavutil/hwcontext_rkmpp.c
++++ b/libavutil/hwcontext_rkmpp.c
+@@ -299,5 +299,5 @@
+     if (hwfc->initial_pool_size > 0) {
+-        avfc->frames = av_malloc(hwfc->initial_pool_size *
+-                                 sizeof(*avfc->frames));
++        avfc->frames = av_malloc_array(hwfc->initial_pool_size,
++                                       sizeof(*avfc->frames));
+         if (!avfc->frames)
+             return AVERROR(ENOMEM);

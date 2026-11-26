@@ -58,3 +58,11 @@ FFmpeg 当前上游 av_buffer_pool_get 的空池分支仍在释放 pool->mutex �
 VideoFilterGraphBuilder::build 在 parseFilterDescription 成功之后、avfilter_graph_config 之前已经持有实际滤镜实例；这里能设置已规划的输出池参数。目标机 rkrga_common.c 的配置路径调用 init_hwframes_ctx（第 1147 行），随后初始化新的输出帧上下文。运行时拿到已配置的 sink 才写 initial_pool_size 已错过分配时点。
 
 AVFilterContext::extra_hw_frames 定义的是滤镜内部需求之外供下游持有的数量。FFmpeg 的 ff_filter_init_hw_frames 对 initial_pool_size 为零的动态池保留原状，只有固定池分支才加上额外帧数。由此，即便在 builder 的正确时点设置 extra_hw_frames，也不能仅靠调用通用 helper 把当前 RGA 动态池变为固定池。若采用固定池，目标后端必须显式提供固定池能力；planner 必须先分清内部在途和下游持有的数量，配置后从生产 sink 验证总容量。依赖能力识别也需覆盖此行为，现有 matchesRuntime 仅核对版本文本及库配置字符串。[FFmpeg 上游实现](https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/avfilter.c)
+
+### RKMPP 同步缩放固定池能力构建
+
+在目标机项目内的依赖构建树 out/dependency-work/ffmpeg-retry（HEAD 92aec19）应用 3rds/rkmpp-lineage/ffmpeg-scale-fixed-pool.patch。作用域为 scale_rkrga、async_depth=0 且上游显式配置非负 extra_hw_frames；总数为一个正在生成的 DST 加下游持有数。默认值 -1 保留动态池；INT_MAX 在相加前返回 EINVAL。尚未从生产 planner 下发容量。
+
+目标机全核增量构建 libavfilter.so.11 成功，同时重链构建树内的 libavcodec、libavformat。新 libavfilter SHA256 为 99e361094dd93ca65108403fd1439fe13a7ca771fe3de1fd456f2c0ce9799817，既有 prefix 库 SHA256 为 70f0e597832307bd7225d708cf3b91ecfbcdd99d9bfbe3989f965196fa1a2995。未安装或替换 prefix 库。补丁在目标源码上正向应用、反向检查均成功；回退源码可执行 git apply -R 后重建。没有运行修改后库的四源验收。
+
+审查发现描述符数组字节乘法在 32 位环境可能溢出，已改用 av_malloc_array；同补丁两段反向检查通过，全核增量重建成功，最终 libavutil.so.60 SHA256 为 45ca7755065f18b6d1af4d333d7c784a8eef8300437f60c747aa18f3aef6858d。验证运行需选择上述构建树内匹配的 libavutil 与 libavfilter。
