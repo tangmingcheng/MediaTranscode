@@ -52,3 +52,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 MediaAvProtocolOutputRuntimeAuthority 在两路首个编码头可用时创建 QueuedTsStartupPrefix；该次只枚举队列快照当时已有的 AU。MediaTsEncodedStartupPlan 按该前缀的实际 TS 字节和规划需求速率计算积压峰值，与 preparedTransportLead、启动 preroll 取最大，再受 encodedReservationLead 限制。这解释了第二个 AU 在快照后抵达时为何未被计入。继续提高计算精度或只等待固定两个 AU 均无法约束后续未观测的突发。
 
 目标机 MPP 的 h264e_sps.c 在 VUI 写出 NAL/VCL HRD 存在标志；检查该编码目录未找到 CPB 尺寸与码率值的序列化实现。当前没有可直接采用的输出 HRD/CPB 契约。super_frame_retry_bits 是重编码触发阈值，RK718 非关键帧已实际输出 283746 B，超过 800000 bit 对应的 100000 B。单凭重试阈值不能为每帧作上界承诺。另一方面，MediaRealtimeDeploymentPlanner 已把 maximumAtomicWireBytes 按出口容量折为预留，RK708 同规格记录为 2112.808320 ms；该数源于容纳最大单次分配，并未证明是稳定直播所需或业务可接受的延迟。不能据此把每包自动发送窗口设成 2.11 秒。
+
+### 已提交时间轴上的准入边界
+
+MediaTsMuxSession 在 beginPes 和首个 TS 包预留之前即可取得实际视频封装长度和最短发送时间。此时上游 scheduler 已经确定该 AU 的 emitOnMaster 与 dispatchOnMaster。MediaTsOutputClockGenerator::preparePacket 校验两者之差等于激活时的 transportDecodeLead，随后才准备本次 PTS/DTS 事务。仅在 FileMuxNode 内延后 dispatch 会破坏该契约；仅放宽比较会使守时承诺与线上时间戳不一致。当前能够整体重锚的现成入口是 MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput 的首次激活，已发出的同代 PCR 与包截止时间不能通过这个入口追回。
+
+可复用的准入思路是根据到达流量的突发约束和已承诺的服务分别求界，并在接纳前验证；RFC 2212 的保证以流量符合其声明为前提。本项目出口实际为应用层 UDP pacing，不能把链路容量当作网络已预留服务。若要按每个已编码 AU 的真实长度调整窗口，决策点至少要前移至 scheduler 发出时间戳之前，并验证同代 A/V、PCR、前序已承诺服务以及上游是否已备好该 AU。单次时间戳平移不能改善持续的输入超载。[RFC 2212](https://www.rfc-editor.org/rfc/rfc2212)
