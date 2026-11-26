@@ -136,3 +136,11 @@ cursor 21 构建时间 876985109723449–876985238246191 ns，耗时 128.522742 
 
 前两条候选持锁线程的程序计数器链相同。映射和 addr2line 解析到 VideoFilterNode::submitPendingFrame → MPP mpp_buffer_get_with_tag → mpp_buffer_create → mpp_allocator_alloc → os_allocator_dma_heap_alloc → ioctl。ARM64 帧指针可能跳过中间调用。目标 rkrga_common.c:602 向输出硬件帧池取缓冲，:792 初始化该池；结合上轮确认的 pool_release_buffer 锁等待，优先检查实际滤镜输出池的预分配与已准入持有量。尚未取得同时稳定的持锁链，不能据此修改 FFmpeg 或认定具体 ioctl 的等待原因。
 复验两远端源退出 255，runner 已结束。本机及目标机临时文件、脚本与进程已逐项核实清理。
+
+## 滤镜输出池容量核对
+
+目标机当前 rkrga_common.c 在第 792 行初始化输出帧上下文，第 602 行按需获取输出帧。该文件未设置 initial_pool_size，也未读取 extra_hw_frames。hwcontext_rkmpp.c 第 215、299、314 行分别处理固定数量限制、固定池记录和底层 AVBufferPool 建立。仅设置通用滤镜 extra_hw_frames 不能为此实现建立固定输出池。
+
+最终图在 MediaRealtimeCompositionResourcePlanner.cpp 中已按每个滤镜生产者复核可达持有量，并求得 filterReferences。此数约束已发布对象的逻辑驻留；MediaVideoFrameOwnershipStoragePlan 记录引用和所有权附件。两者都不能直接作为 DMA 内存额度。准备阶段 MediaRealtimeCompositionSourcePreparer 已从实际滤镜取得并验证 tile，可复用现有 canvas 对 DRM 对象大小的读回逻辑取得该样本的物理分配字节。准备图和运行图分别创建，须在生产 sink 再次核对，且一次采样不能证明整个池的上界。
+
+实施前还需查明滤镜内部未发布输出是否与账本中的对象重叠，以及源重入期间两个池是否共存。数量与字节均有依据后才可预留，否则全量预热可能引入新的内存峰值。本次为源码与目标机核查，RK713 原验收结果仍为失败。
