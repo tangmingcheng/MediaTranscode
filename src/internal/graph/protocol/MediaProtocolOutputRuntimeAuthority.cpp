@@ -73,13 +73,19 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     auto audioDispatch = audio.canonicalDispatch();
     if (!audioDispatch) return Result::failure(audioDispatch.error());
     if (m_tsStartup) {
-        auto minimum = m_tsStartup->minimumWindow(video, videoDispatch.value(), audio, audioDispatch.value());
-        if (!minimum) return Result::failure(minimum.error());
-        if (minimum.value() > transportLead)
+        if (m_tsStartup->mux.transportDecodeLead() != transportLead)
             return Result::failure(::media::ErrorInfo::invalidArgument(
-                "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
-                std::to_string(minimum.value().nanoseconds()) + " transport_window_ns=" +
-                std::to_string(transportLead.nanoseconds())));
+                "TS startup and scheduler disagree on the admitted transport lead"));
+        auto selected = m_tsStartup->selectTransportLead(video, videoDispatch.value(), audio, audioDispatch.value());
+        if (!selected) return Result::failure(selected.error());
+        auto preparation = activationLead.checkedSubtract(transportLead);
+        if (!preparation || preparation.value().nanoseconds() <= 0)
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "TS activation lacks a positive protocol preparation interval"));
+        transportLead = selected.value();
+        auto activeLead = transportLead.checkedAdd(preparation.value());
+        if (!activeLead) return Result::failure(activeLead.error());
+        activationLead = activeLead.value();
     }
     const auto firstDispatch = (std::min)(videoDispatch.value(), audioDispatch.value());
     auto sample = m_group->reserveActivatedOutput();

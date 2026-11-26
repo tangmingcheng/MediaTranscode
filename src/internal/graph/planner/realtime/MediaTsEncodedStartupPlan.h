@@ -11,8 +11,9 @@ struct MediaTsEncodedStartupPlan final {
     MediaTsMuxPlan mux;
     MediaTsMaterializedVideoConfig videoConfig;
     MediaTsPrefixServicePlan service;
+    MediaRunningTime preparedTransportLead;
 
-    ::media::Result<MediaRunningTime> minimumWindow(
+    ::media::Result<MediaRunningTime> selectTransportLead(
         const MediaCanonicalAccessUnitBuffer& video, MediaRunningTime videoDispatch,
         const MediaCanonicalAccessUnitBuffer& audio, MediaRunningTime audioDispatch) const;
 };

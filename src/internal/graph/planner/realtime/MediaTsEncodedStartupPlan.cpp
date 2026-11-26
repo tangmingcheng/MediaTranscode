@@ -8,7 +8,7 @@
 
 namespace media::ffmpeg::graph {
 
-::media::Result<MediaRunningTime> MediaTsEncodedStartupPlan::minimumWindow(
+::media::Result<MediaRunningTime> MediaTsEncodedStartupPlan::selectTransportLead(
     const MediaCanonicalAccessUnitBuffer& video, MediaRunningTime videoDispatch,
     const MediaCanonicalAccessUnitBuffer& audio, MediaRunningTime audioDispatch) const
 {
@@ -41,7 +41,17 @@ namespace media::ffmpeg::graph {
     if (!sum) return Result::failure(sum.error());
     auto overlap = sum.value().checkedSubtract(span.value());
     if (!overlap) return Result::failure(overlap.error());
-    return Result::success((std::max)({videoTime, audioTime, overlap.value()}));
+    const auto minimum = (std::max)({videoTime, audioTime, overlap.value()});
+    const auto admitted = mux.transportDecodeLead();
+    if (preparedTransportLead.nanoseconds() <= 0 || preparedTransportLead > admitted)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "TS startup transport estimate is outside its admitted window"));
+    if (minimum > admitted)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
+            std::to_string(minimum.nanoseconds()) + " transport_window_ns=" +
+            std::to_string(admitted.nanoseconds())));
+    return Result::success((std::max)({minimum, preparedTransportLead, mux.startupEmissionPreroll()}));
 }
 
 } // namespace media::ffmpeg::graph

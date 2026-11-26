@@ -106,13 +106,18 @@ namespace media::ffmpeg::graph {
         auto config = MediaTsFfmpegStreamConfigMaterializer::video(ts->protocol.muxPlan(), *parameters.value());
         if (!config) return Result::failure(config.error());
         const auto& output = options.outputRuntime;
+        const auto& budget = output.datagramTransport.encode().deployment.latency;
+        if (budget.residenceOrigin == MediaWireResidenceOrigin::DeploymentLimit &&
+            ts->protocol.muxPlan().transportDecodeLead() != budget.maximumResidence)
+            return invalid("Explicit TS transport residence differs from the admitted lead");
         auto transport = output.datagramTransport.activate(options.aggregate.initialGeneration);
         if (!transport) return Result::failure(transport.error());
         auto service = MediaTsPrefixServicePlan::create(*ts, transport.value().shaping,
             output.datagramTransport.remoteEndpoints());
         if (!service) return Result::failure(service.error());
         tsStartup = std::make_shared<const MediaTsEncodedStartupPlan>(MediaTsEncodedStartupPlan{
-            ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value()});
+            ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value(),
+            budget.maximumResidence});
     }
     auto evidence = MediaVideoEncoderPreparer::inspect(*encoder->context(), options.outputVideo.encoder);
     if (!evidence) return Result::failure(evidence.error());
