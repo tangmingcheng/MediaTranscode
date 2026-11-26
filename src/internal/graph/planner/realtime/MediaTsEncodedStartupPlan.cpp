@@ -42,8 +42,8 @@ namespace media::ffmpeg::graph {
     auto overlap = sum.value().checkedSubtract(span.value());
     if (!overlap) return Result::failure(overlap.error());
     const auto minimum = (std::max)({videoTime, audioTime, overlap.value()});
-    const auto admitted = mux.transportDecodeLead();
-    if (preparedTransportLead.nanoseconds() <= 0 || preparedTransportLead > admitted)
+    const auto admitted = encodedReservationLead;
+    if (preparedTransportLead.nanoseconds() <= 0 || preparedTransportLead > mux.transportDecodeLead() || mux.transportDecodeLead() > admitted)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "TS startup transport estimate is outside its admitted window"));
     if (minimum > admitted)

@@ -38,6 +38,7 @@ struct MediaDatagramTransportPlan final {
     std::vector<MediaRtpProtocolStoragePlan> rtpStorageInstances;
     MediaDatagramCommitStoragePlan commitStorage;
     std::vector<MediaRawRtpStoragePlan> rawRtpStorage;
+    MediaRunningTime encodedReservationLead;
 };
 
 struct MediaDatagramTransportPlanTemplateEncoding final {

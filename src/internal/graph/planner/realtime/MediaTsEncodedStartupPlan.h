@@ -12,6 +12,7 @@ struct MediaTsEncodedStartupPlan final {
     MediaTsMaterializedVideoConfig videoConfig;
     MediaTsPrefixServicePlan service;
     MediaRunningTime preparedTransportLead;
+    MediaRunningTime encodedReservationLead;
 
     ::media::Result<MediaRunningTime> selectTransportLead(
         const MediaCanonicalAccessUnitBuffer& video, MediaRunningTime videoDispatch,

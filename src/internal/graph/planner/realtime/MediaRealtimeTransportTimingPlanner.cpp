@@ -19,7 +19,7 @@ MediaRealtimeTransportTimingPlanner::plan(
     return ::media::Result<MediaRealtimeTransportTimingPlan>::success({
         latency.maximumResidence,
         latency.authority +
-            "+sender-transport-lead-covers-immutable-wire-residence"});
+            "+sender-transport-lead-covers-immutable-wire-residence", latency.maximumResidence});
 }
 
 } // namespace media::ffmpeg::graph

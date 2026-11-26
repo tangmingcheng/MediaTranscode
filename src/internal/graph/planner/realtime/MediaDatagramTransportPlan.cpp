@@ -290,7 +290,8 @@ MediaDatagramTransportPlanTemplate::activate(std::uint64_t generation) const
         }
         return Result::success(MediaDatagramTransportPlan{
             std::move(decoded).value(),
-            std::move(localEndpoints), std::move(instances), resources.commitStorage, resources.rawRtpStorage});
+            std::move(localEndpoints), std::move(instances), resources.commitStorage, resources.rawRtpStorage,
+            deployment.transportTiming.encodedReservationLead});
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed(
             "activated Datagram transport plan"));

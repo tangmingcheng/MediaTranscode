@@ -103,6 +103,9 @@ MediaRealtimeDeploymentEnvelope::decode(
     const bool validTransportTiming =
         !encoding.transportTiming.authority.empty() &&
         positive(encoding.transportTiming.senderTransportLead) &&
+        encoding.transportTiming.encodedReservationLead >= encoding.transportTiming.senderTransportLead &&
+        (latency.residenceOrigin != MediaWireResidenceOrigin::DeploymentLimit ||
+         encoding.transportTiming.encodedReservationLead == latency.maximumResidence) &&
         encoding.transportTiming.senderTransportLead >=
             encoding.latency.maximumResidence;
     const bool validRtcpSession = !encoding.rtcpSession ||

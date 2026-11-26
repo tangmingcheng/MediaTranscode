@@ -71,5 +71,5 @@ cloneMediaProjectMpegTsRuntimeOutputPlan(
 ::media::Result<std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan>>
 bindMediaTsEncodedTransportLead(
     std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> admitted,
-    MediaRunningTime lead);
+    MediaRunningTime lead, MediaRunningTime encodedReservationLead);
 } // namespace media::ffmpeg::graph

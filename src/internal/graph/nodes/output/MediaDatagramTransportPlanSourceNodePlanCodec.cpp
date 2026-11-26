@@ -113,6 +113,7 @@ template <typename Value>
              put("observation.drain_ns", d.observation.maximumDrainResidence.nanoseconds()),
              put("observation.policy", static_cast<unsigned>(d.observation.evidencePolicy)),
              set(graph, nodeId, key("observation.authority"), d.observation.authority),
+             put("transport_timing.encoded_reservation_ns", d.transportTiming.encodedReservationLead.nanoseconds()),
              put("transport_timing.sender_lead_ns",
                  d.transportTiming.senderTransportLead.nanoseconds()),
              set(graph, nodeId, key("transport_timing.authority"),
@@ -224,6 +225,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
     auto drain = parse<std::int64_t>(node.options, key("observation.drain_ns"));
     auto evidencePolicy = parse<std::uint8_t>(node.options, key("observation.policy"));
     auto observationAuthority = required(node.options, key("observation.authority"));
+    auto encodedReservation = parse<std::int64_t>(node.options, key("transport_timing.encoded_reservation_ns"));
     auto senderTransportLead = parse<std::int64_t>(
         node.options, key("transport_timing.sender_lead_ns"));
     auto transportTimingAuthority = required(
@@ -262,7 +264,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
     REQUIRE_VALUE(latencyAuthority); REQUIRE_VALUE(releaseJitter);
     REQUIRE_VALUE(releaseJitterAuthority); REQUIRE_VALUE(runDatagrams);
     REQUIRE_VALUE(drain); REQUIRE_VALUE(evidencePolicy); REQUIRE_VALUE(observationAuthority);
-    REQUIRE_VALUE(senderTransportLead); REQUIRE_VALUE(transportTimingAuthority);
+    REQUIRE_VALUE(encodedReservation); REQUIRE_VALUE(senderTransportLead); REQUIRE_VALUE(transportTimingAuthority);
     REQUIRE_VALUE(rtcpSessionPresent); REQUIRE_VALUE(rtcpSessionMembers);
     REQUIRE_VALUE(rtcpSessionAuthority);
     REQUIRE_VALUE(wireSustained); REQUIRE_VALUE(wirePeak); REQUIRE_VALUE(wirePackets);
@@ -377,7 +379,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
          static_cast<MediaRealtimeTransmitEvidencePolicy>(evidencePolicy.value()),
          std::move(observationAuthority).value()},
         {MediaRunningTime::fromNanoseconds(senderTransportLead.value()),
-         std::move(transportTimingAuthority).value()},
+         std::move(transportTimingAuthority).value(), MediaRunningTime::fromNanoseconds(encodedReservation.value())},
         std::nullopt};
     if (rtcpSessionPresent.value() == 1) {
         deployment.rtcpSession = MediaRealtimeRtcpSessionCapability{

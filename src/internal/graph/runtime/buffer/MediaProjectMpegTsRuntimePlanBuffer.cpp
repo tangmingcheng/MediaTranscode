@@ -32,7 +32,8 @@ MediaProjectMpegTsRuntimePlanBuffer::create(
                 "MPEG-TS runtime plan requires a positive epoch generation"));
     }
     if (activation.encodedTransportLead) {
-        auto bound = bindMediaTsEncodedTransportLead(std::move(outputPlan), *activation.encodedTransportLead);
+        auto bound = bindMediaTsEncodedTransportLead(std::move(outputPlan), *activation.encodedTransportLead,
+            transportPlan.plan().encodedReservationLead);
         if (!bound) return ::media::Result<MediaBufferRef>::failure(bound.error());
         outputPlan = std::move(bound).value();
     }

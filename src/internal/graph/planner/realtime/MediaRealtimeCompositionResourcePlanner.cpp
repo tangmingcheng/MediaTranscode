@@ -18,12 +18,12 @@ using Arithmetic = MediaCheckedArithmetic;
 ::media::Result<std::uint64_t> residenceUnits(std::uint64_t numerator, std::uint64_t denominator,
     const MediaRealtimeTransportTimingPlan& timing)
 {
-    if (!numerator || !denominator || timing.senderTransportLead.nanoseconds() <= 0 || timing.authority.empty())
+    if (!numerator || !denominator || timing.encodedReservationLead.nanoseconds() <= 0 || timing.authority.empty())
         return ::media::Result<std::uint64_t>::failure(::media::ErrorInfo::invalidArgument(
             "Composition allocation budget lacks authoritative cadence and residence"));
     auto scaled = Arithmetic::multiply(denominator, 1'000'000'000ULL, "composition cadence denominator");
     if (!scaled) return scaled;
-    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(timing.senderTransportLead.nanoseconds()),
+    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(timing.encodedReservationLead.nanoseconds()),
         numerator, scaled.value(), "composition owner residence units");
     return units ? Arithmetic::add(units.value(), 1, "composition boundary access unit") : units;
 }

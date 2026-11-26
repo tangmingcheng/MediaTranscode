@@ -94,6 +94,7 @@ struct MediaRealtimeTransportTimingPlan final {
     MediaRunningTime senderTransportLead =
         MediaRunningTime::fromNanoseconds(0);
     std::string authority;
+    MediaRunningTime encodedReservationLead = MediaRunningTime::fromNanoseconds(0);
     friend bool operator==(const MediaRealtimeTransportTimingPlan&,
                            const MediaRealtimeTransportTimingPlan&) = default;
 };

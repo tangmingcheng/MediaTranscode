@@ -117,7 +117,7 @@ namespace media::ffmpeg::graph {
         if (!service) return Result::failure(service.error());
         tsStartup = std::make_shared<const MediaTsEncodedStartupPlan>(MediaTsEncodedStartupPlan{
             ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value(),
-            budget.maximumResidence});
+            budget.maximumResidence, transport.value().encodedReservationLead});
     }
     auto evidence = MediaVideoEncoderPreparer::inspect(*encoder->context(), options.outputVideo.encoder);
     if (!evidence) return Result::failure(evidence.error());

@@ -54,7 +54,7 @@ cloneMediaProjectMpegTsRuntimeOutputPlan(
 ::media::Result<std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan>>
 bindMediaTsEncodedTransportLead(
     std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> admitted,
-    MediaRunningTime lead)
+    MediaRunningTime lead, MediaRunningTime encodedReservationLead)
 {
     using Result = ::media::Result<std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan>>;
     if (!admitted || !admitted->protocol.muxPlan().audioVideoProgram())
@@ -63,7 +63,7 @@ bindMediaTsEncodedTransportLead(
     const auto& mux = admitted->protocol.muxPlan();
     const auto& emission = admitted->emission;
     if (emission.accessUnitWindow() != mux.transportDecodeLead() ||
-        lead > mux.transportDecodeLead() || lead < mux.startupEmissionPreroll() ||
+        mux.transportDecodeLead() > encodedReservationLead || lead > encodedReservationLead || lead < mux.startupEmissionPreroll() ||
         lead < emission.targetServiceResidence())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Encoded TS transport lead exceeds the admitted range or excludes required service"));

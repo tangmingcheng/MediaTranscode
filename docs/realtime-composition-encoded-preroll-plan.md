@@ -40,3 +40,9 @@ RK685 的失败发生在建立 PES cursor 之前。该批工作仅媒体服务�
 调度器在 processMedia 中固定 dispatch，以 transportLead 反推 emit，并在 emit 减去 protocolPreparationLead 时才放行给协议节点。preparePacket 核对 dispatch 与 emit 之差，PCR 原点也由同一 transportDecodeLead 推得。第一次发布前可以协商共同窗口，并同时核对音视频持有额度和网络账本。按真实量调节后续未发布批次时，已发布 PCR 和已经接纳的报文截止仍须兑现。若同代改变时钟契约，必须标明生效的 AU 边界，在 scheduler、mux 和 sender 一起交接旧工作与新工作。单独延后 dispatch 会改变音视频时间轴，单独提早 emit 可能与已经发布的 PCR 冲突。
 
 设计审查结论：双头协商仅覆盖启动。实时队列反馈适合为尚未发布的数据选择发送批量。整场硬截止还需可证明的到达上界、服务下界及资源合同；RKMPP 编码器的 super_frame_retry_bits 和有限次重编码不能证明单帧最大输出。参见 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html) 与 [RFC 2212](https://www.rfc-editor.org/rfc/rfc2212.html)。
+
+### 自动模式的候选预留
+
+合屏 TS 输出用 prepared 协议模型的最大原子工作量（wire 字节）除以部署出口容量（字节/秒），向上取整到纳秒，得到一次最大原子工作在该容量下的理想发送时间。建图将它与现有发送提前量取较大值，申请输出图队列与编码包额度。该尺寸仅限制启动时可选择的区间，实际发送提前量仍由真实首包、准备需求与预滚决定。候选内存不足时保留准备或建图失败。单个数据报队列仍按原驻留合同分批准入。
+
+token bucket 的 B/R 描述令牌重新蓄满所需时间；它无法从已到达的编码帧推导该帧的实际发送工作量。候选预留也不能证明平台最低服务率或后续大帧能按时发完。参见 [RFC 3290 附录 A](https://www.rfc-editor.org/rfc/rfc3290.html#appendix-A)。
