@@ -55,3 +55,15 @@ MediaEncoderEmissionPreflightAdapter 将 VBV 字节数加一帧峰值流量用�
 后续规划需区分编码突发约束、内存容量与部署可接受延迟，并在承诺时间线前核对跨多个 AU 的累计服务需求。单纯替换为 RC 阈值、使用表面字节数推导日常延迟或按本次第二帧放大窗口，都不能验证持续吞吐与期限。
 
 目标机核实 MPP 源码提交 560734e83，与 RK694 运行日志版本相符。mpp/codec/rc/rc_model_v2.c 第 1315 行先检查 reenc_cnt >= max_reencode_times 并返回 MPP_OK，随后才调用 check_super_frame。第 1788 行附近仅在 QP 尚可提高且重算比例非零时继续重编码。这条重试路径没有在耗尽后强制包大小合规。此结论只覆盖该后端版本和路径。
+
+## 目标机 H.264 HRD 能力探测
+
+目标机在已启用 ffenv 的环境运行以下独立命令。输出直接丢弃，头部解析写入终端。
+
+```bash
+ffmpeg -nostdin -hide_banner -loglevel info -i /home/tang/test-continuous-120s.mp4 -map 0:v:0 -an -vf scale=3840:2160,format=nv12 -frames:v 2 -c:v h264_rkmpp -b:v 8M -maxrate 12M -r 30 -g 60 -bsf:v trace_headers -f null -
+```
+
+两帧编码成功，ffmpeg 退出 0。SPS 位 163、164 分别报告 nal_hrd_parameters_present_flag=0 和 vcl_hrd_parameters_present_flag=0。目标 MPP 提交 560734e83 的 mpp/codec/enc/h264/h264e_sps.c 在写入两标志后直接写 pic_struct_present，没有输出 HRD 参数体的分支。这次真实码流无法提供显式 HRD 的速率、CPB 大小和移除时序。探测仅覆盖该目标编码器及命令配置，不等同于四源 CLI 的完整码流验证。
+
+共享 planner 若要承诺持续发送期限，需要有受约束的累计输入量和可提供的发送服务。可在编码输出与协议提交之间核算有界队列和实际累计输入；若采用整形，还需把整形等待计入总延迟，并定义超出队列或时间预算时的行为。只限制发送端出口速率无法反推出编码输入的突发界。参见 [ITU-T H.264 附录 C](https://www.itu.int/dms_pubrec/itu-t/rec/h/T-REC-H.264-201610-S%21%21TOC-HTM-E.htm) 和 [RFC 2212](https://www.rfc-editor.org/rfc/rfc2212)。
