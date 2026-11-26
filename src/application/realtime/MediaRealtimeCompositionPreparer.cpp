@@ -339,7 +339,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     std::vector<MediaRealtimeCompositionSourcePlan> sourcePlans;
     sourcePlans.reserve(captures.size());
     MediaCompositionBatchAdmissionSolver solver(fixedRequests.view(), fixedSources, output.value(),
-        prepared->geometry.geometry, cadence, selected, emission.value(), deployment.value().encode().latency,
+        prepared->geometry.geometry, cadence, selected, emission.value(),
         planningResource.value(), control);
     if (auto frozen = MediaPreparedRtpSourceSession::freezeBatch(rtpSources, solver); !frozen)
         return PreparedResult::failure(frozen.error());

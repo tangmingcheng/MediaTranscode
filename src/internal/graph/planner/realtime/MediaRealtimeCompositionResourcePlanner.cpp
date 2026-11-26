@@ -16,30 +16,30 @@ namespace media::ffmpeg::graph {
 namespace {
 using Arithmetic = MediaCheckedArithmetic;
 ::media::Result<std::uint64_t> residenceUnits(std::uint64_t numerator, std::uint64_t denominator,
-    const MediaRealtimeDeploymentLatencyBudget& latency)
+    const MediaRealtimeTransportTimingPlan& timing)
 {
-    if (!numerator || !denominator || latency.maximumResidence.nanoseconds() <= 0 || latency.authority.empty())
+    if (!numerator || !denominator || timing.senderTransportLead.nanoseconds() <= 0 || timing.authority.empty())
         return ::media::Result<std::uint64_t>::failure(::media::ErrorInfo::invalidArgument(
             "Composition allocation budget lacks authoritative cadence and residence"));
     auto scaled = Arithmetic::multiply(denominator, 1'000'000'000ULL, "composition cadence denominator");
     if (!scaled) return scaled;
-    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(latency.maximumResidence.nanoseconds()),
+    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(timing.senderTransportLead.nanoseconds()),
         numerator, scaled.value(), "composition owner residence units");
     return units ? Arithmetic::add(units.value(), 1, "composition boundary access unit") : units;
 }
 }
 
 ::media::Result<MediaCompositionOutputResidence> MediaRealtimeCompositionResourcePlanner::outputResidence(
-    const MediaPreparedRealtimeEmissionSet& output, const MediaRealtimeDeploymentLatencyBudget& latency)
+    const MediaPreparedRealtimeEmissionSet& output, const MediaRealtimeTransportTimingPlan& timing)
 {
     using Result = ::media::Result<MediaCompositionOutputResidence>;
     if (!output.audio || !output.video.maximumEncoderRetainedFrames)
         return Result::failure(::media::ErrorInfo::notInitialized("Composition output residence lacks prepared encoder facts"));
     auto audio = residenceUnits(output.audio->accessUnitsPerSecondNumerator,
-        output.audio->accessUnitsPerSecondDenominator, latency);
+        output.audio->accessUnitsPerSecondDenominator, timing);
     if (!audio) return Result::failure(audio.error());
     auto videoPackets = residenceUnits(output.video.accessUnitsPerSecondNumerator,
-        output.video.accessUnitsPerSecondDenominator, latency);
+        output.video.accessUnitsPerSecondDenominator, timing);
     if (!videoPackets) return Result::failure(videoPackets.error());
     return Result::success({output.video.maximumEncoderRetainedFrames, audio.value(), videoPackets.value()});
 }
@@ -50,7 +50,7 @@ using Arithmetic = MediaCheckedArithmetic;
     MediaNodeId aggregateNode, MediaNodeId audioAggregate, const MediaAvContinuousAggregateTopology& aggregate,
     const MediaVideoCanvasStorage& canvas, const MediaVideoCanvasRetentionPlan& retention,
     const MediaPreparedRealtimeEmissionSet& output, const MediaAudioEncoderFifoRetentionPlan& outputFifo,
-    const MediaRealtimeDeploymentLatencyBudget& latency)
+    const MediaRealtimeTransportTimingPlan& timing)
 try {
     using Result = ::media::Result<MediaFinalGraphResourceAdmissionPlan>;
     const auto invalid = [](const char* text) { return Result::failure(::media::ErrorInfo::invalidArgument(text)); };
@@ -71,7 +71,7 @@ try {
     if (!expectedFifo) return Result::failure(expectedFifo.error());
     if (expectedFifo.value() != outputFifo)
         return invalid("Output FIFO retention differs from the aggregate exact codec-frame output contract");
-    auto outputRetention = outputResidence(output, latency);
+    auto outputRetention = outputResidence(output, timing);
     if (!outputRetention) return Result::failure(outputRetention.error());
     MediaFinalGraphResourceAdmissionPlan result{
         MediaRealtimeGraphResourceBudgetScope::EngineManagedPayloadAndReservedStorage,
@@ -306,7 +306,7 @@ try {
                 if (!credit) return Result::failure(credit.error());
                 auto objects = stream == MediaStreamKind::Video
                     ? ::media::Result<std::uint64_t>::success(retention.maximumPublishedLeases)
-                    : residenceUnits(aggregate.audio.sampleRate(), aggregate.audio.codecFrameSamples(), latency);
+                    : residenceUnits(aggregate.audio.sampleRate(), aggregate.audio.codecFrameSamples(), timing);
                 if (!objects) return Result::failure(objects.error());
                 // Each aggregate owner has one pending frame; AudioEncodeNode can hold
                 // one incoming frame while synchronously copying into its FIFO.
@@ -317,7 +317,7 @@ try {
                         objects.value(), stream == MediaStreamKind::Video ? retention.maximumPublishedLeases
                             : aggregatePendingFrame + audioConsumerInputFrame,
                         stream == MediaStreamKind::Video ? retention.encoderPool.authority
-                            : "prepared-output-audio-cadence+" + latency.authority); !status)
+                            : "prepared-output-audio-cadence+" + timing.authority); !status)
                     return Result::failure(status.error());
             }
         } else if (node.kind == MediaNodeKind::VideoEncode || node.kind == MediaNodeKind::AudioEncode) {
@@ -330,7 +330,7 @@ try {
                     MediaPayloadKind::Packet, video ? output.video.maximumAccessUnitPayloadBytes
                         : output.audio->maximumAccessUnitPayloadBytes, std::nullopt,
                     video ? output.video.authority : output.audio->authority}, objects, receivePacketReservation,
-                    "unique-prepared-output-emission+" + latency.authority); !status)
+                    "unique-prepared-output-emission+" + timing.authority); !status)
                 return Result::failure(status.error());
         } else return invalid("Composition output has a producer without authoritative allocation facts");
     }

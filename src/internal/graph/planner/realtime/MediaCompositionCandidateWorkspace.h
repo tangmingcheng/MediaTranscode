@@ -33,7 +33,6 @@ public:
         const MediaRealtimeAvOutputRuntimePlan& output, const MediaVideoCanvasGeometry& canvas,
         MediaRational cadence, std::size_t audioSource,
         const MediaPreparedRealtimeEmissionSet& emission,
-        const MediaRealtimeDeploymentLatencyBudget& latency,
         std::shared_ptr<MediaPreparationMemoryResource> resource);
     ::media::Status rebind(
         std::span<const MediaCompositionSourceFixedRequest> prepared,

@@ -16,7 +16,7 @@ class MediaRealtimeCompositionResourcePlanner final {
 public:
     static ::media::Result<MediaCompositionOutputResidence> outputResidence(
         const MediaPreparedRealtimeEmissionSet& output,
-        const MediaRealtimeDeploymentLatencyBudget& latency);
+        const MediaRealtimeTransportTimingPlan& timing);
     static ::media::Result<MediaFinalGraphResourceAdmissionPlan> plan(
         const MediaGraph& graph, const MediaCompositionGraphTopology& projection,
         const MediaCompositionGraphIdentity& identity, std::span<const MediaRealtimeCompositionSourceResources> sources,
@@ -24,6 +24,6 @@ public:
         const MediaVideoCanvasStorage& canvas, const MediaVideoCanvasRetentionPlan& retention,
         const MediaPreparedRealtimeEmissionSet& output,
         const MediaAudioEncoderFifoRetentionPlan& outputFifo,
-        const MediaRealtimeDeploymentLatencyBudget& latency);
+        const MediaRealtimeTransportTimingPlan& timing);
 };
 } // namespace media::ffmpeg::graph

@@ -13,7 +13,6 @@ public:
         const MediaRealtimeAvOutputRuntimePlan& output, const MediaVideoCanvasGeometry& canvas,
         MediaRational cadence, std::size_t audioSource,
         const MediaPreparedRealtimeEmissionSet& emission,
-        const MediaRealtimeDeploymentLatencyBudget& latency,
         std::shared_ptr<MediaPreparationMemoryResource> root, MediaPreparationControl control);
     ::media::Result<MediaFixedCapacityStorage<MediaPreparedRtpStorageAdmission>> solve(
         std::span<const MediaPreparedRtpStorageSourceSnapshot> sources,
@@ -38,7 +37,6 @@ private:
     const MediaRational m_cadence;
     const std::size_t m_audioSource;
     const MediaPreparedRealtimeEmissionSet& m_emission;
-    const MediaRealtimeDeploymentLatencyBudget& m_latency;
     const std::shared_ptr<MediaPreparationMemoryResource> m_root;
     const MediaPreparationControl m_control;
     mutable std::optional<MediaFixedCapacityStorage<MediaCompositionSourceCapacityCandidate>> m_capacities;

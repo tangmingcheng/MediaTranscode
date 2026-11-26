@@ -126,7 +126,7 @@ MediaCompositionCandidateWorkspace::MediaCompositionCandidateWorkspace(
     std::span<const MediaPreparedRtpStorageSourceSnapshot> held,
     const MediaRealtimeAvOutputRuntimePlan& output, const MediaVideoCanvasGeometry& canvas,
     MediaRational cadence, std::size_t audioSource, const MediaPreparedRealtimeEmissionSet& emission,
-    const MediaRealtimeDeploymentLatencyBudget& latency, std::shared_ptr<MediaPreparationMemoryResource> resource)
+    std::shared_ptr<MediaPreparationMemoryResource> resource)
 try {
     using Result = ::media::Result<MediaCompositionCandidateWorkspace>;
     if (!resource || sourceProducts.empty() || sourceProducts.resource() != resource.get() ||
@@ -134,7 +134,7 @@ try {
         return Result::failure(::media::ErrorInfo::invalidArgument("Composition workspace requires exact budgeted source products"));
     if (auto status = MediaStandardContainerStorageReadback::validatePreparationMoves(); !status)
         return Result::failure(status.error());
-    auto outputRetention = MediaRealtimeCompositionResourcePlanner::outputResidence(emission, latency);
+    auto outputRetention = MediaRealtimeCompositionResourcePlanner::outputResidence(emission, output.datagramTransport.encode().deployment.transportTiming);
     if (!outputRetention) return Result::failure(outputRetention.error());
     std::size_t backing = 0;
     for (const auto& candidate : capacities) {

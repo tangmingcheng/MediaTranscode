@@ -22,10 +22,9 @@ MediaCompositionBatchAdmissionSolver::MediaCompositionBatchAdmissionSolver(
     MediaFixedCapacityStorage<MediaCompositionSourceFixedProducts>& fixed,
     const MediaRealtimeAvOutputRuntimePlan& output, const MediaVideoCanvasGeometry& canvas,
     MediaRational cadence, std::size_t audioSource, const MediaPreparedRealtimeEmissionSet& emission,
-    const MediaRealtimeDeploymentLatencyBudget& latency,
     std::shared_ptr<MediaPreparationMemoryResource> root, MediaPreparationControl control)
     : m_prepared(prepared), m_fixed(fixed), m_output(output), m_canvas(canvas), m_cadence(cadence),
-      m_audioSource(audioSource), m_emission(emission), m_latency(latency), m_root(std::move(root)),
+      m_audioSource(audioSource), m_emission(emission), m_root(std::move(root)),
       m_control(std::move(control)) {}
 
 MediaCompositionCandidateWorkspace* MediaCompositionBatchAdmissionSolver::workspace() noexcept
@@ -210,7 +209,7 @@ try {
         products.push_back(std::move(bound).value());
     }
     auto workspace = MediaCompositionCandidateWorkspace::create(std::move(products), m_prepared, m_capacities->view(),
-        sources, m_output, m_canvas, m_cadence, m_audioSource, m_emission, m_latency, m_root);
+        sources, m_output, m_canvas, m_cadence, m_audioSource, m_emission, m_root);
     if (!workspace) return Result::failure(workspace.error());
     m_workspace.emplace(std::move(workspace).value());
     MediaFixedCapacityStorage<MediaPreparedRtpStorageAdmission> admissions(sources.size(), *batch.owner);

@@ -142,7 +142,8 @@ namespace media::ffmpeg::graph {
         return invalid("Composition output lacks its prepared audio FIFO retention");
     auto admission = MediaRealtimeCompositionResourcePlanner::plan(graph, topology.projection_,topology.identity_,sourceResources.value(),
         topology.output_.activationOwner, topology.output_.audioAggregate, options.aggregate, resources.canvasStorage,
-        retention.value(), resources.outputEmission, *options.outputRuntime.encoderFifoRetention, latency);
+        retention.value(), resources.outputEmission, *options.outputRuntime.encoderFifoRetention,
+        options.outputRuntime.datagramTransport.encode().deployment.transportTiming);
     if (!admission) return Result::failure(admission.error());
     if (auto status = MediaTsFinalGraphStoragePlanner::apply(graph, {}); !status)
         return Result::failure(status.error());
