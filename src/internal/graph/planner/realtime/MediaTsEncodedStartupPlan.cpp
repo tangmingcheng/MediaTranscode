@@ -4,7 +4,9 @@
 #include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
+#include <sstream>
 
 namespace media::ffmpeg::graph {
 
@@ -16,8 +18,16 @@ namespace media::ffmpeg::graph {
     if (!program)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS startup requires an encoded A/V prefix"));
     std::optional<std::uint64_t> generation;
-    bool sawVideo = false;
-    bool sawAudio = false;
+    struct TrackPrefix {
+        std::size_t count = 0;
+        std::uint64_t firstSequence = 0, lastSequence = 0;
+        void observe(std::uint64_t sequence) noexcept {
+            if (!count) firstSequence = sequence;
+            lastSequence = sequence;
+            ++count;
+        }
+    };
+    TrackPrefix videoPrefix, audioPrefix;
     struct ServiceWindow {
         MediaRunningTime outstanding = MediaRunningTime::fromNanoseconds(0);
         MediaRunningTime maximum = MediaRunningTime::fromNanoseconds(0);
@@ -61,12 +71,12 @@ namespace media::ffmpeg::graph {
                 {buffer->packet()->data, bytes}, buffer->isKeyFrame());
             if (!framed) return Result::failure(framed.error());
             framedBytes = framed.value().totalBytes;
-            sawVideo = true;
+            videoPrefix.observe(unit->canonicalSequence().value());
         } else if (unit->stream() == MediaScheduledStream::Audio && buffer->streamKind() == MediaStreamKind::Audio) {
             auto framed = MediaTsAacAdtsFramer::maximumFramedPayloadBytes(program->aac, bytes);
             if (!framed) return Result::failure(framed.error());
             framedBytes = framed.value();
-            sawAudio = true;
+            audioPrefix.observe(unit->canonicalSequence().value());
         } else {
             return Result::failure(::media::ErrorInfo::invalidArgument("TS startup packet disagrees with its stream"));
         }
@@ -88,7 +98,7 @@ namespace media::ffmpeg::graph {
             if (!added) return Result::failure(added.error());
         }
     }
-    if (!sawVideo || !sawAudio)
+    if (!videoPrefix.count || !audioPrefix.count)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS startup prefix requires both audio and video"));
     const auto admitted = encodedReservationLead;
     if (preparedTransportLead.nanoseconds() <= 0 || preparedTransportLead > mux.transportDecodeLead() || mux.transportDecodeLead() > admitted)
@@ -99,11 +109,28 @@ namespace media::ffmpeg::graph {
             "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
             std::to_string(minimum.maximum.nanoseconds()) + " transport_window_ns=" +
             std::to_string(admitted.nanoseconds())));
-    if (preparedTransportLead == admitted) return Result::success(admitted);
     // The sender increases its nominal pacing rate under queue pressure. The
     // immutable admission bound still applies when nominal service needs longer.
-    return Result::success((std::min)(admitted,
-        (std::max)({paced.maximum, preparedTransportLead, mux.startupEmissionPreroll()})));
+    const auto selected = (std::min)(admitted,
+        (std::max)({paced.maximum, preparedTransportLead, mux.startupEmissionPreroll()}));
+    if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+        try {
+            std::ostringstream out;
+            out << "ts_startup_prefix generation=" << *generation
+                << " video_count=" << videoPrefix.count << " video_first=" << videoPrefix.firstSequence
+                << " video_last=" << videoPrefix.lastSequence << " audio_count=" << audioPrefix.count
+                << " audio_first=" << audioPrefix.firstSequence << " audio_last=" << audioPrefix.lastSequence
+                << " minimum_ns=" << minimum.maximum.nanoseconds();
+            if (preparedTransportLead != admitted) out << " paced_ns=" << paced.maximum.nanoseconds();
+            out
+                << " prepared_ns=" << preparedTransportLead.nanoseconds() << " admitted_ns=" << admitted.nanoseconds()
+                << " preroll_ns=" << mux.startupEmissionPreroll().nanoseconds() << " selected_ns=" << selected.nanoseconds();
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::PlannerSelect, out.str());
+        } catch (...) {
+            // Diagnostic formatting cannot change the activation decision.
+        }
+    }
+    return Result::success(selected);
 }
 
 } // namespace media::ffmpeg::graph

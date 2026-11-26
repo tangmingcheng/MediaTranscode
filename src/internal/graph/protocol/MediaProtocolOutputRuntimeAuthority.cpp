@@ -10,6 +10,8 @@
 #include <algorithm>
 #include "internal/graph/runtime/channel/MediaChannel.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include <sstream>
 #include <chrono>
 #include <utility>
 
@@ -173,7 +175,28 @@ MediaAvProtocolOutputRuntimeAuthority::prepareEncodedOutput(
     auto event = MediaPlaybackEpochActivatedBuffer::create(
         m_group->key(), network, sample.value().completedTransitionSequence);
     if (!event) return Result::failure(event.error());
+    if (m_tsStartup && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
+        m_startupObservation.emplace(StartupObservation{generation, current.value(),
+            origin.epoch().masterRelease, release.value(), emit.value(), dispatch.value()});
     return Result::success({std::move(event).value(), emit.value(), transportLead});
+}
+
+MediaAvProtocolOutputRuntimeAuthority::~MediaAvProtocolOutputRuntimeAuthority()
+{
+    if (!m_startupObservation) return;
+    const auto& epoch = *m_startupObservation;
+    try {
+        std::ostringstream out;
+        out << "ts_startup_epoch generation=" << epoch.generation
+            << " sampled_master_ns=" << epoch.sampled.nanoseconds()
+            << " origin_release_ns=" << epoch.origin.nanoseconds()
+            << " required_release_ns=" << epoch.required.nanoseconds()
+            << " first_emit_ns=" << epoch.firstEmit.nanoseconds()
+            << " first_dispatch_ns=" << epoch.firstDispatch.nanoseconds();
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+    } catch (...) {
+        // Keep teardown independent of the diagnostic sink.
+    }
 }
 
 ::media::Status MediaAvProtocolOutputRuntimeAuthority::bindEncodedOutput(
