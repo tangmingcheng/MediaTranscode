@@ -616,6 +616,8 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
 {
     if (!m_pendingEmission || !m_emissionSchedule)
         return advanceFailure(invalid("MPEG-TS mux session has no pending canonical emission"));
+    if (m_preparationObservation && !m_preparationObservation->firstPoll)
+        m_preparationObservation->firstPoll = mediaAccessUnitObservationNow();
     auto committed = m_pendingEmission->waitForCommit(m_producerWakeup);
     if (!committed) {
         if (committed.error().code == ::media::ErrorCode::WouldBlock)
@@ -789,10 +791,11 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
 {
     if (!canPrepareFollowing() || unit.generation != m_activation.generation ||
         unit.stream == m_pendingObservation->stream) return ::media::Status::success();
+    const auto begin = mediaAccessUnitObservationNow();
     auto prepared = prepareAccessUnit(unit, observation);
     if (!prepared) return ::media::Status::failure(prepared.error());
     m_following.emplace(PreparedFollowing{std::move(prepared).value(), unit.stream,
-        observation.processing.canonicalSequence});
+        observation.processing.canonicalSequence, begin, mediaAccessUnitObservationNow()});
     return ::media::Status::success();
 }
 
@@ -924,9 +927,12 @@ MediaTsMuxSession::writeAccessUnit(
         unit.generation != m_activation.generation || m_following->emission.notBefore() != unit.emitOnMaster ||
         m_following->emission.completionDeadline() != unit.dispatchOnMaster))
         return advanceFailure(invalid("MPEG-TS prepared access unit differs from the FIFO head"));
+    const bool prefetched = m_following.has_value();
+    const auto begin = prefetched ? m_following->preparationBegin : mediaAccessUnitObservationNow();
     auto prepared = m_following
         ? ::media::Result<MediaTsPendingEmission>::success(std::move(m_following->emission))
         : prepareAccessUnit(unit, observation);
+    const auto end = prefetched ? m_following->preparationEnd : mediaAccessUnitObservationNow();
     m_following.reset();
     if (!prepared) {
         if (prepared.error().code == ::media::ErrorCode::WouldBlock)
@@ -934,6 +940,8 @@ MediaTsMuxSession::writeAccessUnit(
         return advanceFailure(prepared.error());
     }
     m_pendingObservation = observation;
+    m_preparationObservation.reset();
+    if (begin && end) m_preparationObservation.emplace(PreparationObservation{prefetched, begin, end, {}, {}});
     m_pendingEmission.emplace(std::move(prepared).value());
     m_emissionDiagnostics.recordPendingBytes(
         m_pendingEmission->pendingBytes());
@@ -950,6 +958,7 @@ MediaTsMuxSession::writeAccessUnit(
     if (!emissionDecision) return advanceFailure(emissionDecision.error());
     m_emissionDiagnostics.recordAccessUnitDecision(
         emissionDecision.value());
+    if (m_preparationObservation) m_preparationObservation->activated = mediaAccessUnitObservationNow();
     // Ownership has transferred. Publication and pressure are handled by poll;
     // returning WouldBlock now would make the caller submit this AU twice.
     return ::media::Result<AdvanceResult>::success(
@@ -985,6 +994,22 @@ void MediaTsMuxSession::logAccessUnitObservations(bool aborted) noexcept
     // consume the fixed snapshots so later teardown cannot log them twice.
     if (m_state != State::Finished) {
         if (m_pendingObservation) {
+            if (m_preparationObservation) {
+                try {
+                    const auto& times = *m_preparationObservation;
+                    std::ostringstream out;
+                    out << "ts_pes_preparation generation=" << m_pendingObservation->generation
+                        << " stream=" << m_pendingObservation->streamName()
+                        << " canonical_sequence=" << m_pendingObservation->processing.canonicalSequence
+                        << " prefetched=" << times.prefetched
+                        << " begin_steady_ns=" << *times.begin << " end_steady_ns=" << *times.end;
+                    if (times.activated) out << " activated_steady_ns=" << *times.activated;
+                    if (times.firstPoll) out << " first_poll_steady_ns=" << *times.firstPoll;
+                    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+                } catch (...) {
+                    // Diagnostic formatting must preserve the original mux failure.
+                }
+            }
             m_pendingObservation->log(aborted ? "pending_au_abort" : "pending_au_failure");
             if (m_pendingEmission)
                 m_pendingEmission->commitObservation().log(

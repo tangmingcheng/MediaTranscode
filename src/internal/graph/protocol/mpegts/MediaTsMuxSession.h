@@ -128,7 +128,13 @@ private:
         MediaTsPendingEmission emission;
         MediaScheduledStream stream;
         std::uint64_t canonicalSequence;
+        std::optional<std::int64_t> preparationBegin, preparationEnd;
     };
+    struct PreparationObservation {
+        bool prefetched;
+        std::optional<std::int64_t> begin, end, activated, firstPoll;
+    };
+    std::optional<PreparationObservation> m_preparationObservation;
     std::optional<PreparedFollowing> m_following;
     std::optional<MediaTsPendingEmission> m_pendingEmission;
     std::optional<MediaAccessUnitMuxObservation> m_pendingObservation;
