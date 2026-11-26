@@ -2,6 +2,8 @@
 
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 
+#include "internal/graph/protocol/mpegts/MediaTsVideoAccessUnitFramer.h"
+
 #include <cstdint>
 #include <span>
 
@@ -15,6 +17,7 @@ struct MediaTsAccessUnitView final {
     MediaRunningTime dispatchOnMaster;
     MediaRunningTime emitOnMaster;
     bool randomAccess;
+    const MediaTsValidatedVideoPayload* videoPayload;
 };
 
 } // namespace media::ffmpeg::graph

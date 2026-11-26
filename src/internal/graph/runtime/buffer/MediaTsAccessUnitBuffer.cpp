@@ -25,7 +25,7 @@ MediaStreamKind outerStreamKind(MediaScheduledStream stream) noexcept
     MediaRunningTime presentationOnMaster,
     MediaRunningTime dispatchOnMaster,
     MediaRunningTime emitOnMaster,
-    MediaRunningTime transportDecodeLead,
+    const MediaTsMuxPlan& plan,
     MediaAccessUnitProcessingTrace processingTrace)
 {
     auto packetBuffer = std::dynamic_pointer_cast<FFmpegPacketBuffer>(outer);
@@ -52,6 +52,7 @@ MediaStreamKind outerStreamKind(MediaScheduledStream stream) noexcept
             ::media::ErrorInfo::invalidArgument(
                 "MPEG-TS access unit requires a positive generation"));
     }
+    const auto transportDecodeLead = plan.transportDecodeLead();
     if (transportDecodeLead.nanoseconds() <= 0) {
         return ::media::Result<MediaBufferRef>::failure(
             ::media::ErrorInfo::invalidArgument(
@@ -64,11 +65,18 @@ MediaStreamKind outerStreamKind(MediaScheduledStream stream) noexcept
                 "MPEG-TS access unit does not match the planned transport decode lead"));
     }
 
+    std::optional<MediaTsValidatedVideoPayload> videoPayload;
+    if (stream == MediaScheduledStream::Video) {
+        auto inspected = MediaTsValidatedVideoPayload::inspect(plan.parameters().video,
+            {packet->data, static_cast<std::size_t>(packet->size)});
+        if (!inspected) return ::media::Result<MediaBufferRef>::failure(inspected.error());
+        videoPayload = inspected.value();
+    }
     processingTrace.adaptedCreated = mediaAccessUnitObservationNow();
     return ::media::Result<MediaBufferRef>::success(
         std::shared_ptr<MediaTsAccessUnitBuffer>(new MediaTsAccessUnitBuffer(
             std::move(packetBuffer), stream, generation, presentationOnMaster,
-            dispatchOnMaster, emitOnMaster, std::move(processingTrace))));
+            dispatchOnMaster, emitOnMaster, std::move(videoPayload), std::move(processingTrace))));
 }
 
 MediaTsAccessUnitBuffer::MediaTsAccessUnitBuffer(
@@ -78,6 +86,7 @@ MediaTsAccessUnitBuffer::MediaTsAccessUnitBuffer(
     MediaRunningTime presentationOnMaster,
     MediaRunningTime dispatchOnMaster,
     MediaRunningTime emitOnMaster,
+    std::optional<MediaTsValidatedVideoPayload> videoPayload,
     MediaAccessUnitProcessingTrace processingTrace)
     : m_outer(std::move(outer))
     , m_stream(stream)
@@ -87,6 +96,7 @@ MediaTsAccessUnitBuffer::MediaTsAccessUnitBuffer(
     , m_emitOnMaster(emitOnMaster)
     , m_randomAccess(m_stream == MediaScheduledStream::Video &&
                      m_outer->isKeyFrame())
+    , m_videoPayload(std::move(videoPayload))
     , m_processingTrace(std::move(processingTrace))
 {
     setStreamKind(outerStreamKind(stream));
@@ -114,6 +124,10 @@ MediaTsAccessUnitBuffer::view() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "MPEG-TS access unit outer packet is no longer available"));
     }
+    if (m_videoPayload && (m_videoPayload->bytes().data() != packet->data ||
+        m_videoPayload->bytes().size() != static_cast<std::size_t>(packet->size)))
+        return ::media::Result<MediaTsAccessUnitView>::failure(
+            ::media::ErrorInfo::invalidArgument("MPEG-TS inspected video packet identity changed"));
     return ::media::Result<MediaTsAccessUnitView>::success(MediaTsAccessUnitView{
         std::span<const std::uint8_t>(packet->data,
                                       static_cast<std::size_t>(packet->size)),
@@ -122,7 +136,7 @@ MediaTsAccessUnitBuffer::view() const noexcept
         m_presentationOnMaster,
         m_dispatchOnMaster,
         m_emitOnMaster,
-        m_randomAccess});
+        m_randomAccess, m_videoPayload ? &*m_videoPayload : nullptr});
 }
 
 } // namespace media::ffmpeg::graph

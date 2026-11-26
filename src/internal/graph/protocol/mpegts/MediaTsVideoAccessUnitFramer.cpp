@@ -44,10 +44,11 @@ bool validNalHeader(std::span<const std::uint8_t> nal,
         (nal[1] & 0x07) != 0;
 }
 
-::media::Result<std::size_t> convertedSize(
+::media::Result<std::size_t> convertLengthPrefixed(
     std::span<const std::uint8_t> payload,
     std::uint8_t lengthBytes,
-    MediaTsVideoCodec codec)
+    MediaTsVideoCodec codec,
+    std::optional<std::span<std::uint8_t>> destination)
 {
     std::size_t offset = 0;
     std::size_t outputSize = 0;
@@ -68,11 +69,20 @@ bool validNalHeader(std::span<const std::uint8_t> nal,
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS video NAL length or header is invalid"));
         }
+        const auto begin = outputSize;
         if (!checkedAdd(outputSize, AnnexBOutputPrefixBytes, outputSize) ||
             !checkedAdd(outputSize, nalSize, outputSize)) {
             return ::media::Result<std::size_t>::failure(
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS video converted size overflows"));
+        }
+        if (destination) {
+            if (outputSize > destination->size())
+                return ::media::Result<std::size_t>::failure(::media::ErrorInfo::invalidArgument(
+                    "MPEG-TS NAL exceeds inspected frame size"));
+            const std::uint8_t prefix[]{0, 0, 0, 1};
+            std::copy_n(prefix, AnnexBOutputPrefixBytes, destination->data() + begin);
+            std::copy_n(payload.data() + offset, nalSize, destination->data() + begin + AnnexBOutputPrefixBytes);
         }
         offset += nalSize;
     }
@@ -82,29 +92,6 @@ bool validNalHeader(std::span<const std::uint8_t> nal,
                 "MPEG-TS video access unit is empty"));
     }
     return ::media::Result<std::size_t>::success(outputSize);
-}
-
-void writeConverted(std::span<const std::uint8_t> payload,
-                    std::uint8_t lengthBytes,
-                    std::span<std::uint8_t> output)
-{
-    std::size_t inputOffset = 0;
-    std::size_t outputOffset = 0;
-    while (inputOffset < payload.size()) {
-        std::size_t nalSize = 0;
-        for (std::size_t index = 0; index < lengthBytes; ++index) {
-            nalSize = (nalSize << 8) | payload[inputOffset + index];
-        }
-        inputOffset += lengthBytes;
-        output[outputOffset++] = 0;
-        output[outputOffset++] = 0;
-        output[outputOffset++] = 0;
-        output[outputOffset++] = 1;
-        std::copy_n(payload.begin() + inputOffset, nalSize,
-                    output.begin() + outputOffset);
-        inputOffset += nalSize;
-        outputOffset += nalSize;
-    }
 }
 
 std::size_t writeParameterSets(
@@ -173,50 +160,65 @@ MediaTsVideoAccessUnitFramer::maximumFramedPayloadBytes(
     return Result::success(size);
 }
 
+::media::Result<MediaTsValidatedVideoPayload> MediaTsValidatedVideoPayload::inspect(
+    const MediaTsVideoElementaryStreamContract& video, std::span<const std::uint8_t> payload)
+{
+    using Result = ::media::Result<MediaTsValidatedVideoPayload>;
+    if (payload.empty()) return Result::failure(::media::ErrorInfo::invalidArgument("MPEG-TS video access unit is empty"));
+    auto size = payload.size();
+    if (video.layout() == MediaTsNalLayout::AnnexB) {
+        const auto codec = video.codec() == MediaTsVideoCodec::H264
+            ? MediaAnnexBCodec::H264 : MediaAnnexBCodec::Hevc;
+        if (!MediaAnnexBAccessUnitValidator::validate(payload, codec))
+            return Result::failure(::media::ErrorInfo::invalidArgument("MPEG-TS Annex-B video access unit is malformed"));
+    } else if (video.layout() == MediaTsNalLayout::LengthPrefixed) {
+        auto converted = convertLengthPrefixed(payload, video.nalLengthBytes(), video.codec(), std::nullopt);
+        if (!converted)
+            return Result::failure(::media::ErrorInfo::invalidArgument("MPEG-TS length-prefixed video access unit is malformed"));
+        size = converted.value();
+    } else {
+        return Result::failure(::media::ErrorInfo::invalidArgument("MPEG-TS video input layout is invalid"));
+    }
+
+    return Result::success(MediaTsValidatedVideoPayload(video, payload, size));
+}
+
+static ::media::Result<MediaTsVideoFramingSize> framingSize(const MediaTsMuxPlan& plan,
+    const MediaTsMaterializedVideoConfig& config, const MediaTsValidatedVideoPayload& payload, bool randomAccess)
+{
+    using Result = ::media::Result<MediaTsVideoFramingSize>;
+    const auto& parameters = plan.parameters();
+    if (config.contract() != parameters.video || payload.contract() != parameters.video)
+        return invalid("MPEG-TS materialized video config mismatches the plan");
+    auto injection = parameterSetBytes(config, randomAccess &&
+        parameters.parameterSetPolicy == MediaTsParameterSetPolicy::BeforeRandomAccess);
+    if (!injection) return Result::failure(injection.error());
+    auto size = payload.annexBBytes();
+    if (!checkedAdd(size, injection.value(), size))
+        return invalid("MPEG-TS framed video size overflows");
+    return Result::success({size, injection.value()});
+}
+
 ::media::Result<MediaTsVideoFramingSize> MediaTsVideoAccessUnitFramer::measure(
     const MediaTsMuxPlan& plan,
     const MediaTsMaterializedVideoConfig& config,
     std::span<const std::uint8_t> payload,
     bool randomAccess)
 {
-    using Result = ::media::Result<MediaTsVideoFramingSize>;
-    const auto& parameters = plan.parameters();
-    const auto& video = parameters.video;
-    if (config.contract() != video)
-        return invalid("MPEG-TS materialized video config mismatches the plan");
-    if (payload.empty()) return invalid("MPEG-TS video access unit is empty");
-    auto injection = parameterSetBytes(config, randomAccess &&
-        parameters.parameterSetPolicy == MediaTsParameterSetPolicy::BeforeRandomAccess);
-    if (!injection) return Result::failure(injection.error());
-
-    auto size = payload.size();
-    if (video.layout() == MediaTsNalLayout::AnnexB) {
-        const auto codec = video.codec() == MediaTsVideoCodec::H264
-            ? MediaAnnexBCodec::H264 : MediaAnnexBCodec::Hevc;
-        if (!MediaAnnexBAccessUnitValidator::validate(payload, codec))
-            return invalid("MPEG-TS Annex-B video access unit is malformed");
-    } else if (video.layout() == MediaTsNalLayout::LengthPrefixed) {
-        auto converted = convertedSize(payload, video.nalLengthBytes(), video.codec());
-        if (!converted)
-            return invalid("MPEG-TS length-prefixed video access unit is malformed");
-        size = converted.value();
-    } else {
-        return invalid("MPEG-TS video input layout is invalid");
-    }
-
-    if (!checkedAdd(size, injection.value(), size))
-        return invalid("MPEG-TS framed video size overflows");
-    return Result::success({size, injection.value()});
+    auto inspected = MediaTsValidatedVideoPayload::inspect(plan.parameters().video, payload);
+    if (!inspected) return ::media::Result<MediaTsVideoFramingSize>::failure(inspected.error());
+    return framingSize(plan, config, inspected.value(), randomAccess);
 }
 
 FramedResult MediaTsVideoAccessUnitFramer::frame(
     const MediaTsMuxPlan& plan,
     const MediaTsMaterializedVideoConfig& config,
-    std::span<const std::uint8_t> payload,
+    const MediaTsValidatedVideoPayload& validated,
     bool randomAccess,
     std::vector<std::uint8_t>& workspace)
 {
-    auto size = measure(plan, config, payload, randomAccess);
+    const auto payload = validated.bytes();
+    auto size = framingSize(plan, config, validated, randomAccess);
     if (!size) return FramedResult::failure(size.error());
     const bool annexB = config.contract().layout() == MediaTsNalLayout::AnnexB;
     if (annexB && !size.value().parameterSetBytes) {
@@ -229,8 +231,12 @@ FramedResult MediaTsVideoAccessUnitFramer::frame(
     auto output = std::span<std::uint8_t>(workspace).subspan(size.value().parameterSetBytes);
     if (annexB)
         std::copy(payload.begin(), payload.end(), output.begin());
-    else
-        writeConverted(payload, config.contract().nalLengthBytes(), output);
+    else {
+        auto written = convertLengthPrefixed(payload, config.contract().nalLengthBytes(), config.contract().codec(), output);
+        if (!written) return FramedResult::failure(written.error());
+        if (written.value() != output.size()) return FramedResult::failure(
+            ::media::ErrorInfo::invalidArgument("MPEG-TS converted video differs from inspected size"));
+    }
     return FramedResult::success(workspace);
 }
 

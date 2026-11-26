@@ -830,12 +830,12 @@ MediaTsMuxSession::writeAccessUnit(
                            &m_streams)) {
                 video = &streams->video;
             }
-            if (!video) {
+            if (!video || !unit.videoPayload) {
                 return ::media::Result<std::span<const std::uint8_t>>::failure(
                     invalid("MPEG-TS video materialization is absent"));
             }
             return MediaTsVideoAccessUnitFramer::frame(
-                m_plan, *video, unit.payload, unit.randomAccess,
+                m_plan, *video, *unit.videoPayload, unit.randomAccess,
                 m_videoFramingWorkspace);
             }
         case MediaScheduledStream::Audio:

@@ -8,6 +8,22 @@
 
 namespace media::ffmpeg::graph {
 
+class MediaTsValidatedVideoPayload final {
+public:
+    static ::media::Result<MediaTsValidatedVideoPayload> inspect(
+        const MediaTsVideoElementaryStreamContract& contract, std::span<const std::uint8_t> payload);
+    const MediaTsVideoElementaryStreamContract& contract() const noexcept { return m_contract; }
+    std::span<const std::uint8_t> bytes() const noexcept { return m_payload; }
+    std::size_t annexBBytes() const noexcept { return m_annexBBytes; }
+private:
+    MediaTsValidatedVideoPayload(MediaTsVideoElementaryStreamContract contract,
+        std::span<const std::uint8_t> payload, std::size_t annexBBytes)
+        : m_contract(contract), m_payload(payload), m_annexBBytes(annexBBytes) {}
+    MediaTsVideoElementaryStreamContract m_contract;
+    std::span<const std::uint8_t> m_payload;
+    std::size_t m_annexBBytes;
+};
+
 struct MediaTsVideoFramingSize final {
     std::size_t totalBytes;
     std::size_t parameterSetBytes;
@@ -31,7 +47,7 @@ public:
     static ::media::Result<std::span<const std::uint8_t>> frame(
         const MediaTsMuxPlan& plan,
         const MediaTsMaterializedVideoConfig& config,
-        std::span<const std::uint8_t> payload,
+        const MediaTsValidatedVideoPayload& payload,
         bool randomAccess,
         std::vector<std::uint8_t>& workspace);
 };

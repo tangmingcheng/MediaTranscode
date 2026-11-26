@@ -11,6 +11,7 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaProjectMpegTsRuntimeOutputPlan;
 class MediaAvSyncGroupRuntime;
 class MediaAvGenerationPurgeTarget;
 class MediaScheduledTsAdapterGenerationState final
@@ -20,12 +21,12 @@ private:
     void resetForGenerationPurge() noexcept override
     {
         activation.reset();
-        transportLead.reset();
+        outputPlan.reset();
         pendingCommitGeneration.reset();
     }
 
     std::optional<MediaProtocolOutputActivation> activation;
-    std::optional<MediaRunningTime> transportLead;
+    std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> outputPlan;
     std::optional<std::uint64_t> pendingCommitGeneration;
 };
 
@@ -67,7 +68,7 @@ private:
     std::shared_ptr<MediaOwnerThreadGenerationPurge> m_generationPurge = std::make_shared<MediaOwnerThreadGenerationPurge>();
     std::optional<MediaAvGenerationPurge> m_completedPurge;
     std::optional<MediaProtocolOutputActivation>& m_activation;
-    std::optional<MediaRunningTime>& m_transportLead;
+    std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan>& m_outputPlan;
     std::optional<std::uint64_t>& m_pendingCommitGeneration;
 };
 

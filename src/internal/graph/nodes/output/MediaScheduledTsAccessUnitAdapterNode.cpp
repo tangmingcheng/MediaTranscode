@@ -26,7 +26,7 @@ MediaScheduledTsAccessUnitAdapterNode::MediaScheduledTsAccessUnitAdapterNode(
                 std::string(generationPurgeIdentity()),
                 m_generationSession))
       , m_activation(m_generationSession->activation)
-      , m_transportLead(m_generationSession->transportLead)
+      , m_outputPlan(m_generationSession->outputPlan)
       , m_pendingCommitGeneration(
             m_generationSession->pendingCommitGeneration)
 {
@@ -77,11 +77,11 @@ MediaScheduledTsAccessUnitAdapterNode::onProcess(
                 "Scheduled TS adapter requires its protocol output authority"));
     }
     std::optional<MediaProtocolOutputActivation> activation;
-    std::optional<MediaRunningTime> transportLead;
+    std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> outputPlan;
     {
         auto mutation = m_generationState->reserveSessionMutation();
         activation = m_activation;
-        transportLead = m_transportLead;
+        outputPlan = m_outputPlan;
     }
     if (!activation) {
         auto planInput = tryPopInputOptional(context, "plan");
@@ -110,7 +110,7 @@ MediaScheduledTsAccessUnitAdapterNode::onProcess(
                     permitted.error());
             }
             m_activation = plan->activation();
-            m_transportLead = plan->muxPlan().transportDecodeLead();
+            m_outputPlan = plan->sharedOutputPlan();
         }
         return processProgress();
     }
@@ -179,7 +179,7 @@ MediaScheduledTsAccessUnitAdapterNode::onProcess(
     }
     auto lead = scheduled->dispatchOnMaster().checkedSubtract(
         scheduled->emitOnMaster());
-    if (!lead || !transportLead || lead.value() != *transportLead) {
+    if (!lead || !outputPlan || lead.value() != outputPlan->protocol.muxPlan().transportDecodeLead()) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             lead ? ::media::ErrorInfo::invalidArgument(
                        "Scheduled TS adapter rejects transport lead mismatch")
@@ -188,7 +188,7 @@ MediaScheduledTsAccessUnitAdapterNode::onProcess(
     auto output = MediaTsAccessUnitBuffer::create(
         scheduled->media(), scheduled->stream(), scheduled->generation(),
         scheduled->presentationOnMaster(), scheduled->dispatchOnMaster(),
-        scheduled->emitOnMaster(), *transportLead,
+        scheduled->emitOnMaster(), outputPlan->protocol.muxPlan(),
         MediaAccessUnitProcessingTrace{scheduled->canonicalSequence().value(),
             scheduled->diagnosticCreatedSteadyNs(), dequeued, std::nullopt,
             scheduled->codecReceiveObservation()});
@@ -266,7 +266,7 @@ MediaScheduledTsAccessUnitAdapterNode::reserveOutputCommit(
             dynamic_cast<const MediaControlBuffer*>(buffer.get());
         control && control->controlKind() == MediaControlBufferKind::Flush) {
         m_activation.reset();
-        m_transportLead.reset();
+        m_outputPlan.reset();
     }
     m_pendingCommitGeneration.reset();
     return ::media::Status::success();

@@ -20,7 +20,7 @@ public:
         MediaRunningTime presentationOnMaster,
         MediaRunningTime dispatchOnMaster,
         MediaRunningTime emitOnMaster,
-        MediaRunningTime transportDecodeLead,
+        const MediaTsMuxPlan& plan,
         MediaAccessUnitProcessingTrace processingTrace);
 
     MediaBufferType type() const noexcept override;
@@ -35,6 +35,7 @@ private:
                             MediaRunningTime presentationOnMaster,
                             MediaRunningTime dispatchOnMaster,
                             MediaRunningTime emitOnMaster,
+                            std::optional<MediaTsValidatedVideoPayload> videoPayload,
                             MediaAccessUnitProcessingTrace processingTrace);
 
     const std::shared_ptr<FFmpegPacketBuffer> m_outer;
@@ -44,6 +45,7 @@ private:
     const MediaRunningTime m_dispatchOnMaster;
     const MediaRunningTime m_emitOnMaster;
     const bool m_randomAccess;
+    const std::optional<MediaTsValidatedVideoPayload> m_videoPayload;
     const MediaAccessUnitProcessingTrace m_processingTrace;
 };
 
