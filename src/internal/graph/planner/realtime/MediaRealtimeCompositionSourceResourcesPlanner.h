@@ -30,6 +30,7 @@ struct MediaCompositionFrameOwnershipFacts final {
     std::shared_ptr<const void> allocationOwner;
     MediaVideoFrameProducerFacts decoderReadiness;
     std::optional<MediaVideoFrameProducerFacts> filterReadiness;
+    std::optional<std::uint64_t> preparedFilterSurfaceBytes;
 };
 
 // Per-source allocation facts, not simultaneous retention or global admission.

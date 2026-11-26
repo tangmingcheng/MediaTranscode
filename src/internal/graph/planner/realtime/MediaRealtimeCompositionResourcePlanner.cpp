@@ -9,6 +9,7 @@
 #include "internal/graph/planner/realtime/MediaGraphPayloadResidencePlanner.h"
 #include "internal/graph/planner/audio/MediaAudioEncoderFifoRetentionPlan.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
 #include <new>
 
@@ -220,6 +221,18 @@ try {
                 !source.sourceLineageRegistryCapacity || !source.sourceTransferDirection || !source.preparedPacketContainers || !source.packetStorageHolders ||
                 source.preparedPacketContainers->audio.has_value() != source.packetStorageHolders->audio.has_value())
                 return invalid("Source ownership evidence lacks actual producer residence or allocation owner");
+            if (filterReferences && facts.preparedFilterSurfaceBytes &&
+                mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+                try {
+                    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::PlannerSelect,
+                        "composition_filter_residence source=" + std::to_string(source.sourceIndex) +
+                        " node=" + std::to_string(facts.filter->value) +
+                        " maximum_references=" + std::to_string(*filterReferences) +
+                        " prepared_surface_bytes=" + std::to_string(*facts.preparedFilterSurfaceBytes));
+                } catch (...) {
+                    // Observation must not alter resource admission.
+                }
+            }
             auto ownership = MediaSourceFrameOwnershipStoragePlanner::plan(facts.decoderGeometry,
                 facts.filterGeometry, *decoderReferences, filterReferences);
             if (!ownership) return Result::failure(ownership.error());

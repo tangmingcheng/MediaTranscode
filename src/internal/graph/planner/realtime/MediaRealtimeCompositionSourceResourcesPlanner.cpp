@@ -254,7 +254,8 @@ try {
         result.frameOwnership.emplace(MediaCompositionFrameOwnershipFacts{
             *decoder, filter, *source.video.decoderOwnershipStorage,
             source.video.filterOwnershipStorage, source.preparationStorage[1].allocationOwner,
-            *source.video.decoderReadiness, source.video.filterReadiness});
+            *source.video.decoderReadiness, source.video.filterReadiness,
+            source.video.preparedFilterSurfaceBytes});
     }
     if(!runtime.synchronization.members || !startup.videoReadiness)
         return invalid("Composition reference facts lack startup member/readiness products");
