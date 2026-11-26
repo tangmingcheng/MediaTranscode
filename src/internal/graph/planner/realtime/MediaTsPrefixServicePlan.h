@@ -35,6 +35,7 @@ public:
     // Earliest possible serialization of this PES, before control traffic, discontinuity or queue debt.
     ::media::Result<MediaTsReleaseRangeService> minimumServiceForPes(
         std::size_t framedBytes, bool carriesDts, bool randomAccess) const;
+    ::media::Result<MediaRunningTime> pacedMediaDuration(std::size_t payloadBytes) const;
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
     ::media::Result<MediaTsReleaseRangeService> durationForReleaseRange(std::size_t payloadBytes,
@@ -58,15 +59,17 @@ private:
         std::uint64_t networkOverhead;
         std::uint64_t maximumPayload;
     };
-    MediaTsPrefixServicePlan(std::uint64_t rate, std::size_t maximumPayload,
+    MediaTsPrefixServicePlan(std::uint64_t rate, std::uint64_t pacingRate, std::size_t maximumPayload,
         std::size_t packetBytes, std::uint64_t overhead, MediaRunningTime reportDuration,
         Endpoint media, std::optional<Endpoint> control, std::size_t maximumBatchDatagrams,
         std::optional<MediaRunningTime> minimumReportInterval)
-        : m_rate(rate), m_maximumPayload(maximumPayload), m_packetBytes(packetBytes),
+        : m_rate(rate), m_pacingRate(pacingRate), m_maximumPayload(maximumPayload), m_packetBytes(packetBytes),
           m_overhead(overhead), m_reportDuration(reportDuration), m_media(media),
           m_control(control), m_maximumBatchDatagrams(maximumBatchDatagrams),
           m_minimumReportInterval(minimumReportInterval) {}
+    ::media::Result<MediaRunningTime> mediaDurationAtRate(std::size_t payloadBytes, std::uint64_t rate) const;
     std::uint64_t m_rate;
+    std::uint64_t m_pacingRate;
     std::size_t m_maximumPayload;
     std::size_t m_packetBytes;
     std::uint64_t m_overhead;

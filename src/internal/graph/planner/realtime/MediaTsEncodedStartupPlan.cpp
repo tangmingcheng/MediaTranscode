@@ -35,23 +35,35 @@ namespace media::ffmpeg::graph {
     if (!audioCost) return Result::failure(audioCost.error());
     auto span = (std::max)(videoDispatch, audioDispatch).checkedSubtract((std::min)(videoDispatch, audioDispatch));
     if (!span) return Result::failure(span.error());
-    const auto videoTime = videoCost.value().mediaDuration;
-    const auto audioTime = audioCost.value().mediaDuration;
-    auto sum = videoTime.checkedAdd(audioTime);
-    if (!sum) return Result::failure(sum.error());
-    auto overlap = sum.value().checkedSubtract(span.value());
-    if (!overlap) return Result::failure(overlap.error());
-    const auto minimum = (std::max)({videoTime, audioTime, overlap.value()});
+    const auto sharedWindow = [&](MediaRunningTime videoTime, MediaRunningTime audioTime) -> Result {
+        auto sum = videoTime.checkedAdd(audioTime);
+        if (!sum) return Result::failure(sum.error());
+        auto overlap = sum.value().checkedSubtract(span.value());
+        if (!overlap) return Result::failure(overlap.error());
+        return Result::success((std::max)({videoTime, audioTime, overlap.value()}));
+    };
+    auto minimum = sharedWindow(videoCost.value().mediaDuration, audioCost.value().mediaDuration);
+    if (!minimum) return Result::failure(minimum.error());
     const auto admitted = encodedReservationLead;
     if (preparedTransportLead.nanoseconds() <= 0 || preparedTransportLead > mux.transportDecodeLead() || mux.transportDecodeLead() > admitted)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "TS startup transport estimate is outside its admitted window"));
-    if (minimum > admitted)
+    if (minimum.value() > admitted)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
-            std::to_string(minimum.nanoseconds()) + " transport_window_ns=" +
+            std::to_string(minimum.value().nanoseconds()) + " transport_window_ns=" +
             std::to_string(admitted.nanoseconds())));
-    return Result::success((std::max)({minimum, preparedTransportLead, mux.startupEmissionPreroll()}));
+    if (preparedTransportLead == admitted) return Result::success(admitted);
+    auto videoPaced = service.pacedMediaDuration(videoCost.value().payloadBytes);
+    if (!videoPaced) return Result::failure(videoPaced.error());
+    auto audioPaced = service.pacedMediaDuration(audioCost.value().payloadBytes);
+    if (!audioPaced) return Result::failure(audioPaced.error());
+    auto paced = sharedWindow(videoPaced.value(), audioPaced.value());
+    if (!paced) return Result::failure(paced.error());
+    // The sender increases its nominal pacing rate under queue pressure. The
+    // immutable admission bound still applies when nominal service needs longer.
+    return Result::success((std::min)(admitted,
+        (std::max)({paced.value(), preparedTransportLead, mux.startupEmissionPreroll()})));
 }
 
 } // namespace media::ffmpeg::graph

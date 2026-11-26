@@ -108,7 +108,8 @@ namespace {
         reportDuration = MediaRunningTime::fromNanoseconds(duration.value());
         controlEndpoint = Endpoint{report->endpointId, headers.value(), control->maximumDatagramBytes};
     }
-    return Result::success(MediaTsPrefixServicePlan(rate, emission.maximumPayloadBytes(),
+    return Result::success(MediaTsPrefixServicePlan(rate, shaping.serviceCurve().pacingWireBytesPerSecond,
+        emission.maximumPayloadBytes(),
         emission.packetSizeBytes(), overhead.value(), reportDuration,
         Endpoint{mediaEndpointId, network.value(), endpoint->maximumDatagramBytes},
         controlEndpoint, static_cast<std::size_t>(shaping.batch().maximumDatagrams),
@@ -164,14 +165,29 @@ namespace {
     return durationWithReports(payloadBytes, reports);
 }
 
+::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::mediaDurationAtRate(
+    std::size_t payloadBytes, std::uint64_t rate) const
+{
+    if (!payloadBytes || payloadBytes % m_packetBytes)
+        return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
+            "TS media service requires complete transport packets"));
+    const auto tail = payloadBytes % m_maximumPayload;
+    return datagramDuration(m_maximumPayload, tail ? tail : m_maximumPayload,
+        payloadBytes / m_maximumPayload + (tail != 0), m_overhead, rate);
+}
+
+::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::pacedMediaDuration(std::size_t payloadBytes) const
+{
+    return mediaDurationAtRate(payloadBytes, m_pacingRate);
+}
+
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationWithReports(
     std::size_t payloadBytes, std::size_t reports) const
 {
     using Result = ::media::Result<MediaTsReleaseRangeService>;
     const auto tail = payloadBytes % m_maximumPayload;
     const auto count = payloadBytes / m_maximumPayload + (tail != 0);
-    auto media = datagramDuration(m_maximumPayload, tail ? tail : m_maximumPayload,
-        count, m_overhead, m_rate);
+    auto media = mediaDurationAtRate(payloadBytes, m_rate);
     if (!media) return Result::failure(media.error());
     auto reportService = MediaCheckedArithmetic::multiply(reports, static_cast<std::uint64_t>(m_reportDuration.nanoseconds()),
         "TS future report allowance");
