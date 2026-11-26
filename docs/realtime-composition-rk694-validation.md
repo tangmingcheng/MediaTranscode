@@ -67,3 +67,11 @@ ffmpeg -nostdin -hide_banner -loglevel info -i /home/tang/test-continuous-120s.m
 两帧编码成功，ffmpeg 退出 0。SPS 位 163、164 分别报告 nal_hrd_parameters_present_flag=0 和 vcl_hrd_parameters_present_flag=0。目标 MPP 提交 560734e83 的 mpp/codec/enc/h264/h264e_sps.c 在写入两标志后直接写 pic_struct_present，没有输出 HRD 参数体的分支。这次真实码流无法提供显式 HRD 的速率、CPB 大小和移除时序。探测仅覆盖该目标编码器及命令配置，不等同于四源 CLI 的完整码流验证。
 
 共享 planner 若要承诺持续发送期限，需要有受约束的累计输入量和可提供的发送服务。可在编码输出与协议提交之间核算有界队列和实际累计输入；若采用整形，还需把整形等待计入总延迟，并定义超出队列或时间预算时的行为。只限制发送端出口速率无法反推出编码输入的突发界。参见 [ITU-T H.264 附录 C](https://www.itu.int/dms_pubrec/itu-t/rec/h/T-REC-H.264-201610-S%21%21TOC-HTM-E.htm) 和 [RFC 2212](https://www.rfc-editor.org/rfc/rfc2212)。
+
+## 隐式 HRD 与提前发送的边界
+
+同一条 4K 能力探测命令再次成功，trace_headers 读出 profile_idc=100、level_idc=51、宽 240 个宏块、高 135 个宏块、frame_mbs_only_flag=1。两个 HRD 存在标志为零，只排除了显式参数。H.264 E.2.2 仍定义缺省推导规则，附录 A 表 A-1 的 Level 5.1 MaxBR 为 240000；即使只按 1000 bit/s 单位计也超过 50 Mbit/s 的整个出口。等级允许的流量范围无法证明本机这路 8–12 Mbit/s VBR 的突发能及时排空。该判断没有把等级上限当作实测流量。[ITU-T H.264 (08/2024)](https://www.itu.int/rec/dologin_pub.asp?id=T-REC-H.264-202408-I%21%21PDF-E&lang=e&type=items)
+
+共享代码的两个时间约束需要同时考虑。MediaAvOutputSchedulerNode 按输出 activation 决定每个 AU 的 emit，MediaTsOutputClockGenerator 和 MediaTsDatagramEmissionSchedule 同时校验 dispatch − emit。RK694 的超限在 PES 服务时间下界检查即成立，因此单独提前准备 mux 无法解除这处失败。
+
+后续实施需在网络 activation 前建立有预算的已编码 A/V 预缓冲，分别记录已取得样本覆盖的媒体时间、实际持有字节和出口未完成工作。以实际累计工作规划固定的播放起点，并验证未发布数据的服务区间；已发布期限和 PTS/DTS 保持固定。扩展可发送区间时还需核对 PCR 生成时刻、PSI 插入、跨流顺序和接收缓冲约束。预缓冲容量只说明可以持有多少数据，后续 AU 到达或服务能力不足仍需显式报告。
