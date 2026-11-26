@@ -7,11 +7,21 @@
 namespace media::ffmpeg::graph {
 
 struct MediaTsOutputClockControlState final {
-    std::optional<std::int64_t> lastVideoExtendedDts;
-    std::optional<std::int64_t> lastAudioExtendedDts;
+    struct StreamClock {
+        std::optional<std::int64_t> lastExtendedDts;
+        std::uint64_t pendingRevision = 0;
+    };
+    StreamClock video, audio;
+    StreamClock* packetClock(MediaScheduledStream stream) noexcept
+    {
+        switch (stream) {
+        case MediaScheduledStream::Video: return &video;
+        case MediaScheduledStream::Audio: return &audio;
+        default: return nullptr;
+        }
+    }
     std::optional<MediaRunningTime> lastPcrMasterTime;
     std::uint64_t nextPacketRevision = 1;
-    std::uint64_t pendingPacketRevision = 0;
     std::uint64_t nextPcrRevision = 1;
     std::uint64_t pendingPcrRevision = 0;
 };
@@ -127,9 +137,9 @@ MediaTsPreparedPacketClock& MediaTsPreparedPacketClock::operator=(
 void MediaTsPreparedPacketClock::cancel() noexcept
 {
     if (!m_valid) return;
-    if (auto owner = m_owner.lock(); owner &&
-        owner->pendingPacketRevision == m_revision) {
-        owner->pendingPacketRevision = 0;
+    if (auto owner = m_owner.lock()) {
+        auto* stream = owner->packetClock(m_stream);
+        if (stream && stream->pendingRevision == m_revision) stream->pendingRevision = 0;
     }
     m_valid = false;
 }
@@ -274,23 +284,16 @@ MediaTsOutputClockGenerator::MediaTsOutputClockGenerator(
         return ::media::Result<MediaTsPreparedPacketClock>::failure(
             invalid("decode timestamp exceeds presentation timestamp").error());
     }
-    std::optional<std::int64_t>* lastExtendedDts = nullptr;
-    switch (stream) {
-    case MediaScheduledStream::Video:
-        lastExtendedDts = &m_control->lastVideoExtendedDts;
-        break;
-    case MediaScheduledStream::Audio:
-        lastExtendedDts = &m_control->lastAudioExtendedDts;
-        break;
-    default:
+    auto* streamClock = m_control->packetClock(stream);
+    if (!streamClock) {
         return ::media::Result<MediaTsPreparedPacketClock>::failure(
             invalid("stream kind is unsupported").error());
     }
-    if (*lastExtendedDts && dts.value() < **lastExtendedDts) {
+    if (streamClock->lastExtendedDts && dts.value() < *streamClock->lastExtendedDts) {
         return ::media::Result<MediaTsPreparedPacketClock>::failure(
             invalid("decode timeline regressed").error());
     }
-    if (m_control->pendingPacketRevision != 0 ||
+    if (streamClock->pendingRevision != 0 ||
         m_control->nextPacketRevision == 0 ||
         m_control->nextPacketRevision ==
             std::numeric_limits<std::uint64_t>::max()) {
@@ -298,7 +301,7 @@ MediaTsOutputClockGenerator::MediaTsOutputClockGenerator(
             invalid("already has a pending transaction or exhausted revisions").error());
     }
     const std::uint64_t revision = m_control->nextPacketRevision++;
-    m_control->pendingPacketRevision = revision;
+    streamClock->pendingRevision = revision;
     return ::media::Result<MediaTsPreparedPacketClock>::success(
         MediaTsPreparedPacketClock(
             m_control, revision, stream,
@@ -311,21 +314,13 @@ MediaTsOutputClockGenerator::MediaTsOutputClockGenerator(
     MediaTsPreparedPacketClock&& prepared)
 {
     auto owner = prepared.m_owner.lock();
-    if (!prepared.m_valid || owner != m_control ||
-        owner->pendingPacketRevision != prepared.m_revision) {
+    auto* stream = owner ? owner->packetClock(prepared.m_stream) : nullptr;
+    if (!prepared.m_valid || owner != m_control || !stream ||
+        stream->pendingRevision != prepared.m_revision) {
         return invalid("packet transaction token is stale or foreign");
     }
-    switch (prepared.m_stream) {
-    case MediaScheduledStream::Video:
-        owner->lastVideoExtendedDts = prepared.m_clock.extendedDts;
-        break;
-    case MediaScheduledStream::Audio:
-        owner->lastAudioExtendedDts = prepared.m_clock.extendedDts;
-        break;
-    default:
-        return invalid("packet transaction stream is unsupported");
-    }
-    owner->pendingPacketRevision = 0;
+    stream->lastExtendedDts = prepared.m_clock.extendedDts;
+    stream->pendingRevision = 0;
     prepared.m_valid = false;
     return ::media::Status::success();
 }

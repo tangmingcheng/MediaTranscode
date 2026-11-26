@@ -47,3 +47,7 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 
 视频适配器出队 872040343163044，适配完成 872040343313838（间隔 0.150794 ms），进入 mux write 872040361080983（适配完成后 17.767145 ms）。前一音频 prefix 发布 872040344724651，提交完成 872040360994357，两者相隔 16.269706 ms，mux 恢复再花 0.044042 ms。此轮预解析确实在音频提交前完成，视频 mux 写入仍被提交顺序阻挡。ready 到 admission 观察另有 11.321797 ms；不能由现有时间戳断言该段 CPU 或等待的具体归属。
 源码提交 7cf8aacd。远端源退出 255，runner 结束；本机及远端本轮临时产物与进程已核实清理。
+
+## RK701 分轨时间戳事务验证
+
+首视频准备工作的下一处依赖是 MediaTsOutputClockGenerator 的全局单个 pendingPacketRevision。其已提交 DTS 本来按流保存；改为每个流最多一个待提交 token，PCR 和实际发送提交点沿用原语义。目标机 Release 增量构建通过。独立临时程序在同一线程连接该构建的时钟对象，依次准备音频和视频、验证同轨重复准备被拒绝、析构撤销视频后重新准备、验证音频仍被占用，再依次提交视频和音频，返回 0。此验证仅证明分轨时钟事务行为；生产 mux 仍需接入下一 AU，四源验收未通过。FFmpeg 同样按流校验 DTS 单调性。[libavformat/mux.c](https://ffmpeg.org/doxygen/trunk/mux_8c_source.html)
