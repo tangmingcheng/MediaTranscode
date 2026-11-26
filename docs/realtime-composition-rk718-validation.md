@@ -46,3 +46,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 本轮先触发 TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES generation=1 stream=video canonical_sequence=2 random_access=0 encoded_bytes=283746 framed_bytes=283746 carries_dts=0 release_ns=13931294432 deadline_ns=13971051085 minimum_ts_bytes=290084 minimum_media_datagrams=221 minimum_media_service_ns=47827840 transport_window_ns=39756653。CLI 自行退出 1，VLC 0 B；无 MPP 分配失败，不能据此判定修正后的 ENOMEM 真实传播通过。第 14 秒 CPU 16.5%（单核口径），RSS 73032 KiB，最后音频 filtered_phase_ns=11338，cursor 1 四次候选归还合计 52500 ns。原规格 FAIL。
 
 失败后已按 PID 停源，目标源退出 255，已核对并清理两端临时产物。
+
+### 启动窗口冻结依据核对
+
+MediaAvProtocolOutputRuntimeAuthority 在两路首个编码头可用时创建 QueuedTsStartupPrefix；该次只枚举队列快照当时已有的 AU。MediaTsEncodedStartupPlan 按该前缀的实际 TS 字节和规划需求速率计算积压峰值，与 preparedTransportLead、启动 preroll 取最大，再受 encodedReservationLead 限制。这解释了第二个 AU 在快照后抵达时为何未被计入。继续提高计算精度或只等待固定两个 AU 均无法约束后续未观测的突发。
+
+目标机 MPP 的 h264e_sps.c 在 VUI 写出 NAL/VCL HRD 存在标志；检查该编码目录未找到 CPB 尺寸与码率值的序列化实现。当前没有可直接采用的输出 HRD/CPB 契约。super_frame_retry_bits 是重编码触发阈值，RK718 非关键帧已实际输出 283746 B，超过 800000 bit 对应的 100000 B。单凭重试阈值不能为每帧作上界承诺。另一方面，MediaRealtimeDeploymentPlanner 已把 maximumAtomicWireBytes 按出口容量折为预留，RK708 同规格记录为 2112.808320 ms；该数源于容纳最大单次分配，并未证明是稳定直播所需或业务可接受的延迟。不能据此把每包自动发送窗口设成 2.11 秒。
