@@ -67,11 +67,11 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
     }
     if (timing.maximumGap.nanoseconds() <= 0)
         return Result::failure(::media::ErrorInfo::invalidArgument("Graph media capacity requires a positive maximum gap"));
-    const auto residence = timing.queueResidence;
+
     auto encodedVideoUnits = residenceUnits(
         emission.video.accessUnitsPerSecondNumerator,
         emission.video.accessUnitsPerSecondDenominator,
-        residence, "encoded video residence units");
+        timing.packetResidence, "encoded video residence units");
     if (videoSurfaces.empty()) {
         return Result::failure(::media::ErrorInfo::notInitialized(
             "graph resource ledger requires prepared video surface footprints"));
@@ -91,7 +91,7 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
         auto units = residenceUnits(
             static_cast<std::uint64_t>(surface.productionRate.num),
             static_cast<std::uint64_t>(surface.productionRate.den),
-            residence, surface.authority.c_str());
+            timing.frameResidence, surface.authority.c_str());
         if (!bytes || !units) {
             return Result::failure(!bytes ? bytes.error() : units.error());
         }
@@ -124,6 +124,7 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
                 "prepared video emission lacks a maximum access unit"));
     }
 
+    std::uint64_t audioFrameCount = 0;
     std::uint64_t audioUnitCount = 0;
     std::uint64_t audioBytes = 0;
     if (emission.audio) {
@@ -134,7 +135,13 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
         auto units = residenceUnits(
             emission.audio->accessUnitsPerSecondNumerator,
             emission.audio->accessUnitsPerSecondDenominator,
-            residence, "audio residence units");
+            timing.packetResidence, "encoded audio residence units");
+        auto frames = residenceUnits(
+            emission.audio->accessUnitsPerSecondNumerator,
+            emission.audio->accessUnitsPerSecondDenominator,
+            timing.frameResidence, "audio frame residence units");
+        if (!frames) return Result::failure(frames.error());
+        audioFrameCount = frames.value();
         auto bytes = units
             ? MediaCheckedArithmetic::multiply(
                   units.value(),
@@ -178,8 +185,10 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
             !surfaceCount ? surfaceCount.error() :
             !packetCount ? packetCount.error() : audioCount.error());
     }
+    auto audioFrames = size(audioFrameCount, "audio frame queue items");
+    if (!audioFrames) return Result::failure(audioFrames.error());
     const auto frameCount = (std::max)(
-        surfaceCount.value(), audioCount.value());
+        surfaceCount.value(), audioFrames.value());
 
     try {
         std::vector<MediaRealtimeGraphResourceLedgerEntry> entries;

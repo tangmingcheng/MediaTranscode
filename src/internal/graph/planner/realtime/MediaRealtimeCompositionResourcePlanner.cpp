@@ -16,14 +16,14 @@ namespace media::ffmpeg::graph {
 namespace {
 using Arithmetic = MediaCheckedArithmetic;
 ::media::Result<std::uint64_t> residenceUnits(std::uint64_t numerator, std::uint64_t denominator,
-    const MediaRealtimeTransportTimingPlan& timing)
+    MediaRunningTime residence)
 {
-    if (!numerator || !denominator || timing.encodedReservationLead.nanoseconds() <= 0 || timing.authority.empty())
+    if (!numerator || !denominator || residence.nanoseconds() <= 0)
         return ::media::Result<std::uint64_t>::failure(::media::ErrorInfo::invalidArgument(
             "Composition allocation budget lacks authoritative cadence and residence"));
     auto scaled = Arithmetic::multiply(denominator, 1'000'000'000ULL, "composition cadence denominator");
     if (!scaled) return scaled;
-    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(timing.encodedReservationLead.nanoseconds()),
+    auto units = Arithmetic::ceilScale(static_cast<std::uint64_t>(residence.nanoseconds()),
         numerator, scaled.value(), "composition owner residence units");
     return units ? Arithmetic::add(units.value(), 1, "composition boundary access unit") : units;
 }
@@ -35,13 +35,17 @@ using Arithmetic = MediaCheckedArithmetic;
     using Result = ::media::Result<MediaCompositionOutputResidence>;
     if (!output.audio || !output.video.maximumEncoderRetainedFrames)
         return Result::failure(::media::ErrorInfo::notInitialized("Composition output residence lacks prepared encoder facts"));
+    if (timing.authority.empty()) return Result::failure(::media::ErrorInfo::notInitialized("Composition output requires transport timing authority"));
     auto audio = residenceUnits(output.audio->accessUnitsPerSecondNumerator,
-        output.audio->accessUnitsPerSecondDenominator, timing);
+        output.audio->accessUnitsPerSecondDenominator, timing.senderTransportLead);
+    auto audioPackets = residenceUnits(output.audio->accessUnitsPerSecondNumerator,
+        output.audio->accessUnitsPerSecondDenominator, timing.encodedReservationLead);
+    if (!audioPackets) return Result::failure(audioPackets.error());
     if (!audio) return Result::failure(audio.error());
     auto videoPackets = residenceUnits(output.video.accessUnitsPerSecondNumerator,
-        output.video.accessUnitsPerSecondDenominator, timing);
+        output.video.accessUnitsPerSecondDenominator, timing.encodedReservationLead);
     if (!videoPackets) return Result::failure(videoPackets.error());
-    return Result::success({output.video.maximumEncoderRetainedFrames, audio.value(), videoPackets.value()});
+    return Result::success({output.video.maximumEncoderRetainedFrames, audio.value(), videoPackets.value(), audioPackets.value()});
 }
 
 ::media::Result<MediaFinalGraphResourceAdmissionPlan> MediaRealtimeCompositionResourcePlanner::plan(
@@ -306,7 +310,7 @@ try {
                 if (!credit) return Result::failure(credit.error());
                 auto objects = stream == MediaStreamKind::Video
                     ? ::media::Result<std::uint64_t>::success(retention.maximumPublishedLeases)
-                    : residenceUnits(aggregate.audio.sampleRate(), aggregate.audio.codecFrameSamples(), timing);
+                    : residenceUnits(aggregate.audio.sampleRate(), aggregate.audio.codecFrameSamples(), timing.senderTransportLead);
                 if (!objects) return Result::failure(objects.error());
                 // Each aggregate owner has one pending frame; AudioEncodeNode can hold
                 // one incoming frame while synchronously copying into its FIFO.
@@ -322,7 +326,7 @@ try {
             }
         } else if (node.kind == MediaNodeKind::VideoEncode || node.kind == MediaNodeKind::AudioEncode) {
             const bool video = node.kind == MediaNodeKind::VideoEncode;
-            const auto objects = video ? outputRetention.value().videoPackets : outputRetention.value().audioFrames;
+            const auto objects = video ? outputRetention.value().videoPackets : outputRetention.value().audioPackets;
             // receive_packet reserves exactly one output packet before calling
             // FFmpeg; downstream draining does not require another packet owner.
             constexpr std::uint64_t receivePacketReservation = 1;

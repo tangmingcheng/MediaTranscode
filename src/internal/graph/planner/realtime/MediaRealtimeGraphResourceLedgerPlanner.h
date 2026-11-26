@@ -69,7 +69,8 @@ struct MediaRealtimeVideoSurfaceFootprintFact final {
 };
 
 struct MediaRealtimeGraphResidence final {
-    MediaRunningTime queueResidence;
+    MediaRunningTime packetResidence;
+    MediaRunningTime frameResidence;
     MediaRunningTime maximumGap;
 };
 

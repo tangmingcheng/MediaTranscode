@@ -263,7 +263,8 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     }
     const auto& outputFrame = *encoder.inputFrame;
     auto outputLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(
-        {deployment.value().encode().transportTiming.encodedReservationLead, deployment.value().encode().latency.maximumResidence},
+        {deployment.value().encode().transportTiming.encodedReservationLead,
+         deployment.value().encode().transportTiming.senderTransportLead, deployment.value().encode().latency.maximumResidence},
         emission.value(), {{outputFrame.size.width, outputFrame.size.height,
             outputFrame.surfacePixelFormat.empty() ? outputFrame.pixelFormat : outputFrame.surfacePixelFormat,
             cadence, "prepared-composition-output-frame-contract"}}, encoder.hardware());
@@ -301,13 +302,21 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     if (!canvasBytes || canvasBytes.value() > (std::numeric_limits<std::size_t>::max)())
         return PreparedResult::failure(canvasBytes ? ::media::ErrorInfo::invalidArgument(
             "Canvas preparation exceeds platform storage size") : canvasBytes.error());
-    auto outputCredit = storageScope.root->reserve(outputPreparation.value().storageBytes(), MediaStorageAdmission::RequiredAllocation);
-    if (!outputCredit) return PreparedResult::failure(outputCredit.error());
-    auto outputBudget = MediaPreparationStorageBudget::fromReservation(std::move(outputCredit).value(), MediaStorageReleaseUnobserved{});
+    const auto reservePreparedOwner = [&](std::size_t bytes, const char* owner) {
+        auto credit = storageScope.root->reserve(bytes, MediaStorageAdmission::RequiredAllocation);
+        if (!credit) {
+            auto error = credit.error();
+            const auto budget = storageScope.root->snapshot();
+            error.message += std::string(" owner=") + owner + " requested_bytes=" + std::to_string(bytes) +
+                " root_capacity_bytes=" + std::to_string(budget.capacity) +
+                " root_charged_after_failure_bytes=" + std::to_string(budget.chargedBytes);
+            return ::media::Result<std::shared_ptr<MediaPreparationStorageBudget>>::failure(std::move(error));
+        }
+        return MediaPreparationStorageBudget::fromReservation(std::move(credit).value(), MediaStorageReleaseUnobserved{});
+    };
+    auto outputBudget = reservePreparedOwner(outputPreparation.value().storageBytes(), "output_encoder");
     if (!outputBudget) return PreparedResult::failure(outputBudget.error());
-    auto canvasCredit = storageScope.root->reserve(static_cast<std::size_t>(canvasBytes.value()), MediaStorageAdmission::RequiredAllocation);
-    if (!canvasCredit) return PreparedResult::failure(canvasCredit.error());
-    auto canvasBudget = MediaPreparationStorageBudget::fromReservation(std::move(canvasCredit).value(), MediaStorageReleaseUnobserved{});
+    auto canvasBudget = reservePreparedOwner(static_cast<std::size_t>(canvasBytes.value()), "video_canvas");
     if (!canvasBudget) return PreparedResult::failure(canvasBudget.error());
     // Exact, budgeted and stable owner addresses for the later locked solver.
     // All borrowed source/video/deployment owners remain stable through bind.

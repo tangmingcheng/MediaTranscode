@@ -70,7 +70,7 @@ try {
         // final graph admission uses independently compiled per-producer facts.
         const auto sourceResidence = original.deployment.encode().latency.maximumResidence;
         auto plannedLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(
-            {sourceResidence, sourceResidence}, emission, surfaces,
+            {sourceResidence, sourceResidence, sourceResidence}, emission, surfaces,
             original.video.decoder.hardware());
         if (!plannedLedger) return Result::failure(plannedLedger.error());
         ledger.emplace(std::move(plannedLedger).value());
