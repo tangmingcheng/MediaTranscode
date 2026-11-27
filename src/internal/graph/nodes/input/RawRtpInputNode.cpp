@@ -721,6 +721,11 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     "RTP source identity changed; shared playback session requires replanning"));
             }
         }
+        if (m_protocol->recoverVideoPacketLoss(discontinuity)) {
+            m_pendingPayloadReservations.clear();
+            m_protocol->consumeFront();
+            continue;
+        }
         auto prepared = m_protocol->prepareDiscontinuity(generationBeforeObservation);
         if (!prepared) return ::media::Status::failure(prepared.error());
         if (auto status = publishClockObservation(context, std::move(prepared).value(), mediaSteadyClockNowNs(), &discontinuity); !status) return status;

@@ -621,6 +621,11 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
             }
         } else {
             const auto& [discontinuity, generation] = std::get<std::pair<MediaRtpDiscontinuity, std::uint64_t>>(item);
+            if (s.protocol->recoverVideoPacketLoss(discontinuity)) {
+                s.pending.clear();
+                s.protocol->consumeFront();
+                continue;
+            }
             // SSRC identifies a sender generation, while PT/configuration binds
             // the media contract. Only the planner's continuous-output policy
             // permits the existing generation transition after state handoff.

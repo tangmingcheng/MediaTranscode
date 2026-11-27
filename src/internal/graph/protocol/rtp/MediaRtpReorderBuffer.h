@@ -49,6 +49,11 @@ public:
                                                 std::chrono::steady_clock::time_point receivedAt);
     std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
     ::media::Result<MediaRtpReorderResult> expire(std::chrono::steady_clock::time_point now);
+    bool isBoundedSequenceGap(const MediaRtpDiscontinuity& gap) const noexcept
+    {
+        const auto missing = static_cast<std::uint16_t>(gap.resumedSequence - gap.firstMissingSequence);
+        return gap.reason == MediaRtpDiscontinuityReason::SequenceGap && missing > 0 && missing <= m_config.windowPackets;
+    }
     void reset() noexcept;
     std::size_t bufferedPackets() const noexcept { return m_pending.size(); }
 

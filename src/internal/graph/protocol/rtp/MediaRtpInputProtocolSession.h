@@ -59,6 +59,7 @@ public:
     MediaRtpInputDrainSnapshot drainSnapshot() const noexcept;
     const PendingItem& pendingFront() const;
     void consumeFront();
+    bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept;
     ::media::Result<MediaRtpPreparedClockObservation> prepareDiscontinuity(std::uint64_t generationBefore) const;
     ::media::Status commitDiscontinuity(MediaRtpDiscontinuityReason reason,
         MediaRtpPreparedClockObservation prepared);

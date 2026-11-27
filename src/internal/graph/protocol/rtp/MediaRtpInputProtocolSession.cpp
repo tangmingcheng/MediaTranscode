@@ -97,6 +97,16 @@ const MediaRtpInputProtocolSession::PendingItem& MediaRtpInputProtocolSession::p
 { return m_pending->front(); }
 void MediaRtpInputProtocolSession::consumeFront() { m_pending->pop_front(); }
 
+bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept
+{
+    if (m_config.streamKind != MediaStreamKind::Video || !m_reorder->isBoundedSequenceGap(gap))
+        return false;
+    m_depacketizer->discontinuity(gap.reason);
+    requireKeyframe();
+    releasePayloadState();
+    return true;
+}
+
 ::media::Result<MediaRtpPreparedClockObservation> MediaRtpInputProtocolSession::prepareDiscontinuity(
     std::uint64_t generationBefore) const
 { return m_clock.prepareDiscontinuity(generationBefore); }
