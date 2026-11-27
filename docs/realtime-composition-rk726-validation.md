@@ -53,3 +53,9 @@ RKMPP 源 4169607、4169608，CLI 4169609，监控 4169611、4169612；Windows �
 四路均记录 first_commit，其中一路 audio_count=59。VLC 原生快照 00301/00601 可见四格，01201/01501 右上格为黑，01801 四格再次可见。全失源后 03901、04201、04501 四格灰度均值均为 0。接收 TS 155323156 B；ffprobe 检出 3840×2160 H.264 和 44100 Hz 双声道 AAC。对接收文件运行 ffmpeg -map 0:a:0 -af silencedetect=n=-60dB:d=2 -f null -，末尾静音区间 119.697732 至 149.647324 秒。未证实携音频源重入后接收端恢复正常声音。
 
 CLI 在约 153 秒自行退出 1。首错 TS accepted-work admission check exceeds original deadline，stage=unpublished_AU_conservative_possible_report_allowance，admission_path=pending_media，release_ns=154177497384，deadline_ns=154305337685，duration_ns=80851200，earliest_start_ns=154231266799，latest_start_ns=154224486485，service_shortfall_ns=6780314。末次漂移记录 generation=2、filtered_phase_ns=11338。encodedPacketsPushed=50280、droppedBuffers=0、peakWorkingSetBytes=62939136，84 秒 ps 的累计单核口径 CPU 154%。同尺寸 system-dma32 一次扫描仍观察到 354 个独立 inode。小稳态队列修正后首批交付成功，但仍有大量设备缓冲，以及音频源重入阶段的发送期限失败。两位置仅为诊断条件。临时规划改动已回退，目标机恢复后的 Release 增量构建成功。
+
+## 期限分解
+
+首错现场另有 observed_now_ns=154231124215、projected_available_ns=154231266799、remaining_ts_bytes=490304、remaining_media_datagrams=373、media_service_ns=80835840、rtcp_allowance_ns=15360。原窗口为 127.840301 ms。到本次检查时，距尾部 release 已过 53.626831 ms；已发布工作预测在观察后 0.142584 ms 可让出出口，此时距截止只剩 74.070886 ms。尾部媒体发送本身仍需 80.835840 ms。即使反事实地同时移除全部 RTCP 预留和这 0.142584 ms 的剩余排队，仍缺 6.622370 ms。放宽 RTCP 记账无法解释或消除本次失败。
+
+MediaTsAcceptedWorkPlanner::plan 从观察时间和最近已提交水位开始，推进已发布记录的服务时间；validateTail 检查剩余 unpublished tail。release 到观察之间的 53.626831 ms 是媒体时钟差，可能包含已发送前缀，不能直接归因于线程迟醒或编码。需用同一失败 AU 的 pending_au_failure、current_au_failure、ts_pes_preparation 和 previous_completed_au_trace 对齐编码、PES 准备、首轮 poll 和最后一次发送回执，区分媒体晚到、队列等待和已消耗的发送服务。RK726 留存记录缺少这些按 AU 关联的明细。
