@@ -113,3 +113,9 @@ except Exception:
 实际命令沿用 RK732，全部 rk732 改为 rk733。目标机源 259650/259651、CLI 259652、监控 259654/259656，Windows 源 30576/16056、VLC 35800。CLI 自行退出 1，约 29 秒时错误为 InvalidArgument: Datagram pacing submit differs from its active GBRA reservation。序号与预约均为 24073，started_ns=29019722263 completed_ns=29032865847 not_before_ns=29019666510 not_after_ns=29028756053 duration_ns=216960 observed_ns=29019465592。开始检查时距截止尚有 9.034 ms，完成采样晚 4.110 ms。本次两个采样之间耗时 13.144 ms，包括共享额度获取、代际提交许可、传输调用以及可能发生的抢占；未测得单独的系统调用用时。would_block=0 writable_waits=0，物理提交已计费 24073 个数据报，pacing_submitted=24072。该包不能重发。RK732 的提交前超期在本次未复现。
 
 平均 CPU 单核口径 174.94%，峰值工作集 57966592 B，droppedBuffers=0。VLC 录制 29051076 B、四张帧图，未完成重入、持续 A/V 漂移与完整验收。
+
+### 时钟域核验
+
+目标机路由到 VLC 使用 eth0。ethtool -T eth0 报告 TX_SOFTWARE、TX_HARDWARE 及 PTP Hardware Clock 0；tc qdisc show dev eth0 显示 mq 下两个 pfifo_fast。内核为 5.10.110-g1cf46ce40714-dirty。只读打开 /dev/ptp0，连续 128 次用两次 time.monotonic_ns() 夹住一次 PHC clock_gettime_ns()，最窄采样区间为 2625 ns。这只证明本机可读取两时钟并约束当次读数误差。RK733 当时缺少相应时钟配对与包号关联，无法追溯其实际发包时刻。
+
+生产 Linux adapter 在请求 evidence 时设置 TX_SOFTWARE、SOFTWARE、OPT_ID、OPT_TSONLY，通过错误队列返回 LinuxSoftwareRealtime。RK626 临时观测已取得包号关联的硬件时间戳。后续可复用该观测，在同一轮记录主时钟到 monotonic 的映射及前后 PHC 对照，保留误差边界，再判断已提交的失败包是否实际错过发送期限。Linux 接口语义见 https://docs.kernel.org/networking/timestamping.html 。
