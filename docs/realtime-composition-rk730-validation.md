@@ -52,3 +52,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 aggregate_video_candidate_releases node=6 generation=1 video_cursor=14 build_ns=513690373 release_count=4 release_total_ns=509924597 longest_release_ns=201600406 longest_release_source=0。归还占本帧构建墙钟时间 99.27%，其余工作合计 3.765776 ms。这四次调用计量的是 owner 线程内 source.video.pop_front() 整段墙钟时间，包含析构与抢占；无法从该数拆分 CPU、锁等待及驱动时间。MediaFixedCapacityStorage 的环形出队只 destroy_at 当前 shared_ptr 并更新头索引，没有移动其余元素。最长一次来自源 0，其余三次合计 308.324191 ms。
 
 encodedPacketsPushed=208，droppedBuffers=0，平均整机口径进程 CPU 37.68%，峰值工作集 94015488 B，末次 ps RSS 91284 KiB。一次同尺寸 DMA inode 扫描为 463。VLC 接收文件 0 B，无画面、音频恢复或持续漂移验收结果。
+
+## 归还锁观测能力
+
+目标 FFmpeg checkout 为 92aec19cedcfc55cd5ef0a8b2fff1ca998bcb696。目标与对照时的 FFmpeg 上游 master 均在持有同一池 mutex 时处理空池分配和归还入链。更新到所检查的上游实现仍会保留这一同步区间。最后一个旧池引用的归还还可能在解锁后触发池销毁；两种耗时不能混记。参考 https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/buffer.c 。
+
+在 RKMPP 实机通过 readelf、nm、objdump 核实本轮 libavutil.so 的 .text 虚拟地址等于文件偏移，pool_release_buffer 的 pthread_mutex_lock 调用指令位于 0x31214，返回后的首条指令位于 0x31218。sysfs 公布动态 uprobe PMU 类型 6。在临时诊断进程自身上分别创建两个 perf_event_open 事件（AArch64 syscall 241，pid=0，cpu=-1，disabled=1，config1=该库绝对路径，config2=对应文件偏移）；三次对同一 64 B AVBufferPool 执行 get/unref 后，两侧计数精确为 [3, 3]。已关闭事件描述符并释放缓冲池，未写 tracefs。该检查仅验证精确观测点在此二进制能工作；尚未测得实际四源节点的锁等待时间或其持锁者。重新构建 libavutil 后必须重新核实指令偏移。
