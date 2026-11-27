@@ -941,6 +941,10 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             auto paced = m_pacingController->markSubmitted(
                 submittedSequence, now.value(), physicalCompletedAt.value());
             if (!paced) {
+                m_reservationObservation.submitObservedAt = now.value();
+                m_reservationObservation.logFailure("submitted_pacing_failed", physicalDatagram.generation(),
+                    physicalDatagram.endpointId(), submittedSequence, physicalDatagram.canonicalRelease(),
+                    physicalDatagram.canonicalDeadline(), physicalDatagram.protocolDeadlineObservation(), paced.error());
                 m_batchObservation.accountingIncomplete = true;
                 return failTerminal(paced.error());
             }
