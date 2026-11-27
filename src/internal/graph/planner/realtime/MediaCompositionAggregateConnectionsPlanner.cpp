@@ -1,5 +1,4 @@
 #include "internal/graph/planner/realtime/MediaCompositionAggregateConnectionsPlanner.h"
-#include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #include <algorithm>
 #include <charconv>
 #include <limits>
@@ -53,7 +52,7 @@ template<bool Updating> ::media::Status compileConnections(
         auto& edges = result.sources[i];
         std::size_t cursor = 0;
         add(edges, cursor, Role::SourceVideoFrame, "", Role::VideoAggregate, source.videoPort,
-            MediaStreamKind::Video, MediaPayloadKind::Frame, MediaRealtimeEdgePolicyPlanner::planPreparedFrameHandoff());
+            MediaStreamKind::Video, MediaPayloadKind::Frame, policies.preparedVideoFrame);
         add(edges, cursor, Role::SourceActivated, "", Role::VideoAggregate,
             std::string_view(epoch.data(), static_cast<std::size_t>(converted.ptr - epoch.data())),
             MediaStreamKind::Metadata, MediaPayloadKind::GraphEvent, policies.atomicMetadata);

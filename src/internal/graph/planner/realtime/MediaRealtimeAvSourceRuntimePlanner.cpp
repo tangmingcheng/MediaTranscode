@@ -72,6 +72,7 @@ struct SourceCapacityPolicies final {
     auto edges = MediaRealtimeEdgePolicyPlanner::planSynchronizedSource(
         queues, synchronization.startup, *synchronization.members);
     if (!edges) return Result::failure(edges.error());
+    edges.value().preparedVideoFrame = MediaRealtimeEdgePolicyPlanner::planPreparedFrameHandoff();
     if(const auto* capacity=sourceCapacity){
         const auto& planned=capacity->queues;
         if(std::tie(queues.metadata,queues.packet,queues.frame,queues.mux)!=
