@@ -648,6 +648,8 @@ void MediaAvContinuousAggregateNode::logSummary(const char* reason) noexcept
             const auto& source = m_sources[i];
             out << " source[" << i << "].group=" << plan().sources[i].groupKey.value()
                 << " source[" << i << "].identity=" << plan().sources[i].videoIdentity
+                << " source[" << i << "].queued_video_candidates=" << source.video.size()
+                << " source[" << i << "].video_candidate_capacity=" << plan().sources[i].maximumVideoCandidates
                 << " source[" << i << "].real_frames=" << source.committedRealFrames
                 << " source[" << i << "].black_frames=" << source.committedBlackFrames
                 << " source[" << i << "].contribution_generation=" << source.committedGeneration;
