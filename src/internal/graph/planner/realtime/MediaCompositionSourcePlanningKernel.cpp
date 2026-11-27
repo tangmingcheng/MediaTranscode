@@ -31,7 +31,7 @@ namespace {
     if (videoDatagram <= 0 || (hasAudio && audioDatagram <= 0))
         return Result::failure(::media::ErrorInfo::invalidArgument("CNAME route requires positive datagram capacities"));
     const std::array<std::size_t, 2> datagrams{static_cast<std::size_t>(videoDatagram), static_cast<std::size_t>(audioDatagram)};
-    return MediaCompositionStartupStoragePlanner::plan(capacity.route, runtime.rtpControlDelivery,
+    return MediaCompositionStartupStoragePlanner::plan(capacity.route, runtime.edgePolicies.metadata, runtime.rtpControlDelivery,
         capacity.startup.videoUnits, capacity.startup.audioUnits, runtime.groupKey.value().size(),
         std::span<const std::size_t>{datagrams.data(), hasAudio ? 2u : 1u});
 }

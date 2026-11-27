@@ -60,6 +60,8 @@ void MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(MediaRealtimeEdgePo
         1, MediaQueueOverflowPolicy::BlockProducer, MediaQueueOrderingPolicy::Fifo);
     policies.preparedVideoFrame = planAtomicOutputPolicy(1);
     policies.startupVideoRelease.queuePolicy.activeReleaseCapacity = policies.preparedVideoFrame.queuePolicy.capacity;
+    // Envelope and release messages own media; bound each handoff to one publication.
+    policies.startupEnvelope = policies.synchronizedVideoFrame;
     // Binder and sequencer publish one transaction per target, including initial batches.
     policies.startupTransaction = planAtomicOutputPolicy(1);
 }
@@ -131,6 +133,7 @@ MediaRealtimeEdgePolicySet MediaRealtimeEdgePolicyPlanner::plan(
     policies.audioMux = planQueuePolicy(
         queues.mux, MediaQueueOverflowPolicy::DropOldest);
     policies.atomicMetadata = planAtomicOutputPolicy(queues.metadata);
+    policies.startupEnvelope = policies.metadata;
     policies.startupTransaction = policies.atomicMetadata;
     policies.atomicVideoPacket = planAtomicOutputPolicy(queues.packet);
     policies.atomicAudioPacket = planAtomicOutputPolicy(queues.packet);

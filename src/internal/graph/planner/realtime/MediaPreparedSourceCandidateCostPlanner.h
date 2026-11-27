@@ -22,6 +22,7 @@ struct MediaPreparedSourceCandidateCostFacts final {
     std::size_t sourceIndex;
     std::uint64_t registryCapacity;
     const MediaStartupRoutePlan& startupRoute;
+    const MediaEdgePolicy& clockMetadata;
     std::size_t groupKeyCharacters;
     const MediaCompositionProducerHolderFacts& producerHolders;
     MediaRtpControlDelivery controlDelivery;

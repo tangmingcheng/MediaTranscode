@@ -27,9 +27,9 @@ namespace {
             source.runtime.groupKey.value() != sealed[i].original.sourceRequest.mediaId ||
             source.runtime.rtpControlDelivery != prepared[i].rtpControlDelivery ||
             &source.video != &sealed[i].original.video ||
-            !source.selectedCapacity->sameProduct(*capacity, source.runtime.edgePolicies.metadata,
+            !source.selectedCapacity->sameProduct(*capacity, source.runtime.edgePolicies.startupEnvelope,
                 source.runtime.edgePolicies.startupTransaction) ||
-            !source.selectedCapacity->sameProduct(selected[i].capacity, source.runtime.edgePolicies.metadata,
+            !source.selectedCapacity->sameProduct(selected[i].capacity, source.runtime.edgePolicies.startupEnvelope,
                 source.runtime.edgePolicies.startupTransaction) ||
             admission->video.bounds != selected[i].containers.video ||
             admission->audio.has_value() != selected[i].containers.audio.has_value() ||

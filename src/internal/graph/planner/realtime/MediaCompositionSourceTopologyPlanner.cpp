@@ -22,7 +22,7 @@ template<bool Updating> ::media::Status compileTopology(
         return invalid("Source topology requires declared RTP startup facts");
     auto described = MediaStartupRoutePlanner::describe(facts.members, facts.readiness);
     if (!described) return Result::failure(described.error());
-    auto startup = MediaStartupRoutePlanner::bind(described.value(), facts.policies.metadata,
+    auto startup = MediaStartupRoutePlanner::bind(described.value(), facts.policies.startupEnvelope,
         facts.policies.startupTransaction);
     if (!startup) return Result::failure(startup.error());
     const MediaSourceInputNodeShape input{described.value(), facts.clock};

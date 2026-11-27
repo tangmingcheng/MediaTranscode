@@ -75,7 +75,7 @@ namespace {
     MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(policies);
     auto shape = MediaStartupRoutePlanner::describe(members, MediaVideoStartupReadiness::DecodedPresentationSpan);
     if (!shape) return Result::failure(shape.error());
-    auto route = MediaStartupRoutePlanner::bind(shape.value(), policies.metadata, policies.startupTransaction);
+    auto route = MediaStartupRoutePlanner::bind(shape.value(), policies.startupEnvelope, policies.startupTransaction);
     if (!route) return Result::failure(route.error());
     return Result::success({{videoBounds.value(), audioBounds},
         {startup.value(), std::move(route).value(), queues, videoBounds.value().acquiringObjects,

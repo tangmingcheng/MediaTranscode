@@ -161,7 +161,7 @@ try {
         !facts.storage.preparation || !prepared.continuousStorage ||
         (!cadence && (!sealed || !products.selectedCapacity ||
             !products.selectedCapacity->sameProduct(std::get<MediaAvSourceCapacityFacts>(facts.capacity),
-                products.runtime.edgePolicies.metadata, products.runtime.edgePolicies.startupTransaction))) ||
+                products.runtime.edgePolicies.startupEnvelope, products.runtime.edgePolicies.startupTransaction))) ||
         (cadence && products.selectedCapacity))
         return Result::failure(::media::ErrorInfo::invalidArgument("Sealed source differs from its selected planning products"));
     auto registry = cadence ? ::media::Result<std::uint64_t>::success(products.runtime.queues.frame)

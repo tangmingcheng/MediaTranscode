@@ -43,7 +43,7 @@ MediaCompositionCandidateWorkspace::MediaCompositionCandidateWorkspace(
             (audio && (!audioTransport || !audioTransport->ingress || !input.audioIngress ||
                 !audioTransport->ingress->sameProduct(*input.audioIngress))) ||
             !source.selectedCapacity || !source.selectedCapacity->sameProduct(capacity,
-                source.runtime.edgePolicies.metadata, source.runtime.edgePolicies.startupTransaction) ||
+                source.runtime.edgePolicies.startupEnvelope, source.runtime.edgePolicies.startupTransaction) ||
             audio != (input.audioIngress != nullptr) ||
             audio != capacity.startup.audioUnits.has_value() || audio != capacities[i].containers.audio.has_value() ||
             capacity.videoAcquiringCapacity != capacities[i].containers.video.acquiringObjects ||
@@ -102,7 +102,7 @@ MediaCompositionCandidateWorkspace::MediaCompositionCandidateWorkspace(
         const MediaPreparedSourceCandidateCostFacts costFacts{{candidate.containers.video},
             candidate.containers.audio ? std::optional{MediaPreparedStreamCandidateCostFacts{*candidate.containers.audio}} : std::nullopt,
             candidate.capacity.startup.videoUnits, candidate.capacity.startup.audioUnits, source.video,
-            topology->graph, *residence, i, source.lineageRegistryCapacity, candidate.capacity.route,
+            topology->graph, *residence, i, source.lineageRegistryCapacity, candidate.capacity.route, source.runtime.edgePolicies.metadata,
             source.runtime.groupKey.value().size(), source.producerHolders, source.runtime.rtpControlDelivery};
         if (initial) {
             auto planned = MediaPreparedSourceCandidateCostPlanner::plan(*m_held[i].plan, m_held[i].snapshot, costFacts);

@@ -28,7 +28,7 @@ namespace {
         audio != source.producerHolders.audio.has_value() || audio != source.runtime.audioPipeline.enabled ||
         audio != capacity.startup.audioUnits.has_value() || audio != capacity.startup.audioBytes.has_value() ||
         audio != capacity.startup.audioUnitBytes.has_value() || audio != capacity.audioAcquiringCapacity.has_value() ||
-        !source.selectedCapacity->sameProduct(capacity, source.runtime.edgePolicies.metadata,
+        !source.selectedCapacity->sameProduct(capacity, source.runtime.edgePolicies.startupEnvelope,
             source.runtime.edgePolicies.startupTransaction) ||
         capacity.videoAcquiringCapacity != candidate.containers.video.acquiringObjects ||
         (audio && capacity.audioAcquiringCapacity != candidate.containers.audio->acquiringObjects) ||

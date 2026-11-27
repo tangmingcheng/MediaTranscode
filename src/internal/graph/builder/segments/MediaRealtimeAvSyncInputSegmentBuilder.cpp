@@ -377,7 +377,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
         *plan.synchronization.startup.videoReadiness);
     if (!routeShape) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(routeShape.error());
     auto route = MediaStartupRoutePlanner::bind(routeShape.value(),
-        plan.edgePolicies.metadata, plan.edgePolicies.startupTransaction);
+        plan.edgePolicies.startupEnvelope, plan.edgePolicies.startupTransaction);
     if (!route) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(route.error());
     auto protocol = MediaRealtimeAvSyncProtocolInputBuilder::build(
         graph, options, plan);
