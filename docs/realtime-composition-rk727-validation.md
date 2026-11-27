@@ -52,3 +52,9 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 首错节点 96 FileMuxNode，stage=unmaterialized_PES generation=1 stream=video canonical_sequence=2 random_access=0 encoded_bytes=283746 framed_bytes=283746 carries_dts=0 release_ns=7055878591 deadline_ns=7095635244 minimum_ts_bytes=290084 minimum_media_datagrams=221 minimum_media_service_ns=47827840 transport_window_ns=39756653。媒体自身至少超出整个自动窗口 8.071187 ms。即使没有队列、RTCP 或调度迟醒，也无法在窗口内发送。该样本在初始视频第二个 AU 已失败，未进入所选音频重入阶段，不能用于解释 RK726 的重入时间分布。
 
 mpegts_emission_plan 显示两轨 initial_service_window_ns 均为 19878326。首个视频 AU 已完成，emit_master_ns=7022545258，dispatch_master_ns=7062301911。输出中 ts_pes_preparation 的 canonical_sequence=2 属于音频，不能作为失败视频 AU 的编码或封装耗时。
+
+## 编码突发依据
+
+已核对目标机 out/dependency-work/mpp-lineage/mpp/codec/rc/rc_model_v2.c。check_re_enc 在 reenc_cnt 达到 max_reencode_times 后直接返回 MPP_OK，之后才会调用 check_super_frame 检查 bit_real 与 I/P 阈值。因而有限重试无法给最终提交的帧建立字节上限；即使再增加一次重试，语义仍然相同。降低阈值或改为丢帧都无法满足本次无丢帧验收。
+
+现有 MediaEncoderEmissionPreflightAdapter::burstBytes 把 VBV 字节与峰值码率下一个帧周期的字节相加。planSuperFrameRetryBits 用这个量设置后端重试触发值；打开编码器后又以同一公式计算 maximumBurstPayloadBytes。MediaRealtimeDeploymentPlanner::pacingLatency 用准备期 wire.burstWireBytes 与基准出口速率估算初始驻留。激活时 MediaTsEncodedStartupPlan::selectTransportLead 只在这个基值上结合已入队的实际前缀，且在首发前一次确定。对 RKMPP，该准备期估算和有限前缀都不能证明后续实际 AU 的上界。共享 planner 应区分容量保证与码控估算，端到端修复需处理这一证据缺口。
