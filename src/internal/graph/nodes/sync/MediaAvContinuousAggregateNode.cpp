@@ -353,7 +353,18 @@ MediaAvContinuousAggregateNode::process(MediaGraphExecutionContext& context)
         bool observedEmpty = false;
         std::size_t consumed = 0;
         const auto capacity = plan().sources[i].maximumVideoCandidates;
-        for (; consumed < capacity && !source.videoEnded && !source.videoClosingGeneration && source.video.size() < capacity; ++consumed) {
+        for (; consumed < capacity && !source.videoEnded && !source.videoClosingGeneration; ++consumed) {
+            if (displayProduct && target && !source.video.empty()) {
+                // Gate lookahead only on an active output cursor. Startup still
+                // consumes ordered lifecycle events through its admitted queue.
+                auto epoch = m_dependencies.sources[i].group->playbackEpoch();
+                if (!epoch) return ::media::Status::failure(epoch.error());
+                auto latest = epoch.value().mapCanonicalToMaster(*source.lastDisplayPresentation);
+                if (!latest) return ::media::Status::failure(latest.error());
+                if (latest.value() > *target) break;
+                if (source.video.size() > 1) source.video.pop_front();
+            }
+            if (source.video.size() == capacity) break;
             auto input = tryReadRequiredInput(context.findInputChannel(nodeId(), plan().sources[i].videoPort),
                 name(), plan().sources[i].videoPort);
             if (!input) return ::media::Status::failure(input.error());
@@ -462,7 +473,7 @@ MediaAvContinuousAggregateNode::process(MediaGraphExecutionContext& context)
             }
             source.prepared = true;
         }
-        if (!displayProduct && target && source.video.empty() && !source.videoEnded &&
+        if (target && (displayProduct || source.video.empty()) && !source.videoEnded && !source.videoClosingGeneration &&
             !observedEmpty && consumed == capacity)
             preparation = CandidatePreparation::RetryProgress;
         if (displayProduct && source.videoEnded && !source.displaySealed) {
