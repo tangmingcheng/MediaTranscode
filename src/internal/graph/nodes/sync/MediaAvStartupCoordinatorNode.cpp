@@ -316,12 +316,14 @@ MediaAvStartupCoordinatorNode::selectPending() const
             selectedTime = eventTime;
         }
     };
+    const MediaAvStartupAccessUnit* audioHead = nullptr;
     if (m_pendingAudio && !hasTerminalHead(m_pendingAudio)) {
         const auto* envelope = dynamic_cast<const MediaAvStartupEnvelopeBuffer*>(
             m_pendingAudio->get());
         if (!envelope) return ::media::Result<std::optional<PendingInput>>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "MediaAvStartupCoordinatorNode audio input requires a common canonical envelope"));
+        audioHead = &envelope->unit();
         consider(PendingInput::Audio, *m_pendingAudio, envelope->observedAt());
     }
     if (m_pendingVideo && !hasTerminalHead(m_pendingVideo)) {
@@ -330,6 +332,21 @@ MediaAvStartupCoordinatorNode::selectPending() const
         if (!envelope) return ::media::Result<std::optional<PendingInput>>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "MediaAvStartupCoordinatorNode video input requires a common canonical envelope"));
+        const auto& videoHead = envelope->unit();
+        // Decoded display points and locked audio share the epoch presentation clock.
+        // Control barriers retain their observation order.
+        if (audioHead && !m_pendingClock && !m_clockBarrierActive && !m_terminalBarrierActive &&
+            m_coordinator->state() == MediaAvSyncState::Running &&
+            std::holds_alternative<MediaAvStartupDisplayPoint>(videoHead.timing) &&
+            m_coordinator->generation() == videoHead.generation &&
+            audioHead->generation == videoHead.generation &&
+            audioHead->readiness == MediaSourceClockReadiness::Locked &&
+            videoHead.readiness == MediaSourceClockReadiness::Locked &&
+            audioHead->presentationTime && videoHead.presentationTime) {
+            const auto first = *videoHead.presentationTime < *audioHead->presentationTime
+                ? PendingInput::Video : PendingInput::Audio;
+            return ::media::Result<std::optional<PendingInput>>::success(first);
+        }
         consider(PendingInput::Video, *m_pendingVideo, envelope->observedAt());
     }
     const bool clockBarrierMediaDrained =
