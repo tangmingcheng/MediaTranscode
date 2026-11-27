@@ -135,9 +135,12 @@ struct MediaDatagramPlannedWireCost final {
                            const MediaDatagramPlannedWireCost&) = default;
 };
 
+enum class MediaWireResidenceOrigin : std::uint8_t { Unknown, PreparedTrafficEstimate, DeploymentLimit };
+
 struct MediaDatagramWireDeadlinePlan final {
     std::uint64_t endpointId;
     MediaRunningTime maximumResidence;
+    bool useProtocolDeadlineWhenAvailable;
 
     ::media::Result<MediaRunningTime> canonicalDeadline(
         MediaRunningTime canonicalRelease,
@@ -152,6 +155,7 @@ struct MediaDatagramBacklogPlan final {
     std::uint64_t maximumDatagrams;
     std::uint64_t maximumBytes;
     MediaRunningTime maximumResidence;
+    MediaWireResidenceOrigin residenceOrigin;
     bool commitBeforeNextReservation;
 
     friend bool operator==(const MediaDatagramBacklogPlan&,

@@ -50,7 +50,6 @@ enum class MediaRealtimeTransmitEvidencePolicy : std::uint8_t {
     Fail = 3
 };
 
-enum class MediaWireResidenceOrigin : std::uint8_t { Unknown, PreparedTrafficEstimate, DeploymentLimit };
 
 struct MediaRealtimeDeploymentLatencyBudget final {
     MediaRunningTime targetResidence = MediaRunningTime::fromNanoseconds(0);

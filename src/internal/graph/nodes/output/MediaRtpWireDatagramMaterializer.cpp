@@ -133,7 +133,8 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         rtcpPlan.emplace(std::move(report).value());
     }
     auto rtcpDeadline = m_state->rtcpDeadline.canonicalDeadline(
-        datagrams.timing(0).canonicalRelease, materializedAt, std::nullopt);
+        datagrams.timing(0).canonicalRelease, materializedAt,
+        rtcpPlan && protocolBatch ? std::optional{protocolBatch->datagrams()[0].completionLimit()} : std::nullopt);
     if (!rtcpDeadline) return Result::failure(rtcpDeadline.error());
 
     const auto mediaDeadline = [&](std::size_t index) {

@@ -203,6 +203,8 @@ MediaDatagramWireDeadlinePlan::canonicalDeadline(
             materializedAt > *protocolDeadline ? 1 : 0);
         return Result::failure(::media::ErrorInfo::invalidArgument(detail));
     }
+    if (protocolDeadline && useProtocolDeadlineWhenAvailable)
+        return Result::success(*protocolDeadline);
     auto residenceDeadline = (std::max)(canonicalRelease, materializedAt).checkedAdd(maximumResidence);
     if (!residenceDeadline) return Result::failure(residenceDeadline.error());
     return Result::success(protocolDeadline
@@ -220,6 +222,8 @@ MediaDatagramShapingPlan::decode(MediaDatagramShapingPlanEncoding encoding)
         encoding.serviceCurve.maximumWireBytesPerSecond <
             encoding.serviceCurve.pacingWireBytesPerSecond ||
         encoding.serviceCurve.burstWireBytes == 0 ||
+        (encoding.backlog.residenceOrigin != MediaWireResidenceOrigin::PreparedTrafficEstimate &&
+         encoding.backlog.residenceOrigin != MediaWireResidenceOrigin::DeploymentLimit) ||
         encoding.backlog.maximumDatagrams == 0 ||
         encoding.backlog.maximumBytes == 0 ||
         encoding.backlog.maximumResidence <=
@@ -435,7 +439,9 @@ MediaDatagramShapingPlan::wireDeadlinePlan(
     return Result::success(MediaDatagramWireDeadlinePlan{
         endpointId,
         (std::min)(plannedEndpoint->maximumResidence,
-                   m_encoding.backlog.maximumResidence)});
+                   m_encoding.backlog.maximumResidence),
+        m_encoding.backlog.residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate &&
+            plannedEndpoint->maximumResidence == m_encoding.backlog.maximumResidence});
 }
 
 } // namespace media::ffmpeg::graph
