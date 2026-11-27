@@ -1,0 +1,11 @@
+# RK739 四源帧池分配与发送等待
+
+Release CLI PID 359111；目标机源 359109/359110、监控 359114/359115、观察器 359112。Windows 源 8920/12600、VLC 15700。主动停止所选源 8920 后用原参数重启为 25832，未证实 CLI 接受重入或恢复内容。原始启动命令及旁路 observe.py 与 RK737 相同，将 rk737 替换为 rk739。目标机启动 setsid nohup bash run.sh。重入命令见下文。
+
+在单调时钟 946764107390316 和 946764259549412 ns，mt-n6 / 359650 等待锁地址 0x7ee8001310；owner 359618 为源 3 过滤线程 mt-n93，采到 AArch64 syscall 29（ioctl），fd=8。CLI 存活时 readlink /proc/359111/fd/8 得 /dev/dma_heap/system-dma32。该时段栈槽地址经目标机 addr2line -Cf 核对，MPP +0xa9360 对应 mpp_allocator_alloc，+0xa9e54 对应 mpp_mem_pool_get，+0x73fb8 对应 mpp_buffer_create，+0x76448 对应 mpp_buffer_get_with_tag。libavutil +0x44f08 对应 rkmpp_drm_pool_alloc，+0x319e0 对应 av_buffer_pool_get。两个离散采样指向滤镜申请 DMA 表面时持有缓冲池锁；不能据此认定两样本间持续持锁。本轮最长单次归还 50.125 ms 的区间更晚，与这两个样本不重叠。
+
+CLI 运行约 65 秒后退出 1，首错 scheduled datagram submit exceeded its original deadline，序号 60426。最早可提交 64745825489 ns，deadline 64747229996 ns，观察时刻 64749819105 ns，超期 2.589109 ms。wait_started_master_ns=64745626904，wait_completed_master_ns=64749813563，等待 API 4.173825 ms，返回至检查仅 5.542 µs。RK738 的已到期检查不能覆盖进入等待后才发生的迟返。平均 CPU 单核口径 167.13%，峰值工作集 68390912 B，droppedBuffers=0。VLC 录制 73966908 B，产生八张快照；离线 ffprobe 验证视频 H.264 3840×2160 30 fps、59.774389 秒，音频 AAC 44100 Hz 双声道、59.808644 秒，两轨 start_time 均为 0.400000 秒。轨道时长不能代替持续漂移验收。目标机源清理退出 255。
+
+```powershell
+$p=Start-Process -FilePath 'D:/mabs/local64/bin-video/ffmpeg.exe' -ArgumentList '-hide_banner -nostdin -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -vf "drawtext=fontfile=''C\:/Windows/Fonts/consola.ttf'':text=''frame=%{frame_num} pts=%{pts}'':fontsize=48:fontcolor=white:box=1:boxcolor=black:x=16:y=16" -c:v h264_nvenc -rc cbr -b:v 8200k -g 60 -f rtp -payload_type 96 -rtpflags send_bye "rtp://192.168.130.229:61020?rtcpport=61021&pkt_size=1200&localaddr=192.168.96.122" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -rtpflags send_bye "rtp://192.168.130.229:61022?rtcpport=61023&pkt_size=1200&localaddr=192.168.96.122"' -WindowStyle Hidden -RedirectStandardOutput 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-rk739-reentry.out' -RedirectStandardError 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-rk739-reentry.log' -PassThru; Write-Output "SOURCE2_PID=$($p.Id)"; $p.WaitForExit(); Write-Output "SOURCE2_EXIT=$($p.ExitCode)"; exit $p.ExitCode
+```
