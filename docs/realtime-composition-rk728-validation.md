@@ -60,3 +60,9 @@ MediaDatagramWireDeadlinePlan::canonicalDeadline 在物化时计算 max(release,
 此包检查时 now_ns=102002858362，距最晚开始 88015 ns。前一包的服务约束要求再等 202960 ns，故仍缺 114945 ns。当前包服务时长为 216960 ns，出口已按 6250000 B/s（50 Mbps）计费。这次 reserve 被前一包的服务约束挡住；仅把当前包的调用提前无法恢复窗口。更早的物化、提交或线程迟醒是否共同消耗了余量尚未确定。
 
 失败现场保留了最终截止，未摘录同序号 reservation_failed 的 protocolDeadlineObservation。仅用最终截止与 release 之差，无法区分是协议截止、端点驻留截止还是两者同时取到该值。下次失败需按 sequence 同时摘录发送预留诊断及上一包提交完成时间，保留物化时刻、协议截止和 completionLimit 后再确定哪一层先限制发送。
+
+### 按序号核对限制来源
+
+本链路为 MPEG-TS over RTP。MediaRtpWireDatagramMaterializer 向端点截止计算传入 TS 的 completionLimit；它可能已经被后续 PCR/PSI 的最晚服务起点收紧。原始 AU 截止、前缀完成上限和端点驻留上限因此是三个不同的值。利用现有 datagram_reservation_trace 即可对齐，无需修改热路径。先按失败 datagram 的 generation、endpoint、sequence 提取完整 reservation_failed 行，检查 publication_role。媒体包比较 original_protocol_deadline_master_ns、prefix_completion_limit_master_ns 和 deadline_master_ns；前置 RTCP 使用 protected_media_original_deadline_master_ns。最终值低于前缀上限即可定位到端点驻留限制；两者相等时还需用同一端点的 maximumResidence 与 max(release_master_ns, materialized_master_ns) 重建驻留上限，识别相等的情况。前缀上限低于原始 AU 截止时应检查该批次的维护义务。
+
+以已归档的 RK540 序号 120676 回查：原始协议截止、前缀完成上限和最终截止均为 132638265905 ns，而物化时刻为 132612169278 ns，物化到截止仅 26.096627 ms。该样本显示 TS 维护未额外收紧这次前缀。RK728 序号 94970 缺少同序号上述字段，不能将 RK540 的结论移用于 RK728。
