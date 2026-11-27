@@ -212,6 +212,16 @@ MediaDatagramWireDeadlinePlan::canonicalDeadline(
         : residenceDeadline.value());
 }
 
+std::optional<MediaRunningTime> MediaDatagramWireDeadlinePlan::reportLatenessLimit(
+    const MediaDatagramWireDeadlinePlan& media, const MediaDatagramWireDeadlinePlan& control) noexcept
+{
+    if (media.useProtocolDeadlineWhenAvailable && control.useProtocolDeadlineWhenAvailable)
+        return std::nullopt;
+    if (media.useProtocolDeadlineWhenAvailable) return control.maximumResidence;
+    if (control.useProtocolDeadlineWhenAvailable) return media.maximumResidence;
+    return (std::min)(media.maximumResidence, control.maximumResidence);
+}
+
 ::media::Result<MediaDatagramShapingPlan>
 MediaDatagramShapingPlan::decode(MediaDatagramShapingPlanEncoding encoding)
 {

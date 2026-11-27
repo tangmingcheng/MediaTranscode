@@ -187,7 +187,8 @@ MediaNodeKind MediaMpegTsDatagramMaterializerNode::staticKind() noexcept
     }
     auto reportSchedule = MediaRtcpSenderReportSchedule::create(
         protocol->activation().masterRelease, rtp->rtcpReporting(),
-        endpoint->maximumResidence, protocol->activation().generation,
+        MediaDatagramWireDeadlinePlan::reportLatenessLimit(rtpDeadline.value(), rtcpDeadline.value()),
+        protocol->activation().generation,
         rtp->ssrc());
     if (!reportSchedule) {
         return ::media::Status::failure(reportSchedule.error());

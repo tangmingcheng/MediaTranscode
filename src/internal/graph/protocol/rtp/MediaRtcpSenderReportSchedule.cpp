@@ -72,7 +72,7 @@ MediaRtcpSenderReportScheduleDecision::MediaRtcpSenderReportScheduleDecision(
 MediaRtcpSenderReportSchedule::MediaRtcpSenderReportSchedule(
     MediaRunningTime initialDeadline,
     MediaRtcpReportingPolicy reportingPolicy,
-    MediaRunningTime maximumLateness,
+    std::optional<MediaRunningTime> maximumLateness,
     std::uint64_t generation,
     std::uint64_t randomState) noexcept
     : m_nextDeadline(initialDeadline),
@@ -88,11 +88,11 @@ MediaRtcpSenderReportSchedule::MediaRtcpSenderReportSchedule(
 MediaRtcpSenderReportSchedule::create(
     MediaRunningTime activation,
     MediaRtcpReportingPolicy reportingPolicy,
-    MediaRunningTime maximumLateness,
+    std::optional<MediaRunningTime> maximumLateness,
     std::uint64_t generation,
     std::uint64_t randomSeed) noexcept
 {
-    if (!validInstant(activation) || maximumLateness.nanoseconds() < 0 ||
+    if (!validInstant(activation) || (maximumLateness && maximumLateness->nanoseconds() < 0) ||
         generation == 0 || randomSeed == 0) {
         return ::media::Result<MediaRtcpSenderReportSchedule>::failure(
             invalidSchedule("RTCP sender report schedule parameters are incomplete"));
@@ -142,7 +142,7 @@ MediaRtcpSenderReportSchedule::prepare(
         return PrepareResult::failure(latenessResult.error());
     }
     const auto lateness = latenessResult.value();
-    if (lateness > m_maximumLateness) {
+    if (m_maximumLateness && lateness > *m_maximumLateness) {
         return PrepareResult::failure(
             invalidSchedule("RTCP sender report exceeded maximum lateness"));
     }

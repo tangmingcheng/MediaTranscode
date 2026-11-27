@@ -60,7 +60,7 @@ public:
     static ::media::Result<MediaRtcpSenderReportSchedule> create(
         MediaRunningTime activation,
         MediaRtcpReportingPolicy reportingPolicy,
-        MediaRunningTime maximumLateness,
+        std::optional<MediaRunningTime> maximumLateness,
         std::uint64_t generation,
         std::uint64_t randomSeed) noexcept;
 
@@ -79,7 +79,7 @@ public:
     {
         return m_reportingPolicy;
     }
-    MediaRunningTime maximumLateness() const noexcept
+    std::optional<MediaRunningTime> maximumLateness() const noexcept
     {
         return m_maximumLateness;
     }
@@ -88,13 +88,13 @@ public:
 private:
     MediaRtcpSenderReportSchedule(MediaRunningTime initialDeadline,
                                   MediaRtcpReportingPolicy reportingPolicy,
-                                  MediaRunningTime maximumLateness,
+                                  std::optional<MediaRunningTime> maximumLateness,
                                   std::uint64_t generation,
                                   std::uint64_t randomState) noexcept;
 
     MediaRunningTime m_nextDeadline;
     MediaRtcpReportingPolicy m_reportingPolicy;
-    MediaRunningTime m_maximumLateness;
+    std::optional<MediaRunningTime> m_maximumLateness;
     std::uint64_t m_generation;
     std::uint64_t m_revision;
     std::uint64_t m_randomState;

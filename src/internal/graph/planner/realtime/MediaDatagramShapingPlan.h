@@ -147,6 +147,9 @@ struct MediaDatagramWireDeadlinePlan final {
         MediaRunningTime materializedAt,
         std::optional<MediaRunningTime> protocolDeadline) const noexcept;
 
+    static std::optional<MediaRunningTime> reportLatenessLimit(
+        const MediaDatagramWireDeadlinePlan& media, const MediaDatagramWireDeadlinePlan& control) noexcept;
+
     friend bool operator==(const MediaDatagramWireDeadlinePlan&,
                            const MediaDatagramWireDeadlinePlan&) = default;
 };
