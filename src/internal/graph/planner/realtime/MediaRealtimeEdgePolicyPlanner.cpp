@@ -52,6 +52,12 @@ MediaEdgePolicy planAtomicOutputPolicy(std::size_t capacity)
 
 } // namespace
 
+MediaEdgePolicy MediaRealtimeEdgePolicyPlanner::planPreparedFrameHandoff()
+{
+    // VideoPreparationNode reserves and commits exactly one prepared frame per transaction.
+    return planAtomicOutputPolicy(1);
+}
+
 ::media::Result<MediaEdgePolicy> MediaRealtimeEdgePolicyPlanner::planCanonicalAudioInput(
     MediaBranchMode mode, const MediaEdgePolicy& outputPacket,
     const std::optional<MediaEdgePolicy>& sourceRelease)
