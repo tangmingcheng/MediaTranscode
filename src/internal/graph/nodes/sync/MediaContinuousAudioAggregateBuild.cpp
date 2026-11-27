@@ -98,6 +98,7 @@ namespace {
     };
     const auto sourceSnapshot = m_dependencies.source->epochTransitionSnapshot();
     if (sourceSnapshot.outputPermitted && sourceSnapshot.playbackEpoch()) {
+        if (m_audio.empty()) ++m_emptyInputBuilds;
         while (!m_audio.empty() && cursor < end) {
             const auto& candidate = m_audio.front();
             const auto& samples = *candidate->media();
@@ -107,6 +108,7 @@ namespace {
                 m_audio.pop_front();
             };
             if (candidate->audioOrigin().generation != sourceSnapshot.playbackEpoch()->generation) {
+                ++m_wrongGenerationCandidates;
                 removeCandidate();
                 continue;
             }
@@ -116,7 +118,13 @@ namespace {
             auto mappedEnd = addSamples(samples.interval().end, offset.value());
             if (!mappedBegin || !mappedEnd) return ::media::Result<MediaBufferRef>::failure(
                 !mappedBegin ? mappedBegin.error() : mappedEnd.error());
-            if (mappedEnd.value() <= cursor) { removeCandidate(); continue; }
+            if (mappedEnd.value() <= cursor) {
+                ++m_expiredAudioCandidates;
+                const auto distance = static_cast<std::uint64_t>(cursor) - static_cast<std::uint64_t>(mappedEnd.value());
+                m_maximumExpiredDistanceSamples = std::max(m_maximumExpiredDistanceSamples, distance);
+                removeCandidate();
+                continue;
+            }
             if (mappedBegin.value() >= end) break;
             const auto* input = FFmpegFrameView::frame(samples.media());
             if (!input || input->sample_rate != codec->sample_rate || input->format != codec->sample_fmt ||
@@ -159,6 +167,8 @@ namespace {
             if (mappedEnd.value() <= cursor) removeCandidate();
             else break;
         }
+    } else {
+        ++m_unavailableSourceBuilds;
     }
     if (auto status = silenceUntil(end); !status) return ::media::Result<MediaBufferRef>::failure(status.error());
     auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame, MediaStreamKind::Audio);

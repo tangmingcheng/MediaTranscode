@@ -71,6 +71,11 @@ void MediaContinuousAudioAggregateNode::clear() noexcept
     m_committedAudioFrames = 0;
     m_committedRealSamples = 0;
     m_committedSilenceSamples = 0;
+    m_expiredAudioCandidates = 0;
+    m_maximumExpiredDistanceSamples = 0;
+    m_wrongGenerationCandidates = 0;
+    m_emptyInputBuilds = 0;
+    m_unavailableSourceBuilds = 0;
 }
 
 ::media::Status MediaContinuousAudioAggregateNode::stop(MediaGraphExecutionContext& context)
@@ -273,7 +278,12 @@ void MediaContinuousAudioAggregateNode::logSummary(const char* reason) noexcept
         std::ostringstream out;
         out << "continuous_audio_aggregate.summary reason=" << reason << " output_group=" << plan().outputGroupKey.value()
             << " audio_commits=" << m_committedAudioFrames << " real_samples=" << m_committedRealSamples
-            << " silence_samples=" << m_committedSilenceSamples;
+            << " silence_samples=" << m_committedSilenceSamples
+            << " expired_candidates=" << m_expiredAudioCandidates
+            << " max_expired_distance_samples=" << m_maximumExpiredDistanceSamples
+            << " wrong_generation_candidates=" << m_wrongGenerationCandidates
+            << " empty_input_builds_at_entry=" << m_emptyInputBuilds
+            << " unavailable_source_builds=" << m_unavailableSourceBuilds;
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode, out.str());
     } catch (...) {}
 }

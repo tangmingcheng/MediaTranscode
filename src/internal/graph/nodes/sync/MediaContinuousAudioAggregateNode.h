@@ -62,6 +62,11 @@ private:
     std::uint64_t m_committedAudioFrames = 0;
     std::uint64_t m_committedRealSamples = 0;
     std::uint64_t m_committedSilenceSamples = 0;
+    std::uint64_t m_expiredAudioCandidates = 0;
+    std::uint64_t m_maximumExpiredDistanceSamples = 0;
+    std::uint64_t m_wrongGenerationCandidates = 0;
+    std::uint64_t m_emptyInputBuilds = 0;
+    std::uint64_t m_unavailableSourceBuilds = 0;
     bool m_summaryPublished = false;
     MediaAudioStageObservation m_audioBuiltObservation;
     MediaAudioStageObservation m_audioCommitObservation;
