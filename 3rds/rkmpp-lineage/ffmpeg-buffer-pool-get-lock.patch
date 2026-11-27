@@ -1,0 +1,82 @@
+--- a/libavutil/buffer_internal.h
++++ b/libavutil/buffer_internal.h
+@@ -105,6 +105,7 @@
+     AVBufferRef* (*alloc)(size_t size);
+     AVBufferRef* (*alloc2)(void *opaque, size_t size);
+     void         (*pool_free)(void *opaque);
++    AVMutex get_mutex; /* serializes getters, including allocator callbacks */
+ };
+ 
+ #endif /* AVUTIL_BUFFER_INTERNAL_H */
+--- a/libavutil/buffer.c
++++ b/libavutil/buffer.c
+@@ -268,6 +268,11 @@
+         av_free(pool);
+         return NULL;
+     }
++    if (ff_mutex_init(&pool->get_mutex, NULL)) {
++        ff_mutex_destroy(&pool->mutex);
++        av_free(pool);
++        return NULL;
++    }
+ 
+     pool->size      = size;
+     pool->opaque    = opaque;
+@@ -290,6 +295,11 @@
+         av_free(pool);
+         return NULL;
+     }
++    if (ff_mutex_init(&pool->get_mutex, NULL)) {
++        ff_mutex_destroy(&pool->mutex);
++        av_free(pool);
++        return NULL;
++    }
+ 
+     pool->size     = size;
+     pool->alloc    = alloc ? alloc : av_buffer_alloc;
+@@ -317,6 +327,7 @@
+ static void buffer_pool_free(AVBufferPool *pool)
+ {
+     buffer_pool_flush(pool);
++    ff_mutex_destroy(&pool->get_mutex);
+     ff_mutex_destroy(&pool->mutex);
+ 
+     if (pool->pool_free)
+@@ -334,9 +345,11 @@
+     pool   = *ppool;
+     *ppool = NULL;
+ 
++    ff_mutex_lock(&pool->get_mutex);
+     ff_mutex_lock(&pool->mutex);
+     buffer_pool_flush(pool);
+     ff_mutex_unlock(&pool->mutex);
++    ff_mutex_unlock(&pool->get_mutex);
+ 
+     if (atomic_fetch_sub_explicit(&pool->refcount, 1, memory_order_acq_rel) == 1)
+         buffer_pool_free(pool);
+@@ -392,6 +405,7 @@
+     AVBufferRef *ret;
+     BufferPoolEntry *buf;
+ 
++    ff_mutex_lock(&pool->get_mutex);
+     ff_mutex_lock(&pool->mutex);
+     buf = pool->pool;
+     if (buf) {
+@@ -403,14 +417,16 @@
+             buf->next = NULL;
+             buf->buffer.flags_internal |= BUFFER_FLAG_NO_FREE;
+         }
++        ff_mutex_unlock(&pool->mutex);
+     } else {
++        ff_mutex_unlock(&pool->mutex);
+         ret = pool_alloc_buffer(pool);
+     }
+-    ff_mutex_unlock(&pool->mutex);
+ 
+     if (ret)
+         atomic_fetch_add_explicit(&pool->refcount, 1, memory_order_relaxed);
+ 
++    ff_mutex_unlock(&pool->get_mutex);
+     return ret;
+ }
+ 
