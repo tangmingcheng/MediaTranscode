@@ -4,6 +4,7 @@
 #include "internal/graph/model/MediaDropPolicy.h"
 
 #include <cstddef>
+#include <optional>
 
 namespace media::ffmpeg::graph {
 
@@ -43,6 +44,7 @@ struct MediaQueuePolicy {
 
     std::size_t capacity = 16;
     std::size_t reserveCapacity = 0;
+    std::optional<std::size_t> activeReleaseCapacity;
 
     MediaDropPolicy dropPolicy;
     MediaBackpressurePolicy backpressurePolicy;

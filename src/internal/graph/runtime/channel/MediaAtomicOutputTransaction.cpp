@@ -35,7 +35,7 @@ MediaAtomicOutputTransaction::MediaAtomicOutputTransaction(
 MediaAtomicOutputTransaction::AcquireResult
 MediaAtomicOutputTransaction::acquire(
     const char* owner,
-    std::span<const MediaAtomicOutputBatch> batches)
+    std::span<const MediaAtomicOutputBatch> batches, Admission admission)
 {
     try {
     const std::string ownerName = owner ? owner : "Atomic output transaction";
@@ -108,8 +108,14 @@ MediaAtomicOutputTransaction::acquire(
         if (!MediaAtomicOutputPolicyContract::accepts(channel->m_policy)) {
             return AcquireResult::failure(invalidContract(ownerName));
         }
-        const std::size_t capacity = queue->m_policy.capacity;
         const std::size_t count = required[channel];
+        const auto& policy = queue->m_policy;
+        std::size_t capacity = policy.capacity;
+        if (count && admission == Admission::ActiveRelease && policy.activeReleaseCapacity) {
+            capacity = *policy.activeReleaseCapacity;
+            if (count > capacity || capacity > policy.capacity)
+                return AcquireResult::failure(invalidContract(ownerName));
+        }
         if (count > capacity || channel->m_reservedCapacity > capacity - count ||
             queue->m_storage.size() >
                 capacity - count - channel->m_reservedCapacity) {

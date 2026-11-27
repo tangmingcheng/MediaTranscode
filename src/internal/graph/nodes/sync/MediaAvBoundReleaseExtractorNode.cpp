@@ -235,8 +235,11 @@ MediaAvBoundReleaseExtractorNode::commit(
             context.findOutputChannel(nodeId(), "video"), m_staged->video.view()},
         MediaAtomicOutputBatch{
             context.findOutputChannel(nodeId(), "audio"), m_staged->audio.view()}};
+    using Admission = MediaAtomicOutputTransaction::Admission;
+    const auto admission = release.releaseKind() == MediaAvStartupReleaseKind::ActiveEpochPassThrough
+        ? Admission::ActiveRelease : Admission::AtomicBatch;
     auto transaction = MediaAtomicOutputTransaction::acquire(
-        "A/V bound release extractor", std::span(batches).first(outputMemberCount()));
+        "A/V bound release extractor", std::span(batches).first(outputMemberCount()), admission);
     if (!transaction) {
         return ::media::Result<
             MediaAvStartupReleaseDisposition>::failure(

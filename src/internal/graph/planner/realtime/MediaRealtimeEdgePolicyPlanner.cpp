@@ -59,6 +59,7 @@ void MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(MediaRealtimeEdgePo
     policies.synchronizedVideoFrame = planQueuePolicy(
         1, MediaQueueOverflowPolicy::BlockProducer, MediaQueueOrderingPolicy::Fifo);
     policies.preparedVideoFrame = planAtomicOutputPolicy(1);
+    policies.startupVideoRelease.queuePolicy.activeReleaseCapacity = policies.preparedVideoFrame.queuePolicy.capacity;
     // Binder and sequencer publish one transaction per target, including initial batches.
     policies.startupTransaction = planAtomicOutputPolicy(1);
 }

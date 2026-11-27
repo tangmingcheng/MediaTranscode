@@ -24,9 +24,12 @@ public:
     using AcquireResult =
         ::media::Result<std::optional<MediaAtomicOutputTransaction>>;
 
+    enum class Admission { AtomicBatch, ActiveRelease };
+
     static AcquireResult acquire(
         const char* owner,
-        std::span<const MediaAtomicOutputBatch> batches);
+        std::span<const MediaAtomicOutputBatch> batches,
+        Admission admission = Admission::AtomicBatch);
 
     MediaAtomicOutputTransaction(MediaAtomicOutputTransaction&&) noexcept =
         default;
