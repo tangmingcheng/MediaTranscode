@@ -2,12 +2,31 @@
 #include "internal/graph/runtime/diagnostics/MediaRuntimeMetricsCollector.h"
 
 #include "internal/graph/core/MediaGraph.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/lifecycle/MediaGraphLifecycle.h"
 
 #include <algorithm>
 #include <exception>
 
 namespace media::ffmpeg::graph {
+namespace {
+void logAbortedVideoQueues(MediaGraphExecutionContext& context) noexcept
+{
+    if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+    try {
+        for (const MediaChannel* channel : context.channels().channels()) {
+            if (channel && channel->binding().edgeKind == MediaEdgeKind::RawFrame &&
+                channel->binding().streamKind == MediaStreamKind::Video) {
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
+                    "abort.video_queue " + mediaGraphDiagnosticDescribeChannel(*channel));
+            }
+        }
+    } catch (...) {
+        // Diagnostic allocation failure must not interrupt teardown.
+    }
+}
+} // namespace
+
 ::media::Result<MediaGraphNodeCompletion> MediaGraphThreadedExecutor::nodeCompletion(MediaNodeId node) const
 {
     std::lock_guard owners(m_workersMutex);
@@ -133,6 +152,7 @@ void MediaGraphThreadedExecutor::requestStop(MediaGraphExecutionContext& context
     m_failureSupervisor.disarm();
 
     if (metrics().workerErrors != 0) {
+        logAbortedVideoQueues(context);
         scheduler.abort(context);
         m_state = MediaGraphThreadedExecutorState::Aborted;
         if (auto failure = primaryFailure()) {
@@ -174,6 +194,7 @@ void MediaGraphThreadedExecutor::abort(MediaGraphExecutionContext& context,
     }
     m_failureSupervisor.disarm();
 
+    logAbortedVideoQueues(context);
     scheduler.abort(context);
     m_state = MediaGraphThreadedExecutorState::Aborted;
     refreshMetrics();
