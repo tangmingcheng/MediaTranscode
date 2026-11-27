@@ -10,15 +10,18 @@
 
 namespace media::ffmpeg::graph {
 namespace {
-void logAbortedVideoQueues(MediaGraphExecutionContext& context) noexcept
+void logAbortedMediaQueues(MediaGraphExecutionContext& context) noexcept
 {
     if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
     try {
         for (const MediaChannel* channel : context.channels().channels()) {
-            if (channel && channel->binding().edgeKind == MediaEdgeKind::RawFrame &&
-                channel->binding().streamKind == MediaStreamKind::Video) {
+            if (!channel) continue;
+            const bool video = channel->binding().edgeKind == MediaEdgeKind::RawFrame &&
+                channel->binding().streamKind == MediaStreamKind::Video;
+            if (video || channel->binding().payloadKind == MediaPayloadKind::GraphEvent) {
+                const char* prefix = video ? "abort.video_queue " : "abort.event_queue ";
                 mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
-                    "abort.video_queue " + mediaGraphDiagnosticDescribeChannel(*channel));
+                    prefix + mediaGraphDiagnosticDescribeChannel(*channel));
             }
         }
     } catch (...) {
@@ -152,7 +155,7 @@ void MediaGraphThreadedExecutor::requestStop(MediaGraphExecutionContext& context
     m_failureSupervisor.disarm();
 
     if (metrics().workerErrors != 0) {
-        logAbortedVideoQueues(context);
+        logAbortedMediaQueues(context);
         scheduler.abort(context);
         m_state = MediaGraphThreadedExecutorState::Aborted;
         if (auto failure = primaryFailure()) {
@@ -194,7 +197,7 @@ void MediaGraphThreadedExecutor::abort(MediaGraphExecutionContext& context,
     }
     m_failureSupervisor.disarm();
 
-    logAbortedVideoQueues(context);
+    logAbortedMediaQueues(context);
     scheduler.abort(context);
     m_state = MediaGraphThreadedExecutorState::Aborted;
     refreshMetrics();
