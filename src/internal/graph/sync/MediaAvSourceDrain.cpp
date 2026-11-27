@@ -20,7 +20,7 @@ bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMe
 
 ::media::Status MediaAvEpochTransitionService::beginSourceDrain(MediaAvSourceDrainRequest request)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) return ::media::Status::failure(*m_firstError);
     if (m_aborted || !m_coordinator || m_readiness != MediaAvGenerationReadiness::Locked ||
         !m_activation || request.playbackGeneration != m_activation->epoch().generation ||
@@ -48,7 +48,7 @@ bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMe
     std::uint64_t generation, MediaStreamKind stream, std::uint64_t ingressGeneration,
     std::uint64_t acceptedFrontier)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) return ::media::Status::failure(*m_firstError);
     if (m_aborted || !m_sourceDrain || m_sourceDrain->request.playbackGeneration != generation ||
         !outputPermittedLocked(generation)) return invalidDrain("Source input seal lacks its live closing generation");
@@ -70,7 +70,7 @@ bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMe
     std::uint64_t generation, MediaStreamKind stream)
 {
     using Result = ::media::Result<bool>;
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) return Result::failure(*m_firstError);
     if (m_aborted || !m_sourceDrain || m_sourceDrain->request.playbackGeneration != generation ||
         !outputPermittedLocked(generation)) return Result::failure(::media::ErrorInfo::invalidArgument(
@@ -85,7 +85,7 @@ bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMe
 
 std::optional<MediaAvSourceDrainSnapshot> MediaAvEpochTransitionService::sourceDrainSnapshot() const noexcept
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquirePermitLock();
     return m_sourceDrain;
 }
 } // namespace media::ffmpeg::graph

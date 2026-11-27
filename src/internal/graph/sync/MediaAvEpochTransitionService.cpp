@@ -6,9 +6,22 @@ namespace media::ffmpeg::graph {
 
 MediaAvOutputPermitCommitReservation::
     MediaAvOutputPermitCommitReservation(
-        std::unique_lock<std::mutex> lock) noexcept
+        std::shared_lock<std::shared_mutex> lock) noexcept
     : m_lock(std::move(lock))
 {
+}
+
+std::shared_lock<std::shared_mutex> MediaAvEpochTransitionService::acquirePermitLock() const
+{
+    std::lock_guard admission(m_admission);
+    return std::shared_lock(m_epochAccess);
+}
+
+std::unique_lock<std::shared_mutex> MediaAvEpochTransitionService::acquireTransitionLock() const
+{
+    // Close admission while outstanding permits drain. Their release never needs admission.
+    std::lock_guard admission(m_admission);
+    return std::unique_lock(m_epochAccess);
 }
 
 // Activation entry points are intentionally private to the runtime capability.
@@ -66,7 +79,7 @@ bool MediaAvEpochTransitionService::outputPermittedLocked(
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Epoch activation cannot change planned members"));
     const auto& epoch = activation.epoch();
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) {
         return ::media::Status::failure(*m_firstError);
     }
@@ -90,7 +103,7 @@ MediaAvEpochTransitionService::beginReacquisition(
     MediaAvTransitionOrigin origin,
     std::uint64_t nextGeneration)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) {
         return ::media::Result<MediaAvGenerationPurge>::failure(
             *m_firstError);
@@ -117,7 +130,7 @@ MediaAvEpochTransitionService::beginReacquisition(
 ::media::Result<bool> MediaAvEpochTransitionService::acknowledge(
     MediaAvGenerationAcknowledgement acknowledgement)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) {
         return ::media::Result<bool>::failure(*m_firstError);
     }
@@ -141,7 +154,7 @@ MediaAvEpochTransitionService::beginReacquisition(
 ::media::Status MediaAvEpochTransitionService::pollTransitionTimeout(
     MediaRunningTime elapsedSinceBegin)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) {
         return ::media::Status::failure(*m_firstError);
     }
@@ -164,7 +177,7 @@ MediaAvEpochTransitionService::beginReacquisition(
         return failReacquisition(::media::ErrorInfo::invalidArgument(
             "Epoch activation cannot change planned members"));
     const auto& epoch = activation.epoch();
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     if (m_firstError) {
         return ::media::Status::failure(*m_firstError);
     }
@@ -189,7 +202,7 @@ MediaAvEpochTransitionService::beginReacquisition(
 ::media::Status MediaAvEpochTransitionService::failReacquisition(
     ::media::ErrorInfo error)
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     return failLocked(std::move(error));
 }
 
@@ -208,7 +221,7 @@ MediaAvEpochTransitionService::beginReacquisition(
 
 void MediaAvEpochTransitionService::abort() noexcept
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquireTransitionLock();
     m_aborted = true;
     m_sourceDrain.reset();
     if (m_coordinator) m_coordinator->abort();
@@ -218,7 +231,7 @@ void MediaAvEpochTransitionService::abort() noexcept
 MediaAvEpochTransitionSnapshot
 MediaAvEpochTransitionService::snapshot() const noexcept
 {
-    std::lock_guard lock(m_mutex);
+    auto lock = acquirePermitLock();
     const std::uint64_t generation = m_activation ? m_activation->epoch().generation : 0;
     return MediaAvEpochTransitionSnapshot{
         m_readiness,
@@ -232,7 +245,7 @@ MediaAvEpochTransitionService::snapshot() const noexcept
 MediaAvEpochTransitionService::reserveOutputCommit(
     std::uint64_t generation) const
 {
-    std::unique_lock lock(m_mutex);
+    auto lock = acquirePermitLock();
     if (m_firstError || m_readiness != MediaAvGenerationReadiness::Locked ||
         !m_activation || m_activation->epoch().generation != generation ||
         !outputPermittedLocked(generation)) {
@@ -248,7 +261,7 @@ MediaAvEpochTransitionService::reserveOutputCommit(
 ::media::Result<MediaAvActivatedOutputPermitReservation>
 MediaAvEpochTransitionService::reserveActivatedOutput() const
 {
-    std::unique_lock lock(m_mutex);
+    auto lock = acquirePermitLock();
     if (m_firstError || m_readiness != MediaAvGenerationReadiness::Locked ||
         !m_activation ||
         !outputPermittedLocked(m_activation->epoch().generation)) {

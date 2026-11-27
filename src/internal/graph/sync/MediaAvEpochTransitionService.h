@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 
 namespace media::ffmpeg::graph {
 
@@ -30,9 +31,9 @@ public:
 private:
     friend class MediaAvEpochTransitionService;
     explicit MediaAvOutputPermitCommitReservation(
-        std::unique_lock<std::mutex> lock) noexcept;
+        std::shared_lock<std::shared_mutex> lock) noexcept;
 
-    std::unique_lock<std::mutex> m_lock;
+    std::shared_lock<std::shared_mutex> m_lock;
 };
 
 struct MediaAvActivatedOutputPermitReservation final {
@@ -95,7 +96,11 @@ private:
     ::media::Status failReacquisition(::media::ErrorInfo error);
     ::media::Status failLocked(::media::ErrorInfo error);
 
-    mutable std::mutex m_mutex;
+    std::shared_lock<std::shared_mutex> acquirePermitLock() const;
+    std::unique_lock<std::shared_mutex> acquireTransitionLock() const;
+
+    mutable std::mutex m_admission;
+    mutable std::shared_mutex m_epochAccess;
     std::optional<MediaAvGenerationTransitionCoordinator> m_coordinator;
     bool m_aborted = false;
     MediaAvGenerationReadiness m_readiness =
