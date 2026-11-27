@@ -14,7 +14,7 @@ struct MediaRealtimeGraphResourceLedgerPlan;
 
 class MediaRealtimeEdgePolicyPlanner final {
 public:
-    static MediaEdgePolicy planPreparedFrameHandoff();
+    static void planSourceFrameHandoffs(MediaRealtimeEdgePolicySet& policies);
     static ::media::Result<MediaEdgePolicy> planCanonicalAudioInput(
         MediaBranchMode mode, const MediaEdgePolicy& outputPacket,
         const std::optional<MediaEdgePolicy>& sourceRelease);

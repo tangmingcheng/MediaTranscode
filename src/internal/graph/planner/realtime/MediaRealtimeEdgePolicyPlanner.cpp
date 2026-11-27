@@ -52,10 +52,13 @@ MediaEdgePolicy planAtomicOutputPolicy(std::size_t capacity)
 
 } // namespace
 
-MediaEdgePolicy MediaRealtimeEdgePolicyPlanner::planPreparedFrameHandoff()
+void MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(MediaRealtimeEdgePolicySet& policies)
 {
-    // VideoPreparationNode reserves and commits exactly one prepared frame per transaction.
-    return planAtomicOutputPolicy(1);
+    // Source processing stages publish a frame at a time. The extractor's startup
+    // release and the aggregate's display window have separate capacity contracts.
+    policies.synchronizedVideoFrame = planQueuePolicy(
+        1, MediaQueueOverflowPolicy::BlockProducer, MediaQueueOrderingPolicy::Fifo);
+    policies.preparedVideoFrame = planAtomicOutputPolicy(1);
 }
 
 ::media::Result<MediaEdgePolicy> MediaRealtimeEdgePolicyPlanner::planCanonicalAudioInput(
