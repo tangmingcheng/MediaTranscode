@@ -155,7 +155,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
             if (!target || !sourceOwned(target->id) || target->kind != MediaNodeKind::HardwareTransfer ||
                 (source && source->registration.decodedReleaseConsumer != target->id) ||
                 !port || port->name != "frame" ||
-                edge.policy != binding.edgePolicies.preparedVideoFrame ||
+                edge.policy != binding.edgePolicies.startupVideoRelease ||
                 !MediaAtomicOutputPolicyContract::accepts(edge.policy))
                 return invalid("Decoded release requires its atomic source frame ingress");
         }

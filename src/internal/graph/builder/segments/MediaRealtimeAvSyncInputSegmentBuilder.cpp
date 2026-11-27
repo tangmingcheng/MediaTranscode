@@ -353,7 +353,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
     if (!MediaAtomicOutputPolicyContract::accepts(
             plan.edgePolicies.atomicMetadata) ||
         !MediaAtomicOutputPolicyContract::accepts(
-            decodedVideo ? plan.edgePolicies.preparedVideoFrame : plan.edgePolicies.atomicVideoPacket) ||
+            decodedVideo ? plan.edgePolicies.startupVideoRelease : plan.edgePolicies.atomicVideoPacket) ||
         (hasAudio && !MediaAtomicOutputPolicyContract::accepts(
             plan.edgePolicies.atomicAudioPacket))) {
         return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(
