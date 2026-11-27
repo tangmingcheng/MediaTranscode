@@ -103,3 +103,7 @@ except Exception:
 ## RK732 同规格直接启动对照
 
 完整命令为上文 bash 与 PowerShell 命令中的 rk731 全部替换为 rk732，并移除 CLI 命令前缀 python3 lockprobe.py。目标机源 PID 244563/244564、CLI 244565、监控 244567/244569；Windows 源 PID 36664/32108、VLC 27804。源 0/1 清理退出 255。CLI 成功启动并输出，最终自行退出 1。原始错误为 IoFailure: scheduled datagram submit exceeded its original deadline，generation=1 sequence=7749 endpoint=1 deadline_ns=11895374751 observed_at_ns=11896047799，超期 673048 ns。VLC 录制 9241892 B 并生成三张帧图；未验证重入或持续 A/V 漂移。平均进程 CPU（单核口径）183.86%，峰值工作集 59535360 B，droppedBuffers=0。video_cursor=8 构建 25.383 ms、四次归还合计 20.218 ms。此次直接启动未出现 Bad address，单次对照不能证明采样器导致异常；发送截止失败在关闭采样器后仍可复现。
+
+### RK732 发送时间线复核
+
+序号 7749 的 reserved_at_ns=11889401485，not_before_ns=11889593070。预约至最早可提交相距 0.191585 ms；最早可提交至原期限有 5.781681 ms；从最早可提交至观察时刻实际经过 6.454729 ms。MediaScheduledDatagramSenderNode 的 TrySubmit 在本次调用传输 adapter 前读取主时钟并检查期限。因此这条错误证明本次提交尝试在调用前已经超期，不能由它计算 sendmmsg 耗时，也不能排除先前经历过 WouldBlock。waitUntil 已记录 wait_started 与 wait_completed，失败时 logFailure 关联同一序号。RK732 摘录未保留这两个时刻；后续清理前应按失败序号保留整条预约诊断及相应等待记录，以区分等待返回延后和返回后处理延后。
