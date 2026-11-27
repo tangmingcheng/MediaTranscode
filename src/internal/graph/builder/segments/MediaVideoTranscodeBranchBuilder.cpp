@@ -158,7 +158,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         ? options.lineageEdgePolicies->preparedFrame
         : options.canonicalLineageCapacity ? policies.preparedVideoFrame : policies.videoFrame;
     auto connections = MediaVideoBranchConnectionsPlanner::plan(shape,
-        {policies.metadata, sourcePacketPolicy, videoFramePolicy, inputFramePolicy, filterOutputPolicy}, *std::pmr::new_delete_resource());
+        {policies.metadata, sourcePacketPolicy, videoFramePolicy, inputFramePolicy, releasedFrame.valid() ? policies.startupVideoRelease : filterOutputPolicy}, *std::pmr::new_delete_resource());
     if (!connections) return ::media::Result<MediaVideoBranchBindings>::failure(connections.error());
     MediaVideoBranchBindings bindings{std::move(endpoints)};
     if(auto status=bindings.connect(graph,connections.value(),options.prefix,owner);!status)

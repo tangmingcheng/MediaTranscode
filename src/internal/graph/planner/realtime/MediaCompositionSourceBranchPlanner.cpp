@@ -27,7 +27,8 @@ template<bool Updating> ::media::Status compileBranches(
     const MediaVideoBranchConnectionPolicies videoPolicies{policies.metadata, policies.startupVideoRelease,
         policies.synchronizedVideoFrame, policies.synchronizedVideoFrame, policies.preparedVideoFrame};
     auto framePolicies = videoPolicies;
-    if (!canonical && !filteredStartup) framePolicies.inputFrame = policies.preparedVideoFrame;
+    if (filteredStartup) framePolicies.encoderFrame = policies.startupVideoRelease;
+    else if (!canonical) framePolicies.inputFrame = policies.startupVideoRelease;
     const auto video = [&](const MediaVideoBranchShape& shape,
         const MediaVideoBranchConnectionPolicies& edgePolicies,
         MediaPlanningCatalog<MediaVideoBranchConnection>& connections) -> ::media::Status {

@@ -338,7 +338,7 @@ template<class Bind>
             const auto release = inputs.value().videoFrame;
             auto frames = MediaVideoTranscodeBranchBuilder::buildSourceFrames(graph, video,
                 filtered ? decoder : release, outputEndpoint(AggregateRole::OutputVideoCodec),
-                filtered ? runtime.edgePolicies.synchronizedVideoFrame : runtime.edgePolicies.preparedVideoFrame,
+                filtered ? runtime.edgePolicies.synchronizedVideoFrame : runtime.edgePolicies.startupVideoRelease,
                 filtered ? release : MediaEndpoint{});
             if (!frames) return ::media::Result<MediaVideoSourceBranchEndpoints>::failure(frames.error());
             startupFrame = filtered
