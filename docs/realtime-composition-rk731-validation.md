@@ -107,3 +107,9 @@ except Exception:
 ### RK732 发送时间线复核
 
 序号 7749 的 reserved_at_ns=11889401485，not_before_ns=11889593070。预约至最早可提交相距 0.191585 ms；最早可提交至原期限有 5.781681 ms；从最早可提交至观察时刻实际经过 6.454729 ms。MediaScheduledDatagramSenderNode 的 TrySubmit 在本次调用传输 adapter 前读取主时钟并检查期限。因此这条错误证明本次提交尝试在调用前已经超期，不能由它计算 sendmmsg 耗时，也不能排除先前经历过 WouldBlock。waitUntil 已记录 wait_started 与 wait_completed，失败时 logFailure 关联同一序号。RK732 摘录未保留这两个时刻；后续清理前应按失败序号保留整条预约诊断及相应等待记录，以区分等待返回延后和返回后处理延后。
+
+## RK733 同规格提交完成时间对照
+
+实际命令沿用 RK732，全部 rk732 改为 rk733。目标机源 259650/259651、CLI 259652、监控 259654/259656，Windows 源 30576/16056、VLC 35800。CLI 自行退出 1，约 29 秒时错误为 InvalidArgument: Datagram pacing submit differs from its active GBRA reservation。序号与预约均为 24073，started_ns=29019722263 completed_ns=29032865847 not_before_ns=29019666510 not_after_ns=29028756053 duration_ns=216960 observed_ns=29019465592。开始检查时距截止尚有 9.034 ms，完成采样晚 4.110 ms。本次两个采样之间耗时 13.144 ms，包括共享额度获取、代际提交许可、传输调用以及可能发生的抢占；未测得单独的系统调用用时。would_block=0 writable_waits=0，物理提交已计费 24073 个数据报，pacing_submitted=24072。该包不能重发。RK732 的提交前超期在本次未复现。
+
+平均 CPU 单核口径 174.94%，峰值工作集 57966592 B，droppedBuffers=0。VLC 录制 29051076 B、四张帧图，未完成重入、持续 A/V 漂移与完整验收。
