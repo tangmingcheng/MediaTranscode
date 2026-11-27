@@ -99,3 +99,7 @@ except Exception:
 ## 实测结果
 
 目标机 09:53:25 启动。源 0/1 PID 233549/233551，Windows 源 2/3 PID 27520/26120，VLC PID 25728。CLI PID 233552 打印四路 fixed、audio_source=2 后以 2 退出，stderr 最后为 "[CLI] fatal exception: Bad address"。观察进程 PID 233582 建立 16 个环，事件文件仅有头行。唯一进程采样 CPU 0.0%、RSS 8312 KiB，无法估计趋势；VLC 接收 0 B，无漂移、画面及归还耗时样本。此次在采到目标路径前结束，异常与探针是否存在因果关系仍未证实。
+
+## RK732 同规格直接启动对照
+
+完整命令为上文 bash 与 PowerShell 命令中的 rk731 全部替换为 rk732，并移除 CLI 命令前缀 python3 lockprobe.py。目标机源 PID 244563/244564、CLI 244565、监控 244567/244569；Windows 源 PID 36664/32108、VLC 27804。源 0/1 清理退出 255。CLI 成功启动并输出，最终自行退出 1。原始错误为 IoFailure: scheduled datagram submit exceeded its original deadline，generation=1 sequence=7749 endpoint=1 deadline_ns=11895374751 observed_at_ns=11896047799，超期 673048 ns。VLC 录制 9241892 B 并生成三张帧图；未验证重入或持续 A/V 漂移。平均进程 CPU（单核口径）183.86%，峰值工作集 59535360 B，droppedBuffers=0。video_cursor=8 构建 25.383 ms、四次归还合计 20.218 ms。此次直接启动未出现 Bad address，单次对照不能证明采样器导致异常；发送截止失败在关闭采样器后仍可复现。
