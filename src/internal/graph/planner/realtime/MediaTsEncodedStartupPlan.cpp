@@ -43,7 +43,7 @@ namespace media::ffmpeg::graph {
             return ::media::Status::success();
         }
     };
-    ServiceWindow minimum, paced;
+    ServiceWindow minimum;
     std::optional<MediaRunningTime> previous;
     for (;;) {
         auto next = prefix.next();
@@ -84,19 +84,6 @@ namespace media::ffmpeg::graph {
         if (!cost) return Result::failure(cost.error());
         auto added = minimum.add(elapsed.value(), cost.value().mediaDuration);
         if (!added) return Result::failure(added.error());
-        if (preparedTransportLead != encodedReservationLead) {
-            auto duration = service.mediaDurationAtRate(cost.value().payloadBytes, demandWireBytesPerSecond);
-            if (!duration) return Result::failure(duration.error());
-            // This AU may use any release within the admitted transport window.
-            // Reuse the mux's RTCP interval bound before its actual releases are known.
-            auto range = service.durationForReleaseRange(cost.value().payloadBytes, cost.value().datagrams,
-                MediaRunningTime::fromNanoseconds(0), encodedReservationLead);
-            if (!range) return Result::failure(range.error());
-            auto withReports = duration.value().checkedAdd(range.value().reportAllowance);
-            if (!withReports) return Result::failure(withReports.error());
-            added = paced.add(elapsed.value(), withReports.value());
-            if (!added) return Result::failure(added.error());
-        }
     }
     if (!videoPrefix.count || !audioPrefix.count)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS startup prefix requires both audio and video"));
@@ -109,10 +96,8 @@ namespace media::ffmpeg::graph {
             "TS startup encoded heads exceed planned transport window minimum_service_ns=" +
             std::to_string(minimum.maximum.nanoseconds()) + " transport_window_ns=" +
             std::to_string(admitted.nanoseconds())));
-    // Budget the observed burst at the admitted demand rate. The sender can
-    // use the provisioned peak while retaining the original wire deadlines.
-    const auto selected = (std::min)(admitted,
-        (std::max)({paced.maximum, preparedTransportLead, mux.startupEmissionPreroll()}));
+    // The startup prefix cannot bound later encoded pictures after a source re-entry.
+    const auto selected = admitted;
     if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
         try {
             std::ostringstream out;
@@ -121,8 +106,6 @@ namespace media::ffmpeg::graph {
                 << " video_last=" << videoPrefix.lastSequence << " audio_count=" << audioPrefix.count
                 << " audio_first=" << audioPrefix.firstSequence << " audio_last=" << audioPrefix.lastSequence
                 << " minimum_ns=" << minimum.maximum.nanoseconds();
-            if (preparedTransportLead != admitted)
-                out << " demand_rate_Bps=" << demandWireBytesPerSecond << " paced_ns=" << paced.maximum.nanoseconds();
             out
                 << " prepared_ns=" << preparedTransportLead.nanoseconds() << " admitted_ns=" << admitted.nanoseconds()
                 << " preroll_ns=" << mux.startupEmissionPreroll().nanoseconds() << " selected_ns=" << selected.nanoseconds();
