@@ -240,13 +240,15 @@ void MediaNodeWakeup::notify() noexcept
         if (const auto failed = slack.enter()) return Result::failure(slackFailure(*failed));
         bool changed = false;
         std::exception_ptr waitException;
-        if (observation) observation->apiBefore = mediaSteadyClockNowNs();
-        try {
-            changed = m_condition.wait_until(lock, deadline, changedPredicate);
-        } catch (...) {
-            waitException = std::current_exception();
+        if (Clock::now() < deadline) {
+            if (observation) observation->apiBefore = mediaSteadyClockNowNs();
+            try {
+                changed = m_condition.wait_until(lock, deadline, changedPredicate);
+            } catch (...) {
+                waitException = std::current_exception();
+            }
+            if (observation) observation->apiReturned = mediaSteadyClockNowNs();
         }
-        if (observation) observation->apiReturned = mediaSteadyClockNowNs();
         const auto restoreFailure = slack.restore();
         if (waitException) {
             auto error = [&]() -> ::media::ErrorInfo {
