@@ -52,3 +52,11 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 VLC 接收录制 116052588 B，ffprobe 检出 H.264 3840×2160 和 AAC 44100 Hz 双声道。VLC 原生快照 01201 的左下格灰度均值为 0.2，另三格为 50.3、50.5、50.4；01501 左下恢复至 49.5。离线 FFmpeg silencedetect（-60 dB，至少 2 秒）确认静音 31.991497–46.322086 秒。将接收文件 -ss 54 -t 4 与指定源开头 25 秒均解码为 4 kHz 单声道浮点 PCM，对 15999 个样点做滑动归一化互相关，峰值 0.9982669，对应源片段偏移 1.65625 秒。重入后接收音频可与真实素材对应。generation=2 sequence=683 filtered_phase_ns=11338。
 
 CLI 在约 102 秒退出 1。首错 Datagram GBRA reservation misses its immutable completion deadline，sequence=94970，release_ns=101963406684，deadline_ns=102003163337，not_before_ns=102003061322，not_after_ns=102002946377，duration_ns=216960，queue_wire_bytes=8136，previous_submitted_sequence=94969。数据报的实际截止距 release 39.756653 ms，最早发送时刻超过最晚开始时刻 114945 ns。上层 AU 采用 2112.808320 ms 并未消除这项逐数据报约束。droppedBuffers=0，encodedPacketsPushed=32225，整机口径进程 CPU 平均 21.03%、峰值 43.48%，peakWorkingSetBytes=65916928；一次同尺寸 DMA inode 扫描为 449。目标源最终退出码均为 0。本轮定位失源后的音视频恢复与两层期限，诊断构建不构成发布验收。选窗源码已回退并完成 Release 重建。
+
+## 序号 94970 的服务时间核算
+
+MediaDatagramWireDeadlinePlan::canonicalDeadline 在物化时计算 max(release, materializedAt) + maximumResidence；协议有截止时取两者较早者。发送器不重新开启这个窗口。MediaDatagramPacingController::markSubmitted 用前一包提交完成时间加该包的服务时长更新 theoreticalArrivalTime；reserve 取它和当前包 release 的较晚者，再与 deadline 减当前包服务时长比较。
+
+此包检查时 now_ns=102002858362，距最晚开始 88015 ns。前一包的服务约束要求再等 202960 ns，故仍缺 114945 ns。当前包服务时长为 216960 ns，出口已按 6250000 B/s（50 Mbps）计费。这次 reserve 被前一包的服务约束挡住；仅把当前包的调用提前无法恢复窗口。更早的物化、提交或线程迟醒是否共同消耗了余量尚未确定。
+
+失败现场保留了最终截止，未摘录同序号 reservation_failed 的 protocolDeadlineObservation。仅用最终截止与 release 之差，无法区分是协议截止、端点驻留截止还是两者同时取到该值。下次失败需按 sequence 同时摘录发送预留诊断及上一包提交完成时间，保留物化时刻、协议截止和 completionLimit 后再确定哪一层先限制发送。
