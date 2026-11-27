@@ -28,9 +28,9 @@ namespace {
             source.runtime.rtpControlDelivery != prepared[i].rtpControlDelivery ||
             &source.video != &sealed[i].original.video ||
             !source.selectedCapacity->sameProduct(*capacity, source.runtime.edgePolicies.metadata,
-                source.runtime.edgePolicies.atomicMetadata) ||
+                source.runtime.edgePolicies.startupTransaction) ||
             !source.selectedCapacity->sameProduct(selected[i].capacity, source.runtime.edgePolicies.metadata,
-                source.runtime.edgePolicies.atomicMetadata) ||
+                source.runtime.edgePolicies.startupTransaction) ||
             admission->video.bounds != selected[i].containers.video ||
             admission->audio.has_value() != selected[i].containers.audio.has_value() ||
             (admission->audio && admission->audio->bounds != *selected[i].containers.audio))

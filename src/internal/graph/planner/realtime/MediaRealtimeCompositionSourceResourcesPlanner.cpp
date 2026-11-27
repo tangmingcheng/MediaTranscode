@@ -261,7 +261,7 @@ try {
         return invalid("Composition reference facts lack startup member/readiness products");
     auto routeShape=MediaStartupRoutePlanner::describe(*runtime.synchronization.members,*startup.videoReadiness);
     if(!routeShape)return Result::failure(routeShape.error());
-    auto route=MediaStartupRoutePlanner::bind(routeShape.value(),runtime.edgePolicies.metadata,runtime.edgePolicies.atomicMetadata);
+    auto route=MediaStartupRoutePlanner::bind(routeShape.value(),runtime.edgePolicies.metadata,runtime.edgePolicies.startupTransaction);
     if(!route)return Result::failure(route.error());
     result.referenceFacts.emplace(MediaCompositionSourceResidenceFacts{
         std::move(route).value(),*startup.videoCapacity,

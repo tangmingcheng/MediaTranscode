@@ -71,10 +71,11 @@ namespace {
         return Result::failure(::media::ErrorInfo::notInitialized("Composition acquisition deadline is absent"));
     // Metadata routes depend on the queue declarations, not startup release
     // counts. The full synchronized source policies are checked by the kernel.
-    const auto policies = MediaRealtimeEdgePolicyPlanner::plan(queues);
+    auto policies = MediaRealtimeEdgePolicyPlanner::plan(queues);
+    MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(policies);
     auto shape = MediaStartupRoutePlanner::describe(members, MediaVideoStartupReadiness::DecodedPresentationSpan);
     if (!shape) return Result::failure(shape.error());
-    auto route = MediaStartupRoutePlanner::bind(shape.value(), policies.metadata, policies.atomicMetadata);
+    auto route = MediaStartupRoutePlanner::bind(shape.value(), policies.metadata, policies.startupTransaction);
     if (!route) return Result::failure(route.error());
     return Result::success({{videoBounds.value(), audioBounds},
         {startup.value(), std::move(route).value(), queues, videoBounds.value().acquiringObjects,

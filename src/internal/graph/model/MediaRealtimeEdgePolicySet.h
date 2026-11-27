@@ -30,6 +30,7 @@ struct MediaRealtimeEdgePolicySet {
     MediaEdgePolicy videoMux;
     MediaEdgePolicy audioMux;
     MediaEdgePolicy atomicMetadata;
+    MediaEdgePolicy startupTransaction;
     MediaEdgePolicy atomicVideoPacket;
     MediaEdgePolicy atomicAudioPacket;
     MediaEdgePolicy startupVideoRelease;

@@ -77,7 +77,7 @@ struct SourceCapacityPolicies final {
         const auto& planned=capacity->queues;
         if(std::tie(queues.metadata,queues.packet,queues.frame,queues.mux)!=
                 std::tie(planned.metadata,planned.packet,planned.frame,planned.mux) ||
-            capacity->route.metadata!=edges.value().metadata || capacity->route.atomicMetadata!=edges.value().atomicMetadata)
+            capacity->route.metadata!=edges.value().metadata || capacity->route.atomicMetadata!=edges.value().startupTransaction)
             return Result::failure(::media::ErrorInfo::invalidArgument("Source runtime route or queues differ from capacity facts"));
     }
 

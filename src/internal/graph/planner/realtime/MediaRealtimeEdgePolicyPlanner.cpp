@@ -59,6 +59,8 @@ void MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(MediaRealtimeEdgePo
     policies.synchronizedVideoFrame = planQueuePolicy(
         1, MediaQueueOverflowPolicy::BlockProducer, MediaQueueOrderingPolicy::Fifo);
     policies.preparedVideoFrame = planAtomicOutputPolicy(1);
+    // Binder and sequencer publish one transaction per target, including initial batches.
+    policies.startupTransaction = planAtomicOutputPolicy(1);
 }
 
 ::media::Result<MediaEdgePolicy> MediaRealtimeEdgePolicyPlanner::planCanonicalAudioInput(
@@ -128,6 +130,7 @@ MediaRealtimeEdgePolicySet MediaRealtimeEdgePolicyPlanner::plan(
     policies.audioMux = planQueuePolicy(
         queues.mux, MediaQueueOverflowPolicy::DropOldest);
     policies.atomicMetadata = planAtomicOutputPolicy(queues.metadata);
+    policies.startupTransaction = policies.atomicMetadata;
     policies.atomicVideoPacket = planAtomicOutputPolicy(queues.packet);
     policies.atomicAudioPacket = planAtomicOutputPolicy(queues.packet);
     return policies;

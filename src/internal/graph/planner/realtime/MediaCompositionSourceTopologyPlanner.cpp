@@ -23,7 +23,7 @@ template<bool Updating> ::media::Status compileTopology(
     auto described = MediaStartupRoutePlanner::describe(facts.members, facts.readiness);
     if (!described) return Result::failure(described.error());
     auto startup = MediaStartupRoutePlanner::bind(described.value(), facts.policies.metadata,
-        facts.policies.atomicMetadata);
+        facts.policies.startupTransaction);
     if (!startup) return Result::failure(startup.error());
     const MediaSourceInputNodeShape input{described.value(), facts.clock};
     const MediaRtpClockRouteShape rtp{facts.members, facts.controlDelivery};

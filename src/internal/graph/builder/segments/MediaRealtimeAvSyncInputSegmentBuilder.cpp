@@ -351,7 +351,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
                 "Synchronized input segment requires complete planned inputs"));
     }
     if (!MediaAtomicOutputPolicyContract::accepts(
-            plan.edgePolicies.atomicMetadata) ||
+            plan.edgePolicies.startupTransaction) ||
         !MediaAtomicOutputPolicyContract::accepts(
             decodedVideo ? plan.edgePolicies.startupVideoRelease : plan.edgePolicies.atomicVideoPacket) ||
         (hasAudio && !MediaAtomicOutputPolicyContract::accepts(
@@ -377,7 +377,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
         *plan.synchronization.startup.videoReadiness);
     if (!routeShape) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(routeShape.error());
     auto route = MediaStartupRoutePlanner::bind(routeShape.value(),
-        plan.edgePolicies.metadata, plan.edgePolicies.atomicMetadata);
+        plan.edgePolicies.metadata, plan.edgePolicies.startupTransaction);
     if (!route) return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(route.error());
     auto protocol = MediaRealtimeAvSyncProtocolInputBuilder::build(
         graph, options, plan);

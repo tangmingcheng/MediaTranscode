@@ -43,7 +43,7 @@ MediaCompositionCandidateWorkspace::MediaCompositionCandidateWorkspace(
             (audio && (!audioTransport || !audioTransport->ingress || !input.audioIngress ||
                 !audioTransport->ingress->sameProduct(*input.audioIngress))) ||
             !source.selectedCapacity || !source.selectedCapacity->sameProduct(capacity,
-                source.runtime.edgePolicies.metadata, source.runtime.edgePolicies.atomicMetadata) ||
+                source.runtime.edgePolicies.metadata, source.runtime.edgePolicies.startupTransaction) ||
             audio != (input.audioIngress != nullptr) ||
             audio != capacity.startup.audioUnits.has_value() || audio != capacities[i].containers.audio.has_value() ||
             capacity.videoAcquiringCapacity != capacities[i].containers.video.acquiringObjects ||
