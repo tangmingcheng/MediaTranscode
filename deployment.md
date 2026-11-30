@@ -6,6 +6,22 @@
 
 ## 当前候选包
 
+目标机 192.168.130.229，交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。当前候选版本为 `9e6b081e`。
+
+| 用途 | 相对交付根目录的路径 |
+|---|---|
+| SDK 静态库 | `media-transcode-rkmpp-9e6b081e-20261130/lib/libmedia_transcode_beta.a` |
+| 公共头 | `media-transcode-rkmpp-9e6b081e-20261130/include/media_transcode_beta/realtime.h` |
+| 调用示例与参数 | `media-transcode-rkmpp-9e6b081e-20261130/examples/rkmpp_composition.c` 和同目录的 `rkmpp_composition.md` |
+| 可移植归档 | `media-transcode-rkmpp-9e6b081e-20261130-portable.tar.gz` |
+| 已验证的解压目录 | `unpacked-rk788/media-transcode-rkmpp-9e6b081e-20261130-portable/` |
+
+归档 SHA-256 为 `11978cb059b06ee0b171ff43a2b76b4cabe6f11678e0a21d58c5f698a32e331c`。清除外部动态库环境后，解压版 C 示例通过两轮四源 4K30 实流验证，包括全失源黑屏静音、重入恢复和逐格卡顿检查。[解压包验收记录](docs/realtime-composition-rk788-validation.md)
+
+独立 realtime CLI 已在构建目录运行同规格链路，解压包内的独立 CLI 尚待实流核验。一次 HEVC 格持帧与输入 RTP 缺号同时出现；另一次 C 会话遇到 RTCP 时间回退后退出，其原因仍未定位。[独立 CLI 记录](docs/realtime-composition-rk785-validation.md) · [RTCP 失败记录](docs/realtime-composition-rk786-validation.md)
+
+## 历史候选包 e39935b9
+
 目标机 192.168.130.229，根目录 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。源码 e39935b9 的 [C 调用](docs/realtime-composition-rk612-validation.md) 与 [独立 CLI](docs/realtime-composition-rk617-validation.md) 均通过构建产物双轮四源实流验证。两阶段脚本已生成以下文件，SDK 清单、归档哈希与新解包目录的动态依赖闭包均已核验。[解包 CLI 实流复验](docs/realtime-composition-rk618-validation.md) 在四源重入时复现发送超期，[同包重编 SDK 调用者](docs/realtime-composition-rk619-validation.md) 亦在重入时发生发送期限错误，正式交付门禁未通过。
 
 | 用途 | 相对根目录的路径 |
