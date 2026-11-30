@@ -1,0 +1,27 @@
+# RK785 四源 RTP 至 H.264 3840×2160p30 VBR 8–12 Mbps、AAC 192 kbps TS/RTP 双轮及逐格持帧定位
+
+生产提交 9e6b081e。VLC 使用 WIN784 同样的播放加录制模式，运行标识 rk785、RTP 42844、RC 42846，两端口属 PID 34880。执行 bash acceptance/rk785/run.sh。Windows 的两路 FFmpeg 使用 WIN783 的第 2、3 路命令，目的地址改为 192.168.130.229，并在 RTP URL 指定 localaddr=192.168.96.122。首轮目标源 1221682/1221683、CLI 1221684、监控 1221685、本机源 31680/29308；第二轮在相同环境和目录重跑同两条目标机 FFmpeg 命令，并重启两个本机源，PID 分别 1231863/1231864、34252/31568。八源自然退出 0；第二次全失源后 CLI 持续输出，核实 exe 后 TERM 停止并退出 0。VLC RC stop、quit 结束。RC snapshot 返回成功但未找到原生快照，以下画面结论来自整段录制。
+
+mux 准备 0.230 ms、3 槽；packetizer 0.130 ms、9908 个系列额度。平均整机口径进程 CPU 19.016%、峰值工作集 74526720 字节、workerErrors=0、droppedBuffers=0。观测到原始相位 13605–22676 ns。silencedetect=n=-60dB:d=1 仅检出 119.923–141.131 秒和 260.130–269.932 秒两段停源静音。按 WIN783 的像素检查，缩略画面持续黑屏的帧区间为 [3628,4165)、[7849,8100)。VLC 一次迟显告警 38 ms。录制中 8100 个视频包，呈现时间戳排序后最大相邻间隔 4797 tick（53.30 ms），一次超过 50 ms。
+
+对两轮各自第 3–110 秒按 WIN783 的灰度差和逐格源帧匹配方法检查。第一轮四格的近静止段均伴随同期素材低运动。第二轮右下格存在额外持帧：相对重入帧 1260 和 1265 都吻合源帧 1172，1270、1275、1280 都吻合源帧 1176，1285 又吻合应有的 1201。局部最佳相关度均超过 0.995；被持帧区间内与应有源帧的相关度仅 0.626–0.730，异常前后的对应关系恢复。重入后第 41.9–42.8 秒附近可见先停顿后追上的过程。不能据全屏 PTS 宣称各格流畅。
+
+目标日志仅一次 rtp_reorder_gap：09:19:16.238，SSRC 2136113122，first_missing=36241、resumed=36247、pending=65、window=64。该 SSRC 的 RTCP 候选来自节点 76，节点注册名为 composition-rk785.source_3.rtp.clock_group，即右下格 HEVC，第二轮第一次相同 SSRC 观测在 09:18:36.993。证实相同源存在重排窗内未补齐的六个序号；未取得双端抓包，不区分发送端、网络或接收端丢失。画面顺滑性不记为完整通过；下一次针对该路同时核对入网和重排证据。
+
+目标脚本如下。重入复用其中两条 ffmpeg 命令并分别 wait 记录退出码。
+
+```bash
+source /opt/mt-tools/mtenv.sh
+mtenv on
+source /etc/profile.d/ffenv.sh
+ffenv on
+export PATH=/home/tang/MediaTranscode-composition-09093919/out/dependency-work/prefix-ffmpeg-cancel-20261118/bin:$PATH
+export LD_LIBRARY_PATH=/home/tang/MediaTranscode-composition-09093919/out/dependency-work/rk748-pool:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/mpp-lineage/build/mpp:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libavutil:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libavfilter:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libavformat:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libswresample:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libswscale:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry/libavcodec:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/prefix-ffmpeg-cancel-20261118/lib:/home/tang/MediaTranscode-composition-09093919/out/dependency-work/prefix-mpp-cancel-eos-20261118/lib:/opt/mt-tools/gcc-12.4-native/lib64
+cd /home/tang/MediaTranscode-composition-09093919/acceptance/rk785 || exit 1
+ffmpeg -hide_banner -nostdin -re -i /home/tang/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61030?rtcpport=61031&pkt_size=1200' >s0.out 2>s0.log & s0=$!
+ffmpeg -hide_banner -nostdin -re -i /home/tang/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61040?rtcpport=61041&pkt_size=1200' >s1.out 2>s1.log & s1=$!
+/home/tang/MediaTranscode-composition-09093919/out/build/rk-release/media_transcode_realtime_video_cli --media-id composition-rk785 --inputs '--input-type rtp --input-latency-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://127.0.0.1:61030 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000' --inputs '--input-type rtp --input-latency-ms 150 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://127.0.0.1:61040 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000' --inputs '--input-type rtp --input-latency-ms 200 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://192.168.130.229:61020 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://192.168.130.229:61022 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp '"'"'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210'"'"'' --inputs '--input-type rtp --input-latency-ms 250 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://192.168.130.229:61050 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000' --preparation-storage-limit-bytes 2147483648 --grid fixed --audio-source 2 --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42844 --sdp output.sdp --video-codec h264 --rc vbr --min-bitrate 8000 --max-bitrate 12000 --width 3840 --height 2160 --fps 30 --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 44100 --channels 2 >cli.log 2>cli-error.log & cli=$!
+echo $s0 $s1 $cli >pids
+(while kill -0 "$cli" 2>/dev/null; do ps -p "$cli" -o etimes=,pcpu=,rss=; sleep 1; done) >monitor.log & mon=$!; echo $mon >>pids
+wait $s0; echo source0=$? >results; wait $s1; echo source1=$? >>results; wait $cli; echo cli=$? >>results; wait $mon
+```
