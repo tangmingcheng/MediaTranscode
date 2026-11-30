@@ -17,3 +17,9 @@ $p=Start-Process -FilePath 'D:/mabs/local64/bin-video/ffmpeg.exe' -ArgumentList 
 
 根因核对：trim 模式的 WindowSelector 取两者较晚的 PTS 作为 sourceStart，Coordinator 仍释放选中的较早视频。MediaPlaybackEpoch 将首帧映射为 masterRelease + (videoPTS - sourceStart)，故严格次序不能简单删除。需在 planner 分别对启动映射所需提前量与出口驻留建模，先核实保留队列中首发和后续视频的最早 PTS；不得为此抬高网络驻留值。GStreamer 对缓冲区运行时间与时钟基准的定义见 https://gstreamer.freedesktop.org/documentation/additional/design/synchronisation.html 。
 FFmpeg 完整发送后自然退出 0。VLC 经专属 RC 的 stop/quit 关闭。
+
+### 重排与调用路径核查
+
+MediaAvStartupStreamStore::append 仅对 DecodedPresentationSpan 强制同代显示时间单调。IntervalCoverage 校验时长及区间算术，允许后到的单元具有更早的显示时间。appendSuffixSelections 从所选单元起按到达顺序释放后缀。因此所选视频 PTS 是前一模式的视频下界，在后一模式中无法充当完整后缀的下界。仅将发送提前量增加 40 ms 无法从现有契约证明安全。
+
+MediaCompositionSourcePlanningKernel 将已规划的 activationOutputLead 交给共享 startup planner；MediaRealtimeCompositionGraphBuilder 会核验每个源的启动提前量与聚合激活提前量相等。直接改写共享 prepare 会影响已经验收的合屏路径。单源 finalizePrepared 又会重新写入 senderTransportLead。修复必须明确各调用点传入的提前量语义，并以实际释放集合或可证明的媒体下界建立启动时钟映射。核对时保留输出网络驻留预算及合屏已有的激活契约。
