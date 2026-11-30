@@ -9,3 +9,5 @@ VLC PID 35432 接收并录制。逐格把输出降采样到与原片相同的灰
 录制音轨为 AAC LC、44100 Hz、双声道。离线执行 `ffmpeg -hide_banner -nostdin -nostats -i composition-rk787-received.ts -map 0:a:0 -af silencedetect=n=-60dB:d=1 -f null -`。仅检出 119.295556–138.222857 秒与 257.220317–260.800748 秒两段静音。第一段后恢复有声，第二段持续至接收结束。
 
 双端完整抓取 HEVC 的 RTCP（目标 UDP 61051），发送端 dumpcap PID 18368，接收端 tcpdump PID 1285278。两轮 SSRC 分别为 3420344363、2044877182，各 25 个 SR。双方按抵达顺序计算 NTP、RTP 时间戳及发送包数、字节数的摘要，每轮两端相同，均无 NTP 回退。本轮未重现 RK786 的错误，其原因仍待确认。
+
+VLC 原生快照另用接收录像回放。四次执行 D:/VideoLAN/VLC/vlc.exe --no-one-instance -I dummy --ignore-config --no-media-library --vout=dummy --avcodec-hw=none --no-audio --video-filter=scene --scene-format=png --scene-ratio=8 --scene-width=960 --scene-replace --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance --scene-prefix=composition-rk787-confirm-<秒> --start-time=<秒> --stop-time=<秒加2> --play-and-exit file:///D:/Code/MyCode/MediaTranscode/out/acceptance/composition-rk787-received.ts。960×544 快照在 20 秒和 165 秒均有四格内容，127 秒和 259 秒全帧亮度范围均为 0–0。
