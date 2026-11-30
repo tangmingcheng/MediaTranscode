@@ -430,6 +430,17 @@ MediaTsMuxSession::maintenanceObligations(
         if (!publication)
             return ::media::Result<std::size_t>::failure(poison(publication.error()).error());
     }
+    // Reserve room for the entire due group before changing PCR, continuity
+    // or emission state. Earlier complete groups can drain before retry.
+    const auto byteLimit = m_emissionPlan.maximumQueuedBytes();
+    if (groupSeries > m_protocolBatches.capacity() || geometry.value().payloadBytes > byteLimit ||
+        m_protocolBatchBytes > byteLimit)
+        return ::media::Result<std::size_t>::failure(poison(invalid(
+            "MPEG-TS maintenance group exceeds the planned queue geometry")).error());
+    if (groupSeries > m_protocolBatches.capacity() - m_protocolBatches.size() ||
+        geometry.value().payloadBytes > byteLimit - m_protocolBatchBytes)
+        return ::media::Result<std::size_t>::failure(::media::ErrorInfo::wouldBlock(
+            "MPEG-TS maintenance is waiting for previously published batches to drain"));
     auto storage = m_packetizer.prepareMaintenance(activePacketCounts);
     if (!storage) {
         if (storage.error().code == ::media::ErrorCode::WouldBlock)

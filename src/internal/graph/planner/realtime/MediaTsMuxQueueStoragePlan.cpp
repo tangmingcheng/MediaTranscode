@@ -1,17 +1,18 @@
 #include "internal/graph/planner/realtime/MediaTsMuxQueueStoragePlan.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/runtime/resource/MediaNetworkMemoryResource.h"
-#include <limits>
+#include "internal/graph/protocol/mpegts/MediaTsTransportPacketizer.h"
 
 namespace media::ffmpeg::graph {
 ::media::Result<MediaTsMuxQueueStoragePlan> MediaTsMuxQueueStoragePlanner::plan(
     std::uint64_t maximumQueuedBytes)
 {
     using Result = ::media::Result<MediaTsMuxQueueStoragePlan>;
-    // Every queued protocol batch owns at least one complete MPEG-TS packet.
-    const auto slots = maximumQueuedBytes / 188;
-    if (!slots || slots > (std::numeric_limits<std::size_t>::max)() / sizeof(MediaBufferRef))
-        return Result::failure(::media::ErrorInfo::invalidArgument("TS mux queue storage is not representable"));
+    // The adapter drains staged batches before polling another media prefix.
+    // A maintenance publication stages one batch for each due PSI/PCR series.
+    constexpr auto slots = MediaTsTransportPacketizer::maintenancePreparationSlots();
+    if (maximumQueuedBytes < 188)
+        return Result::failure(::media::ErrorInfo::invalidArgument("TS mux queue requires room for a complete transport packet"));
     auto bytes = MediaNetworkMemoryResource::allocationFootprint(
         static_cast<std::size_t>(slots) * sizeof(MediaBufferRef), alignof(MediaBufferRef));
     if (!bytes) return Result::failure(bytes.error());

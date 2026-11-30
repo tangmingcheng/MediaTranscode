@@ -61,6 +61,14 @@ namespace media::ffmpeg::graph {
         storage = queue.value();
         muxOwner = muxes.front();
         const auto& bounds = protocol.value().outputPlan.seriesBounds;
+        const auto packetSize = protocol.value().outputPlan.emission.packetSizeBytes();
+        auto remainingPackets = storage->maximumQueuedBytes / packetSize;
+        for (const auto packets : {bounds.maximumPatPackets, bounds.maximumPmtPackets, bounds.maximumPcrPackets}) {
+            if (packets > remainingPackets)
+                return Result::failure(::media::ErrorInfo::invalidArgument(
+                    "TS mux queue cannot admit its initial PAT, PMT and PCR publication"));
+            remainingPackets -= packets;
+        }
         const auto maintenancePackets = (std::max)({bounds.maximumPatPackets,
             bounds.maximumPmtPackets, bounds.maximumPcrPackets});
         maximumPackets = (std::max)(bounds.video.maximumPackets, maintenancePackets);
