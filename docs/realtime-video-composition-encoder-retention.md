@@ -39,3 +39,9 @@
 ## 证据边界
 
 驻留调查阶段仅执行了 diff 空白检查；随后主任务已完成 Release 构建和 r21 真实链路，结果见[事务验证记录](realtime-video-composition-transaction.md)，其中恢复仍 FAIL。44100 Hz、F=P=1024 时，拟采用在途项为3072样本，约69.66 ms；最终 command lead 还取决于其他队列和 measurement lead，须在后续真实规划与验收中核对，不能缩小上界绕过门禁。不得将驻留源码推导记为已实现或运行通过。
+
+## 本次 realtime 回归实际覆盖的编码器
+
+纯 RTP 音频入口 MediaPreparedRtpEmissionPlanner::audio 要求 AAC；TS/RTP 的 MediaTsProtocolSeriesBounds 同样检查已打开 encoder 的 codecId，项目 TS 封装还要求 AAC-LC 长帧。因此 MP3、Opus、Vorbis 不进入这两个出口的音频编码验收。共享 provider 的其他调用仍须保留，驻留产品应限于需要此契约的同步编码分支。
+
+在各自运行环境执行 FFmpeg 的 `-hide_banner -encoders`。Windows 枚举到 aac、aac_at、libfdk_aac；RKMPP 枚举到 aac，并以 ldd 核对枚举进程实际加载 ffmpeg-retry 的 libavcodec.so.62。枚举只证明注册；MediaAudioEncoderCapabilityProvider 会先按名称尝试，再按 codecId 枚举，最终以打开及身份校验成功的实际 encoder 为准。RKMPP 当前部署只有一个 AAC 候选，因而原生 AAC 状态机可覆盖该部署此次回归；Windows 的其他 AAC 实现不可借用原生上界。
