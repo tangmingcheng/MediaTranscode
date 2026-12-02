@@ -6,7 +6,13 @@
 
 本机 `D:/mabs/build/ffmpeg-git` HEAD 为 `20054712a242c54aa19d9ae9fca7a0381a2f1397`，受版本控制文件无修改。`D:/mabs/local64/bin-video/ffmpeg.exe -version`实际返回 `N-125148-g20054712a2-g9cbd889670+3`、libavcodec `62.36.101`。release 目录、`3rds/ffmpeg/bin`与该部署目录的 `avcodec-62.dll` SHA256 均为 `F720E06FB04379BF8187094B15FD84CA24B25C8567E2842B5457C5D31CFCE621`。
 
-这些证据仅覆盖该版本的 native `aac`。后续若实现适配器，需要同时核对 backend 名、库版本、build identity、frame size、initial padding 和样本时间基。RKMPP 尚未取得对应源码与部署证据，不能据此宣称支持。
+这些证据仅覆盖该版本的 native `aac`。后续若实现适配器，需要同时核对 backend 名、库版本、build identity、frame size、initial padding 和样本时间基。RKMPP 的独立核对见下节。
+
+## RKMPP 原生 AAC 核对
+
+在 RK795 构建环境用 `ldd out/build/rk-release/media_transcode_realtime_video_cli` 核对，CLI 解析到 `out/dependency-work/ffmpeg-retry/libavcodec/libavcodec.so.62`，SHA-256 为 `ab73c4c3719c26817bbe8818fa56f414354af707b26e6c104f2bb3c85434b3e7`。该构建树 HEAD 为 `92aec19cedcfc55cd5ef0a8b2fff1ca998bcb696`。源流生成器安装目录的库哈希为 `7e81d6b42ccd8b70f32a59889c2ccb410c5ef7b67ae204eb12551e32cd91a591`，不能用生成器版本标识 CLI 的运行库。
+
+逐文件 `cmp` 确认构建树的 aacenc.c、encode.c、audio_frame_queue.c 与目标机 ab1e61a 工作树相同。aacenc.c 第 840、849 行显示首次送入的帧进入队列但不出包，第 1123 行按编码帧大小移除样本，第 1191–1192 行给出帧长和 priming。RKMPP 原生 AAC 具备上文推导依赖的状态转换。该证据只覆盖当前原生 AAC；FIFO 的样本容量与所有阶段同时持有的来源键数量仍需分别规划。
 
 ## 上界来源
 
