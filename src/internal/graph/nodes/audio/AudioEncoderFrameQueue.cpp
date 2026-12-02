@@ -78,7 +78,7 @@ AudioEncoderFrameQueue::~AudioEncoderFrameQueue()
 
 ::media::Status AudioEncoderFrameQueue::push(
     const AVFrame& frame,
-    std::vector<MediaAudioIntervalFragment> fragments)
+    std::span<const MediaAudioIntervalFragment> fragments)
 {
     if (!configured()) {
         return ::media::Status::failure(
@@ -141,8 +141,8 @@ AudioEncoderFrameQueue::~AudioEncoderFrameQueue()
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "Synchronized audio encoder FIFO requires exact frame lineage"));
         }
-        for (auto& fragment : fragments) {
-            if (auto status = candidateIntervals.push(std::move(fragment)); !status) {
+        for (const auto& fragment : fragments) {
+            if (auto status = candidateIntervals.push(fragment); !status) {
                 return status;
             }
         }

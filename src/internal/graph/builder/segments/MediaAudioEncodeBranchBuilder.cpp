@@ -121,9 +121,19 @@ AudioSegmentOptions segmentOptions(const MediaAudioEncodeBranchOptions& options)
         !status) {
         return status;
     }
+    auto capacity = *options.lineageCapacity;
+    if (identity == MediaAudioEncodeLineageIdentity && options.source && options.encoderFifoRetention) {
+        auto planned = options.encoderFifoRetention->canonicalLeases(*options.outputPlan);
+        if (!planned) return ::media::Result<void>::failure(planned.error());
+        if (planned.value()) {
+            capacity = planned.value()->capacity;
+            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, node,
+                    "audio.lineage.encoder_metadata_bytes", std::to_string(planned.value()->metadataBytes)); !status)
+                return status;
+        }
+    }
     return MediaGraphBuildSupport::setNodeOptionChecked(
-        graph, owner, node, "audio.lineage.capacity",
-        std::to_string(*options.lineageCapacity));
+        graph, owner, node, "audio.lineage.capacity", std::to_string(capacity));
 }
 
 ::media::Result<void> applyCorrectionOptions(

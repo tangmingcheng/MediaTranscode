@@ -45,7 +45,7 @@ public:
     void resetCodecBinding() noexcept;
     void resetForLifecycle() noexcept;
     ::media::Status preflightIncomingLineage(
-        const std::vector<MediaAudioIntervalFragment>& incoming) const;
+        std::span<const MediaAudioIntervalFragment> incoming) const;
 
 protected:
     void clearOwnedLineage(const MediaAvGenerationPurge& purge) noexcept override;

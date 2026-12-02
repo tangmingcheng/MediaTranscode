@@ -11,12 +11,20 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+struct MediaAudioEncoderLeasePlan final {
+    std::size_t capacity;
+    std::uint64_t metadataBytes;
+};
+
 struct MediaAudioEncoderFifoRetentionPlan final {
     int maximumInputSamples;
     int maximumSamples;
     int maximumBytes;
     std::size_t maximumFragments;
     int frameSamples;
+
+    ::media::Result<std::optional<MediaAudioEncoderLeasePlan>> canonicalLeases(
+        const MediaResolvedAudioOutputPlan& output) const;
 
     friend bool operator==(const MediaAudioEncoderFifoRetentionPlan&,
                            const MediaAudioEncoderFifoRetentionPlan&) = default;

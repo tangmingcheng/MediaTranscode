@@ -428,6 +428,13 @@ compileLedger(
 
         for (const auto& node : graph.nodes()) {
             if (!selected(node.id)) continue;
+            if (node.kind == MediaNodeKind::AudioEncode && node.options.has("audio.lineage.encoder_metadata_bytes")) {
+                auto bytes = optionUnsigned(node, "audio.lineage.encoder_metadata_bytes");
+                if (!bytes) return Result::failure(bytes.error());
+                if (auto reserved = reserveFixedStorage("audio-encoder-lineage:" + node.name,
+                        bytes.value(), 1, "encoder lineage keys, fragment containers and transaction storage"); !reserved)
+                    return Result::failure(reserved.error());
+            }
             std::string_view identity;
             switch (node.kind) {
             case MediaNodeKind::VideoDecode: identity = VideoDecodeNode::generationPurgeIdentity(); break;

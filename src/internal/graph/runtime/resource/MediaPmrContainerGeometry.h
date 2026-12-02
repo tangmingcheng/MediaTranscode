@@ -75,7 +75,7 @@ public:
 #endif
     }
     template<class T>
-    static ::media::Result<MediaPmrContainerStorage> deque(std::size_t count, bool rolling)
+    static ::media::Result<MediaPmrContainerStorage> deque(std::size_t count, bool rolling, bool mayCopyConstruct = false)
     {
         using R = ::media::Result<MediaPmrContainerStorage>;
         auto proxy = proxyBytes();
@@ -107,6 +107,20 @@ public:
             previous = map;
             map = static_cast<std::size_t>(next.value());
         }
+        // A nonempty libstdc++ copy initially sizes its map from its block
+        // count. Its later reallocations need not lie on the empty map's
+        // 8,18,38,... sequence. Single-block growth can only occur while the
+        // old map is at most twice the new live block count.
+        if (mayCopyConstruct && count) {
+            const auto oldBound = threshold.value();
+            auto doubled = MediaCheckedArithmetic::multiply(oldBound, 2, "GCC copied deque map growth");
+            if (!doubled) return R::failure(doubled.error());
+            auto grown = MediaCheckedArithmetic::add(doubled.value(), 2, "GCC copied deque guard slots");
+            if (!grown || grown.value() > (std::numeric_limits<std::size_t>::max)())
+                return R::failure(::media::ErrorInfo::allocationFailed("GCC copied deque map size overflows"));
+            map = (std::max)(map, static_cast<std::size_t>(grown.value()));
+            previous = (std::max)(previous, static_cast<std::size_t>(oldBound));
+        }
         auto mapBytes = request<T*>(map);
         auto oldMapBytes = request<T*>(previous);
         if (!mapBytes) return R::failure(mapBytes.error());
@@ -117,6 +131,7 @@ public:
         if (!peak) return R::failure(peak.error());
         return R::success({count, retained.value(), peak.value()});
 #else
+        (void)mayCopyConstruct; // MSVC copies by appending into an empty deque.
         // All current consumers have one-element blocks. Reject a new element
         // layout rather than silently applying this recurrence to another one.
         if constexpr (sizeof(T) <= 8)

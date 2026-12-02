@@ -29,7 +29,7 @@ public:
     ::media::Status configure(const AVCodecContext& codecContext);
     ::media::Status push(
         const AVFrame& frame,
-        std::vector<MediaAudioIntervalFragment> fragments);
+        std::span<const MediaAudioIntervalFragment> fragments);
 
     bool hasFullFrame() const noexcept;
     bool configured() const noexcept;

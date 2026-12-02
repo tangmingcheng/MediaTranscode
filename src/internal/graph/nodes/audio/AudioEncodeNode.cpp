@@ -73,7 +73,7 @@ void AudioEncodeLineageState::resetForLifecycle() noexcept
 }
 
 ::media::Status AudioEncodeLineageState::preflightIncomingLineage(
-    const std::vector<MediaAudioIntervalFragment>& incoming) const
+    std::span<const MediaAudioIntervalFragment> incoming) const
 {
     MediaAudioLineageCapacity leases(capacity());
     if (auto status = frameQueue.observeLineageCapacity(leases); !status) {
@@ -312,7 +312,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             MediaGraphDiagnosticPhase::RuntimeNode,
             "audio_encode_trace stage=first_frame");
     }
-    std::vector<MediaAudioIntervalFragment> fragments;
+    std::span<const MediaAudioIntervalFragment> fragments;
     std::optional<MediaAudioPlaybackOrigin> incomingOrigin;
     const auto* bound = dynamic_cast<const MediaBoundCanonicalAudioBuffer*>(buffer.get());
     if (m_lineageMode == MediaAudioLineageExecutionMode::SynchronizedReleasedAudio) {
@@ -340,8 +340,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
         incomingOrigin = bound->audioOrigin();
         m_inputObservation.observe(incomingOrigin->generation, bound->media()->interval());
         media = bound->media()->media();
-        const auto incomingFragments = bound->media()->fragments();
-        fragments.assign(incomingFragments.begin(), incomingFragments.end());
+        fragments = bound->media()->fragments();
         if (auto status = m_lineageState->preflightIncomingLineage(
                 fragments); !status) {
             return ::media::Result<MediaNodeProcessResult>::failure(status.error());
@@ -376,7 +375,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
     }
 
     if (m_frameQueue.configured()) {
-        auto queueStatus = m_frameQueue.push(*frame, std::move(fragments));
+        auto queueStatus = m_frameQueue.push(*frame, fragments);
         if (!queueStatus) {
             return ::media::Result<MediaNodeProcessResult>::failure(queueStatus.error());
         }
@@ -391,7 +390,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             ::media::ErrorInfo::notInitialized("AudioEncodeNode requires an encoder codec API"));
     }
     m_pendingFrame = std::move(pendingFrame);
-    m_pendingFragments = std::move(fragments);
+    m_pendingFragments.assign(fragments.begin(), fragments.end());
     return encodeQueuedFrame(context, false);
 }
 
