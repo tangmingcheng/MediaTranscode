@@ -40,7 +40,7 @@ struct MediaProtocolOutputActivation final {
         if (mediaGeneration != generation)
             return ::media::Result<MediaPlaybackEpoch>::failure(::media::ErrorInfo::invalidArgument(
                 "Media generation differs from the protocol output activation"));
-        return ::media::Result<MediaPlaybackEpoch>::success({sourceStart, masterRelease, generation});
+        return ::media::Result<MediaPlaybackEpoch>::success({sourceStart, masterRelease, generation, MediaRunningTime::fromNanoseconds(0)});
     }
 
     friend bool operator==(const MediaProtocolOutputActivation&,

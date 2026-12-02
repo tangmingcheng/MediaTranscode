@@ -250,8 +250,6 @@ bool validByteCapacity(const std::optional<std::size_t>& units,
     };
     if (*startup.maximumGapNs >= *startup.prerollNs)
         return ordered("maximumGap < preroll", *startup.maximumGapNs, *startup.prerollNs);
-    if (*startup.maximumInitialSkewNs >= *startup.outputLeadNs)
-        return ordered("maximumInitialSkew < outputLead", *startup.maximumInitialSkewNs, *startup.outputLeadNs);
     if (*startup.prerollNs >= *startup.keyFrameWaitNs)
         return ordered("preroll < keyFrameWait", *startup.prerollNs, *startup.keyFrameWaitNs);
     if (*startup.keyFrameWaitNs > *startup.maximumWaitNs)

@@ -20,7 +20,7 @@ public:
         using Result = ::media::Result<MediaPlaybackActivation>;
         if ((members != MediaTranscodeStreamSet::VideoOnly &&
              members != MediaTranscodeStreamSet::AudioVideo) ||
-            epoch.generation == 0 ||
+            epoch.generation == 0 || epoch.startupPresentationAdvance.nanoseconds() < 0 ||
             audioOrigin.has_value() != (members == MediaTranscodeStreamSet::AudioVideo) ||
             (audioOrigin && (audioOrigin->generation != epoch.generation ||
                 audioOrigin->sourceStart != epoch.sourceStart ||

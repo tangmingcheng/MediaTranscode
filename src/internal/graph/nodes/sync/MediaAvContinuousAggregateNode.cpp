@@ -520,7 +520,8 @@ MediaAvContinuousAggregateNode::process(MediaGraphExecutionContext& context)
         if (epoch.value().masterRelease > release.value()) release =
             ::media::Result<MediaRunningTime>::success(epoch.value().masterRelease);
     }
-    const MediaPlaybackEpoch epoch{MediaRunningTime::fromNanoseconds(0), release.value(), plan().initialGeneration};
+    const MediaPlaybackEpoch epoch{MediaRunningTime::fromNanoseconds(0), release.value(), plan().initialGeneration,
+                                  MediaRunningTime::fromNanoseconds(0)};
     const MediaAudioPlaybackOrigin origin{epoch.generation, epoch.sourceStart,
         epoch.masterRelease, plan().initialAudioSample, plan().audio.sampleRate()};
     if (!m_dependencies.output || !m_dependencies.output->plan().members)

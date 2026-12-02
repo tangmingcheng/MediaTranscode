@@ -10,6 +10,7 @@ struct MediaPlaybackEpoch final {
     MediaRunningTime sourceStart;
     MediaRunningTime masterRelease;
     std::uint64_t generation;
+    MediaRunningTime startupPresentationAdvance;
 
     ::media::Result<MediaRunningTime> mapCanonicalToMaster(
         MediaRunningTime canonicalTime) const noexcept

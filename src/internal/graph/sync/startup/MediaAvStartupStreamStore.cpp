@@ -1,5 +1,7 @@
 #include "internal/graph/sync/startup/MediaAvStartupStreamStore.h"
 
+#include <algorithm>
+
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -189,6 +191,7 @@ void MediaAvStartupStreamStore::appendSuffixSelections(
     const MediaAvStartupAccessUnit* selected,
     std::uint32_t firstTrim,
     MediaAvStartupSelections& output,
+    MediaRunningTime& earliestPresentation,
     MediaAvStartupSelectionWork& work) const
 {
     bool append = false;
@@ -197,6 +200,9 @@ void MediaAvStartupStreamStore::appendSuffixSelections(
         ++work.releaseUnitsVisited;
         if (&record.unit == selected) append = true;
         if (!append) continue;
+        if (!first || firstTrim == 0) {
+            earliestPresentation = (std::min)(earliestPresentation, *record.unit.presentationTime);
+        }
         output.push_back({idOf(record.unit), first ? firstTrim : 0});
         first = false;
     }

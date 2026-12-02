@@ -1,4 +1,5 @@
 #include "internal/graph/utils/MediaCleanupError.h"
+
 #include "internal/graph/nodes/sync/MediaActivatedStartupReleaseSequencerNode.h"
 
 #include "internal/graph/core/MediaGraph.h"
@@ -198,7 +199,10 @@ MediaActivatedStartupReleaseSequencerNode::process(
                 if (!now) return failTerminal(now.error());
                 auto masterRelease = now.value().checkedAdd(m_outputLead);
                 if (!masterRelease) return failTerminal(masterRelease.error());
-                const auto anchored = release->activation().reanchor(masterRelease.value());
+                auto anchoredRelease = masterRelease.value().checkedAdd(
+                    release->activation().epoch().startupPresentationAdvance);
+                if (!anchoredRelease) return failTerminal(anchoredRelease.error());
+                const auto anchored = release->activation().reanchor(anchoredRelease.value());
                 auto reanchored =
                     MediaStartupReleaseTransactionBuffer::reanchor(
                         *transaction, anchored);

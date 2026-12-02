@@ -159,7 +159,6 @@ MediaAvSyncResult<MediaAvStartupCoordinator> MediaAvStartupCoordinator::create(
         config.videoIdentity.empty() ||
         (audio && (audio->maximumTrim <= Zero || audio->maximumInitialSkew <= Zero ||
                    audio->maximumTrim > config.preroll ||
-                   audio->maximumInitialSkew >= config.outputLead ||
                    audio->capacity == 0 ||
                    audio->capacity > static_cast<std::size_t>((std::numeric_limits<int>::max)()) ||
                    audio->byteCapacity == 0 || audio->maximumUnitBytes == 0 ||
@@ -554,16 +553,17 @@ MediaAvStartupCoordinator::tryRelease(MediaRunningTime observedAt, MediaAvStartu
         MediaAvSyncErrorCode::StartupInvalidTransition, "release_partition", nullptr, audioPrefix.error().message));
     auto* resource = MediaLineageAllocator<MediaAvStartupUnitId>{m_allocation}.resource();
     MediaAvStartupRelease batch{
-        m_allocation, MediaPlaybackEpoch{window.sourceStart, Zero, *m_state.generation()},
+        m_allocation, MediaPlaybackEpoch{window.sourceStart, Zero, *m_state.generation(), Zero},
         MediaAvStartupSelections(m_video->size() - videoPrefix.value(), *resource),
         MediaAvStartupSelections(m_audio ? m_audio->size() - audioPrefix.value() : 0, *resource)};
     MediaAvStartupIds purged(startupResultCapacity({prior.size(), videoPrefix.value(), audioPrefix.value()}), *resource);
     for (const auto& id : prior) purged.push_back(id);
     m_video->appendPrefixIds(window.video, purged, m_lastAttemptSelectionWork);
     if (m_audio) m_audio->appendPrefixIds(window.audio, purged, m_lastAttemptSelectionWork);
-    m_video->appendSuffixSelections(window.video, 0, batch.video,
+    auto earliestPresentation = window.sourceStart;
+    m_video->appendSuffixSelections(window.video, 0, batch.video, earliestPresentation,
                                     m_lastAttemptSelectionWork);
-    if (m_audio) m_audio->appendSuffixSelections(window.audio, trimLeadingSamples, batch.audio,
+    if (m_audio) m_audio->appendSuffixSelections(window.audio, trimLeadingSamples, batch.audio, earliestPresentation,
                                     m_lastAttemptSelectionWork);
     auto releaseTime = observedAt.checkedAdd(m_config.outputLead);
     if (!releaseTime) {
@@ -572,7 +572,14 @@ MediaAvStartupCoordinator::tryRelease(MediaRunningTime observedAt, MediaAvStartu
                          "compute_master_release", nullptr,
                          releaseTime.error().message));
     }
-    batch.epoch.masterRelease = releaseTime.value();
+    auto advance = window.sourceStart.checkedSubtract(earliestPresentation);
+    if (!advance) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
+        MediaAvSyncErrorCode::TimeOverflow, "compute_startup_advance", nullptr, advance.error().message));
+    auto masterRelease = releaseTime.value().checkedAdd(advance.value());
+    if (!masterRelease) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
+        MediaAvSyncErrorCode::TimeOverflow, "compute_master_release", nullptr, masterRelease.error().message));
+    batch.epoch.startupPresentationAdvance = advance.value();
+    batch.epoch.masterRelease = masterRelease.value();
     if (auto status = m_state.transition(MediaAvSyncEvent::StreamsPrimed,
                                          *m_state.generation()); !status) {
         return MediaAvSyncResult<MediaAvStartupDecision>::failure(status.error());

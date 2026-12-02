@@ -52,6 +52,7 @@ public:
     void appendSuffixSelections(const MediaAvStartupAccessUnit* selected,
                                 std::uint32_t firstTrim,
                                 MediaAvStartupSelections& output,
+                                MediaRunningTime& earliestPresentation,
                                 MediaAvStartupSelectionWork& work) const;
     void clear() noexcept;
     const MediaAvStartupSelectionWork& cumulativeCoverageWork() const noexcept;
