@@ -63,7 +63,8 @@ namespace media::ffmpeg::graph {
         ? *copiedAccessUnitSamples
         : selectedEncoder->frameSizeSamples;
     plan.m_encoderDelaySamples = copy ? 0 : selectedEncoder->delaySamples;
-    if ((!copy && plan.m_codecFrameSamples <= 0) ||
+    if (!copy) plan.m_initialPaddingSamples = selectedEncoder->initialPaddingSamples;
+    if ((!copy && (plan.m_codecFrameSamples <= 0 || !plan.m_initialPaddingSamples || *plan.m_initialPaddingSamples < 0)) ||
         plan.m_encoderDelaySamples < 0) {
         return ::media::Result<MediaResolvedAudioOutputPlan>::failure(
             ::media::ErrorInfo::notInitialized(
@@ -97,6 +98,7 @@ const std::optional<int>& MediaResolvedAudioOutputPlan::bufferSizeKbits() const 
 const std::optional<int>& MediaResolvedAudioOutputPlan::quality() const noexcept { return m_quality; }
 const std::string& MediaResolvedAudioOutputPlan::preset() const noexcept { return m_preset; }
 int MediaResolvedAudioOutputPlan::codecFrameSamples() const noexcept { return m_codecFrameSamples; }
+const std::optional<int>& MediaResolvedAudioOutputPlan::initialPaddingSamples() const noexcept { return m_initialPaddingSamples; }
 int MediaResolvedAudioOutputPlan::encoderDelaySamples() const noexcept { return m_encoderDelaySamples; }
 
 } // namespace media::ffmpeg::graph

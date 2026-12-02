@@ -66,6 +66,7 @@ constexpr const char* owner = "MediaAudioPlanOptionApplier";
             "Audio output options require a resolved frame encoder"));
     if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioCodec, output.codecName()); !status) return status;
     if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::PlannedEncoder, output.encoderName()); !status) return status;
+    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioInitialPaddingSamples, output.initialPaddingSamples()); !status) return status;
     if (nodes.encode.isValid()) if (auto status = setOption(graph, nodes.encode, MediaTranscodeOptionKey::PlannedEncoder, output.encoderName()); !status) return status;
     if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioRateControl, mediaRateControlModeName(output.rateControl())); !status) return status;
     if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioSampleRate, std::to_string(output.sampleRate())); !status) return status;

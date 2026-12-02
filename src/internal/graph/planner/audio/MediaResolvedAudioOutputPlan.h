@@ -16,6 +16,7 @@ struct MediaSelectedAudioEncoder final {
     std::vector<int> supportedSampleRates;
     std::vector<int> supportedProfileIds;
     int frameSizeSamples = 0;
+    std::optional<int> initialPaddingSamples;
     int delaySamples = 0;
     std::optional<int> bufferSizeKbits;
     std::optional<MediaPreparedAudioEncoderEmissionEnvelope> preparedEmission;
@@ -44,6 +45,7 @@ public:
     const std::optional<int>& quality() const noexcept;
     const std::string& preset() const noexcept;
     int codecFrameSamples() const noexcept;
+    const std::optional<int>& initialPaddingSamples() const noexcept;
     int encoderDelaySamples() const noexcept;
 
 private:
@@ -65,6 +67,7 @@ private:
     std::optional<int> m_quality;
     std::string m_preset;
     int m_codecFrameSamples = 0;
+    std::optional<int> m_initialPaddingSamples;
     int m_encoderDelaySamples = 0;
 };
 

@@ -214,6 +214,7 @@ inline constexpr char AudioChannels[] = "audio.channels";
 inline constexpr char AudioChannelLayout[] = "audio.channel_layout";
 inline constexpr char AudioSampleFormat[] = "audio.sample_format";
 inline constexpr char AudioQuality[] = "audio.quality";
+inline constexpr char AudioInitialPaddingSamples[] = "audio.encoder.initial_padding_samples";
 inline constexpr char AudioPreset[] = "audio.preset";
 inline constexpr char AudioProfileId[] = "audio.profile.ffmpeg_id";
 } // namespace MediaTranscodeOptionKey

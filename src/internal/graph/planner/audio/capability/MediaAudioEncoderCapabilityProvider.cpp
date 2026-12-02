@@ -152,6 +152,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
     verified.name = encoder.name;
     verified.sampleFormat = sampleFormatName;
     verified.frameSizeSamples = context->frame_size;
+    verified.initialPaddingSamples = context->initial_padding;
     verified.delaySamples = context->delay;
     if (verified.frameSizeSamples <= 0 || verified.delaySamples < 0) {
         return ::media::Result<MediaSelectedAudioEncoder>::failure(

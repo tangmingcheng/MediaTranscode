@@ -443,6 +443,13 @@ MediaNodeKind AudioCodecResolverNode::staticKind() noexcept
             FFmpegGraphError::fromCode(openRet, "avcodec_open2(audio encoder)"));
     }
 
+    auto padding = requiredNonNegativeIntNodeOption(options, "AudioCodecResolverNode",
+        MediaTranscodeOptionKey::AudioInitialPaddingSamples);
+    if (!padding)
+        return ::media::Result<::media::ffmpeg::CodecContextPtr>::failure(padding.error());
+    if (encoderContext->initial_padding != padding.value())
+        return ::media::Result<::media::ffmpeg::CodecContextPtr>::failure(
+            ::media::ErrorInfo::invalidArgument("Opened audio encoder initial padding differs from prepared encoder"));
     return ::media::Result<::media::ffmpeg::CodecContextPtr>::success(std::move(encoderContext));
 }
 
