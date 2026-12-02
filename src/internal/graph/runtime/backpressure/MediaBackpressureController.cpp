@@ -20,6 +20,8 @@ MediaBackpressureReport MediaBackpressureController::inspect(const MediaGraphExe
 
         MediaBackpressureDecision decision;
         decision.edgeId = channel->edgeId();
+        decision.producer = channel->binding().from.nodeId;
+        decision.consumer = channel->binding().to.nodeId;
         decision.queueSize = size;
         decision.capacity = capacity;
 

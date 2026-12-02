@@ -23,6 +23,8 @@ struct MediaBackpressureDecision {
     std::size_t queueSize = 0;
     std::size_t capacity = 0;
     std::string message;
+    MediaNodeId producer = MediaNodeId::invalid();
+    MediaNodeId consumer = MediaNodeId::invalid();
 };
 
 struct MediaBackpressureReport {

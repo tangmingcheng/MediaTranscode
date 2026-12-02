@@ -227,6 +227,8 @@ void printStalledEdges(const MediaGraphRuntimeReport& report)
             std::cerr << "[CLI] stalled edge=" << decision.edgeId.value
                       << " queued=" << decision.queueSize
                       << " capacity=" << decision.capacity
+                      << " producer_node=" << decision.producer.value
+                      << " consumer_node=" << decision.consumer.value
                       << " reason=" << decision.message << '\n';
         }
     }
