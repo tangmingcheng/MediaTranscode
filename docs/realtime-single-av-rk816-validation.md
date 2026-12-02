@@ -25,3 +25,9 @@ $p=Start-Process -FilePath 'D:/mabs/local64/bin-video/ffmpeg.exe' -ArgumentList 
 ~~~
 
 VLC 录像 142798032 B，视频 3563 帧，严格解码通过。30 个持续至少 200 ms 的低运动区段均与原片对应，未发现明确的额外冻结；一次迟显 47 ms。录像未覆盖末 37 源帧。在线快照无图，已通过 VLC 离线原生快照核验第 60 秒画面。录像 AAC 共 5115 包，约 118.6 秒报输入不足，严格解码失败；未检出持续 1 秒以上的静音。完整接收网卡 TS 严格解码通过。
+
+## 单源尾帧的排空条件
+
+Windows 与 RKMPP 共用 AudioEncodeNode。该节点收到 frame 端口的 EOF 或 Flush 才进入 continueFlush，先处理已排队采样，再向编码器提交空帧，读取剩余包直至 AVERROR_EOF，最后按背压发布结束标记。单源音视频在 MediaRealtimeVideoRunController 中使用 fixedOutput，只有合屏请求才建立 continuousDrainPlan。单源停流触发 ProgressTimeout 后，MediaRealtimeRuntimeCompletion 保留该失败并停止工作线程。
+
+这里需要验证的是从输入关闭到 frame 端口结束标记的传递。尚无运行证据证明最后一个合法音频包的序号、该标记是否抵达编码器，以及最后两帧对应的输出区间。复验应将这些事实与接收端最后一个可解码音频包对齐，并保留原始退出原因。仅据进程退出或编解码器关闭告警无法确定丢失的播放时长。
