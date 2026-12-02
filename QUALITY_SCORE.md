@@ -12,7 +12,7 @@
 | 线程、背压和资源边界 | 17 / 20 | 编码队列按原子工作量计入容量，部署显式上限仍生效。四轮发送均记录零截止超限。RKMPP 进程平均占整机 CPU 18.29%–18.75%，WIN806 载荷租约 286655 次申请与归还平衡。双轮采样覆盖约五分钟，长期运行的内存和调度尾延时仍待观察。[RK803](docs/realtime-composition-rk803-validation.md) · [RK804](docs/realtime-composition-rk804-validation.md) · [RK805](docs/realtime-composition-rk805-validation.md) · [WIN806](docs/realtime-composition-win806-validation.md) |
 | 双平台合成能力证据 | 10 / 10 | 同一生产源码的两平台 CLI 4K30 接收音视频均通过严格解码。RKMPP C 示例分别由接收端确认 1280×720 和 3840×2160。此项覆盖约定场景。[RK804 接收](docs/realtime-composition-rk804-receiver.md) · [RK805 接收](docs/realtime-composition-rk805-receiver.md) · [WIN806 接收](docs/realtime-composition-win806-receiver.md) |
 | 合屏观测与真实验收 | 9 / 10 | RK803 双端网卡共同 TS 前缀哈希一致，WIN806 的 VLC 录像共 8488 帧。逐格对照片源，已匹配活动段未发现持续约 200 ms 以上的额外冻结。VLC 各轮各有一次 45–46 ms 迟显。更短微顿、未匹配区段及 RK802 偶发损坏 I 帧保留。[RK803 接收](docs/realtime-composition-rk803-receiver.md) · [WIN806 接收](docs/realtime-composition-win806-receiver.md) · [RK802](docs/realtime-composition-rk802-validation.md) |
-| **总分** | **92 / 100** | **双平台四源构建产物功能通过。当前版本的 RKMPP 包待生成、解包复验。** |
+| **总分** | **92 / 100** | **双平台四源构建产物功能通过。当前版本的 RKMPP 包已完成 720p30 C 示例及 4K30 独立 CLI 解包复验。** |
 
 独立回归仍有两项。原生单源 A/V 在正式配置下触及 AAC 来源租约上限。容量对照越过首个 4K IDR 后完成源时长，收到两路 BYE 仍未排空。动态多输出同组复用已恢复准入，两平台多路共存仍有发送超期。[单源 AAC](docs/realtime-single-av-rk798-validation.md) · [单源排空](docs/realtime-single-av-rk801-validation.md) · [Windows 动态输出](docs/realtime-dynamic-win794-validation.md) · [RKMPP 动态输出](docs/realtime-dynamic-rk794-validation.md)
 

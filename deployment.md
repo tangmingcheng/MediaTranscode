@@ -16,7 +16,7 @@
 | 可移植归档 | `media-transcode-rkmpp-58412733-20261202-portable.tar.gz` |
 | 解包实流验证目录 | `unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portable/` |
 
-两阶段脚本均退出 0。归档 SHA-256 为 `832cb8fe151e378e3dcf419f1ff464d4f5d90a82a615da3ddea7bc37791f97cc`。新目录解包后清除外部库环境，文件清单和运行库依赖检查通过。构建目录四源门禁已通过；解包实流验收进行中。
+SDK 静态库 SHA-256 为 `59c8c31dbd48e044d219772cd2e833181ee38460150a7cec716ca2a28ad52cc7`，发布目录 `SHA256SUMS` 复核通过。两阶段脚本均退出 0。归档 SHA-256 为 `832cb8fe151e378e3dcf419f1ff464d4f5d90a82a615da3ddea7bc37791f97cc`。新目录解包后清除外部库环境，文件清单和运行库依赖检查通过。解包 C 示例（720p30）及独立 CLI（4K30）均完成双轮四源、全失源黑屏静音及重入，包内库映射已核对。两轮接收录像和网卡 TS 均通过严格音视频解码，有效匹配区间未检出约 200 ms 以上额外冻结；VLC 各记录一次迟显，分别为 43 ms、45 ms。[C 示例](docs/realtime-composition-rk807-validation.md) · [独立 CLI](docs/realtime-composition-rk808-validation.md) · [4K 接收记录](docs/realtime-composition-rk808-receiver.md)
 
 ## 上一候选包 9e6b081e
 
