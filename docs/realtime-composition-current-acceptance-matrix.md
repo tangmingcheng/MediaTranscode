@@ -7,7 +7,7 @@
 | 当前 RKMPP 解包交付 | 58412733 的包内 C 示例 720p30 和独立 CLI 4K30 均通过双轮实流。网卡及 VLC 音视频严格解码通过，已匹配活动段未检出约 200 ms 以上额外冻结，VLC 迟显各一次。[归档路径](../deployment.md) · [C 接收](realtime-composition-rk807-receiver.md) · [CLI 接收](realtime-composition-rk808-receiver.md) |
 | RKMPP 四源合屏交付 | 版本 9e6b081e 的解压 C 示例输出 1280×720p30，独立 realtime CLI 输出 3840×2160p30。两者均通过双轮原片、全部失源、重入和音频验证。[发布目录与归档](../deployment.md) |
 | 独立单源音视频 | 分支修订 67f80dc9 已修复已审计原生 AAC 的三键容量并核算编码节点元数据；Windows 和 RKMPP 在活动期均持续编码，发送期限超限 0。RK816 接收网卡完整捕获的音视频严格解码通过。两端停源后仍因无进展超时退出 1，各有两帧 AAC 未排空。当前交付包仍为 58412733。[Windows](realtime-single-av-win815-validation.md) · [RKMPP](realtime-single-av-rk816-validation.md) · [VLC 尾包对照](realtime-single-av-win814-validation.md) |
-| 独立纯视频与动态输出 | 同组复用已恢复；c8c86996 修复独立新编码组的编码器绑定。Windows 新建 H.264 组输出 42.19 秒，RKMPP 独立复验输出 66.05 秒；对齐区间无额外约 200 ms 冻结。双平台多路并发仍出现发送超期，正常全序列回归未通过。[RKMPP 基线](realtime-dynamic-rk817-validation.md) · [RKMPP 修复](realtime-dynamic-rk818-validation.md) · [Windows](realtime-dynamic-win819-validation.md) |
+| 独立纯视频与动态输出 | c8c86996 修复新编码组绑定。显式 100 ms 双平台均曾超期。自动预算下，RKMPP 完成三路运行、退役和第四路重加，发送超期 0；Windows 前三路均出画，第一路随后被共享发送仲裁器拒绝，第四路未启动。源结束后两端 CLI 均超时退出 1。[RKMPP 自动预算](realtime-dynamic-rk820-validation.md) · [Windows 自动预算](realtime-dynamic-win821-validation.md) · [RKMPP 显式预算](realtime-dynamic-rk818-validation.md) · [Windows 显式预算](realtime-dynamic-win819-validation.md) |
 
 RK804 使用最新生产库重新链接原始 C 示例。1280×720p30 双轮四源、两次黑屏静音、重入恢复及调用方停止通过。VLC 记录一次 46 ms 迟显；三段重入边界未能完整对齐原片。[C 入口](realtime-composition-rk804-validation.md) · [接收与逐格运动](realtime-composition-rk804-receiver.md)
 
