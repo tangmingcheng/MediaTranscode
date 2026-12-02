@@ -85,4 +85,6 @@ $p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-ins
 ~~~
 ### 两路共存时的发送窗口
 
-序号 4988 预约时距最晚开始还剩 8671 ns，但共享发送时间线安排的最早开始比最晚开始晚 195455 ns；即使该次调用立即返回也无法按这份预约完成。reserveProtocol 以各输出 peakWireBytesPerSecond 的合计校验容量；这项检查没有使用各输出的 release/deadline 或同一窗口内的总服务需求。pacing controller 逐包以截止减服务时长校验。记录证明此包入预约时已不可调度，仍需以此前各路包的就绪、预约和完成时间区分突发需求重叠与上游迟交。
+序号 4988 预约时距最晚开始还剩 8671 ns，但该输出自身 pacing controller 计算的最早开始比最晚开始晚 195455 ns；即使该次调用立即返回也无法按这份预约完成。reserveProtocol 以各输出 peakWireBytesPerSecond 的合计校验容量；这项检查没有使用各输出的 release/deadline 或同一窗口内的总服务需求。pacing controller 逐包以截止减服务时长校验。记录证明此包入预约时已不可调度，仍需以此前各路包的就绪、预约和完成时间区分突发需求重叠与上游迟交。
+
+MediaScheduledDatagramSenderNode 在 reserve 阶段先查询自己的 pacing controller，之后才在提交前查询共享出口 arbiter。序号 4988 在前一阶段失败，没有为该包进入共享队列。共享仲裁器按各成员到达顺序排队，已有提交结束后唤醒队首。判断前序包是否被其他输出延后，需要对齐前序包在这两个阶段的时间，当前错误行不能证明跨输出期限倒置。
