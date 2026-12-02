@@ -75,6 +75,21 @@ bool matchesImplementation() noexcept
         std::string_view(avutil_configuration()) == auditedConfiguration;
 }
 }
+bool MediaDecoderOpaqueRetentionAdapter::supportsDecoder(
+    std::string_view decoder, std::string_view hardwareBackend)
+{
+    if (hardwareBackend == "rkmpp")
+        return MediaRkmppDependencyIdentity::matchesRuntime() && (decoder == "h264_rkmpp" || decoder == "hevc_rkmpp");
+    // Only this native FFmpeg revision has an audited owner layout. Its
+    // configuration and callback must still match when the decoder is open.
+#if defined(_WIN32)
+    return std::string_view(av_version_info()) == "N-125148-g20054712a2-g9cbd889670+3" &&
+        (hardwareBackend.empty() || hardwareBackend == "cuda") &&
+        (decoder == "h264" || decoder == "hevc");
+#else
+    return false;
+#endif
+}
 std::optional<MediaDecoderOpaqueRetention> MediaDecoderOpaqueRetentionAdapter::readAfterOpen(
     const AVCodecContext& context, std::string_view hardwareBackend)
 {

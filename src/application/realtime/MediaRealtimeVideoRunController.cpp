@@ -689,7 +689,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         } else {
             enterStage(MediaRealtimeVideoRunStage::Preflight);
             auto preflightResult =
-                MediaRealtimeRtpTranscodePlanner::preflight(request);
+                MediaRealtimeRtpTranscodePlanner::preflight(request, control.stopToken());
             if (!preflightResult) {
                 return returnFailure(
                     preflightResult.error(),

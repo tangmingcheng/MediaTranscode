@@ -1,3 +1,6 @@
+#include "internal/graph/builder/codec/CodecResolverDecoderContextBuilder.h"
+#include "internal/graph/builder/codec/MediaVideoDecoderPlanOptionCodec.h"
+#include "internal/graph/planner/capability/MediaDecoderOpaqueRetentionAdapter.h"
 #include "internal/graph/planner/realtime/MediaDatagramServiceScopePlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeScheduledPacketizationPlanner.h"
@@ -713,7 +716,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
     return planWithInput(
         options, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, std::nullopt, nullptr,
-        nullptr);
+        nullptr, nullptr);
 }
 
 ::media::Result<MediaRealtimeRtpTranscodePlan> MediaRealtimeRtpTranscodePlanner::planWithInput(
@@ -726,7 +729,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     const MediaRtpIngressPlan* preparedAudioIngress,
     std::optional<MediaPipelinePlan> preplannedVideo,
     const MediaDetectedRtpVideoSignaling* detectedVideoSignaling,
-    const MediaRational* detectedVideoFrameRate)
+    const MediaRational* detectedVideoFrameRate, const MediaPreparationControl* control)
 {
     if (auto status = validateRealtimeRequestNoIo(requestedOptions); !status) {
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
@@ -880,6 +883,39 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             }
             audioPlan.emplace(std::move(plannedAudio).value());
         }
+    }
+
+    if (control && audioPlan && MediaDecoderOpaqueRetentionAdapter::supportsDecoder(
+            videoPlan.selected.decoder.ffmpegName, videoPlan.selected.decoder.hwaccelName) &&
+        videoPlan.selected.decoderLineagePropagation ==
+            MediaVideoLineagePropagation::CodecCopyOpaque) {
+        auto& decoder = videoPlan.selected.decoder;
+        std::unique_ptr<FFmpegFormatContextBuffer> rawDescriptor;
+        if (rawInput) {
+            auto descriptor = MediaRawRtpStreamDescriptorFactory::create(rawInput->videoDepacketizer);
+            if (!descriptor) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(descriptor.error());
+            rawDescriptor = std::move(descriptor).value();
+        }
+        const auto* snapshot = rawDescriptor
+            ? rawDescriptor->inputStreamSnapshot(videoPlan.sourceStreamIndex)
+            : preparedResource ? preparedResource->inputStreamSnapshot(videoPlan.sourceStreamIndex) : nullptr;
+        if (!snapshot) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ::media::ErrorInfo::notInitialized("Synchronized video decoder requires a prepared stream snapshot"));
+        auto parameters = snapshot->cloneCodecParameters();
+        if (!parameters) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(parameters.error());
+        auto decoderOptions = MediaVideoDecoderPlanOptionCodec::encode(decoder, std::nullopt);
+        if (!decoderOptions) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(decoderOptions.error());
+        if (auto status = control->check("synchronized decoder preparation"); !status)
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
+        auto opened = CodecResolverDecoderContextBuilder::build({parameters.value().get(), snapshot->time,
+            &decoderOptions.value(), nullptr, videoPlan.selected.decoderLineagePropagation, *control});
+        if (!opened) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(opened.error());
+        if (auto status = control->check("synchronized decoder preparation"); !status)
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
+        decoder.preparedOpaqueRetention = MediaDecoderOpaqueRetentionAdapter::readAfterOpen(
+            *opened.value().context, decoder.hwaccelName);
+        if (!decoder.preparedOpaqueRetention) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ::media::ErrorInfo::unsupported("Synchronized decoder has no verified opaque retention contract"));
     }
 
     MediaRational sourceFrameRate;
@@ -1366,34 +1402,35 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
 {
     return planWithInput(
         request, &input, &selectedTsProgram, nullptr, nullptr, nullptr, nullptr,
-        std::nullopt, nullptr, nullptr);
+        std::nullopt, nullptr, nullptr, nullptr);
 }
 
 ::media::Result<MediaRealtimeTranscodePreflight> MediaRealtimeRtpTranscodePlanner::preflight(
-    const MediaRealtimeRtpTranscodeRequest& request)
+    const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation)
 {
-    return preflightImpl(request, nullptr);
+    return preflightImpl(request, nullptr, cancellation);
 }
 
 ::media::Result<MediaRealtimeTranscodePreflight> MediaRealtimeRtpTranscodePlanner::preflight(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaRealtimePreflightIo& io)
 {
-    return preflightImpl(request, &io);
+    return preflightImpl(request, &io, {});
 }
 
 ::media::Result<MediaRealtimeTranscodePreflight> MediaRealtimeRtpTranscodePlanner::preflightImpl(
     const MediaRealtimeRtpTranscodeRequest& request,
-    const MediaRealtimePreflightIo* io)
+    const MediaRealtimePreflightIo* io, std::stop_token cancellation)
 {
     if (auto status = validateRealtimeRequestNoIo(request); !status) {
         return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     }
+    const MediaPreparationControl control{std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
     if (request.input.type && *request.input.type == RealtimeInputType::RtpPort) {
-        const auto preflightDeadline = std::chrono::steady_clock::now() +
-            std::chrono::milliseconds(*request.input.openTimeoutMs);
+        const auto preflightDeadline = control.deadline;
         auto capturing = MediaRtpSourcePreflight::begin(
-            request.input, *request.parameters.execution.streamSet, preflightDeadline, {},
+            request.input, *request.parameters.execution.streamSet, preflightDeadline, cancellation,
             MediaStandalonePreparationStorage{}, MediaRtpVideoPreparationIntent::CanonicalIntervals);
         if (!capturing) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(capturing.error());
         auto observed = capturing.value().observation();
@@ -1417,7 +1454,7 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
         auto planned = planWithInput(
             request, nullptr, nullptr, &source.video, source.audio,
             &source.videoIngress, source.audioIngress, std::move(preplannedVideo).value(),
-            detectedForPlanning, &cadence->rate);
+            detectedForPlanning, &cadence->rate, &control);
         if (!planned) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(planned.error());
         auto inputs = std::move(sealed).value().release();
         if (!inputs) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(inputs.error());
@@ -1443,7 +1480,7 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
     auto planned = planWithInput(
         request, &scan.streams,
         scan.selectedTsProgram ? &*scan.selectedTsProgram : nullptr,
-        &scan.prepared, nullptr, nullptr, nullptr, std::nullopt, nullptr, nullptr);
+        &scan.prepared, nullptr, nullptr, nullptr, std::nullopt, nullptr, nullptr, &control);
     if (!planned) {
         return ::media::Result<MediaRealtimeTranscodePreflight>::failure(planned.error());
     }

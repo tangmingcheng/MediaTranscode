@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/runtime/resource/MediaPreparationControl.h"
 
 #include "internal/graph/model/MediaDatagramServiceScopeContract.h"
 
@@ -94,7 +95,7 @@ public:
     static ::media::Result<MediaRealtimeRtpTranscodePlan> plan(
         const MediaRealtimeRtpTranscodeRequest& request);
     static ::media::Result<MediaRealtimeTranscodePreflight> preflight(
-        const MediaRealtimeRtpTranscodeRequest& request);
+        const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation);
     static ::media::Result<MediaRealtimeTranscodePreflight> preflight(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaRealtimePreflightIo& io);
@@ -139,10 +140,10 @@ private:
         const MediaRtpIngressPlan* preparedAudioIngress,
         std::optional<MediaPipelinePlan> preplannedVideo,
         const MediaDetectedRtpVideoSignaling* detectedVideoSignaling,
-        const MediaRational* detectedVideoFrameRate);
+        const MediaRational* detectedVideoFrameRate, const MediaPreparationControl* control);
     static ::media::Result<MediaRealtimeTranscodePreflight> preflightImpl(
         const MediaRealtimeRtpTranscodeRequest& request,
-        const MediaRealtimePreflightIo* io);
+        const MediaRealtimePreflightIo* io, std::stop_token cancellation);
     MediaRealtimeRtpTranscodePlanner() = default;
 };
 
