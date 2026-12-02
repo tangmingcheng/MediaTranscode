@@ -51,3 +51,9 @@
 39756473 将选定编码器打开后的 initial_padding 传到运行节点，实际 encoder 打开时逐值校验。09a06b72 移除了区间累加器为校验连续性而额外持有的首个完整 lineage，保留代际与时间线身份。两项分别通过双人独立源码审查。RKMPP 使用匹配的 FFmpeg/MPP 环境全核心增量构建，依次完成 263/263 和 29/29 个步骤，均链接 realtime CLI 并退出 0。现有租约上限尚未修改；构建结果不证明 RK792 已恢复。
 
 Windows 的 libfdk_aac 后端从 FDK 的 nDelay（旧版 encoderDelay）设置 initial_padding；安装的 aacenc_lib.h 明确 nDelay 不包含填满 PCM 输入缓冲区所需的延迟。FFmpeg 的 libfdk-aacenc.c 在 numOutBytes 为零时不移除已提交样本，AudioToolbox 则从 converter 的 leadingFrames 读取初始填充。三者的 priming 数值不能单独证明同一提交驻留上界。
+
+## 当前生产版本的双平台复现与账本边界
+
+[WIN809](realtime-single-av-win809-validation.md) 在冻结版本确认实际打开原生 AAC，首个输出包前与 RK792 在同一编码节点耗尽来源租约。构图同时把同一帧槽上限传给解码、重采样、启动裁剪与编码；扩大共享选项会连带放宽上游。编码节点先对 FIFO、待提交、已提交和新输入去重，FIFO 写入又对队内及新输入校验。两处必须消费同一编码驻留产品；源阶段继续使用各自规划。
+
+内存核算需区分每次预检临时建立的键向量、FIFO 事务复制的区间容器、容器引用的共享 lineage，以及已经归属媒体帧的 PCM。键向量容量不能直接当作 PCM 字节数，也不能把同一共享对象重复收费。双平台旧包和原始失败记录保留作回退及对照。
