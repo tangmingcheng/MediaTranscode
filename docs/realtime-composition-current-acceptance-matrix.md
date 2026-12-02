@@ -4,7 +4,7 @@
 
 | 范围 | 当前证据与状态 |
 |---|---|
-| RKMPP 四源 4K30 合屏交付 | 版本 9e6b081e 的解压 C 示例和 realtime CLI 均通过双轮原片、全部失源、重入和音频验证。[发布目录与归档](../deployment.md) |
+| RKMPP 四源合屏交付 | 版本 9e6b081e 的解压 C 示例输出 1280×720p30，独立 realtime CLI 输出 3840×2160p30。两者均通过双轮原片、全部失源、重入和音频验证。[发布目录与归档](../deployment.md) |
 | 独立单源音视频 | 正式版本仍有三键租约上限。临时 AAC 容量对照配合 58412733 已越过原 4K 关键帧窗口并持续输出完整源时长。两路匹配 BYE 均已处理，CLI 仍未排空而超时。RK801 接收网卡的 AAC 完整，VLC 录像尾部截断。RK799 的间歇性持帧在 RK800、801 未复现。[容量对照](realtime-single-av-rk798-validation.md) · [持帧](realtime-single-av-rk799-receiver.md) · [网卡与录像](realtime-single-av-rk801-receiver.md) · [退出行为](realtime-single-av-rk801-validation.md) |
 | 独立纯视频与动态输出 | a2d0a7d6 恢复已注册编码组的扩容账户查找。Windows 已观测同组复用、新建编码组及退役后重建；RKMPP 同组准入成功。多路共存时两端均出现发送超期，完整动态回归仍未通过。[Windows](realtime-dynamic-win794-validation.md) · [RKMPP](realtime-dynamic-rk794-validation.md) |
 
