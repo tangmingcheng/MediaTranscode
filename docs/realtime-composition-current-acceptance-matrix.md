@@ -8,6 +8,10 @@
 | 独立单源音视频 | 正式版本仍有三键租约上限。临时 AAC 容量对照配合 58412733 已越过原 4K 关键帧窗口并持续输出完整源时长。两路匹配 BYE 均已处理，CLI 仍未排空而超时。RK801 接收网卡的 AAC 完整，VLC 录像尾部截断。RK799 的间歇性持帧在 RK800、801 未复现。[容量对照](realtime-single-av-rk798-validation.md) · [持帧](realtime-single-av-rk799-receiver.md) · [网卡与录像](realtime-single-av-rk801-receiver.md) · [退出行为](realtime-single-av-rk801-validation.md) |
 | 独立纯视频与动态输出 | a2d0a7d6 恢复已注册编码组的扩容账户查找。Windows 已观测同组复用、新建编码组及退役后重建；RKMPP 同组准入成功。多路共存时两端均出现发送超期，完整动态回归仍未通过。[Windows](realtime-dynamic-win794-validation.md) · [RKMPP](realtime-dynamic-rk794-validation.md) |
 
+RK804 使用最新生产库重新链接原始 C 示例。1280×720p30 双轮四源、两次黑屏静音、重入恢复及调用方停止通过。VLC 记录一次 46 ms 迟显；三段重入边界未能完整对齐原片。[C 入口](realtime-composition-rk804-validation.md) · [接收与逐格运动](realtime-composition-rk804-receiver.md)
+
+RK805 使用同一 C 示例将输出画布设为 3840×2160。真实四源双轮、全失源黑屏静音、重入恢复、调用方停止及音视频严格解码通过。活动期可对齐区段未检出约 200 ms 以上额外冻结，VLC 有一次 46 ms 迟显。[发送](realtime-composition-rk805-validation.md) · [接收](realtime-composition-rk805-receiver.md)
+
 RK802 使用当前构建目录 CLI 完成两轮四源输入、全失源及重入，未加临时 AAC 改动。VLC 快照确认活动期四格、失源全黑，选中音频恢复且严格解码通过。第二轮活动期约 165.93 秒的 I 帧严格解码失败，发生段缺少线端 TS 对照。当前构建不能记为完整通过，未生成新包。[目标机记录](realtime-composition-rk802-validation.md) · [画面和音频](realtime-composition-rk802-receiver.md)
 
 RK803 在同一构建目录 CLI 上通过双轮四源重入、全失源黑屏静音、选中音频恢复及严格解码。两端网卡已捕获的共同 TS 前缀哈希一致；接收网卡完整 TS 与 VLC 录像均通过视频和音频严格解码。在可对齐活动段未发现持续 200 ms 以上的额外冻结。RK802 的间歇性异常仍保留，最终版本的 C 入口及 Windows 实流待核验。[RK803 运行](realtime-composition-rk803-validation.md) · [接收分析](realtime-composition-rk803-receiver.md)

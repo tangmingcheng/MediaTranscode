@@ -18,7 +18,7 @@
 
 归档 SHA-256 为 `11978cb059b06ee0b171ff43a2b76b4cabe6f11678e0a21d58c5f698a32e331c`。清除外部动态库环境后，解压版 C 示例通过两轮四源输入、1280×720p30 合屏输出的实流验证，包括全失源黑屏静音、重入恢复和逐格卡顿检查。[解压包验收记录](docs/realtime-composition-rk788-validation.md)
 
-解压包内的独立 realtime CLI 也完成两轮同规格实流，全失源后持续输出，重入后恢复。[解压 CLI 验收记录](docs/realtime-composition-rk789-validation.md) 一次 HEVC 格持帧与输入 RTP 缺号同时出现；另一次 C 会话遇到 RTCP 时间回退后退出，其原因仍未定位。[独立 CLI 记录](docs/realtime-composition-rk785-validation.md) · [RTCP 失败记录](docs/realtime-composition-rk786-validation.md)
+解压包内的独立 realtime CLI 已完成两轮四源输入、3840×2160p30 合屏输出的实流验证，全失源后持续输出，重入后恢复。[解压 CLI 验收记录](docs/realtime-composition-rk789-validation.md) 一次 HEVC 格持帧与输入 RTP 缺号同时出现；另一次 C 会话遇到 RTCP 时间回退后退出，其原因仍未定位。[独立 CLI 记录](docs/realtime-composition-rk785-validation.md) · [RTCP 失败记录](docs/realtime-composition-rk786-validation.md)
 
 ## 历史候选包 e39935b9
 
