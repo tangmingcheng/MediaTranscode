@@ -12,6 +12,8 @@ RK804 使用最新生产库重新链接原始 C 示例。1280×720p30 双轮四�
 
 RK805 使用同一 C 示例将输出画布设为 3840×2160。真实四源双轮、全失源黑屏静音、重入恢复、调用方停止及音视频严格解码通过。活动期可对齐区段未检出约 200 ms 以上额外冻结，VLC 有一次 46 ms 迟显。[发送](realtime-composition-rk805-validation.md) · [接收](realtime-composition-rk805-receiver.md)
 
+WIN806 在隔离 Release 构建完成双轮 4K30 合屏。发送期限及工作线程错误均为零。VLC 录像严格音视频解码通过，活动期可对齐区段未见约 200 ms 以上额外冻结，记录一次 45 ms 迟显。HEVC 输入缺参考告警保留。[运行](realtime-composition-win806-validation.md) · [画面与音频](realtime-composition-win806-receiver.md)
+
 RK802 使用当前构建目录 CLI 完成两轮四源输入、全失源及重入，未加临时 AAC 改动。VLC 快照确认活动期四格、失源全黑，选中音频恢复且严格解码通过。第二轮活动期约 165.93 秒的 I 帧严格解码失败，发生段缺少线端 TS 对照。当前构建不能记为完整通过，未生成新包。[目标机记录](realtime-composition-rk802-validation.md) · [画面和音频](realtime-composition-rk802-receiver.md)
 
 RK803 在同一构建目录 CLI 上通过双轮四源重入、全失源黑屏静音、选中音频恢复及严格解码。两端网卡已捕获的共同 TS 前缀哈希一致；接收网卡完整 TS 与 VLC 录像均通过视频和音频严格解码。在可对齐活动段未发现持续 200 ms 以上的额外冻结。RK802 的间歇性异常仍保留，最终版本的 C 入口及 Windows 实流待核验。[RK803 运行](realtime-composition-rk803-validation.md) · [接收分析](realtime-composition-rk803-receiver.md)
