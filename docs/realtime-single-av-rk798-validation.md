@@ -33,3 +33,9 @@ p.write_bytes(s.replace(k,b'std::to_string(identity == MediaAudioEncodeLineageId
 PY
 cmake --build out/build/rk-release --parallel "$(nproc)" >acceptance/rk798/build.log 2>&1; echo BUILD798=$?
 ~~~
+
+## 发送窗口的代码核对
+
+MediaTsMuxSession::prepareAccessUnit 路径记录的 transport_window_ns 直接读取 muxPlan.transportDecodeLead()，判定式比较 minimumServiceForPes 的 mediaDuration 与该完整计划值。此处没有读取当前墙钟，也没有扣除已经消耗的封装或线程等待时间。因此 RK798 的 8.812307 ms 缺口在开始封包前已经成立；即使发送线程准时醒来，这个 IDR 仍不能满足原契约。
+
+MediaRealtimeDeploymentPlanner::planBase 仅对 request.composition 且自动估算的 MPEG-TS 出口，根据 maximumAtomicWireBytes 与出口字节率计算 encodedReservationLead。单源的 MediaRealtimeOutputPolicyPlanner 以 senderTransportLead 设置 muxedOutput.transportDecodeLead。另一个差异是只有 MediaRealtimeCompositionResourceBinder 构造 MediaTsEncodedStartupPlan，prepareEncodedOutput 的激活路径还要求 ContinuousOutput 时钟域。修复需要把同一 TS 服务成本贯穿单源的资源准入、时钟映射和封装契约；单改 composition 条件或延长运行时截止均不能证明这三个值一致。此结论来自共享源码和 RK798 实测；Windows 的同规格单源 IDR 仍待实流验证。
