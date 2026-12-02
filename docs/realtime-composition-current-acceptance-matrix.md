@@ -6,7 +6,7 @@
 |---|---|
 | 当前 RKMPP 解包交付 | 58412733 的包内 C 示例 720p30 和独立 CLI 4K30 均通过双轮实流。网卡及 VLC 音视频严格解码通过，已匹配活动段未检出约 200 ms 以上额外冻结，VLC 迟显各一次。[归档路径](../deployment.md) · [C 接收](realtime-composition-rk807-receiver.md) · [CLI 接收](realtime-composition-rk808-receiver.md) |
 | RKMPP 四源合屏交付 | 版本 9e6b081e 的解压 C 示例输出 1280×720p30，独立 realtime CLI 输出 3840×2160p30。两者均通过双轮原片、全部失源、重入和音频验证。[发布目录与归档](../deployment.md) |
-| 独立单源音视频 | 正式版本仍有三键租约上限。临时 AAC 容量对照配合 58412733 已越过原 4K 关键帧窗口并持续输出完整源时长。两路匹配 BYE 均已处理，CLI 仍未排空而超时。RK801 接收网卡的 AAC 完整，VLC 录像尾部截断。RK799 的间歇性持帧在 RK800、801 未复现。[容量对照](realtime-single-av-rk798-validation.md) · [持帧](realtime-single-av-rk799-receiver.md) · [网卡与录像](realtime-single-av-rk801-receiver.md) · [退出行为](realtime-single-av-rk801-validation.md) |
+| 独立单源音视频 | 分支修订 67f80dc9 已修复已审计原生 AAC 的三键容量并核算编码节点元数据；Windows 和 RKMPP 在活动期均持续编码，发送期限超限 0。RK816 接收网卡完整捕获的音视频严格解码通过。两端停源后仍因无进展超时退出 1，各有两帧 AAC 未排空。当前交付包仍为 58412733。[Windows](realtime-single-av-win815-validation.md) · [RKMPP](realtime-single-av-rk816-validation.md) · [VLC 尾包对照](realtime-single-av-win814-validation.md) |
 | 独立纯视频与动态输出 | a2d0a7d6 恢复已注册编码组的扩容账户查找。Windows 已观测同组复用、新建编码组及退役后重建；RKMPP 同组准入成功。多路共存时两端均出现发送超期，完整动态回归仍未通过。[Windows](realtime-dynamic-win794-validation.md) · [RKMPP](realtime-dynamic-rk794-validation.md) |
 
 RK804 使用最新生产库重新链接原始 C 示例。1280×720p30 双轮四源、两次黑屏静音、重入恢复及调用方停止通过。VLC 记录一次 46 ms 迟显；三段重入边界未能完整对齐原片。[C 入口](realtime-composition-rk804-validation.md) · [接收与逐格运动](realtime-composition-rk804-receiver.md)
