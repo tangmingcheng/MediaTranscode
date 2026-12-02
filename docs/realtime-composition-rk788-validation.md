@@ -1,4 +1,4 @@
-# RK788 解压版四路 RTP → H.264 3840×2160p30 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP
+# RK788 解压版四路 RTP → H.264 1280×720p30 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP
 
 目标机 192.168.130.229。SDK 在 /home/tang/MediaTranscode-composition-09093919/out/delivery/media-transcode-rkmpp-9e6b081e-20261130，独立归档同目录下以 -portable.tar.gz 结尾。归档 SHA-256 和实际解压目录的 package_portable.py --check 均通过。目标构建增量重链前逐文件对照 9e6b081e；生产源码仅两处错误文案不同，已同步。保留原文件于 out/rollback/rk787-source。
 
