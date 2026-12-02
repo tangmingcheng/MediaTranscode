@@ -4,9 +4,23 @@
 
 参考旧包`/home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910`，统一为下面两个Python 3入口。旧`package_media_transcode_beta.sh`已替换，不再手工补文档/示例/校验清单。`_package_support.py`是共享校验模块，不是第三个打包阶段。
 
-## 当前候选包
+## 新候选包 58412733
 
-目标机 192.168.130.229，交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。当前候选版本为 `9e6b081e`。
+目标机 `192.168.130.229` 的交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。以下路径均相对于该目录。
+
+| 用途 | 路径 |
+|---|---|
+| SDK 静态库 | `media-transcode-rkmpp-58412733-20261202/lib/libmedia_transcode_beta.a` |
+| C 公共头 | `media-transcode-rkmpp-58412733-20261202/include/media_transcode_beta/realtime.h` |
+| 调用示例与参数 | `media-transcode-rkmpp-58412733-20261202/examples/rkmpp_composition.c` 及同目录 `rkmpp_composition.md` |
+| 可移植归档 | `media-transcode-rkmpp-58412733-20261202-portable.tar.gz` |
+| 解包实流验证目录 | `unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portable/` |
+
+两阶段脚本均退出 0。归档 SHA-256 为 `832cb8fe151e378e3dcf419f1ff464d4f5d90a82a615da3ddea7bc37791f97cc`。新目录解包后清除外部库环境，文件清单和运行库依赖检查通过。构建目录四源门禁已通过；解包实流验收进行中。
+
+## 上一候选包 9e6b081e
+
+目标机 192.168.130.229，交付根目录为 `/home/tang/MediaTranscode-composition-09093919/out/delivery/`。该候选版本为 `9e6b081e`。
 
 | 用途 | 相对交付根目录的路径 |
 |---|---|
