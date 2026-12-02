@@ -164,7 +164,9 @@ namespace media::ffmpeg::graph {
         request.sourceGeneration, request.sessionPlan.sourceTimeBase,
         source.frameRate, encoder.value().readback);
     if (!encodingContract) return Result::failure(encodingContract.error());
-    auto wrapped = FFmpegBufferFactory::wrapCodecContext(std::move(encoder.value().context), encoder.value().readback.completion);
+    // The video-only group retains encoder capabilities in its witness. Its
+    // packet fanout has no canonical A/V completion consumer.
+    auto wrapped = FFmpegBufferFactory::wrapCodecContext(std::move(encoder.value().context), std::nullopt);
     if (!wrapped) return Result::failure(wrapped.error());
     auto join = MediaRealtimeVideoEncodingGroupContractPlanner::joinPlan(planned.value().videoPlan);
     if (!join) return Result::failure(join.error());
