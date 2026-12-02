@@ -45,3 +45,9 @@
 纯 RTP 音频入口 MediaPreparedRtpEmissionPlanner::audio 要求 AAC；TS/RTP 的 MediaTsProtocolSeriesBounds 同样检查已打开 encoder 的 codecId，项目 TS 封装还要求 AAC-LC 长帧。因此 MP3、Opus、Vorbis 不进入这两个出口的音频编码验收。共享 provider 的其他调用仍须保留，驻留产品应限于需要此契约的同步编码分支。
 
 在各自运行环境执行 FFmpeg 的 `-hide_banner -encoders`。Windows 枚举到 aac、aac_at、libfdk_aac；RKMPP 枚举到 aac，并以 ldd 核对枚举进程实际加载 ffmpeg-retry 的 libavcodec.so.62。枚举只证明注册；MediaAudioEncoderCapabilityProvider 会先按名称尝试，再按 codecId 枚举，最终以打开及身份校验成功的实际 encoder 为准。RKMPP 当前部署只有一个 AAC 候选，因而原生 AAC 状态机可覆盖该部署此次回归；Windows 的其他 AAC 实现不可借用原生上界。
+
+## 生产代码与目标机构建
+
+39756473 将选定编码器打开后的 initial_padding 传到运行节点，实际 encoder 打开时逐值校验。09a06b72 移除了区间累加器为校验连续性而额外持有的首个完整 lineage，保留代际与时间线身份。两项分别通过双人独立源码审查。RKMPP 使用匹配的 FFmpeg/MPP 环境全核心增量构建，依次完成 263/263 和 29/29 个步骤，均链接 realtime CLI 并退出 0。现有租约上限尚未修改；构建结果不证明 RK792 已恢复。
+
+Windows 的 libfdk_aac 后端从 FDK 的 nDelay（旧版 encoderDelay）设置 initial_padding；安装的 aacenc_lib.h 明确 nDelay 不包含填满 PCM 输入缓冲区所需的延迟。FFmpeg 的 libfdk-aacenc.c 在 numOutBytes 为零时不移除已提交样本，AudioToolbox 则从 converter 的 leadingFrames 读取初始填充。三者的 priming 数值不能单独证明同一提交驻留上界。
