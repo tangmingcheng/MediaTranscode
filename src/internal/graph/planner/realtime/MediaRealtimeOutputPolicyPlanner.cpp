@@ -185,7 +185,7 @@ std::optional<int> resolvedAudioBitrateKbps(
                     "MPEG-TS output requires a resolved transport"));
         }
         output.muxedOutput.transportDecodeLead =
-            deployment.transportTiming.senderTransportLead;
+            deployment.transportTiming.encodedReservationLead;
         if (!videoParameters.frameRate.complete() ||
             !videoParameters.frameRate.numerator ||
             !videoParameters.frameRate.denominator) {

@@ -23,7 +23,7 @@ public:
     static ::media::Result<MediaAvSyncStartupPolicy> finalizePrepared(
         MediaAvSyncStartupPolicy prepared,
         const MediaRealtimeGraphResourceLedgerPlan& ledger,
-        const MediaRealtimeDeploymentEnvelope& deployment);
+        MediaRunningTime outputLead);
     static ::media::Result<MediaAvSyncStartupPolicy> plan(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaAvSourceCapacityFacts& capacity,

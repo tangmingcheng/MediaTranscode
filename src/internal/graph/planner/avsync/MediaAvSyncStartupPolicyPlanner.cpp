@@ -169,7 +169,7 @@ MediaAvSyncStartupPolicyPlanner::plan(
 MediaAvSyncStartupPolicyPlanner::finalizePrepared(
     MediaAvSyncStartupPolicy prepared,
     const MediaRealtimeGraphResourceLedgerPlan& ledger,
-    const MediaRealtimeDeploymentEnvelope& deployment)
+    MediaRunningTime outputLead)
 {
     auto capacity = MediaRealtimeMediaCapacityPlanner::plan(ledger);
     if (!capacity) {
@@ -185,8 +185,7 @@ MediaAvSyncStartupPolicyPlanner::finalizePrepared(
                 "prepared A/V startup is missing its input replay bounds"));
     }
     prepared.maximumGapNs = capacity.value().maximumGap;
-    prepared.outputLeadNs =
-        deployment.encode().transportTiming.senderTransportLead;
+    prepared.outputLeadNs = outputLead;
     return ::media::Result<MediaAvSyncStartupPolicy>::success(
         std::move(prepared));
 }

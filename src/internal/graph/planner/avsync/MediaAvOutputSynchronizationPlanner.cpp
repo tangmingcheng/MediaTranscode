@@ -44,16 +44,10 @@ void planRtpOutput(MediaAvSyncPlan& plan,
 }
 
 ::media::Result<MediaTsMuxPlan> planTsOutput(
-    const MediaAvSyncPlan& plan,
     const MediaAvOutputSynchronizationRequest& request,
     const MediaRealtimeDeploymentEnvelope& deploymentEnvelope,
     const MediaProjectMpegTsResolvedPipelineFacts& resolvedFacts)
 {
-    if (!plan.startup.outputLeadNs) {
-        return ::media::Result<MediaTsMuxPlan>::failure(
-            ::media::ErrorInfo::notInitialized(
-                "MPEG-TS output requires planner-owned startup and transport timing"));
-    }
     if (!request.transport) {
         return ::media::Result<MediaTsMuxPlan>::failure(
             ::media::ErrorInfo::notInitialized(
@@ -112,7 +106,7 @@ void planRtpOutput(MediaAvSyncPlan& plan,
     auto resolvedOutput = MediaProjectMpegTsOutputPlan::createAudioVideo(
         resolvedFacts.videoCodecName, resolvedFacts.videoPacketLayout,
         resolvedFacts.audioOutput, std::move(timing).value(),
-        deployment.transportTiming.senderTransportLead,
+        deployment.transportTiming.encodedReservationLead,
         preroll.value(),
         *request.transport,
         maximumPacketsPerDatagram);
@@ -138,7 +132,6 @@ void planRtpOutput(MediaAvSyncPlan& plan,
     plan.domainRole = MediaAvSyncDomainRole::ContinuousOutput;
     plan.controlGenerationPolicy = MediaControlGenerationPolicy::RequiredExact;
     plan.startup.requireVideoKeyFrame = true;
-    plan.startup.outputLeadNs = request.deployment.encode().transportTiming.senderTransportLead;
     MediaAvSynchronizationPolicyPlanner::apply(plan);
     if (request.layout == RealtimeOutputStreamLayout::SeparateStreams) {
         if (request.transport != MediaOutputTransportKind::RtpAvp ||
@@ -147,6 +140,7 @@ void planRtpOutput(MediaAvSyncPlan& plan,
                 ::media::ErrorInfo::invalidArgument(
                     "Separate RTP output rejects MPEG-TS output facts"));
         }
+        plan.startup.outputLeadNs = request.deployment.encode().transportTiming.senderTransportLead;
         planRtpOutput(plan, request, request.audioSampleRate);
     } else if (request.layout == RealtimeOutputStreamLayout::MuxedTransportStream) {
         if (!request.mpegTsFacts) {
@@ -155,10 +149,11 @@ void planRtpOutput(MediaAvSyncPlan& plan,
                     "Project MPEG-TS output requires resolved H.264/AAC pipeline facts"));
         }
         auto outputMux = planTsOutput(
-            plan, request, request.deployment, *request.mpegTsFacts);
+            request, request.deployment, *request.mpegTsFacts);
         if (!outputMux) {
             return ::media::Result<MediaAvSyncPlan>::failure(outputMux.error());
         }
+        plan.startup.outputLeadNs = outputMux.value().transportDecodeLead();
         const bool useSharedNtpEpoch =
             outputMux.value().parameters().transportKind ==
             MediaOutputTransportKind::RtpAvp;

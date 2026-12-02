@@ -325,10 +325,17 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
             &capacity, preparedDemuxFacts != nullptr); !status)
         return Result::failure(status.error());
     const auto* ledger = std::get_if<std::reference_wrapper<const MediaRealtimeGraphResourceLedgerPlan>>(&capacity);
+    auto outputLead = deployment.encode().transportTiming.senderTransportLead;
+    if (const auto* shared = std::get_if<MediaAvSyncPlan>(&domain)) {
+        if (!shared->startup.outputLeadNs)
+            return Result::failure(::media::ErrorInfo::notInitialized(
+                "Shared source/output synchronization requires the planned output lead"));
+        outputLead = *shared->startup.outputLeadNs;
+    }
     auto startup = preparedDemuxFacts
-        ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger->get(), deployment)
+        ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger->get(), outputLead)
         : std::visit([&](const auto& facts) {
-            return MediaAvSyncStartupPolicyPlanner::plan(request, facts.get(), deployment.encode().transportTiming.senderTransportLead);
+            return MediaAvSyncStartupPolicyPlanner::plan(request, facts.get(), outputLead);
         }, capacity);
     if (!startup) return Result::failure(startup.error());
     const auto quantities = static_cast<const MediaAvSyncStartupCapacity&>(startup.value());

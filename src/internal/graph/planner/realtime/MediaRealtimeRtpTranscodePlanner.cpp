@@ -607,7 +607,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     auto deploymentBase = MediaRealtimeDeploymentPlanner::planBase(request, emission.value());
     if (!deploymentBase) return Result::failure(deploymentBase.error());
     auto ledger = MediaRealtimeGraphResourceLedgerPlanner::plan(
-        {deploymentBase.value().transportTiming.senderTransportLead, deploymentBase.value().transportTiming.senderTransportLead,
+        {deploymentBase.value().transportTiming.encodedReservationLead, deploymentBase.value().transportTiming.senderTransportLead,
                deploymentBase.value().latency.maximumResidence}, emission.value(), surfaces.value(),
         pipeline.value().selected.encoder.hardware());
     if (!ledger) return Result::failure(ledger.error());
@@ -914,7 +914,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
     auto resourceLedger = emission
         ? MediaRealtimeGraphResourceLedgerPlanner::plan(
-              {deploymentBase.value().transportTiming.senderTransportLead, deploymentBase.value().transportTiming.senderTransportLead,
+              {deploymentBase.value().transportTiming.encodedReservationLead, deploymentBase.value().transportTiming.senderTransportLead,
                deploymentBase.value().latency.maximumResidence}, emission.value(),
               videoSurfaces.value(),
               videoPlan.selected.encoder.hardware())

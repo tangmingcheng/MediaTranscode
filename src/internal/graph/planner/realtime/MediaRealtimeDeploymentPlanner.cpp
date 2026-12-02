@@ -775,7 +775,7 @@ MediaRealtimeDeploymentPlanner::planBase(
         return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
             transportTiming.error());
     }
-    if (request.composition && request.output.streamLayout == RealtimeOutputStreamLayout::MuxedTransportStream &&
+    if (request.output.streamLayout == RealtimeOutputStreamLayout::MuxedTransportStream &&
         latency.value().residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate) {
         auto atomicDuration = MediaCheckedArithmetic::ceilScale(wire.value().maximumAtomicWireBytes,
             NanosecondsPerSecond, provisionedWireCapacityBytesPerSecond, "encoded atomic work reservation");
@@ -785,6 +785,7 @@ MediaRealtimeDeploymentPlanner::planBase(
                 ::media::ErrorInfo::invalidArgument("Encoded reservation exceeds the running-time range"));
         transportTiming.value().encodedReservationLead = (std::max)(transportTiming.value().senderTransportLead,
             MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(atomicDuration.value())));
+        transportTiming.value().authority += "+prepared-atomic-ts-service";
     }
     auto layout = protocolLayout(request);
     if (!layout) return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(layout.error());
