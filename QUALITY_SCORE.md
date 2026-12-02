@@ -1,6 +1,24 @@
 # MediaTranscode Quality Score
 
-## 当前独立阶段评分：2026-11-16，84/100，完整交付门禁未通过
+## 2026-12-02 四源实时合屏独立评分　92/100
+
+冻结生产源码 `58412733`。Windows 与 RKMPP 的 realtime CLI 均通过四路 H.264/HEVC RTP 输入、3840×2160p30 H.264 VBR 8–12 Mbps、所选源 AAC 192 kbps 的 TS/RTP 输出、全失源及重入。RKMPP 公共 C 入口另通过 720p30 原始示例和 4K30 配置。三轮 RKMPP 测试和 WIN806 均使用两轮 120 秒连续源。分数沿用原六维权重，仅覆盖固定网格实时合屏。[验收矩阵](docs/realtime-composition-current-acceptance-matrix.md)
+
+| 维度 | 得分 / 满分 | 证据与边界 |
+|---|---:|---|
+| DAG 复用与多源绑定 | 19 / 20 | CLI 与 C 入口复用输入图和 A/V 调度器。单源与合屏共用 TS 原子工作量规划。纯视频与 A/V 的 TS 输出计划仍分属两个入口，各自需要验证。[合屏构图](src/internal/graph/builder/realtime/MediaRealtimeCompositionGraphBuilder.cpp) |
+| 多源时钟与合成来源 | 18 / 20 | TS 封装、共享输出时钟与编码驻留使用同一规划值。RK805 网卡视频 PTS 间隔恒为 3000/90000 秒，所选音轨在重入后恢复。持续内容级音画误差仍缺整段测量。[时钟规划](src/internal/graph/planner/avsync/MediaAvOutputSynchronizationPlanner.cpp) · [RK805 接收](docs/realtime-composition-rk805-receiver.md) |
+| 逐源断流和恢复 | 19 / 20 | 两平台均经 VLC 原生取帧确认四格→全黑→四格→全黑，AAC 静音→有声→静音，第二次全失源仍输出直至调用方停止。部分重入过渡帧超出原片可对齐范围。[RK803 接收](docs/realtime-composition-rk803-receiver.md) · [WIN806 接收](docs/realtime-composition-win806-receiver.md) |
+| 线程、背压和资源边界 | 17 / 20 | 编码队列按原子工作量计入容量，部署显式上限仍生效。四轮发送均记录零截止超限。RKMPP 进程平均占整机 CPU 18.29%–18.75%，WIN806 载荷租约 286655 次申请与归还平衡。双轮采样覆盖约五分钟，长期运行的内存和调度尾延时仍待观察。[RK803](docs/realtime-composition-rk803-validation.md) · [RK804](docs/realtime-composition-rk804-validation.md) · [RK805](docs/realtime-composition-rk805-validation.md) · [WIN806](docs/realtime-composition-win806-validation.md) |
+| 双平台合成能力证据 | 10 / 10 | 同一生产源码的两平台 CLI 4K30 接收音视频均通过严格解码。RKMPP C 示例分别由接收端确认 1280×720 和 3840×2160。此项覆盖约定场景。[RK804 接收](docs/realtime-composition-rk804-receiver.md) · [RK805 接收](docs/realtime-composition-rk805-receiver.md) · [WIN806 接收](docs/realtime-composition-win806-receiver.md) |
+| 合屏观测与真实验收 | 9 / 10 | RK803 双端网卡共同 TS 前缀哈希一致，WIN806 的 VLC 录像共 8488 帧。逐格对照片源，已匹配活动段未发现持续约 200 ms 以上的额外冻结。VLC 各轮各有一次 45–46 ms 迟显。更短微顿、未匹配区段及 RK802 偶发损坏 I 帧保留。[RK803 接收](docs/realtime-composition-rk803-receiver.md) · [WIN806 接收](docs/realtime-composition-win806-receiver.md) · [RK802](docs/realtime-composition-rk802-validation.md) |
+| **总分** | **92 / 100** | **双平台四源构建产物功能通过。当前版本的 RKMPP 包待生成、解包复验。** |
+
+独立回归仍有两项。原生单源 A/V 在正式配置下触及 AAC 来源租约上限。容量对照越过首个 4K IDR 后完成源时长，收到两路 BYE 仍未排空。动态多输出同组复用已恢复准入，两平台多路共存仍有发送超期。[单源 AAC](docs/realtime-single-av-rk798-validation.md) · [单源排空](docs/realtime-single-av-rk801-validation.md) · [Windows 动态输出](docs/realtime-dynamic-win794-validation.md) · [RKMPP 动态输出](docs/realtime-dynamic-rk794-validation.md)
+
+上一版已解包验证的发布物为 `9e6b081e`。本版仍须按两阶段脚本生成发布目录与可移植包，核验清单、动态依赖并从新解包目录完成实流复验。[RKMPP 打包与部署](deployment.md)
+
+## 历史阶段评分：2026-11-16，84/100，完整交付门禁未通过
 
 审查基线：生产源码 ce71265d、归档 HEAD 4b4fe970（含Windows d8b34dc5及RKMPP活动输出回归）。沿用本文件2026-10-04的六维合屏评分体系和权重；这是当前合屏范围的独立阶段评分，不替代项目全域审计；当前冻结合屏源码已获两位未参与实现者整体SOURCE PASS，源码结论不替代剩余实证。75→84反映已落实的多源、双平台及C入口证据，不表示生产就绪。r449与rk450最新共享版本活动输出及调用方停止已通过有限回归；本次更新证据，保留84分，不据单轮成功追加评分。
 
