@@ -5,8 +5,10 @@
 | 范围 | 当前证据与状态 |
 |---|---|
 | RKMPP 四源 4K30 合屏交付 | 版本 9e6b081e 的解压 C 示例和 realtime CLI 均通过双轮原片、全部失源、重入和音频验证。[发布目录与归档](../deployment.md) |
-| 独立单源音视频 | 5f0ac4f1 修正启动时钟，两端均能进入运行态。音频编码仍失败：上限 3 个来源标识，RKMPP 实测 FIFO 持有 1 个，已提交待映射样本再占 2 个，新输入未能进入。[RK792](realtime-single-av-rk792-validation.md) |
+| 独立单源音视频 | 正式版本仍有三键租约上限。临时 AAC 容量对照配合 58412733 已越过原 4K 关键帧窗口并持续输出完整源时长。两路匹配 BYE 均已处理，CLI 仍未排空而超时。RK801 接收网卡的 AAC 完整，VLC 录像尾部截断。RK799 的间歇性持帧在 RK800、801 未复现。[容量对照](realtime-single-av-rk798-validation.md) · [持帧](realtime-single-av-rk799-receiver.md) · [网卡与录像](realtime-single-av-rk801-receiver.md) · [退出行为](realtime-single-av-rk801-validation.md) |
 | 独立纯视频与动态输出 | a2d0a7d6 恢复已注册编码组的扩容账户查找。Windows 已观测同组复用、新建编码组及退役后重建；RKMPP 同组准入成功。多路共存时两端均出现发送超期，完整动态回归仍未通过。[Windows](realtime-dynamic-win794-validation.md) · [RKMPP](realtime-dynamic-rk794-validation.md) |
+
+RK802 使用当前构建目录 CLI 完成两轮四源输入、全失源及重入，未加临时 AAC 改动。VLC 快照确认活动期四格、失源全黑，选中音频恢复且严格解码通过。第二轮活动期约 165.93 秒的 I 帧严格解码失败，发生段缺少线端 TS 对照。当前构建不能记为完整通过，未生成新包。[目标机记录](realtime-composition-rk802-validation.md) · [画面和音频](realtime-composition-rk802-receiver.md)
 
 下文保留早期分项及其原始版本的验收边界。
 
