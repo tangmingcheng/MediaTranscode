@@ -873,7 +873,15 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             const auto physicalWireBytes = static_cast<std::uint64_t>(physicalDatagram.bytes().size()) +
                 m_wireOverheadBytes.at(physicalDatagram.endpointId());
             auto acquired = m_scopeMember->tryAcquire(now.value(), physicalWireBytes, m_groupDeadline);
-            if (!acquired) return failTerminal(acquired.error());
+            if (!acquired) {
+                m_reservationObservation.submitObservedAt = now.value();
+                m_reservationObservation.logFailure("shared_service_acquire_failed",
+                    physicalDatagram.generation(), physicalDatagram.endpointId(),
+                    physicalDatagram.globalSequence(), physicalDatagram.canonicalRelease(),
+                    physicalDatagram.canonicalDeadline(), physicalDatagram.protocolDeadlineObservation(),
+                    acquired.error());
+                return failTerminal(acquired.error());
+            }
             if (!acquired.value().permit) {
                 return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult{
                     MediaNodeProcessState::Waiting,

@@ -1,5 +1,6 @@
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
+#include <string>
 #include <utility>
 #include <limits>
 #include <type_traits>
@@ -74,7 +75,7 @@ MediaDatagramServiceScopeArbiter::Member::tryAcquire(
 {
     using Result = ::media::Result<Attempt>;
     auto& owner = *m_owner;
-    std::lock_guard lock(owner.m_mutex);
+    std::unique_lock lock(owner.m_mutex);
     if (owner.m_failure) return Result::failure(*owner.m_failure);
     if (!wireBytes || now.nanoseconds() < 0 || now > immutableDeadline || owner.m_active == this)
         return Result::failure(::media::ErrorInfo::invalidArgument("invalid shared datagram submission request"));
@@ -90,9 +91,16 @@ MediaDatagramServiceScopeArbiter::Member::tryAcquire(
         return Result::success(Attempt{std::nullopt, immutableDeadline});
     if (owner.m_theoreticalArrival && now < *owner.m_theoreticalArrival) {
         if (*owner.m_theoreticalArrival > immutableDeadline) {
+            const auto eligible = *owner.m_theoreticalArrival;
             owner.unlinkLocked(*this);
             owner.notifyWaitersLocked();
-            return Result::failure(::media::ErrorInfo::ioFailure("shared datagram service cannot meet immutable deadline"));
+            lock.unlock();
+            return Result::failure(::media::ErrorInfo::ioFailure(
+                "shared datagram service cannot meet immutable deadline"
+                " observed_ns=" + std::to_string(now.nanoseconds()) +
+                " earliest_service_ns=" + std::to_string(eligible.nanoseconds()) +
+                " latest_start_ns=" + std::to_string(immutableDeadline.nanoseconds()) +
+                " wire_bytes=" + std::to_string(wireBytes)));
         }
         return Result::success(Attempt{std::nullopt, owner.m_theoreticalArrival});
     }
