@@ -71,3 +71,18 @@ exec 9>&-
 exec 9<&-
 printf 'DONE SOURCE_EXIT=%s CLI_EXIT=%s CAPTURE_EXIT=%s CONTROL_EXIT=%s\n' "$source_exit" "$cli_exit" "$capture_exit" "$control_exit"
 ```
+
+### Windows 接收端画面与时间戳
+
+四个 VLC 命令行分别指向本轮输出 0–3，PID 为 14476、36492、27032、35060，RTP 端口 61620、61622、61624、61626。目标 runner 结束后，第 0 路 RC 端口 62720 无监听，停止阶段按精确 PID 与录像路径核对后清理。接收结果如下。
+
+|输出|录像字节|解码帧|首末 PTS 跨度|相邻 PTS 最小 / 中位 / 最大（90 kHz）|可判定的画面|
+|---|---:|---:|---:|---|---|
+|0|7439536|247|9.79750 s|−180 / 3600 / 4571|原生快照有内容；帧 188–209 低运动，原片平均亮度差 0.040/255|
+|1|1557392|46|1.74999 s|−900 / 3600 / 3776|原生快照有内容；帧 0–9 低运动，原片平均亮度差 0.046/255|
+|2|0|无|无|无|无法判定|
+|3|0|无|无|无|无法判定|
+
+分别执行 `ffprobe -v error -select_streams v:0 -show_entries frame=best_effort_timestamp -of csv=p=0 FILE`，按解码器输出顺序计算间隔。两路均见时间戳倒退。以 `ffmpeg -loglevel error -threads 4 -i FILE -map 0:v:0 -an -vf scale=48:27:flags=area,format=gray -fps_mode passthrough -f rawvideo -` 提取逐帧灰度，与 30 fps 连续源按 25 fps 输出对齐。覆盖段内没有检出超过约 200 ms 的额外冻结。接收 VLC 日志没有 picture is too late 条目；两段录像均短于 10 秒。
+
+输出 0、1 各执行一次 `D:/VideoLAN/VLC/vlc.exe --no-one-instance -I dummy --ignore-config --no-media-library --vout=dummy --avcodec-hw=none --no-audio --video-filter=scene --scene-format=png --scene-ratio=1 --scene-width=480 --scene-replace --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance --scene-prefix=composition-rk795-verify-I --play-and-exit file:///D:/Code/MyCode/MediaTranscode/out/acceptance/composition-rk795-I-received.ts`，I 为输出序号。两张原生 PNG 均为 480×272，亮度范围分别为 0–242 和 0–246。
