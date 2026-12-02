@@ -156,20 +156,10 @@ MediaGraphPayloadRetentionReservation::~MediaGraphPayloadRetentionReservation()
 MediaGraphPayloadCreditLedger::reserveRetentionGrowth(MediaGraphPayloadRetentionGrowth growth)
 {
     using Result = ::media::Result<std::shared_ptr<MediaGraphPayloadRetentionReservation>>;
-    if (!growth.sourceAccountProducer.isValid() || !growth.additionalObjects)
+    if (!growth.sourceAccountProducer.nodeId.isValid() || !growth.additionalObjects)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Retention growth requires an existing producer and additional live-reference objects"));
-    const MediaGraphPayloadProducerStrategy* source = nullptr;
-    for (const auto& producer : m_plan.producers) {
-        if (producer.nodeId != growth.sourceAccountProducer) continue;
-        if (source && source->accountId != producer.accountId)
-            return Result::failure(::media::ErrorInfo::invalidArgument(
-                "Retention growth requires an unambiguous allocation owner"));
-        source = &producer;
-    }
-    if (!source) return Result::failure(::media::ErrorInfo::invalidArgument(
-        "Retention growth producer has no admitted account"));
-    auto selected = accountForProducer({source->nodeId, source->streamKind, source->payloadKind});
+    auto selected = accountForProducer(growth.sourceAccountProducer);
     if (!selected) return Result::failure(selected.error());
     auto target = std::move(selected).value();
     std::lock_guard accountsLock(m_accountsMutex);

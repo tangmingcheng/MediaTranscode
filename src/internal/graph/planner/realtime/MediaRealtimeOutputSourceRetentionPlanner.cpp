@@ -68,6 +68,6 @@ MediaRealtimeOutputSourceRetentionPlanner::plan(
         " engine_bytes=" + std::to_string(bytes.value()) +
         " objects=" + std::to_string(retained.value()) +
         " authority=new-frame-queues+active-input-slots+typed-pipeline-pending+encoder-readback");
-    return Result::success({producer, bytes.value(), retained.value()});
+    return Result::success({{strategy->nodeId, strategy->streamKind, strategy->payloadKind}, bytes.value(), retained.value()});
 }
 } // namespace media::ffmpeg::graph

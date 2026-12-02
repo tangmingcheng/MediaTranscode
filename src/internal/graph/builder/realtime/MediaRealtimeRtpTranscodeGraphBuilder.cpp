@@ -471,11 +471,15 @@ MediaRealtimeRtpTranscodeGraphBuilder::appendProtocolOutput(
             "Protocol output generation storage has invalid or duplicate owners"));
     MediaNodeId producer;
     for (const auto& edge : graph.edges()) {
-        if (edge.to.nodeId == encoded.packet.node && edge.payloadKind == MediaPayloadKind::Packet) producer = edge.from.nodeId;
+        if (edge.to.nodeId != encoded.packet.node || edge.payloadKind != MediaPayloadKind::Packet) continue;
+        if (producer.isValid()) return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Encoded fanout has multiple packet allocation producers"));
+        producer = edge.from.nodeId;
     }
     const auto& strategies = graph.payloadCreditPlan()->producers;
     if (std::none_of(strategies.begin(), strategies.end(), [&](const auto& strategy) {
-            return strategy.nodeId == producer && strategy.payloadKind == MediaPayloadKind::Packet;
+            return strategy.nodeId == producer && strategy.streamKind == MediaStreamKind::Video &&
+                strategy.payloadKind == MediaPayloadKind::Packet;
         })) return Result::failure(::media::ErrorInfo::notInitialized("Encoded fanout has no packet allocation producer"));
     std::uint64_t references = 0;
     std::vector<MediaNodeId> packetConsumers;
@@ -498,7 +502,7 @@ MediaRealtimeRtpTranscodeGraphBuilder::appendProtocolOutput(
     threading.maxWorkerThreads = nodes.size();
     return Result::success({std::make_shared<const MediaGraph>(std::move(graph)),
         std::move(nodes), threading, storage.value().reservedStorageBytes,
-        {producer, plan.resourceLedger->media.videoBytes, count.value()}, joinWaitPlan, reclamationPlan});
+        {{producer, MediaStreamKind::Video, MediaPayloadKind::Packet}, plan.resourceLedger->media.videoBytes, count.value()}, joinWaitPlan, reclamationPlan});
 }
 
 ::media::Result<MediaRealtimeInitialVideoOutputTopology>
