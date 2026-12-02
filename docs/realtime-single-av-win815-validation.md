@@ -1,0 +1,22 @@
+# WIN815 单源 AAC 元数据预算复验
+
+候选版本将 FIFO、编码器提交区间、临时来源键和事务副本计入最终资源账本。测试规格沿用 WIN814。用线端输出核对音视频完整性，用 VLC 接收录像核对播放停顿。
+
+```powershell
+$p=Start-Process -FilePath 'D:/Wireshark/dumpcap.exe' -ArgumentList '-i "\Device\NPF_Loopback" -f "udp and (dst port 42872 or dst port 61021 or dst port 61023)" -a duration:155 -w D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815.pcapng -q' -WindowStyle Hidden -RedirectStandardError 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-capture.log' -PassThru; $p.Id; $p.WaitForExit(); exit $p.ExitCode
+$p=Start-Process -FilePath 'D:/VideoLAN/VLC/vlc.exe' -ArgumentList '--no-one-instance --verbose=2 --network-caching=1000 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-vlc.log --extraintf=rc --rc-host=127.0.0.1:42874 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=composition-win815-native- --snapshot-format=png --sout "#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-received.ts}}" --sout-keep rtp://@:42872' -WindowStyle Hidden -PassThru; Write-Output "VLC_PID=$($p.Id)"
+$env:Path='D:/mabs/local64/bin-video;'+$env:Path; $p=Start-Process 'D:/Code/MyCode/MediaTranscode/out/win815/out/build/x64-release/media_transcode_realtime_video_cli.exe' -ArgumentList '--media-id single-win815 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://127.0.0.1:61020 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://127.0.0.1:61022 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp "profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210" --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42872 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815.sdp --video-codec h264 --rc vbr --min-bitrate 8000 --max-bitrate 12000 --width 3840 --height 2160 --fps 30 --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 44100 --channels 2' -WindowStyle Hidden -RedirectStandardOutput 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-cli.log' -RedirectStandardError 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-cli-error.log' -PassThru; $p.Id; $p.WaitForExit(); exit $p.ExitCode
+$p=Start-Process -FilePath 'D:/mabs/local64/bin-video/ffmpeg.exe' -ArgumentList '-hide_banner -nostdin -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye "rtp://127.0.0.1:61020?rtcpport=61021&pkt_size=1200&localaddr=127.0.0.1" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -rtpflags send_bye "rtp://127.0.0.1:61022?rtcpport=61023&pkt_size=1200&localaddr=127.0.0.1"' -WindowStyle Hidden -RedirectStandardOutput 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-source2.out' -RedirectStandardError 'D:/Code/MyCode/MediaTranscode/out/acceptance/composition-win815-source2.log' -PassThru; Write-Output "SOURCE2_PID=$($p.Id)"; $p.WaitForExit(); Write-Output "SOURCE2_EXIT=$($p.ExitCode)"; exit $p.ExitCode
+```
+
+## 结果
+
+- 生产修订 67f80dc9，两人源码复审通过，VS2026 Release 全量构建通过。CLI PID 3308，源 32948，VLC 14444，dumpcap 33208。源自然退出 0。首个有效 AAC 包在提交 3 帧、接收 1 个 priming 包后出现，视频接受并解析 3599 帧。CLI 平均整机 CPU 1.151577%，峰值工作集 305246208 B，发送期限超限 0。
+- 回环抓包报告 83723 包、丢包 0，提取 PT33 数据报 83681 个，序号断点 0，重建 101899196 B。线端音视频分别严格解码退出 0，视频覆盖 100.433333 秒，音频 100.403067 秒。抓包时长先于输出结束，本轮不能独立判断末包。
+- VLC 接收录像 120228068 B。3840×2160 H.264 的 3564 帧严格解码通过；22 个持续至少 200 ms 的低运动区段均匹配原片，未发现额外冻结，一次迟显 48 ms。录像未覆盖末 36 源帧。RC 快照未生成 PNG。44100 Hz 双声道 AAC 共 5117 包，约 118.69 秒报输入不足，严格解码失败。未见持续 1 秒以上静音。
+- CLI 停源后自然退出 1，原错误 "NotInitialized: realtime runtime made no progress before timeout"，原生 AAC 关闭时仍有两帧。运行验证覆盖单源活动期及节点内存准入；整条链路未通过完整优雅结束门禁。下游包的不可变区间数组有独立生命周期，不在本次编码节点自有存储核算范围内。
+
+~~~powershell
+& 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -nostdin -v error -xerror -i out/acceptance/composition-win815-wire.ts -map 0:a:0 -f null NUL
+& 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -nostdin -v error -xerror -i out/acceptance/composition-win815-wire.ts -map 0:v:0 -f null NUL
+~~~
