@@ -53,7 +53,7 @@ void MediaAudioIntervalAccumulator::swap(MediaAudioIntervalAccumulator& other) n
     swap(m_sampleRate, other.m_sampleRate);
     swap(m_expectedNextBegin, other.m_expectedNextBegin);
     swap(m_queuedSamples, other.m_queuedSamples);
-    swap(m_initialized, other.m_initialized);
+    swap(m_generation, other.m_generation);
     swap(m_terminalFailure, other.m_terminalFailure);
 }
 
@@ -75,18 +75,19 @@ void MediaAudioIntervalAccumulator::swap(MediaAudioIntervalAccumulator& other) n
     if (!fragment.valid()) {
         return fail("Audio interval accumulator requires a valid lineage interval");
     }
-    if (!m_initialized) {
-        m_timeline = fragment.lineage;
+    if (!m_timeline) {
+        m_timeline = fragment.lineage->identity;
         m_sampleRate = fragment.interval.sampleRate;
-        m_initialized = true;
+        m_generation = fragment.lineage->generation;
     } else {
-        if (!sameMediaCanonicalTimeline(*m_timeline, *fragment.lineage) ||
+        if (m_generation != fragment.lineage->generation ||
+            !sameMediaCanonicalTimelineIdentity(*m_timeline, fragment.lineage->identity) ||
             fragment.interval.sampleRate != m_sampleRate ||
             m_expectedNextBegin != fragment.interval.begin) {
             std::ostringstream message;
             message
                 << "Audio interval accumulator requires contiguous same-timeline intervals"
-                << " expected_generation=" << m_timeline->generation
+                << " expected_generation=" << m_generation
                 << " actual_generation=" << fragment.lineage->generation
                 << " expected_sample_rate=" << m_sampleRate
                 << " actual_sample_rate=" << fragment.interval.sampleRate
@@ -168,7 +169,7 @@ void MediaAudioIntervalAccumulator::reset() noexcept
     m_sampleRate = 0;
     m_expectedNextBegin = 0;
     m_queuedSamples = 0;
-    m_initialized = false;
+    m_generation = 0;
     m_terminalFailure = false;
 }
 
