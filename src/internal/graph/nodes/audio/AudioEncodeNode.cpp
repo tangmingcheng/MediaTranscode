@@ -12,6 +12,7 @@
 #include "internal/graph/runtime/buffer/MediaBoundCanonicalAudioBuffer.h"
 #include "internal/graph/runtime/buffer/MediaEncodedAudioLineageBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
 #include "internal/graph/sync/lineage/MediaAudioLineageIdentities.h"
 #include "internal/graph/sync/lineage/MediaAudioLineageCapacity.h"
@@ -300,14 +301,33 @@ void AudioEncodeNode::resetRuntimeState() noexcept
         return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::progress());
     }
 
-    if (buffer->isEof() || buffer->isFlush()) {
+    const auto endGeneration = mediaEndGeneration(buffer);
+    if (!endGeneration) return processProgress(::media::Status::failure(endGeneration.error()));
+    if (endGeneration.value()) {
+        if (!m_lineageState->synchronized())
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "EndGeneration requires synchronized audio encoder lineage")));
+        if (auto status = m_lineageState->observe(*endGeneration.value()); !status)
+            return processProgress(std::move(status));
+        if (auto status = m_lineageState->authorizeRetainedControl(buffer); !status)
+            return processProgress(std::move(status));
+        if (!m_activeOrigin) {
+            if (m_pendingFrame || m_receivePending || m_frameQueue.queuedSamples() || !m_pendingFragments.empty())
+                return processProgress(::media::Status::failure(::media::ErrorInfo::internalError(
+                    "Audio encoder without a playback origin has pending media")));
+            if (auto status = m_submittedLineage.finish(); !status) return processProgress(std::move(status));
+            if (auto status = m_frameQueue.finishLineage(); !status) return processProgress(std::move(status));
+            return processProgress(emitOutput(context, "packet", buffer));
+        }
+    }
+    if (buffer->isEof() || buffer->isFlush() || endGeneration.value()) {
         const bool eof = buffer->isEof();
         if (eof && m_lineageState->eofEmitted) {
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
             "audio_encode_trace stage=terminal_received node=" + std::to_string(nodeId().value) +
-            " kind=" + (eof ? "eof" : "flush"));
+            " kind=" + (eof ? "eof" : buffer->isFlush() ? "flush" : "end_generation"));
         m_flushPending = true;
         m_flushIsEof = eof;
         m_flushSent = false;
@@ -637,7 +657,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
     }
     mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
         "audio_encode_trace stage=codec_drained node=" + std::to_string(nodeId().value) +
-        " kind=" + (m_flushIsEof ? "eof" : "flush"));
+        " kind=" + (m_flushIsEof ? "eof" : m_flushBuffer->isFlush() ? "flush" : "end_generation"));
     const bool eof = m_flushIsEof;
     MediaBufferRef terminal = std::move(m_flushBuffer);
     m_flushPending = false;
