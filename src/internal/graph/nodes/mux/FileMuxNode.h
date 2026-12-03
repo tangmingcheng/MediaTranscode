@@ -78,6 +78,7 @@ private:
     ::media::Status forwardIfOutputsExist(MediaGraphExecutionContext& context,
                                           const MediaBufferRef& buffer);
     void releaseSession() noexcept;
+    ::media::Result<bool> isRetiredGenerationEnd(const MediaBufferRef& buffer) const;
     ::media::Status applyGenerationPurge(MediaGraphExecutionContext& context, const MediaAvGenerationPurge& purge);
 
     std::shared_ptr<MediaProtocolOutputGenerationState> m_generationState;

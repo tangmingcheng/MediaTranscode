@@ -7,6 +7,16 @@
 #include <array>
 
 namespace media::ffmpeg::graph {
+::media::Result<bool> FileMuxNode::isRetiredGenerationEnd(const MediaBufferRef& buffer) const
+{
+    auto ended = mediaEndGeneration(buffer);
+    if (!ended) return ::media::Result<bool>::failure(ended.error());
+    if (!ended.value() || !m_generationState) return ::media::Result<bool>::success(false);
+    auto disposition = m_generationState->classifyGeneration(*ended.value());
+    if (!disposition) return ::media::Result<bool>::failure(disposition.error());
+    return ::media::Result<bool>::success(disposition.value() ==
+        MediaProtocolOutputGenerationState::GenerationDisposition::Old);
+}
 ::media::Status FileMuxNode::start(MediaGraphExecutionContext& context)
 {
     if (m_generationPurge) {
@@ -97,6 +107,9 @@ namespace media::ffmpeg::graph {
     if (!generation || *generation == 0) return Result::failure(::media::ErrorInfo::invalidArgument(
         "Realtime mux publication requires exact protocol generation"));
     auto reserved = m_generationState->reserveCommit(*m_outputAuthority, *generation);
+    // The base publication path consumes Cancelled by discarding the original
+    // buffer (or cancelling its pending transfer). Do not turn a revoked
+    // publication into a wait for a purge that may already have completed.
     if (!reserved) return Result::failure(reserved.error());
     return Result::success(MediaOutputCommitReservation::hold(std::move(reserved).value()));
 }
