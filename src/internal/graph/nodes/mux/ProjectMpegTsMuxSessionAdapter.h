@@ -3,6 +3,7 @@
 #include "internal/graph/nodes/mux/MediaMuxSession.h"
 #include "internal/graph/protocol/mpegts/MediaTsMaterializedStreamConfig.h"
 #include "internal/graph/protocol/mpegts/MediaTsMuxPlan.h"
+#include "internal/graph/protocol/mpegts/MediaTsOutputClockGenerator.h"
 #include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/sync/MediaProtocolOutputGenerationState.h"
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
@@ -141,6 +142,7 @@ private:
     std::optional<MediaRunningTime>& m_latestAcceptedEmission;
     TimelineState& m_timelineState;
     std::atomic<std::uint64_t>& m_generation;
+    std::optional<MediaTsProgramClockOrigin> m_programOrigin;
     std::unique_ptr<MediaOutputByteSink> m_sink;
     MediaBufferRef m_videoConfig;
     MediaBufferRef m_audioConfig;

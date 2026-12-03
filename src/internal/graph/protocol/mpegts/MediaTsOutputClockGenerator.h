@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 
 namespace media::ffmpeg::graph {
 
@@ -86,11 +87,37 @@ private:
     bool m_valid = false;
 };
 
+class MediaTsSubmittedPcr final {
+public:
+    bool precedes(std::int64_t extended27Mhz) const noexcept
+    {
+        const std::lock_guard lock(m_mutex);
+        return !m_last || *m_last < extended27Mhz;
+    }
+
+    void record(std::int64_t extended27Mhz) noexcept
+    {
+        const std::lock_guard lock(m_mutex);
+        m_last = extended27Mhz;
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::optional<std::int64_t> m_last;
+};
+
+struct MediaTsProgramClockOrigin final {
+    MediaRunningTime sourceStart;
+    MediaRunningTime masterRelease;
+    std::shared_ptr<MediaTsSubmittedPcr> submittedPcr;
+};
+
 class MediaTsOutputClockGenerator final {
 public:
     static ::media::Result<MediaTsOutputClockGenerator> create(
         MediaTsOutputClockPolicy policy,
         MediaProtocolOutputActivation activation,
+        MediaTsProgramClockOrigin programOrigin,
         MediaRunningTime pcrOrigin);
 
     MediaTsOutputClockGenerator(const MediaTsOutputClockGenerator&) = delete;
@@ -114,6 +141,9 @@ public:
         const MediaTsPcrClock& planned,
         std::int64_t serializedExtended27Mhz) const;
 
+    const std::shared_ptr<MediaTsSubmittedPcr>& submittedPcr() const noexcept
+    { return m_programOrigin.submittedPcr; }
+
     const MediaTsOutputClockPolicy& policy() const noexcept { return m_policy; }
     const MediaProtocolOutputActivation& activation() const noexcept
     {
@@ -124,6 +154,7 @@ private:
     MediaTsOutputClockGenerator(
         MediaTsOutputClockPolicy policy,
         MediaProtocolOutputActivation activation,
+        MediaTsProgramClockOrigin programOrigin,
         MediaRunningTime pcrOrigin);
 
     ::media::Result<std::int64_t> outputNanoseconds(
@@ -136,6 +167,7 @@ private:
 
     MediaTsOutputClockPolicy m_policy;
     MediaProtocolOutputActivation m_activation;
+    MediaTsProgramClockOrigin m_programOrigin;
     MediaRunningTime m_pcrOrigin;
     std::shared_ptr<MediaTsOutputClockControlState> m_control;
 };

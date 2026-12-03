@@ -102,6 +102,8 @@ struct MediaTsPacketCursorState final {
     std::optional<Pending> pending;
     bool continuityReserved = false;
     bool counted = false;
+    std::shared_ptr<MediaTsSubmittedPcr> submittedPcr;
+    std::optional<std::int64_t> pcrExtended27Mhz;
 };
 
 MediaTsAcceptedWorkRead::MediaTsAcceptedWorkRead(
@@ -821,6 +823,11 @@ void MediaTsPacketCursor::poison() noexcept
     return ::media::Status::success();
 }
 
+void MediaTsPacketCursor::recordSubmittedPcr() noexcept
+{
+    if (m_state->submittedPcr) m_state->submittedPcr->record(*m_state->pcrExtended27Mhz);
+}
+
 bool MediaTsPacketCursor::finished() const noexcept
 {
     if (!m_state || !m_state->owner) return false;
@@ -1109,7 +1116,8 @@ MediaTsTransportPacketizer::MediaTsTransportPacketizer(
 }
 
 ::media::Result<MediaTsPacketCursor> MediaTsTransportPacketizer::beginPcrOnly(
-    const MediaTsPcrClock& pcr, MediaTsSeriesStoragePreparation storage)
+    const MediaTsPcrClock& pcr, std::shared_ptr<MediaTsSubmittedPcr> submittedPcr,
+    MediaTsSeriesStoragePreparation storage)
 {
     if (!m_state) {
         return ::media::Result<MediaTsPacketCursor>::failure(
@@ -1136,6 +1144,8 @@ MediaTsTransportPacketizer::MediaTsTransportPacketizer(
         MediaTsTransportPacketBuilder::PcrOnlyPacketCount, std::move(storage));
     if (!preparedCursor) return ::media::Result<MediaTsPacketCursor>::failure(preparedCursor.error());
     auto cursor = std::move(preparedCursor).value();
+    cursor->submittedPcr = std::move(submittedPcr);
+    cursor->pcrExtended27Mhz = pcr.extended27Mhz;
     cursor->owner = m_state;
     cursor->identity = identity;
     cursor->pidKind = kind;

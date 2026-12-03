@@ -152,6 +152,7 @@ public:
     const MediaTsSeriesStoragePlan& storagePlan() const noexcept;
     const std::shared_ptr<MediaNetworkMemoryResource>& storageResource() const noexcept;
     ::media::Status commit(MediaTsPacketCommitToken commitToken);
+    void recordSubmittedPcr() noexcept;
     void poison() noexcept;
     bool finished() const noexcept;
     std::size_t remainingPacketCount() const noexcept;
@@ -196,7 +197,8 @@ public:
 
     ::media::Result<MediaTsPacketCursor> beginPat(const MediaTsPatSection& section, MediaTsSeriesStoragePreparation storage);
     ::media::Result<MediaTsPacketCursor> beginPmt(const MediaTsPmtSection& section, MediaTsSeriesStoragePreparation storage);
-    ::media::Result<MediaTsPacketCursor> beginPcrOnly(const MediaTsPcrClock& pcr, MediaTsSeriesStoragePreparation storage);
+    ::media::Result<MediaTsPacketCursor> beginPcrOnly(const MediaTsPcrClock& pcr,
+        std::shared_ptr<MediaTsSubmittedPcr> submittedPcr, MediaTsSeriesStoragePreparation storage);
     ::media::Result<std::size_t> patPacketCount(
         const MediaTsPatSection& section) const;
     ::media::Result<std::size_t> pmtPacketCount(

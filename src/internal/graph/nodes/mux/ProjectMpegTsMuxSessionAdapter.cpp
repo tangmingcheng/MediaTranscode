@@ -440,10 +440,13 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
                                         std::move(streams)).video,
                                     std::move(*audio)};
                             }
+                            const auto programOrigin = m_programOrigin ? *m_programOrigin : MediaTsProgramClockOrigin{
+                                m_activation->sourceStart, m_activation->masterRelease,
+                                std::make_shared<MediaTsSubmittedPcr>()};
                             auto session = MediaTsMuxSession::create(
                                 MediaTsMuxSession::Binding{
                                     muxPlan, m_outputPlan->emission,
-                                    *m_activation,
+                                    *m_activation, programOrigin,
                                     m_outputAuthority,
                                     std::move(streams),
                                     current.value().
@@ -459,6 +462,7 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
                                        !started) {
                                 failure = started.error();
                             } else {
+                                m_programOrigin = programOrigin;
                                 m_session = std::move(session).value();
                                 m_nextTransportDeadline =
                                     emissionOrigin.value();

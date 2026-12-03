@@ -38,6 +38,7 @@ public:
         MediaTsMuxPlan plan;
         MediaTsDatagramEmissionPlan emission;
         MediaProtocolOutputActivation activation;
+        MediaTsProgramClockOrigin programOrigin;
         std::shared_ptr<const MediaMasterClock> masterClock;
         MaterializedStreams streams;
         bool startsWithDiscontinuity;

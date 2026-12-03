@@ -196,8 +196,12 @@ void MediaTsPreparedPcrClock::cancel() noexcept
 ::media::Result<MediaTsOutputClockGenerator> MediaTsOutputClockGenerator::create(
     MediaTsOutputClockPolicy policy,
     MediaProtocolOutputActivation activation,
+    MediaTsProgramClockOrigin programOrigin,
     MediaRunningTime pcrOrigin)
 {
+    if (!programOrigin.submittedPcr)
+        return ::media::Result<MediaTsOutputClockGenerator>::failure(
+            invalid("missing submitted PCR state").error());
     if (policy.pcrInterval.nanoseconds() <= 0 ||
         policy.maximumPcrGap.nanoseconds() <= policy.pcrInterval.nanoseconds() ||
         policy.maximumPcrJitter.nanoseconds() <= 0 ||
@@ -209,17 +213,23 @@ void MediaTsPreparedPcrClock::cancel() noexcept
         return ::media::Result<MediaTsOutputClockGenerator>::failure(
             invalid("policy is incomplete or unsupported").error());
     }
-    return ::media::Result<MediaTsOutputClockGenerator>::success(
-        MediaTsOutputClockGenerator(
-            std::move(policy), activation, pcrOrigin));
+    MediaTsOutputClockGenerator generator(std::move(policy), activation, programOrigin, pcrOrigin);
+    auto first = generator.pcrTicks(pcrOrigin);
+    if (!first) return ::media::Result<MediaTsOutputClockGenerator>::failure(first.error());
+    if (!programOrigin.submittedPcr->precedes(first.value()))
+        return ::media::Result<MediaTsOutputClockGenerator>::failure(
+            invalid("first PCR overlaps the submitted program clock").error());
+    return ::media::Result<MediaTsOutputClockGenerator>::success(std::move(generator));
 }
 
 MediaTsOutputClockGenerator::MediaTsOutputClockGenerator(
     MediaTsOutputClockPolicy policy,
     MediaProtocolOutputActivation activation,
+    MediaTsProgramClockOrigin programOrigin,
     MediaRunningTime pcrOrigin)
     : m_policy(std::move(policy))
     , m_activation(activation)
+    , m_programOrigin(programOrigin)
     , m_pcrOrigin(pcrOrigin)
     , m_control(std::make_shared<MediaTsOutputClockControlState>())
 {
@@ -236,9 +246,9 @@ MediaTsOutputClockGenerator::MediaTsOutputClockGenerator(
 ::media::Result<std::int64_t> MediaTsOutputClockGenerator::outputNanoseconds(
     MediaRunningTime masterTime) const
 {
-    auto delta = masterTime.checkedSubtract(m_activation.masterRelease);
+    auto delta = masterTime.checkedSubtract(m_programOrigin.masterRelease);
     if (!delta) return ::media::Result<std::int64_t>::failure(delta.error());
-    auto output = m_activation.sourceStart.checkedAdd(delta.value());
+    auto output = m_programOrigin.sourceStart.checkedAdd(delta.value());
     if (!output) return ::media::Result<std::int64_t>::failure(output.error());
     return ::media::Result<std::int64_t>::success(output.value().nanoseconds());
 }

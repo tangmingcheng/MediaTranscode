@@ -144,7 +144,7 @@ struct MaintenanceGroupGeometry final {
             pcrOrigin.error());
     }
     auto clock = MediaTsOutputClockGenerator::create(
-        binding.plan.clockPolicy(), binding.activation,
+        binding.plan.clockPolicy(), binding.activation, binding.programOrigin,
         pcrOrigin.value());
     if (!clock) return ::media::Result<std::unique_ptr<MediaTsMuxSession>>::failure(
         clock.error());
@@ -506,7 +506,7 @@ MediaTsMuxSession::maintenanceObligations(
     }
     if (preparedPcr) {
         if (auto status = writeMaintenanceCursor(
-                m_packetizer.beginPcrOnly(preparedPcr->clock(), std::move(*storage.value()[storageIndex++]))); !status) {
+                m_packetizer.beginPcrOnly(preparedPcr->clock(), m_clock.submittedPcr(), std::move(*storage.value()[storageIndex++]))); !status) {
             return ::media::Result<std::size_t>::failure(
                 poison(status.error()).error());
         }

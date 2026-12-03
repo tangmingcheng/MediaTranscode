@@ -160,6 +160,7 @@ public:
         if (m_nextEntry != m_entryCount) return ::media::Status::success();
         auto committed = m_cursor->commit(std::move(m_token));
         if (!committed) m_cursor->poison();
+        else m_cursor->recordSubmittedPcr(); // A PCR-only cursor contains exactly one TS packet.
         return committed;
     }
 
