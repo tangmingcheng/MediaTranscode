@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Copy an RKMPP release's executables and resolved ELF closure into a portable directory."""
 import argparse
+import ctypes
 import fnmatch
 import gzip
 import subprocess
@@ -76,6 +77,8 @@ def verify_runtime(root, building=False):
         verify_manifest(root)
     for directory, rpath in (("bin", "$ORIGIN/../lib"), ("lib", "$ORIGIN")):
         for elf in sorted((root / directory).iterdir()):
+            if directory == "lib" and elf.suffix == ".a":
+                continue
             require_elf(elf)
             if run(["patchelf", "--print-rpath", elf]) != rpath:
                 raise ValueError("Unexpected runtime path: " + str(elf))
@@ -127,7 +130,15 @@ def main():
             raise ValueError("Conflicting libraries for SONAME " + name)
         libraries[name] = path
 
-    extra = []
+    # libavdevice is a supported SDK link dependency even when the bundled
+    # example has no DT_NEEDED entry for device input/output.
+    device = metadata.get("device_library")
+    if not device or not Path(device["path"]).is_absolute():
+        raise ValueError("SDK lacks its recorded FFmpeg device library; repackage the verified SDK first")
+    device_path = Path(device["path"]).resolve(strict=True)
+    if digest(device_path) != device["sha256"]:
+        raise ValueError("Device library differs from the SDK provenance")
+    extra = [device_path]
     for specification in args.runtime_library:
         load_name, separator, location = specification.partition("=")
         if not separator or not Path(location).is_absolute() or system_library(load_name):
@@ -146,6 +157,33 @@ def main():
             include(name, elf)
         for name, path in dependencies(elf).items():
             include(name, path)
+    # Include actual link names from the active dependency installation. Only
+    # names resolving to the exact same source file may share a packaged inode.
+    sources = set(libraries.values())
+    for directory in sorted({path.parent for path in sources}):
+        for link in sorted(directory.glob("*.so*")):
+            if link.is_symlink() and link.resolve() in sources:
+                include(link.name, link)
+    for path in sources:
+        include(path.name, path)
+    # FFmpeg build trees may install the SONAME file without the linker's .so
+    # or full-version name. The public version function identifies this binary.
+    for component in ("avcodec", "avdevice", "avfilter", "avformat", "avutil",
+                      "swscale", "swresample"):
+        library = "lib" + component
+        matches = {path for name, path in libraries.items()
+                   if re.fullmatch(re.escape(library) + r"\.so\.\d+", name)}
+        if len(matches) != 1:
+            raise ValueError("Expected one FFmpeg runtime for " + library)
+        path = matches.pop()
+        version_api = getattr(ctypes.CDLL(str(path)), component + "_version")
+        version_api.restype = ctypes.c_uint
+        version = version_api()
+        major, minor, micro = version >> 16, (version >> 8) & 255, version & 255
+        if libraries.get(f"{library}.so.{major}") != path:
+            raise ValueError("FFmpeg version differs from SONAME: " + str(path))
+        include(library + ".so", path)
+        include(f"{library}.so.{major}.{minor}.{micro}", path)
     if args.portable_dir is None:
         distribution = release / "dist"
         name = release.name + "-portable-aarch64"
@@ -175,21 +213,29 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
     progress(f"Copying {len(programs)} executables and {len(libraries)} libraries")
     for program in programs:
         shutil.copy2(program, out / "bin" / program.name)
-    for name, origin in libraries.items():
-        # Materialize each needed SONAME; no dangling/external symlink can ship.
-        shutil.copy2(origin, out / "lib" / name)
-    for directory, rpath in (("bin", "$ORIGIN/../lib"), ("lib", "$ORIGIN")):
-        for elf in sorted((out / directory).iterdir()):
-            run(["patchelf", "--set-rpath", rpath, elf])
-    for directory in ("bin", "lib"):
-        for elf in sorted((out / directory).iterdir()):
-            for name, actual in dependencies(elf, clean=True).items():
-                if not system_library(name) and actual != (out / "lib" / name).resolve():
-                    raise ValueError("Dependency escaped package: " + name + " -> " + str(actual))
+    materialized = {}
+    for name, origin in sorted(libraries.items()):
+        member = out / "lib" / name
+        if origin in materialized:
+            os.link(materialized[origin], member)
+        else:
+            shutil.copy2(origin, member)
+            device = metadata["device_library"]
+            if str(origin) == device["path"] and digest(member) != device["sha256"]:
+                raise ValueError("Copied device library differs from the SDK provenance")
+            run(["patchelf", "--set-rpath", "$ORIGIN", member])
+            materialized[origin] = member
+    for program in programs:
+        run(["patchelf", "--set-rpath", "$ORIGIN/../lib", out / "bin" / program.name])
+    for archive_input in (release / "lib").iterdir():
+        if archive_input.suffix != ".a":
+            raise ValueError("Unexpected SDK library: " + str(archive_input))
+        shutil.copy2(archive_input, out / "lib" / archive_input.name)
+    for directory in ("include", "internal", "examples"):
+        shutil.copytree(release / directory, out / directory, dirs_exist_ok=True)
     shutil.copy2(release / "VERSION.json", out / "RELEASE_VERSION.json")
     for name in ("VALIDATION.md", "LICENSE.txt"):
         shutil.copy2(release / name, out / name)
-    shutil.copy2(release / "examples/rkmpp_composition.md", out / "examples/rkmpp_composition.md")
     for name in ("package_portable.py", "_package_support.py"):
         shutil.copy2(Path(__file__).resolve().parent / name, out / "tools/packaging" / name)
     (out / "VERSION.json").write_text(json.dumps({
@@ -206,7 +252,7 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
         "先清除LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT，运行：\n"
         "`python3 tools/packaging/package_portable.py --check .`\n\n"
         "再按VALIDATION.md复验真实realtime链路；调用参数见examples/rkmpp_composition.md。"
-        "本目录不提供SDK编译库，SDK留在第一阶段发布目录。静态依赖检查不替代媒体验收。\n",
+        "开发头文件位于 include/，静态库位于 lib/ 和 internal/。静态依赖检查不替代媒体验收。\n",
         encoding="utf-8")
     progress("Validating portable runtime and writing checksums")
     finish(out, lambda root: verify_runtime(root, building=True))

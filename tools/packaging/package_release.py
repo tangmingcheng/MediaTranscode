@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Assemble one RKMPP Release build into a versioned SDK release directory."""
 import argparse
+import hashlib
 from datetime import date
 import json
 import os
@@ -48,12 +49,30 @@ def default_release(revision):
         "media-transcode-beta-rkmpp-" + revision[:8] + "-" + date.today().strftime("%Y%m%d"))
 
 
+def record_device_library(metadata):
+    if "device_library" in metadata:
+        return
+    cache_path = Path(metadata["build_dir"]) / "CMakeCache.txt"
+    contents = cache_path.read_bytes()
+    if hashlib.sha256(contents).hexdigest() != metadata["input_sha256"].get(str(cache_path)):
+        raise ValueError("FFmpeg library provenance requires the recorded build cache")
+    matches = re.findall(r"^FFMPEG_libav(?:codec|format)_LIBDIR:INTERNAL=(.+)$",
+                         contents.decode("utf-8"), re.MULTILINE)
+    directories = {Path(value.strip()) for value in matches}
+    if len(matches) != 2 or len(directories) != 1 or not next(iter(directories)).is_absolute():
+        raise ValueError("Build cache lacks a unique FFmpeg device-library installation")
+    path = (directories.pop() / "libavdevice.so").resolve(strict=True)
+    require_elf(path)
+    metadata["device_library"] = {"path": str(path), "sha256": digest(path)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build_dir", type=Path, nargs="?")
     parser.add_argument("release_dir", type=Path, nargs="?")
     parser.add_argument("--from-sdk", type=Path, help="Repackage an existing verified SDK without rebuilding its binaries")
     parser.add_argument("--sdk-manifest-sha256", help="Trusted source SDK manifest digest")
+    parser.add_argument("--destination", type=Path, help="New output directory for --from-sdk")
     parser.add_argument("--source-revision",
                         help="Full source Git commit verified against this build")
     parser.add_argument("--validation-record", type=Path,
@@ -77,7 +96,7 @@ def main():
         if (metadata.get("kind") != "rkmpp-sdk" or metadata.get("architecture") != "aarch64"
                 or not re.fullmatch(r"[0-9a-f]{40}", revision)):
             raise ValueError("Expected an aarch64 SDK with a full source revision")
-        destination = default_release(revision)
+        destination = args.destination.absolute() if args.destination else default_release(revision)
         if sdk == destination.resolve() or sdk in destination.resolve().parents:
             raise ValueError("New SDK must be outside the source SDK")
         progress("Copying verified SDK into staging")
@@ -100,12 +119,15 @@ def main():
             (out / "tools/packaging").mkdir(parents=True, exist_ok=True)
             install_package_tools(out)
             metadata["source_sdk_manifest_sha256"] = args.sdk_manifest_sha256
+            record_device_library(metadata)
             (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
             finish(out)
         print(destination)
         return
     if args.sdk_manifest_sha256:
         parser.error("--sdk-manifest-sha256 requires --from-sdk")
+    if args.destination:
+        parser.error("--destination requires --from-sdk")
     if not args.build_dir or not args.validation_record or not args.source_revision:
         parser.error("build_dir, --source-revision and --validation-record are required when using a build")
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_revision):
@@ -181,6 +203,7 @@ def main():
                     "input_sha256": {str(p): digest(p) for p in [*inputs, example_arguments]},
                     "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
+        record_device_library(metadata)
         (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         install_package_tools(out)
         progress("Verifying SDK and writing checksums")
