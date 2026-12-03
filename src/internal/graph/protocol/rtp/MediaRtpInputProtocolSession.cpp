@@ -56,7 +56,11 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
     if (observedAtNs <= 0 || hasPending()) return ::media::Status::failure(
         ::media::ErrorInfo::invalidArgument(
             "RTP protocol observation requires a positive arrival time and drained pending items"));
-    const auto generationBefore = m_clock.observeMedia(packet.ssrc);
+    // An unnegotiated payload type cannot establish sender identity. Preserve
+    // the reorder component's original PayloadTypeChanged discontinuity.
+    const auto generationBefore = packet.payloadType == m_config.payloadType
+        ? m_clock.observeMedia(packet.ssrc)
+        : ::media::Result<std::uint64_t>::success(m_clock.generation());
     if (!generationBefore) return ::media::Status::failure(generationBefore.error());
     auto reordered = m_reorder->push(std::move(packet),
         std::chrono::steady_clock::time_point(std::chrono::nanoseconds(observedAtNs)));
@@ -282,6 +286,9 @@ std::optional<std::int64_t> MediaRtpInputProtocolSession::nextReorderDeadlineNs(
     return deadline ? std::optional(std::chrono::duration_cast<std::chrono::nanoseconds>(
         deadline->time_since_epoch()).count()) : std::nullopt;
 }
+
+::media::Status MediaRtpInputProtocolSession::selectPendingSource(std::uint32_t ssrc)
+{ return m_clock.selectPendingSource(ssrc); }
 
 std::uint64_t MediaRtpInputProtocolSession::generation() const noexcept { return m_clock.generation(); }
 MediaRtpInputDrainSnapshot MediaRtpInputProtocolSession::drainSnapshot() const noexcept

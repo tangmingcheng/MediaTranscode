@@ -3,6 +3,7 @@
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/sync/MediaOwnerThreadGenerationPurge.h"
 #include "internal/graph/sync/MediaRtpIngressFrontiers.h"
+#include "internal/graph/sync/MediaAvSourceDrain.h"
 #include "internal/graph/protocol/rtp/MediaRtpInputProtocolSession.h"
 #include "internal/graph/protocol/rtp/MediaRtpDepacketizer.h"
 #include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
@@ -67,6 +68,11 @@ private:
     ::media::Status queueClockTransition(MediaGraphExecutionContext& context,
                                          std::int64_t observedAtNs);
     void discardUnassembledPackets() noexcept;
+    bool sharedRtpDrainEnabled() const noexcept;
+    std::optional<MediaRtpClosedClockMember> closedClockMember() const;
+    ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
+    ::media::Result<bool> retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry);
+    std::int64_t m_plannedReorderDelayNs = 0;
     void resetState() noexcept;
     void logIngressBatchTelemetry() const;
     std::uint64_t nextIngressSequence() noexcept;
@@ -80,6 +86,10 @@ private:
     std::shared_ptr<MediaPreparedRtpSourceSession> m_preparedSource;
     MediaBufferRef m_preparedPendingPacket;
     bool m_generationEnded = false;
+    std::optional<MediaAvSourceDrainMember> m_sealedSharedMember;
+    std::optional<std::uint32_t> m_closingSuccessorSsrc;
+    std::optional<std::uint32_t> m_retiredSharedSsrc;
+    bool m_awaitingSharedSuccessor = false;
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
     std::size_t m_runtimeIngressBatchIndex = 0;
     bool m_runtimeBatchMediaRetired = false;

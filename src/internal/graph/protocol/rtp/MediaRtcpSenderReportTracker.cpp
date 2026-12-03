@@ -67,14 +67,27 @@ MediaRtcpSenderReportTracker::MediaRtcpSenderReportTracker(MediaRtcpSenderReport
 {
 }
 
+::media::Status MediaRtcpSenderReportTracker::selectPendingSource(std::uint32_t ssrc)
+{
+    if (m_mediaSsrc || (m_pendingSelection && *m_pendingSelection != ssrc))
+        return invalidEvidence("RTCP successor selection conflicts with its single source member");
+    if (auto status = advanceRevision(); !status) return status;
+    m_pendingSelection = ssrc;
+    if (m_pendingSource && m_pendingSource->senderReport.ssrc != ssrc) m_pendingSource.reset();
+    return ::media::Status::success();
+}
+
 ::media::Status MediaRtcpSenderReportTracker::observeMedia(uint32_t ssrc)
 {
+    if (m_pendingSelection && *m_pendingSelection != ssrc)
+        return invalidEvidence("RTP member differs from the retained single successor");
     if (m_mediaSsrc && *m_mediaSsrc != ssrc) {
         auto prepared = prepareContinuityChange(true);
         if (!prepared) return ::media::Status::failure(prepared.error());
         if (auto status = commit(std::move(prepared).value()); !status) return status;
     } else if (auto status = advanceRevision(); !status) return status;
     m_mediaSsrc = ssrc;
+    m_pendingSelection.reset();
     if (!m_pendingSource) return ::media::Status::success();
     if (m_pendingSource->senderReport.ssrc != ssrc) {
         m_pendingSource.reset();
@@ -136,6 +149,7 @@ MediaRtcpTrackerState MediaRtcpSenderReportTracker::state() const noexcept
     if (!next.mediaSsrc) {
         std::optional<MediaRtcpSenderReport> report;
         for (const auto packet : packets) if (packet.kind == MediaRtcpPacketKind::SenderReport && packet.senderReport) {
+            if (m_pendingSelection && packet.senderReport->ssrc != *m_pendingSelection) continue;
             report = packet.senderReport; break;
         }
         if (report) {
@@ -305,6 +319,7 @@ MediaRtcpTrackerState MediaRtcpSenderReportTracker::state() const noexcept
     }
     if (auto status = advanceRevision(); !status) return status;
     const auto& next = prepared.state;
+    if (prepared.invalidated) m_pendingSelection.reset();
     m_mediaSsrc = next.mediaSsrc; m_senderReport = next.senderReport; m_lastAcceptedNtp = next.lastNtp;
     m_senderReportObservedAtNs = next.reportAtNs; m_cnameObservedAtNs = next.cnameAtNs;
     m_generation = next.generation; m_evidenceUpdatePending = next.evidencePending;

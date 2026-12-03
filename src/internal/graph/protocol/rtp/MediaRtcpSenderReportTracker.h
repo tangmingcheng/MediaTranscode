@@ -56,6 +56,7 @@ class MediaRtcpSenderReportTracker final {
 public:
     explicit MediaRtcpSenderReportTracker(MediaRtcpSenderReportTrackerConfig config,
         MediaLineageAllocationScope allocation);
+    ::media::Status selectPendingSource(std::uint32_t ssrc);
     ::media::Status observeMedia(uint32_t ssrc);
     ::media::Result<MediaRtcpPreparedObservation> prepare(
         const MediaRtcpPackets& packets, int64_t observedAtNs, int64_t evaluationAtNs,
@@ -80,6 +81,7 @@ private:
     ::media::Status advanceRevision();
     MediaRtcpSenderReportTrackerConfig m_config;
     std::optional<uint32_t> m_mediaSsrc;
+    std::optional<uint32_t> m_pendingSelection;
     std::optional<PendingRtcpSource> m_pendingSource;
     std::optional<MediaRtcpSenderReport> m_senderReport;
     std::optional<MediaRtcpNtpTimestamp> m_lastAcceptedNtp;

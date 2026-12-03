@@ -53,6 +53,7 @@ public:
     MediaRtpInputProtocolSession(MediaRtpInputProtocolSession&&) = default;
     MediaRtpInputProtocolSession& operator=(MediaRtpInputProtocolSession&&) = default;
 
+    ::media::Status selectPendingSource(std::uint32_t ssrc);
     ::media::Status observeRtp(MediaRtpPacket packet, std::int64_t observedAtNs);
     ::media::Status expire(std::chrono::steady_clock::time_point now);
     bool hasPending() const noexcept;

@@ -1,6 +1,11 @@
 #include "internal/graph/nodes/input/RawRtpInputNode.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
+#include "internal/graph/runtime/context/MediaGraphExecutionContext.h"
+#include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
+#include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
+#include "internal/graph/time/MediaSteadyClock.h"
+#include <algorithm>
 
 namespace media::ffmpeg::graph {
 ::media::Result<MediaOutputCommitReservation> RawRtpInputNode::reserveOutputCommit(
@@ -10,7 +15,7 @@ namespace media::ffmpeg::graph {
     auto generation = mediaEndGeneration(buffer);
     if (!generation) return Result::failure(generation.error());
     if (!generation.value()) return FFmpegNodeRuntime::reserveOutputCommit(buffer);
-    if (!m_preparedSource || !m_syncGroup || !m_ingressBinding || !m_generationEnded)
+    if ((!m_preparedSource && !sharedRtpDrainEnabled()) || !m_syncGroup || !m_ingressBinding || !m_generationEnded)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Raw RTP generation end requires its prepared source lifecycle owner"));
     auto authority = m_syncGroup->reserveGenerationArbitration();
@@ -33,5 +38,145 @@ namespace media::ffmpeg::graph {
             "Raw RTP generation end precedes its member input frontier"));
     return Result::success(MediaOutputCommitReservation::hold(
         std::move(authority).value().retainPublicationAuthority()));
+}
+bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
+{
+    return !m_preparedSource && m_syncGroup &&
+        m_syncGroup->plan().domainRole == MediaAvSyncDomainRole::SharedSourceOutput &&
+        m_syncGroup->plan().members == MediaTranscodeStreamSet::AudioVideo &&
+        m_syncGroup->plan().projectMpegTsOutput.has_value();
+}
+
+::media::Result<bool> RawRtpInputNode::retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry)
+{
+    using Result = ::media::Result<bool>;
+    if (!sharedRtpDrainEnabled()) return Result::success(false);
+    if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
+        "RTP successor retention requires its bounded capture receiver"));
+    auto authority = m_syncGroup->reserveGenerationArbitration();
+    if (!authority) return Result::failure(authority.error());
+    const auto drain = m_syncGroup->sourceDrainSnapshot();
+    if (!drain) return Result::success(false);
+    auto disposition = classifyMediaAvGenerationEvidence(authority.value().reacquisition(),
+        authority.value().epoch(), drain->request.playbackGeneration);
+    if (!disposition) return Result::failure(disposition.error());
+    if (disposition.value() != MediaAvGenerationEvidenceDisposition::Target || !authority.value().epoch().outputPermitted)
+        return Result::failure(::media::ErrorInfo::wouldBlock("RTP closing successor awaits generation purge"));
+    const auto& member = m_config.streamKind == MediaStreamKind::Video ? drain->request.video : *drain->request.audio;
+    if (m_protocol->generation() != member.ingressGeneration)
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTP successor changed closing protocol member"));
+    bool retain = entry.observedAtNanoseconds >= member.closeDeadlineNs;
+    bool processCurrent = false;
+    auto successor = m_closingSuccessorSsrc;
+    const auto selectSender = [&](std::uint32_t ssrc) -> ::media::Status {
+        if (ssrc == member.ssrc) return ::media::Status::success();
+        if (successor && *successor != ssrc)
+            return ::media::Status::failure(::media::ErrorInfo::unsupported(
+                "RTP closing has multiple successor senders in a single-source session"));
+        successor = ssrc;
+        return ::media::Status::success();
+    };
+    const auto bytes = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(entry.bytes.data()), entry.bytes.size());
+    if (entry.channel == MediaRtpUdpChannel::Rtp) {
+        auto packet = MediaRtpPacketParser::parse(bytes);
+        if (!packet) return Result::failure(packet.error());
+        // Contract violations belong to the existing protocol discontinuity
+        // path, before any successor ownership or cutoff decision.
+        if (packet.value().payloadType != m_config.payloadType) return Result::success(false);
+        if (auto selected = selectSender(packet.value().ssrc); !selected) return Result::failure(selected.error());
+        retain = retain || packet.value().ssrc != member.ssrc;
+    } else if (entry.channel == MediaRtpUdpChannel::Rtcp) {
+        if (!retain) {
+        auto observation = m_protocol->prepareRtcp(bytes, entry.observedAtNanoseconds,
+            (std::min)(mediaSteadyClockNowNs(), member.closeDeadlineNs), MediaRtpByeHandling::PreserveMemberForDrain);
+        if (!observation) return Result::failure(observation.error());
+        if (observation.value().tracker.rejection || observation.value().tracker.invalidated || observation.value().retireAssembly)
+            return Result::success(false); // The original path owns rejection and strong transitions.
+        }
+        const auto& config = m_protocol->clockConfig();
+        auto compound = MediaRtcpCompoundParser::parse(bytes, {config.compositionMode, config.tracker.requireCname});
+        if (!compound) return Result::failure(compound.error());
+        const auto memberId = [&](std::uint32_t ssrc) { if (ssrc == member.ssrc && entry.observedAtNanoseconds < member.closeDeadlineNs) processCurrent = true; else retain = true; };
+        for (const auto packet : compound.value()) {
+            if (packet.senderReport) {
+                if (auto selected = selectSender(packet.senderReport->ssrc); !selected) return Result::failure(selected.error());
+                memberId(packet.senderReport->ssrc);
+            }
+            if (packet.receiverReportSsrc) memberId(*packet.receiverReportSsrc);
+            for (const auto chunk : packet.sdesChunks) memberId(chunk.ssrc);
+            for (const auto source : packet.byeSources) memberId(source.ssrc);
+        }
+    }
+    if (!retain) return Result::success(false);
+    auto retained = m_preparedReceiver->retainSuccessorDatagram(drain->request.playbackGeneration, entry);
+    if (!retained) return Result::failure(retained.error());
+    m_closingSuccessorSsrc = successor;
+    // A compound containing both members is retained whole and still processed
+    // by the original selected-member tracker, including its BYE semantics.
+    return Result::success(!processCurrent);
+}
+
+std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() const
+{
+    if (!sharedRtpDrainEnabled()) return std::nullopt;
+    const auto drain = m_syncGroup->sourceDrainSnapshot();
+    if (!drain) return std::nullopt;
+    const auto& member = m_config.streamKind == MediaStreamKind::Video
+        ? drain->request.video : *drain->request.audio;
+    if (m_protocol->generation() != member.ingressGeneration) return std::nullopt;
+    return MediaRtpClosedClockMember{member.ingressGeneration, member.ssrc, member.closeDeadlineNs};
+}
+
+::media::Result<bool> RawRtpInputNode::sealSharedRtpInput(MediaGraphExecutionContext& context)
+{
+    using Result = ::media::Result<bool>;
+    if (m_generationEnded) return Result::success(true);
+    if (!sharedRtpDrainEnabled()) return Result::success(false);
+    const auto originalDrain = m_syncGroup->sourceDrainSnapshot();
+    if (!originalDrain) return Result::success(false);
+    const auto& originalMember = m_config.streamKind == MediaStreamKind::Video
+        ? originalDrain->request.video : *originalDrain->request.audio;
+    const auto closed = std::optional{MediaRtpClosedClockMember{
+        originalMember.ingressGeneration, originalMember.ssrc, originalMember.closeDeadlineNs}};
+    if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
+        "Shared RTP drain requires its bounded capture receiver"));
+    if (m_runtimeIngressBatch) return Result::success(false);
+    bool crossed = false;
+    {
+        auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
+        if (!watermark) return Result::failure(watermark.error());
+        crossed = watermark.value() && *watermark.value() >= closed->captureCutoffNs;
+    }
+    if (!crossed) return Result::success(false);
+    const auto tail = m_protocol->drainSnapshot();
+    if (tail.reorderedPackets || tail.pendingItems || !m_packets.empty() || !m_events.empty())
+        return Result::success(false);
+    if (tail.assembly == MediaRtpAssemblyState::Incomplete) discardUnassembledPackets();
+    MediaBufferRef marker;
+    {
+    auto authority = m_syncGroup->reserveGenerationArbitration();
+    if (!authority) return Result::failure(authority.error());
+    auto disposition = classifyMediaAvGenerationEvidence(authority.value().reacquisition(),
+        authority.value().epoch(), originalDrain->request.playbackGeneration);
+    if (!disposition) return Result::failure(disposition.error());
+    if (disposition.value() == MediaAvGenerationEvidenceDisposition::Retired) return Result::success(true);
+    const auto drain = m_syncGroup->sourceDrainSnapshot();
+    if (!drain || drain->request.playbackGeneration != originalDrain->request.playbackGeneration)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Shared RTP drain changed before seal"));
+    const auto& member = m_config.streamKind == MediaStreamKind::Video ? drain->request.video : *drain->request.audio;
+    if (!authority.value().epoch().outputPermitted || member.ingressGeneration != closed->ingressGeneration ||
+        member.ssrc != closed->ssrc || member.closeDeadlineNs != closed->captureCutoffNs)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Shared RTP seal changed closing member"));
+    marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::EndGeneration,
+        drain->request.playbackGeneration);
+    auto sealed = m_syncGroup->sealSourceDrainInput(drain->request.playbackGeneration,
+        m_config.streamKind, closed->ingressGeneration, m_nextIngressSequence - 1);
+    if (!sealed) return Result::failure(sealed.error());
+    m_sealedSharedMember = member;
+    m_generationEnded = true;
+    }
+    auto emitted = emitOutput(context, "packet", marker);
+    if (!emitted) return Result::failure(emitted.error());
+    return Result::success(true);
 }
 } // namespace media::ffmpeg::graph

@@ -13,6 +13,7 @@
 #include "internal/graph/runtime/buffer/MediaRawRtpPreparedInputBuffer.h"
 #include "internal/graph/runtime/lifecycle/MediaInputActivity.h"
 #include "internal/graph/time/MediaSteadyClock.h"
+#include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 #include "internal/graph/runtime/resource/MediaGraphPayloadCreditLedger.h"
 #include "internal/graph/runtime/session/MediaPreparedRtpSourceSession.h"
@@ -113,6 +114,8 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
                 "RTP ingress purge requires its exact planned source and stream"));
         } else {
             status = m_ownerPurge->start(context.sharedNodeWakeup(nodeId()));
+            if (status && sharedRtpDrainEnabled())
+                status = m_syncGroup->bindSharedRtpReorderDelay(m_config.streamKind, m_plannedReorderDelayNs);
         }
     }
     if (!status) {
@@ -152,12 +155,35 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
                 if (!cutoff) status = ::media::Status::failure(cutoff.error());
                 else if (!cutoff.value()) return processWaiting();
                 else continuousCutoff = cutoff.value();
-            } else discardUnassembledPackets();
+            } else {
+                discardUnassembledPackets();
+                if (m_sealedSharedMember) {
+                    const auto& member = *m_sealedSharedMember;
+                    m_retiredSharedSsrc = member.ssrc;
+                    m_awaitingSharedSuccessor = true;
+                    auto retirement = m_protocol->prepareMemberRetirement(member.ingressGeneration, member.ssrc,
+                        member.reason == MediaAvSourceCloseReason::SenderLeft ? MediaRtpSourceUnavailableReason::SenderLeft
+                            : MediaRtpSourceUnavailableReason::GroupClosed, member.observedAtNs);
+                    status = retirement ? publishClockObservation(context, std::move(retirement).value(),
+                        mediaSteadyClockNowNs(), nullptr) : ::media::Status::failure(retirement.error());
+                }
+            }
             // Retain the already planned batch lease for ordered RTCP processing.
             // Its remaining RTP entries can no longer produce media after this fence.
-            m_runtimeBatchMediaRetired = m_runtimeIngressBatch.has_value();
+            m_runtimeBatchMediaRetired = m_runtimeIngressBatch.has_value() && !m_sealedSharedMember;
+            if (!m_sealedSharedMember) {
+                m_retiredSharedSsrc.reset();
+                m_closingSuccessorSsrc.reset();
+                m_awaitingSharedSuccessor = false;
+            }
+            m_sealedSharedMember.reset();
             if (status && m_preparedReceiver && !m_preparedSource)
                 status = m_preparedReceiver->discardReplayMedia();
+            if (status && m_preparedReceiver && sharedRtpDrainEnabled() && m_closingSuccessorSsrc) {
+                status = m_protocol->selectPendingSource(*m_closingSuccessorSsrc);
+            }
+            if (status && m_preparedReceiver && sharedRtpDrainEnabled())
+                status = m_preparedReceiver->releaseSuccessorDatagrams(purge->oldGeneration);
             if (status) {
                 if (!m_preparedSource) m_protocol->requireKeyframe();
                 status = m_syncGroup->rtpIngressFrontiers()->publish(
@@ -235,6 +261,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         auto output = std::move(m_preparedPendingPacket);
         return processProgress(emitOutput(context, "packet", output));
     }
+    if (m_generationEnded) return processWaiting();
     if (!m_events.empty()) {
         auto event = std::move(m_events.front());
         m_events.pop_front();
@@ -283,7 +310,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return processProgress(emitOutput(context, "packet", packet));
     }
 
-    auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, std::nullopt);
+    if (sharedRtpDrainEnabled()) {
+        auto sealed = sealSharedRtpInput(context);
+        if (!sealed) return processProgress(::media::Status::failure(sealed.error()));
+        if (sealed.value()) return processWaiting();
+    }
+    auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, closedClockMember());
     if (!timeout) return processProgress(::media::Status::failure(timeout.error()));
     const int receiveTimeoutMs = timeout.value();
     ::media::Result<MediaRtpUdpDatagram> datagram =
@@ -295,8 +327,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (m_preparedReceiver &&
         m_preparedReceiver->preparedReplayDrained()) {
         if (!m_runtimeIngressBatch) {
+            const auto cutoff = closedClockMember();
             auto receivedBatch = m_preparedReceiver->receiveRuntimeBatch(
-                receiveTimeoutMs);
+                receiveTimeoutMs, cutoff ? std::optional{cutoff->captureCutoffNs} : std::nullopt);
             if (!receivedBatch) {
                 datagram = ::media::Result<MediaRtpUdpDatagram>::failure(
                     receivedBatch.error());
@@ -323,7 +356,17 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             const auto entries = m_runtimeIngressBatch->entries();
             while (m_runtimeIngressBatchIndex < entries.size() &&
                    m_events.empty() && m_packets.empty()) {
-                const auto& entry = entries[m_runtimeIngressBatchIndex++];
+                const auto& entry = entries[m_runtimeIngressBatchIndex];
+                auto successor = retainClosingSuccessor(entry);
+                if (!successor) {
+                    if (successor.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
+                    return processProgress(::media::Status::failure(successor.error()));
+                }
+                if (successor.value()) {
+                    ++m_runtimeIngressBatchIndex;
+                    continue;
+                }
+                ++m_runtimeIngressBatchIndex;
                 if (m_runtimeBatchMediaRetired && entry.channel == MediaRtpUdpChannel::Rtp)
                     continue;
                 const auto bytes = std::span<const std::uint8_t>(
@@ -659,6 +702,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         std::move(depacketizer).value(), MediaRuntimeLineageAllocation{});
     if (!protocol) return ::media::Status::failure(protocol.error());
     m_protocol = std::make_unique<MediaRtpInputProtocolSession>(std::move(protocol).value());
+    m_plannedReorderDelayNs = reorderConfig.maximumDelay.count();
     m_streamSnapshot = MediaBufferRef(std::move(snapshot).value());
     m_cancellableReadTimeoutMs = readTimeout.value();
     m_initialized = true;
@@ -677,6 +721,23 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     auto parsed = MediaRtpPacketParser::parse(datagram);
     if (!parsed) return ::media::Status::failure(parsed.error());
+    if (parsed.value().payloadType != m_config.payloadType) {
+        if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
+        return drainPendingRtpItems(context);
+    }
+    if (m_retiredSharedSsrc && (!m_awaitingSharedSuccessor || m_closingSuccessorSsrc) &&
+        parsed.value().ssrc == *m_retiredSharedSsrc)
+        return ::media::Status::success();
+    if (m_awaitingSharedSuccessor) {
+        if (m_closingSuccessorSsrc && parsed.value().ssrc != *m_closingSuccessorSsrc)
+            return ::media::Status::failure(::media::ErrorInfo::unsupported("RTP replay has multiple successor members"));
+        // Same-SSRC restart is authorized by the completed purge. Otherwise
+        // retain the preceding identity until the next authorized purge so
+        // delayed old packets cannot switch the active successor back.
+        if (m_retiredSharedSsrc == parsed.value().ssrc) m_retiredSharedSsrc.reset();
+        m_awaitingSharedSuccessor = false;
+        m_closingSuccessorSsrc.reset();
+    }
     if (parsed.value().payloadType == m_config.payloadType) {
         const auto activity = context.inputActivity();
         if (!activity) {
@@ -853,10 +914,36 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::invalidArgument(
                 "RawRtpInputNode requires a monotonic RTCP arrival time"));
     }
-    const auto evaluationAtNs = mediaSteadyClockNowNs();
+    const auto closed = closedClockMember();
+    const auto evaluationAtNs = closed ? closed->evaluationTime(mediaSteadyClockNowNs()) : mediaSteadyClockNowNs();
+    if (m_awaitingSharedSuccessor && m_retiredSharedSsrc) {
+        const auto& config = m_protocol->clockConfig();
+        auto packets = MediaRtcpCompoundParser::parse(datagram, {config.compositionMode, config.tracker.requireCname});
+        if (!packets) return ::media::Status::failure(packets.error());
+        auto successor = m_closingSuccessorSsrc;
+        for (const auto packet : packets.value()) {
+            if (!packet.senderReport || packet.senderReport->ssrc == *m_retiredSharedSsrc) continue;
+            if (successor && *successor != packet.senderReport->ssrc)
+                return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
+            successor = packet.senderReport->ssrc;
+        }
+        if (successor) {
+            if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
+            m_closingSuccessorSsrc = successor;
+        }
+    }
     auto observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs,
-        MediaRtpByeHandling::InvalidateMember);
+        sharedRtpDrainEnabled() ? MediaRtpByeHandling::PreserveMemberForDrain : MediaRtpByeHandling::InvalidateMember);
     if (!observation) return ::media::Status::failure(observation.error());
+    if (sharedRtpDrainEnabled() && observation.value().tracker.senderDeparture &&
+        !observation.value().tracker.rejection && !observation.value().tracker.invalidated && !observation.value().retireAssembly) {
+        auto begun = m_syncGroup->beginSharedRtpDeparture(m_config.streamKind, *observation.value().tracker.senderDeparture);
+        if (!begun) return ::media::Status::failure(begun.error());
+        if (!begun.value()) {
+            observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs, MediaRtpByeHandling::InvalidateMember);
+            if (!observation) return ::media::Status::failure(observation.error());
+        }
+    }
     return publishClockObservation(context, std::move(observation).value(), evaluationAtNs, nullptr);
 }
 
@@ -901,6 +988,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
 
 ::media::Status RawRtpInputNode::queueClockEvidence(MediaGraphExecutionContext& context, std::int64_t now)
 {
+    if (const auto closed = closedClockMember()) now = closed->evaluationTime(now);
     auto prepared = m_protocol->prepareEvidence(now);
     if (!prepared) return ::media::Status::failure(prepared.error());
     return publishClockObservation(context, std::move(prepared).value(), now, nullptr);
@@ -910,6 +998,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     MediaGraphExecutionContext& context,
     std::int64_t observedAtNs)
 {
+    if (const auto closed = closedClockMember()) observedAtNs = closed->evaluationTime(observedAtNs);
     auto transition = m_protocol->prepareClockTransition(observedAtNs);
     if (!transition) return ::media::Status::failure(transition.error());
     const auto ageTransition = transition.value().age;
@@ -987,6 +1076,7 @@ void RawRtpInputNode::resetState() noexcept
     if (m_ownerPurge) m_ownerPurge->stop();
     m_syncGroup.reset();
     m_protocol.reset();
+    m_plannedReorderDelayNs = 0;
     m_config = {};
     m_accessUnitEnvelope = {};
     m_pendingPayloadReservations.clear();
@@ -996,6 +1086,10 @@ void RawRtpInputNode::resetState() noexcept
     m_preparedReceiver.reset();
     m_preparedPendingPacket.reset();
     m_generationEnded = false;
+    m_sealedSharedMember.reset();
+    m_closingSuccessorSsrc.reset();
+    m_retiredSharedSsrc.reset();
+    m_awaitingSharedSuccessor = false;
     m_runtimeIngressBatch.reset();
     m_runtimeIngressBatchIndex = 0;
     m_runtimeBatchMediaRetired = false;

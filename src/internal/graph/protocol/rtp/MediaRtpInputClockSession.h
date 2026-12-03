@@ -36,6 +36,7 @@ public:
     MediaRtpInputClockSession(MediaRtpInputClockSession&&) = default;
     MediaRtpInputClockSession& operator=(MediaRtpInputClockSession&&) = default;
 
+    ::media::Status selectPendingSource(std::uint32_t ssrc);
     ::media::Result<std::uint64_t> observeMedia(std::uint32_t ssrc);
     ::media::Result<MediaRtpPreparedClockObservation> prepareDiscontinuity(std::uint64_t generationBefore) const;
     ::media::Result<MediaRtpPreparedClockObservation> prepareRtcp(

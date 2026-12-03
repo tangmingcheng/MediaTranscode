@@ -104,10 +104,12 @@ public:
     ::media::Status validateRuntimeIngressPlan(
         const MediaRtpIngressPlan& plan) const;
     bool preparedReplayDrained() const noexcept;
-    ::media::Result<std::optional<std::int64_t>> rtpCaptureExclusiveBeforeNs() const;
+    ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs() const;
     ::media::Status discardReplayMedia();
+    ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
+    ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
-        int timeoutMilliseconds);
+        int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs);
     ::media::Status finishPreflightCapture();
     ::media::Status interruptReceive() noexcept;
     ::media::Status stop() noexcept;
@@ -115,6 +117,7 @@ public:
 
 private:
     friend class MediaRtpSourcePreflight;
+    ::media::Result<MediaPreparedRtpDatagramOwner> copyRuntimeEntryLocked(const MediaRtpIngressBatchEntry& entry);
     struct CaptureTermination final {
         enum class Reason { CapacityExhausted };
         Reason reason;
@@ -150,7 +153,11 @@ private:
     std::jthread m_secondaryCaptureThread;
     std::mutex m_deliveryMutex;
     std::array<std::optional<MediaRtpIngressBatch>, 2> m_readyBatches;
-    std::optional<std::int64_t> m_rtpCaptureExclusiveBeforeNs;
+    // Reuse the drained bootstrap queue backing for later source generations.
+    std::optional<std::uint64_t> m_retainingAfterGeneration;
+    bool m_replayingSuccessor = false;
+    std::optional<std::int64_t> captureExclusiveBeforeNsLocked() const noexcept;
+    std::array<std::optional<std::int64_t>, 2> m_captureExclusiveBeforeNs;
     std::optional<MediaRawRtpPreparedReplayEpoch> m_replayEpoch;
     std::optional<MediaRtpIngressReceiver> m_runtimeIngress;
     std::optional<MediaRtpIngressReceiver> m_rtcpIngress;

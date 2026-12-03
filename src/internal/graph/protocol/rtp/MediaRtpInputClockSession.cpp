@@ -38,6 +38,9 @@ MediaRtpInputClockSession::MediaRtpInputClockSession(
 {
 }
 
+::media::Status MediaRtpInputClockSession::selectPendingSource(std::uint32_t ssrc)
+{ return m_tracker.selectPendingSource(ssrc); }
+
 ::media::Result<std::uint64_t> MediaRtpInputClockSession::observeMedia(
     std::uint32_t ssrc)
 {

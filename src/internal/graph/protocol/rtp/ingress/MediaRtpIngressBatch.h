@@ -28,6 +28,7 @@ public:
     MediaRtpIngressBatch& operator=(MediaRtpIngressBatch&& other) noexcept;
 
     std::span<const MediaRtpIngressBatchEntry> entries() const noexcept;
+    void consumeFront() noexcept { m_entries = m_entries.subspan(1); }
 
 private:
     // A batch lease and its storage are owned by one receiver worker. The lease
