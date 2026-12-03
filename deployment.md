@@ -4,7 +4,11 @@
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
 
-## 当前可用包
+## 当前修订包 r4
+
+目标机 SDK 位于 /home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203-r4/。其 dist/ 下提供同名 portable-aarch64 程序目录、归档和 SHA-256 文件。此版按旧包逐名补齐 76 个 lib 成员，已从归档独立解包并用包内头文件和库重新编译链接 C 示例。[库清单、来源与调用命令](docs/rkmpp-58412733-r4-package-inventory.md)
+
+## 20261203 首版包记录
 
 目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203/`。静态库是 `lib/libmedia_transcode_beta.a`，调用示例和参数表见 `examples/rkmpp_composition.c` 和 `examples/rkmpp_composition.md`。可移植程序及归档位于该 SDK 的 `dist/` 中。查看可执行程序用法和验证归档：
 
@@ -15,11 +19,19 @@ sha256sum -c "$bundle.tar.gz.sha256"
 env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT "$bundle/bin/media_transcode_realtime_video_cli" --help
 ~~~
 
-该 SDK 继承实流验收版本 `58412733`。本次重新解包后，SDK 的库、头、源码示例、程序与原包逐文件匹配；两个 portable 程序及 21 个运行库与 RK807 已验收解包逐字节一致。清空外部加载环境后的独立闭包检查通过，CLI 帮助退出 0，MPP 初始化打印 `client 12 driver is not ready!`。本次验证覆盖打包完整性与加载，实流记录见后面的 RK807、RK808。新归档 SHA-256 为 `3fa92d17260e46d9f6ab45e1f1a9adf7957e7459d19388f6cf9fda6e48e54e51`。
+该 SDK 继承实流验收版本 `58412733`。本次重新解包后，SDK 的库、头、源码示例、程序与原包逐文件匹配；两个 portable 程序及 21 个运行库与 RK807 已验收解包逐字节一致。清空外部加载环境后的独立闭包检查通过，CLI 帮助退出 0，MPP 初始化打印 `client 12 driver is not ready!`。本次验证覆盖打包完整性与加载，实流记录见后面的 RK807、RK808。当时生成的归档 SHA-256 为 `3fa92d17260e46d9f6ab45e1f1a9adf7957e7459d19388f6cf9fda6e48e54e51`。
+
+2026-12-03 10:24（UTC+8）复查时，同名路径下的归档为 34,456,478 B，SHA-256 为 a5a1c0287a4df20a44dc3f79ae6cbe593d699ca88d42102030c0eeaa6576d10b，与当时生成的归档不同。其随附校验文件匹配；历史实流记录不能据此转用于该文件。见 [RK831 记录](docs/realtime-composition-rk831-validation.md)。
 
 同一目标机、同一组 SDK 程序和运行库的单次对照，第二阶段含归档从 41.57 秒缩短至 11.14 秒，归档步骤从 30.70 秒缩短至 1.95 秒。对照归档大小从 65,341,567 B 增至 68,994,800 B。正式 SDK 迁移耗时 3.28 秒，正式 dist 耗时 12.66 秒，归档为 68,995,966 B。
 
 部署时保留原目录。仓库打包入口位于 `/home/tang/MediaTranscode-composition-09093919/tools/packaging/package_media_transcode_beta.sh`，四个原脚本已归档到该项目的 `out/packaging-backups/scripts-before-58412733-layout-20261203100330.tar.gz`，附独立校验文件。本机验证了两个并发发布者只有一个能占用新目录；在临时 SDK 注入压缩器错误后，未留下 dist 或暂存目录，恢复压缩器后同名重试成功。
+
+## 发布内容对照
+
+核对交付内容时使用两份基准。RK807 的解包记录用于比对已验收程序与运行库的身份。目标机上的 /home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910/ 用于核对 SDK 与 portable 各自提供的文件、开发链接名和功能。20261203 的首版 portable 与 RK807 一致，但缺少旧 portable 随附的四个静态库、开发头文件及部分共享库名称。
+
+两个打包入口将阶段进度即时写入标准错误，成功后将产物路径写入标准输出。保留两个输出流即可同时观察进度和取得发布目录。
 
 ## 构建与打包入口
 
