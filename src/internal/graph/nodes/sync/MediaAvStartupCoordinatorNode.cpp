@@ -668,7 +668,10 @@ MediaAvStartupCoordinatorNode::processControl(
             closing->audio ? &*closing->audio : nullptr) : nullptr;
         // tryRelease constructs this epoch from the source generation. Validate that
         // frozen binding, never borrow a later activation to identify this control.
-        if (!group || !group->preservesActivatedOutput() || !closing || !member ||
+        // Contribution domains keep their independently activated output alive.
+        // A shared domain instead holds the exact output permit checked above.
+        if ((group->plan().domainRole == MediaAvSyncDomainRole::SourceContribution &&
+             !group->preservesActivatedOutput()) || !closing || !member ||
             !member->acceptedFrontier || !sourceGeneration ||
             classified.value() != sourceGeneration || !epoch ||
             epoch->generation != *sourceGeneration ||
