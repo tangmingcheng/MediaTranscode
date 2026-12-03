@@ -1,6 +1,73 @@
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
+#include "internal/graph/protocol/rtp/MediaRtpClockGroupValidator.h"
+#include "internal/graph/protocol/rtp/MediaRtpSourceUnavailable.h"
+
 namespace media::ffmpeg::graph {
+::media::Status MediaAvSyncGroupRuntime::bindSharedRtpReorderDelay(MediaStreamKind kind, std::int64_t nanoseconds)
+{
+    if ((kind != MediaStreamKind::Video && kind != MediaStreamKind::Audio) || nanoseconds <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid shared RTP member reorder delay"));
+    std::lock_guard lock(m_sharedRtpMutex);
+    auto& delay = kind == MediaStreamKind::Video ? m_videoReorderNs : m_audioReorderNs;
+    if (delay && *delay != nanoseconds)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Shared RTP member reorder delay changed"));
+    delay = nanoseconds;
+    return ::media::Status::success();
+}
+
+::media::Status MediaAvSyncGroupRuntime::observeSharedRtpClock(const MediaRtpClockGroupSnapshot& snapshot)
+{
+    if (auto status = snapshot.validateMembers(MediaTranscodeStreamSet::AudioVideo); !status) return status;
+    std::lock_guard lock(m_sharedRtpMutex);
+    if (snapshot.state != MediaRtpClockGroupState::Locked) {
+        m_sharedRtpClockLocked = false;
+        return ::media::Status::success();
+    }
+    const auto& pair = *snapshot.locked;
+    const SharedRtpClock observed{snapshot.groupGeneration,
+        {pair.video.generation, pair.video.ssrc}, {pair.audio->generation, pair.audio->ssrc}};
+    if (m_sharedRtpClock && (observed.generation < m_sharedRtpClock->generation ||
+        (observed.generation == m_sharedRtpClock->generation &&
+            (observed.video != m_sharedRtpClock->video || observed.audio != m_sharedRtpClock->audio))))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Shared RTP clock changed an established member or regressed its generation"));
+    m_sharedRtpClock = observed;
+    m_sharedRtpClockLocked = true;
+    return ::media::Status::success();
+}
+
+::media::Result<bool> MediaAvSyncGroupRuntime::beginSharedRtpDeparture(
+    MediaStreamKind kind, const MediaRtpSenderDeparture& departure)
+{
+    using Result = ::media::Result<bool>;
+    auto arbitration = reserveGenerationArbitration();
+    if (!arbitration) return Result::failure(arbitration.error());
+    const auto& active = arbitration.value().epoch();
+    const auto* epoch = active.playbackEpoch();
+    if (active.poisoned) return Result::failure(::media::ErrorInfo::cancelled("RTP departure after group failure"));
+    if (!active.outputPermitted || !epoch) return Result::success(false);
+    std::lock_guard lock(m_sharedRtpMutex);
+    if (!m_sharedRtpClockLocked || !m_sharedRtpClock || m_sharedRtpClock->generation != epoch->generation ||
+        !m_videoReorderNs || !m_audioReorderNs ||
+        (kind != MediaStreamKind::Video && kind != MediaStreamKind::Audio))
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTP departure lacks its active clock and reorder bounds"));
+    const auto& clock = *m_sharedRtpClock;
+    const auto& sender = kind == MediaStreamKind::Video ? clock.video : clock.audio;
+    if (departure.ingressGeneration != sender.generation || departure.ssrc != sender.ssrc)
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTP departure differs from its active member"));
+    const auto member = [&](MediaStreamKind stream, RtpMemberIdentity identity, std::int64_t delay) {
+        return makeMediaAvSourceDrainMember(identity.generation, identity.ssrc,
+            stream == kind ? MediaAvSourceCloseReason::SenderLeft : MediaAvSourceCloseReason::GroupClose,
+            departure.observedAtNs, delay);
+    };
+    auto video = member(MediaStreamKind::Video, clock.video, *m_videoReorderNs);
+    auto audio = member(MediaStreamKind::Audio, clock.audio, *m_audioReorderNs);
+    if (!video || !audio) return Result::failure(video ? audio.error() : video.error());
+    auto begun = beginSourceDrain({epoch->generation, video.value(), audio.value()});
+    return begun ? Result::success(true) : Result::failure(begun.error());
+}
+
 ::media::Status MediaAvSyncGroupRuntime::beginSourceDrain(MediaAvSourceDrainRequest request)
 {
     const bool contribution = m_plan.domainRole == MediaAvSyncDomainRole::SourceContribution &&

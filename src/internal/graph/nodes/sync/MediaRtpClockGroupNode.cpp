@@ -9,6 +9,8 @@
 #include "internal/graph/runtime/context/MediaGraphExecutionContext.h"
 #include "internal/graph/runtime/session/MediaPreparedRtpSourceSession.h"
 
+#include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
+
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -26,9 +28,17 @@ MediaNodeKind MediaRtpClockGroupNode::staticKind() noexcept
     return MediaNodeKind::RtpClockGroup;
 }
 
+::media::Status MediaRtpClockGroupNode::bindSharedRtpGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group)
+{
+    if (!group || m_configured || m_preparedSource || m_sharedRtpGroup)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid shared RTP clock group binding"));
+    m_sharedRtpGroup = std::move(group);
+    return ::media::Status::success();
+}
+
 ::media::Status MediaRtpClockGroupNode::bindPreparedSession(std::shared_ptr<MediaPreparedRtpSourceSession> source)
 {
-    if (!source || m_preparedSource || m_configured)
+    if (!source || m_preparedSource || m_sharedRtpGroup || m_configured)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Clock group requires one prepared source before configuration"));
     m_preparedSource = std::move(source);
     return ::media::Status::success();
@@ -355,10 +365,22 @@ MediaRtpClockGroupNode::pendingInvalidation(MediaGraphExecutionContext& context)
         auto boundary = m_preparedSource->closedClockBoundary();
         if (!boundary) return ::media::Status::failure(boundary.error());
         closed = std::move(boundary).value();
+    } else if (m_sharedRtpGroup) {
+        if (auto drain = m_sharedRtpGroup->sourceDrainSnapshot(); drain && drain->request.audio) {
+            const auto member = [](const MediaAvSourceDrainMember& item) {
+                return MediaRtpClosedClockMember{item.ingressGeneration, item.ssrc, item.closeDeadlineNs};
+            };
+            closed.emplace(MediaRtpClosedClockBoundary{drain->request.playbackGeneration,
+                member(drain->request.video), member(*drain->request.audio)});
+        }
     }
     auto observed = m_session->snapshot(observedAtNs, closed);
     if (!observed) return ::media::Status::failure(observed.error());
     MediaRtpClockGroupSnapshot snapshot = std::move(observed).value();
+    if (m_sharedRtpGroup) {
+        auto status = m_sharedRtpGroup->observeSharedRtpClock(snapshot);
+        if (!status) return status;
+    }
     if (m_preparedSource) {
         if (auto status = m_preparedSource->observeRuntimeClockGroup(snapshot); !status) return status;
     }

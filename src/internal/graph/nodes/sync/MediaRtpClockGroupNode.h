@@ -8,11 +8,13 @@
 #include <optional>
 
 namespace media::ffmpeg::graph {
+class MediaAvSyncGroupRuntime;
 class MediaPreparedRtpSourceSession;
 
 class MediaRtpClockGroupNode final : public FFmpegNodeRuntime {
 public:
     explicit MediaRtpClockGroupNode(MediaNodeId nodeId);
+    ::media::Status bindSharedRtpGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group);
     ::media::Status bindPreparedSession(std::shared_ptr<MediaPreparedRtpSourceSession> source);
     static MediaNodeKind staticKind() noexcept;
     ::media::Status stop(MediaGraphExecutionContext& context) override;
@@ -47,6 +49,7 @@ private:
 
     // Keeps preparation reservations until the handed-off clock is destroyed.
     std::shared_ptr<MediaPreparedRtpSourceSession> m_preparedSource;
+    std::shared_ptr<MediaAvSyncGroupRuntime> m_sharedRtpGroup;
     std::optional<MediaRtpClockGroupSession> m_session;
     StreamPending m_videoPending;
     StreamPending m_audioPending;

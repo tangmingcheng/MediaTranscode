@@ -104,6 +104,7 @@ public:
     ::media::Status validateRuntimeIngressPlan(
         const MediaRtpIngressPlan& plan) const;
     bool preparedReplayDrained() const noexcept;
+    ::media::Result<std::optional<std::int64_t>> rtpCaptureExclusiveBeforeNs() const;
     ::media::Status discardReplayMedia();
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
         int timeoutMilliseconds);
@@ -149,6 +150,7 @@ private:
     std::jthread m_secondaryCaptureThread;
     std::mutex m_deliveryMutex;
     std::array<std::optional<MediaRtpIngressBatch>, 2> m_readyBatches;
+    std::optional<std::int64_t> m_rtpCaptureExclusiveBeforeNs;
     std::optional<MediaRawRtpPreparedReplayEpoch> m_replayEpoch;
     std::optional<MediaRtpIngressReceiver> m_runtimeIngress;
     std::optional<MediaRtpIngressReceiver> m_rtcpIngress;

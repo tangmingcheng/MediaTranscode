@@ -143,14 +143,13 @@ MediaPreparedRtpSourceSession::consumeDeparture(MediaStreamKind kind,
         }
         const auto member = [&](const Stream& item) -> ::media::Result<MediaAvSourceDrainMember> {
             const auto delay = item.plan.reorder.maximumDelay.count();
-            if (!item.runtimeIngressGeneration || !item.runtimeSsrc || delay <= 0 ||
-                observedAtNs > (std::numeric_limits<std::int64_t>::max)() - delay ||
+            if (!item.runtimeIngressGeneration || !item.runtimeSsrc ||
                 item.protocol->generation() != *item.runtimeIngressGeneration)
                 return ::media::Result<MediaAvSourceDrainMember>::failure(invalidClosing(
                     "RTP closing lacks the exact member or representable prepared input wait"));
-            return ::media::Result<MediaAvSourceDrainMember>::success({*item.runtimeIngressGeneration,
+            return makeMediaAvSourceDrainMember(*item.runtimeIngressGeneration,
                 *item.runtimeSsrc, &item == &s ? MediaAvSourceCloseReason::SenderLeft : MediaAvSourceCloseReason::GroupClose,
-                observedAtNs, observedAtNs + delay});
+                observedAtNs, delay);
         };
         auto video = member(*m_video);
         if (!video) return R::failure(video.error());

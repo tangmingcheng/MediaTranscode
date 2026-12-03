@@ -3,6 +3,8 @@
 #include "internal/graph/model/MediaStreamKind.h"
 #include <cstdint>
 #include <optional>
+#include <limits>
+#include "media_transcode/Result.h"
 
 namespace media::ffmpeg::graph {
 
@@ -18,6 +20,21 @@ struct MediaAvSourceDrainMember final {
     std::int64_t closeDeadlineNs;
     bool operator==(const MediaAvSourceDrainMember&) const = default;
 };
+
+// The caller supplies the already planned per-member reorder bound. This does
+// not infer a deployment allowance or extend a previously frozen cutoff.
+inline ::media::Result<MediaAvSourceDrainMember> makeMediaAvSourceDrainMember(
+    std::uint64_t ingressGeneration, std::uint32_t ssrc, MediaAvSourceCloseReason reason,
+    std::int64_t observedAtNs, std::int64_t maximumReorderDelayNs)
+{
+    if (observedAtNs <= 0 || maximumReorderDelayNs <= 0 ||
+        observedAtNs > (std::numeric_limits<std::int64_t>::max)() - maximumReorderDelayNs)
+        return ::media::Result<MediaAvSourceDrainMember>::failure(::media::ErrorInfo::invalidArgument(
+            "RTP closing requires exact member identity and representable planned reorder cutoff"));
+    return ::media::Result<MediaAvSourceDrainMember>::success({ingressGeneration, ssrc, reason,
+        observedAtNs, observedAtNs + maximumReorderDelayNs});
+}
+
 struct MediaAvSourceDrainRequest final {
     std::uint64_t playbackGeneration;
     MediaAvSourceDrainMember video;

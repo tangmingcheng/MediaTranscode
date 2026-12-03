@@ -741,6 +741,19 @@ bool MediaRawRtpPreparedInputBuffer::preparedReplayDrained() const noexcept
     return m_prepared && m_replayActive && m_prepared->datagrams.empty();
 }
 
+::media::Result<std::optional<std::int64_t>>
+MediaRawRtpPreparedInputBuffer::rtpCaptureExclusiveBeforeNs() const
+{
+    using Result = ::media::Result<std::optional<std::int64_t>>;
+    std::scoped_lock lock(m_mutex);
+    if (m_captureError) return Result::failure(*m_captureError);
+    if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP capture stopped"));
+    if (!m_prepared || !m_replayActive || !m_runtimeIngress || m_continuousSource)
+        return Result::failure(::media::ErrorInfo::notInitialized("RTP capture boundary requires standalone runtime ingress"));
+    if (!m_prepared->datagrams.empty()) return Result::success(std::nullopt);
+    return Result::success(m_rtpCaptureExclusiveBeforeNs);
+}
+
 ::media::Result<MediaRtpIngressBatch>
 MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds)
 {
@@ -969,6 +982,12 @@ catch (const std::bad_alloc&) {
         }
     }
     if (auto released = receiver->waitForBatchRelease(stopToken); !released) return released;
+    if (!source && channelIndex == 0) {
+        // The only RTP reader has no outstanding arena lease and has not yet
+        // observed its next datagram. RTCP activity cannot advance this boundary.
+        std::scoped_lock lock(m_mutex);
+        m_rtpCaptureExclusiveBeforeNs = mediaSteadyClockNowNs();
+    }
     if (source) {
         auto timeout = source->receiveTimeoutMs(stream, mediaSteadyClockNowNs(), timeoutMs);
         if (!timeout) return ::media::Status::failure(timeout.error());

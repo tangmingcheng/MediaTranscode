@@ -17,6 +17,8 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaRtpSenderDeparture;
+struct MediaRtpClockGroupSnapshot;
 struct MediaAvReacquisitionCoordinatorTestAccess;
 
 class MediaAvSyncGroupRuntime final {
@@ -43,6 +45,9 @@ public:
     }
     ::media::Result<MediaPlaybackEpoch> playbackEpoch() const;
     MediaAvEpochTransitionSnapshot epochTransitionSnapshot() const noexcept;
+    ::media::Status bindSharedRtpReorderDelay(MediaStreamKind kind, std::int64_t nanoseconds);
+    ::media::Status observeSharedRtpClock(const MediaRtpClockGroupSnapshot& snapshot);
+    ::media::Result<bool> beginSharedRtpDeparture(MediaStreamKind kind, const MediaRtpSenderDeparture& departure);
     ::media::Status beginSourceDrain(MediaAvSourceDrainRequest request);
     ::media::Status sealSourceDrainInput(std::uint64_t generation, MediaStreamKind stream,
         std::uint64_t ingressGeneration, std::uint64_t acceptedFrontier);
@@ -104,6 +109,20 @@ private:
     std::shared_ptr<const MediaSharedNtpEpoch> m_sharedNtpEpoch;
     std::shared_ptr<MediaAvEpochTransitionService> m_transitionService;
     std::optional<MediaRtpIngressFrontiers> m_rtpIngressFrontiers;
+    struct RtpMemberIdentity {
+        std::uint64_t generation;
+        std::uint32_t ssrc;
+        bool operator==(const RtpMemberIdentity&) const = default;
+    };
+    struct SharedRtpClock {
+        std::uint64_t generation;
+        RtpMemberIdentity video;
+        RtpMemberIdentity audio;
+    };
+    std::mutex m_sharedRtpMutex;
+    std::optional<std::int64_t> m_videoReorderNs, m_audioReorderNs;
+    std::optional<SharedRtpClock> m_sharedRtpClock;
+    bool m_sharedRtpClockLocked = false;
     mutable std::mutex m_epochMutex;
     std::shared_ptr<MediaAvReacquisitionCoordinator>
         m_reacquisitionCoordinator;

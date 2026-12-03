@@ -267,7 +267,19 @@ namespace media::ffmpeg::graph {
             }
         }
         for (const auto& source : sources) {
-            if (!source.rtpSource) continue;
+            if (!source.rtpSource) {
+                if (source.input->rtpClock && node.id == source.input->rtpClock->clockGroup) {
+                    auto group = context.findAvSyncGroup(source.groupKey);
+                    if (group && group->plan().domainRole == MediaAvSyncDomainRole::SharedSourceOutput &&
+                        group->plan().members == MediaTranscodeStreamSet::AudioVideo && group->plan().projectMpegTsOutput) {
+                        auto* clock = dynamic_cast<MediaRtpClockGroupNode*>(runtimeNode.value().get());
+                        if (!clock) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                            "Shared RTP clock registration requires the planned clock node"));
+                        if (auto status = clock->bindSharedRtpGroup(group); !status) return status;
+                    }
+                }
+                continue;
+            }
             if (!source.input->rtpClock || source.input->demuxClock)
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                     "Prepared RTP source requires its typed RTP registration"));
