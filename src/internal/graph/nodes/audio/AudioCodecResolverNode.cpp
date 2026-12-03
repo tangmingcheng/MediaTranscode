@@ -168,7 +168,7 @@ MediaNodeKind AudioCodecResolverNode::staticKind() noexcept
     }
 
     if (mode == "output_branch") {
-        auto encoder = buildEncoderContext(context);
+        auto encoder = buildEncoderContext(nodeOptions(context));
         if (!encoder) return processProgress(::media::Status::failure(encoder.error()));
         auto status = emitCodecContext(context, "encoder", std::move(encoder).value());
         if (!status) return processProgress(status);
@@ -208,7 +208,7 @@ MediaNodeKind AudioCodecResolverNode::staticKind() noexcept
         return processFinished();
     }
 
-    auto encoder = buildEncoderContext(context);
+    auto encoder = buildEncoderContext(nodeOptions(context));
     if (!encoder) {
         return ::media::Result<MediaNodeProcessResult>::failure(encoder.error());
     }
@@ -294,9 +294,8 @@ MediaNodeKind AudioCodecResolverNode::staticKind() noexcept
 }
 
 ::media::Result<::media::ffmpeg::CodecContextPtr> AudioCodecResolverNode::buildEncoderContext(
-    MediaGraphExecutionContext& context) const
+    const MediaNodeOptions* options)
 {
-    const MediaNodeOptions* options = nodeOptions(context);
     const AVCodec* encoder = findEncoder(options);
     if (!encoder) {
         return ::media::Result<::media::ffmpeg::CodecContextPtr>::failure(
