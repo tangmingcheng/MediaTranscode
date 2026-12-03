@@ -29,9 +29,9 @@ bool AudioResampleSwrSession::initialized() const noexcept
 
 bool AudioResampleSwrSession::frameMatchesTarget(
     const AVFrame& input,
-    const AVCodecContext& target) const noexcept
+    const AVFrame& target) const noexcept
 {
-    if (input.format != target.sample_fmt ||
+    if (input.format != target.format ||
         input.sample_rate != target.sample_rate) {
         return false;
     }
@@ -51,7 +51,7 @@ bool AudioResampleSwrSession::frameMatchesTarget(
 
 ::media::Status AudioResampleSwrSession::ensureInitialized(
     const AVFrame& input,
-    const AVCodecContext& target)
+    const AVFrame& target)
 {
     if (!m_state) {
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
@@ -69,7 +69,7 @@ bool AudioResampleSwrSession::frameMatchesTarget(
     }
     SwrContext* raw = nullptr;
     const int allocRet = swr_alloc_set_opts2(
-        &raw, &target.ch_layout, target.sample_fmt, target.sample_rate,
+        &raw, &target.ch_layout, static_cast<AVSampleFormat>(target.format), target.sample_rate,
         &input.ch_layout, static_cast<AVSampleFormat>(input.format),
         input.sample_rate, 0, nullptr);
     ::media::ffmpeg::SwrContextPtr candidate(raw);
@@ -89,7 +89,7 @@ bool AudioResampleSwrSession::frameMatchesTarget(
             "AudioResampleSwrSession requires known channel layouts"));
     }
     ::media::ffmpeg::SwrContextPtr candidate(swr_alloc_set_opts(
-        nullptr, targetLayout, target.sample_fmt, target.sample_rate,
+        nullptr, targetLayout, static_cast<AVSampleFormat>(target.format), target.sample_rate,
         inputLayout, static_cast<AVSampleFormat>(input.format),
         input.sample_rate, 0, nullptr));
     if (!candidate) {
@@ -108,7 +108,7 @@ bool AudioResampleSwrSession::frameMatchesTarget(
 ::media::Result<::media::ffmpeg::FramePtr>
 AudioResampleSwrSession::allocateOutputFrame(
     int capacity,
-    const AVCodecContext& target) const
+    const AVFrame& target) const
 {
     if (capacity <= 0) {
         return ::media::Result<::media::ffmpeg::FramePtr>::failure(
@@ -121,7 +121,7 @@ AudioResampleSwrSession::allocateOutputFrame(
             ::media::ErrorInfo::allocationFailed(
                 "AudioResampleSwrSession failed to allocate output frame"));
     }
-    output->format = target.sample_fmt;
+    output->format = target.format;
     output->sample_rate = target.sample_rate;
 #if LIBAVUTIL_VERSION_MAJOR >= 57
     const int layoutRet = av_channel_layout_copy(
@@ -151,7 +151,7 @@ AudioResampleSwrSession::convertLive(
     const uint8_t** inputData,
     int inputSamples,
     int maximumOutputSamples,
-    const AVCodecContext& target)
+    const AVFrame& target)
 {
     if (!initialized() || !inputData || inputSamples < 0 ||
         maximumOutputSamples < 0) {
@@ -224,7 +224,7 @@ AudioResampleSwrSession::inspectDrainEvidence(
 ::media::Result<AudioResampleSwrDrainConversion>
 AudioResampleSwrSession::drainQuantum(
     int maximumOutputSamples,
-    const AVCodecContext& target)
+    const AVFrame& target)
 {
     if (!initialized() || maximumOutputSamples <= 0) {
         return ::media::Result<AudioResampleSwrDrainConversion>::failure(

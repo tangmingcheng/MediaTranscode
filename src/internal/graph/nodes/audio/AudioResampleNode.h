@@ -1,7 +1,7 @@
 #pragma once
 
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
-#include "internal/graph/nodes/FFmpegCodecNodeRuntime.h"
+#include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/runtime/lifecycle/MediaInputTerminalTracker.h"
 #include "internal/graph/nodes/audio/AudioSwrCompensationExecutor.h"
 #include "internal/graph/nodes/audio/AudioResampleLineageMapper.h"
@@ -25,7 +25,7 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
-class AudioResampleNode final : public FFmpegCodecNodeRuntime {
+class AudioResampleNode final : public FFmpegNodeRuntime {
 public:
     using LineageState = AudioResampleLineageState;
 
@@ -76,6 +76,7 @@ private:
     std::shared_ptr<AudioResampleLineageState> m_lineageState;
     AudioResampleLineageMapper m_lineageMapper;
     AudioResampleSwrSession m_swrSession;
+    ::media::ffmpeg::FramePtr m_targetFormat;
     ::media::ffmpeg::SwrContextPtr& m_swr;
     std::optional<AudioSwrCompensationExecutor>& m_correctionExecutor;
     int64_t& m_nextOutputPts;

@@ -14,6 +14,9 @@
 #include "internal/graph/sync/lineage/MediaAudioLineageIdentities.h"
 #include "internal/graph/sync/lineage/MediaAudioLineageCapacity.h"
 
+#include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
+
 #include <limits>
 #include <sstream>
 #include <string>
@@ -49,7 +52,7 @@ AudioResampleNode::AudioResampleNode(
     MediaNodeId nodeId,
     MediaAudioLineageExecutionMode lineageMode,
     std::shared_ptr<AudioResampleLineageState> lineageState)
-    : FFmpegCodecNodeRuntime(nodeId, staticKind(), "AudioResampleNode")
+    : FFmpegNodeRuntime(nodeId, staticKind(), "AudioResampleNode")
     , m_lineageState(std::move(lineageState))
     , m_lineageMapper(m_lineageState)
     , m_swrSession(m_lineageState)
@@ -104,7 +107,7 @@ bool AudioResampleNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) con
     if (auto status = configureCorrection(context); !status) {
         return status;
     }
-    return FFmpegCodecNodeRuntime::start(context);
+    return FFmpegNodeRuntime::start(context);
 }
 ::media::Status AudioResampleNode::flush(MediaGraphExecutionContext& context)
 {
@@ -115,13 +118,14 @@ bool AudioResampleNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) con
     }
     m_lifecycleFlushRequested = true;
     m_drainingEof = m_swr != nullptr;
-    return FFmpegCodecNodeRuntime::flush(context);
+    return FFmpegNodeRuntime::flush(context);
 }
-::media::Status AudioResampleNode::stop(MediaGraphExecutionContext& context) { auto status = FFmpegCodecNodeRuntime::stop(context); resetRuntimeState(); return status; }
-void AudioResampleNode::abort(MediaGraphExecutionContext& context) noexcept { FFmpegCodecNodeRuntime::abort(context); resetRuntimeState(); }
+::media::Status AudioResampleNode::stop(MediaGraphExecutionContext& context) { auto status = FFmpegNodeRuntime::stop(context); resetRuntimeState(); return status; }
+void AudioResampleNode::abort(MediaGraphExecutionContext& context) noexcept { FFmpegNodeRuntime::abort(context); resetRuntimeState(); }
 void AudioResampleNode::resetRuntimeState() noexcept
 {
     auto lineageLock = m_lineageState->lock();
+    m_targetFormat.reset();
     m_lineageState->resetForLifecycle();
 }
 
@@ -329,7 +333,7 @@ void AudioResampleNode::observeTerminalStage(
     if (!bindStatus) {
         return ::media::Result<MediaNodeProcessResult>::failure(bindStatus.error());
     }
-    if (!hasCodecContext()) {
+    if (!m_targetFormat) {
         return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
     }
 
@@ -480,7 +484,7 @@ void AudioResampleNode::observeTerminalStage(
 
 ::media::Status AudioResampleNode::bindEncoderContext(MediaGraphExecutionContext& context)
 {
-    if (hasCodecContext()) {
+    if (m_targetFormat) {
         return ::media::Status::success();
     }
 
@@ -497,9 +501,24 @@ void AudioResampleNode::observeTerminalStage(
         return ::media::Status::success();
     }
 
-    if (!tryBindCodecContext(*codecInput.value())) {
+    const auto* buffer = dynamic_cast<const FFmpegCodecContextBuffer*>(codecInput.value()->get());
+    if (!buffer || !buffer->context()) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("AudioResampleNode expected encoder codec context"));
     }
+    const auto& codec = *buffer->context();
+    auto target = ::media::ffmpeg::makeFrame();
+    if (!target) return ::media::Status::failure(::media::ErrorInfo::allocationFailed(
+        "Audio resampler could not allocate its target format"));
+    target->format = codec.sample_fmt;
+    target->sample_rate = codec.sample_rate;
+#if LIBAVUTIL_VERSION_MAJOR >= 57
+    const int copied = av_channel_layout_copy(&target->ch_layout, &codec.ch_layout);
+    if (copied < 0) return FFmpegGraphError::statusFromCode(copied, "av_channel_layout_copy(resampler target)");
+#else
+    target->channels = codec.channels;
+    target->channel_layout = codec.channel_layout;
+#endif
+    m_targetFormat = std::move(target);
     return ::media::Status::success();
 }
 
@@ -512,8 +531,8 @@ void AudioResampleNode::observeTerminalStage(
     MediaBufferRef media = buffer;
     const auto* bound = dynamic_cast<const MediaBoundCanonicalAudioBuffer*>(buffer.get());
     if (m_lineageMode == MediaAudioLineageExecutionMode::SynchronizedReleasedAudio) {
-        if (!bound || !codecContext() ||
-            bound->audioOrigin().outputSampleRate != codecContext()->sample_rate) {
+        if (!bound || !m_targetFormat ||
+            bound->audioOrigin().outputSampleRate != m_targetFormat->sample_rate) {
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "Synchronized AudioResampleNode requires bound audio matching planned output rate"));
         }
@@ -528,7 +547,7 @@ void AudioResampleNode::observeTerminalStage(
                 "Synchronized AudioResampleNode requires an exact audio frame"));
         }
         if (auto status = m_lineageMapper.acceptInput(
-                *bound, *synchronizedFrame, codecContext()->sample_rate);
+                *bound, *synchronizedFrame, m_targetFormat->sample_rate);
             !status) {
             return status;
         }
@@ -561,8 +580,8 @@ void AudioResampleNode::observeTerminalStage(
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "AudioResampleNode requires known frame time_base"));
     }
-    if (!m_pendingInput->submitted && codecContext() &&
-        m_swrSession.frameMatchesTarget(*inputFrame, *codecContext()) &&
+    if (!m_pendingInput->submitted && m_targetFormat &&
+        m_swrSession.frameMatchesTarget(*inputFrame, *m_targetFormat) &&
         m_correctionExecutor &&
         m_correctionExecutor->mode() == MediaAudioCorrectionExecutionMode::Disabled) {
         auto cloned = FFmpegBufferFactory::cloneFrame(
@@ -589,12 +608,12 @@ void AudioResampleNode::observeTerminalStage(
         }
         return emitNextPending(context);
     }
-    if (!codecContext()) {
+    if (!m_targetFormat) {
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
             "AudioResampleNode requires encoder context"));
     }
     if (auto status = m_swrSession.ensureInitialized(
-            *inputFrame, *codecContext()); !status) {
+            *inputFrame, *m_targetFormat); !status) {
         return status;
     }
     const int inputSamples = m_pendingInput->submitted ? 0 : inputFrame->nb_samples;
@@ -620,7 +639,7 @@ void AudioResampleNode::observeTerminalStage(
         }
         auto evidence = m_swrSession.inspectDrainEvidence(
             m_sampleProjection->sourceSampleRate(),
-            codecContext()->sample_rate);
+            m_targetFormat->sample_rate);
         if (!evidence) return ::media::Status::failure(evidence.error());
         if (evidence.value() == AudioSwrDrainEvidence::NoDelay) {
             return drainSwrQuantum(context, false);
@@ -661,7 +680,7 @@ void AudioResampleNode::observeTerminalStage(
     AVRational srcTb,
     std::optional<MediaGraphPayloadReservation> reservation)
 {
-    const AVRational dstTb { 1, codecContext()->sample_rate };
+    const AVRational dstTb { 1, m_targetFormat->sample_rate };
     AVFrame* outputFrame = FFmpegFrameView::writableFrame(outputBuffer);
     if (!outputFrame) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("AudioResampleNode output frame is invalid"));
@@ -732,14 +751,14 @@ void AudioResampleNode::observeTerminalStage(
     if (!correctionWindow) {
         return ::media::Status::failure(correctionWindow.error());
     }
-    if (!codecContext()) {
+    if (!m_targetFormat) {
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
             "AudioResampleNode requires encoder context"));
     }
     auto conversion = m_swrSession.convertLive(
         inputData, inputSamples,
         correctionWindow.value().maximumOutputSamples,
-        *codecContext());
+        *m_targetFormat);
     if (!conversion) {
         return ::media::Status::failure(conversion.error());
     }
@@ -777,7 +796,7 @@ void AudioResampleNode::observeTerminalStage(
     auto reservation = context.reservePayload(
         nodeId(), MediaStreamKind::Audio, MediaPayloadKind::Frame);
     if (!reservation) return ::media::Status::failure(reservation.error());
-    if (!codecContext()) {
+    if (!m_targetFormat) {
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
             "AudioResampleNode drain requires encoder context"));
     }
@@ -792,7 +811,7 @@ void AudioResampleNode::observeTerminalStage(
         maximumOutputSamples = correctionWindow.value().maximumOutputSamples;
     }
     auto conversion = m_swrSession.drainQuantum(
-        maximumOutputSamples, *codecContext());
+        maximumOutputSamples, *m_targetFormat);
     if (!conversion) {
         return ::media::Status::failure(conversion.error());
     }
@@ -828,7 +847,7 @@ void AudioResampleNode::observeTerminalStage(
     auto wrapped = FFmpegBufferFactory::wrapFrame(
         std::move(converted.output), MediaStreamKind::Audio, MediaRuntimeLineageAllocation{});
     if (!wrapped) return ::media::Status::failure(wrapped.error());
-    const AVRational dstTb {1, codecContext()->sample_rate};
+    const AVRational dstTb {1, m_targetFormat->sample_rate};
     if (auto status = stampAndQueue(
             wrapped.value(), AV_NOPTS_VALUE, dstTb,
             std::optional<MediaGraphPayloadReservation>(
