@@ -12,6 +12,8 @@ a9415190 已在 Windows 与 RKMPP 完成双代单源 4K30 实测。两端的 RTP
 
 RK836 第一代的末两个编码 AU 大小依次为 68439、68498 字节，接收网卡对应载荷为 68439、47642 字节；撤销时有 17 个数据报已物化但尚未提交。删去末 AU 后严格解码通过。WIN835 两代也都只在末 AU 严格解码失败，输入末 VCL 与原片逐字节相同。跨平台修复重点是已开始发送的编码单元在代际切换时如何完整提交，以及延迟的编码尾帧如何排空。[Windows 线端证据](realtime-single-av-win835-clock.md) · [代际排空契约](realtime-single-av-generation-drain.md)
 
+Windows H.264 NVENC 的第二代首帧已分别验证输入、编码包与线端载荷。WIN837 在相同 token 下发出非 IDR；fea9ec25 的 WIN838 首包带 SPS、PPS 和 IDR。两代分别从仅一帧和仅三帧的线端前缀启动全新解码进程，四项均严格解码通过。末次停源仍超时，VLC 录像的音频严格解码失败。[修复前](realtime-single-av-win837-first-encoder-packet.md) · [修复后](realtime-single-av-win838-first-idr.md)
+
 ## 2026-12-02 已验证版本与剩余回归
 
 | 范围 | 当前证据与状态 |
