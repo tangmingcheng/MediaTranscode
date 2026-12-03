@@ -2,6 +2,8 @@
 
 WIN823 在停源时已向 AAC 编码器提交、尚无对应输出的尾部为 2048 个采样。WIN834 的独立单源在第二轮停源后仍以无进展超时退出。队列为空、源进程退出和收到第一个 BYE 都不足以证明编码器或网络已排空。[WIN823 尾部对照](realtime-single-av-win823-validation.md)
 
+WIN835 对两个输入代逐包还原尾帧：每代末个 VCL 均与原片逐字节相同。输出两代均在各自最后一个视频 AU 严格解码失败，从对应 TS 段仅去掉该 AU 后，两段严格解码均成功。撤销时两代各有 19 和 24 个已物化但未提交的数据报。下一步在同一代关联编码器原始末 AU 和已发 PES 载荷，用字节对照确定截断位置。新代首两幅不含参数集或 IDR，需另行核对重新入流的随机访问边界。[WIN835 分代对照](realtime-single-av-win835-clock.md)
+
 ## 结束语义与接线
 
 1. RTCP BYE 仅作用于报文列出的 SSRC。分别核对视频和音频成员，复用 prepared source 的已接收水位、乱序等待截止和 EndGeneration。单源当前的 RawRtpInputNode::processRtcp 使用 InvalidateMember；切换前须由 planner 建立 SharedSourceOutput 的完整排空契约。GStreamer 同样独立通知成员离开。[GStreamer rtpbin](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpbin.html#rtpbin::on-bye-ssrc)
