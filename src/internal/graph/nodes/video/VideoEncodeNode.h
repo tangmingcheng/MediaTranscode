@@ -43,6 +43,7 @@ public:
     AVBufferRef* pendingSubmissionLineage = nullptr;
     std::deque<AVBufferRef*> submissionOrderLineage;
     bool generationStartPending = true;
+    bool firstGenerationPacketPending = true;
 
     void bindCodec(MediaBufferRef owner, AVCodecContext* context) noexcept;
     void resetCodecBinding() noexcept;

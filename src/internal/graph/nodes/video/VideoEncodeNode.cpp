@@ -108,6 +108,7 @@ void VideoEncodeLineageState::clearLineageStorage() noexcept
     pendingLineage.reset();
     lineageGenerations.clear();
     generationStartPending = true;
+    firstGenerationPacketPending = true;
 }
 
 void VideoEncodeLineageState::resetForLifecycle() noexcept
@@ -613,10 +614,21 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     }
     if (sendRet == 0) {
         if (acceptedInterval) acceptedInterval->input = m_lineageState->pendingInputObservation;
-        if (m_lineageRegistry && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
-            m_lineageRegistry->observeAcceptedSend(
-                m_lineageState->pendingSubmissionLineage ? m_lineageState->pendingSubmissionLineage : frame->opaque_ref,
-                frame->pts, codecContext()->time_base.num, codecContext()->time_base.den, acceptedInterval);
+        if (m_lineageRegistry && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+            const auto* opaque = m_lineageState->pendingSubmissionLineage
+                ? m_lineageState->pendingSubmissionLineage : frame->opaque_ref;
+            m_lineageRegistry->observeAcceptedSend(opaque, frame->pts, codecContext()->time_base.num,
+                codecContext()->time_base.den, acceptedInterval);
+            if (m_lineageState->generationStartPending) {
+                if (const auto token = mediaCodecTokenIdentity(opaque)) {
+                    std::ostringstream out;
+                    out << "generation_first_accepted_frame generation=" << token->generation
+                        << " token=" << token->identifier << " pts=" << frame->pts
+                        << " pict_type=" << frame->pict_type;
+                    encodeLog(MediaGraphDiagnosticLevel::State, out.str());
+                }
+            }
+        }
         if (m_lineageState->pendingSubmissionLineage) {
             m_lineageState->submissionOrderLineage.push_back(
                 m_lineageState->pendingSubmissionLineage);
@@ -761,6 +773,15 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             }
             av_buffer_unref(&packet->opaque_ref);
             if (!lineage) continue;
+            if (m_lineageState->firstGenerationPacketPending) {
+                m_lineageState->firstGenerationPacketPending = false;
+                if (tokenObservation) {
+                    std::ostringstream out;
+                    out << "generation_first_encoder_packet key_flag=" << ((packet->flags & AV_PKT_FLAG_KEY) != 0);
+                    tokenObservation->append(out);
+                    encodeLog(MediaGraphDiagnosticLevel::State, out.str());
+                }
+            }
         }
 
         auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Video, std::nullopt);
