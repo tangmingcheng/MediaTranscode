@@ -43,6 +43,7 @@ public:
     void setCodecApi(std::shared_ptr<AudioEncoderCodecApi> codecApi) noexcept;
     void bindCodec(MediaBufferRef owner, AVCodecContext* context) noexcept;
     void resetCodecBinding() noexcept;
+    bool needsFreshEncoder = false;
     void resetForLifecycle() noexcept;
     ::media::Status preflightIncomingLineage(
         std::span<const MediaAudioIntervalFragment> incoming) const;
@@ -85,6 +86,7 @@ private:
     ::media::Result<MediaNodeProcessResult> continueFlush(MediaGraphExecutionContext& context);
     void resetRuntimeState() noexcept;
     void logStageObservations() const noexcept;
+    ::media::Status reopenEncoder(MediaGraphExecutionContext& context);
 
 private:
     bool m_queuedFrameBeforeCodecTraced = false;

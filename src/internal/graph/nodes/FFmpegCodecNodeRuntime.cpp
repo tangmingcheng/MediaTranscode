@@ -53,6 +53,19 @@ void FFmpegCodecNodeRuntime::resetCodecContext() noexcept
     m_parametersMetadataPublished = false;
 }
 
+::media::Status FFmpegCodecNodeRuntime::releaseExclusiveCodecContext()
+{
+    const auto* owner = dynamic_cast<const FFmpegCodecContextBuffer*>(m_codecContextOwner.get());
+    if (!owner || owner->ownership() != FFmpegCodecContextOwnership::Owned ||
+        m_codecContextOwner.use_count() != 1) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Retired codec context still has outstanding owners or is borrowed"));
+    }
+    m_codecContext = nullptr;
+    m_codecContextOwner.reset();
+    return ::media::Status::success();
+}
+
 bool FFmpegCodecNodeRuntime::tryBindCodecContext(const MediaBufferRef& buffer) noexcept
 {
     auto* codecBuffer = dynamic_cast<FFmpegCodecContextBuffer*>(buffer.get());

@@ -1,9 +1,13 @@
 #include "internal/graph/nodes/audio/AudioEncodeNode.h"
+#include "internal/graph/nodes/audio/AudioCodecResolverNode.h"
+
+#include <cstring>
 
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegCodecParametersMaterializer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
 #include "internal/graph/runtime/buffer/MediaBoundCanonicalAudioBuffer.h"
 #include "internal/graph/runtime/buffer/MediaEncodedAudioLineageBuffer.h"
@@ -37,7 +41,8 @@ AudioEncodeLineageState::AudioEncodeLineageState(
 void AudioEncodeLineageState::clearOwnedLineage(
     const MediaAvGenerationPurge&) noexcept
 {
-    if (m_codecApi && m_codecContext) {
+    if (activeOrigin && m_codecContext) needsFreshEncoder = true;
+    if (!needsFreshEncoder && m_codecApi && m_codecContext) {
         m_codecApi->flushBuffers(m_codecContext);
     }
     clearLineageStorage(false);
@@ -67,6 +72,7 @@ void AudioEncodeLineageState::clearLineageStorage(
 
 void AudioEncodeLineageState::resetForLifecycle() noexcept
 {
+    needsFreshEncoder = false;
     clearLineageStorage(true);
     resetLifecycleLineage();
     resetCodecBinding();
@@ -342,6 +348,10 @@ void AudioEncodeNode::resetRuntimeState() noexcept
                 ::media::ErrorInfo::invalidArgument(
                     "AudioEncodeNode rejects changed active playback origin"));
         }
+        if (m_lineageState->needsFreshEncoder) {
+            auto status = reopenEncoder(context);
+            if (!status) return processProgress(std::move(status));
+        }
         incomingOrigin = bound->audioOrigin();
         m_inputObservation.observe(incomingOrigin->generation, bound->media()->interval());
         media = bound->media()->media();
@@ -555,6 +565,50 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             return ::media::Result<bool>::failure(pushStatus.error());
         }
     }
+}
+
+::media::Status AudioEncodeNode::reopenEncoder(MediaGraphExecutionContext& context)
+{
+    const auto& old = *codecContext();
+    auto parameters = FFmpegCodecParametersMaterializer::fromContext(old);
+    if (!parameters) return ::media::Status::failure(parameters.error());
+    const auto& previous = *parameters.value();
+    const auto* implementation = old.codec;
+    const auto timeBase = old.time_base;
+    const auto delay = old.delay;
+    const auto minRate = old.rc_min_rate;
+    const auto maxRate = old.rc_max_rate;
+    const auto bufferSize = old.rc_buffer_size;
+    m_lineageState->resetCodecBinding();
+    if (auto released = releaseExclusiveCodecContext(); !released) return released;
+
+    auto opened = AudioCodecResolverNode::buildEncoderContext(nodeOptions(context));
+    if (!opened) return ::media::Status::failure(opened.error());
+    const auto& next = *opened.value();
+#if LIBAVUTIL_VERSION_MAJOR >= 57
+    const bool sameLayout = av_channel_layout_compare(&next.ch_layout, &previous.ch_layout) == 0;
+#else
+    const bool sameLayout = next.channels == previous.channels && next.channel_layout == previous.channel_layout;
+#endif
+    if (next.codec != implementation || next.profile != previous.profile ||
+        next.sample_fmt != previous.format || next.sample_rate != previous.sample_rate ||
+        next.frame_size != previous.frame_size || next.initial_padding != previous.initial_padding ||
+        next.delay != delay || next.bit_rate != previous.bit_rate ||
+        next.rc_min_rate != minRate || next.rc_max_rate != maxRate || next.rc_buffer_size != bufferSize ||
+        av_cmp_q(next.time_base, timeBase) != 0 || !sameLayout ||
+        next.extradata_size != previous.extradata_size ||
+        (next.extradata_size > 0 && std::memcmp(next.extradata, previous.extradata,
+            static_cast<std::size_t>(next.extradata_size)) != 0)) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Reopened audio encoder differs from the published audio configuration"));
+    }
+    auto owner = FFmpegBufferFactory::wrapCodecContext(std::move(opened).value(), std::nullopt);
+    if (!owner) return ::media::Status::failure(owner.error());
+    if (!tryBindCodecContext(owner.value())) return ::media::Status::failure(
+        ::media::ErrorInfo::internalError("Reopened audio encoder has no codec context"));
+    m_lineageState->bindCodec(owner.value(), codecContext());
+    m_lineageState->needsFreshEncoder = false;
+    return ::media::Status::success();
 }
 
 ::media::Result<MediaNodeProcessResult> AudioEncodeNode::continueFlush(MediaGraphExecutionContext& context)

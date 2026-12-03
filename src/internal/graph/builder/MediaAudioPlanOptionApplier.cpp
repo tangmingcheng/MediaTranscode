@@ -24,6 +24,27 @@ constexpr const char* owner = "MediaAudioPlanOptionApplier";
                  : ::media::Result<void>::success();
 }
 
+::media::Status applyEncoderOptions(MediaGraph& graph, MediaNodeId node,
+                                  const MediaResolvedAudioOutputPlan& output)
+{
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioCodec, output.codecName()); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::PlannedEncoder, output.encoderName()); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioInitialPaddingSamples, output.initialPaddingSamples()); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioRateControl, mediaRateControlModeName(output.rateControl())); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioSampleRate, std::to_string(output.sampleRate())); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioChannels, std::to_string(output.channels())); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioChannelLayout, output.channelLayout()); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioSampleFormat, output.sampleFormat()); !status) return status;
+    if (auto status = setOption(graph, node, MediaTranscodeOptionKey::AudioProfileId, std::to_string(output.profile().ffmpegProfileId())); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioBitrateKbps, output.bitrateKbps()); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioMinBitrateKbps, output.minBitrateKbps()); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioMaxBitrateKbps, output.maxBitrateKbps()); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioBufferSizeKbits, output.bufferSizeKbits()); !status) return status;
+    if (auto status = setOptional(graph, node, MediaTranscodeOptionKey::AudioQuality, output.quality()); !status) return status;
+    if (!output.preset().empty()) return setOption(graph, node, MediaTranscodeOptionKey::AudioPreset, output.preset());
+    return ::media::Result<void>::success();
+}
+
 } // namespace
 
 ::media::Result<void> MediaAudioPlanOptionApplier::applySelectedPlan(
@@ -64,23 +85,9 @@ constexpr const char* owner = "MediaAudioPlanOptionApplier";
     if (output.branchMode() != MediaBranchMode::TranscodeFrame)
         return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
             "Audio output options require a resolved frame encoder"));
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioCodec, output.codecName()); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::PlannedEncoder, output.encoderName()); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioInitialPaddingSamples, output.initialPaddingSamples()); !status) return status;
-    if (nodes.encode.isValid()) if (auto status = setOption(graph, nodes.encode, MediaTranscodeOptionKey::PlannedEncoder, output.encoderName()); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioRateControl, mediaRateControlModeName(output.rateControl())); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioSampleRate, std::to_string(output.sampleRate())); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioChannels, std::to_string(output.channels())); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioChannelLayout, output.channelLayout()); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioSampleFormat, output.sampleFormat()); !status) return status;
-    if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioProfileId, std::to_string(output.profile().ffmpegProfileId())); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioBitrateKbps, output.bitrateKbps()); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioMinBitrateKbps, output.minBitrateKbps()); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioMaxBitrateKbps, output.maxBitrateKbps()); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioBufferSizeKbits, output.bufferSizeKbits()); !status) return status;
-    if (auto status = setOptional(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioQuality, output.quality()); !status) return status;
-    if (!output.preset().empty()) return setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::AudioPreset, output.preset());
-    return ::media::Result<void>::success();
+    if (auto status = applyEncoderOptions(graph, nodes.codecResolver, output); !status) return status;
+    if (nodes.encode.isValid()) return applyEncoderOptions(graph, nodes.encode, output);
+    return ::media::Status::success();
 }
 
 } // namespace media::ffmpeg::graph
