@@ -1,5 +1,11 @@
 # 固定实时视频合屏实施计划
 
+## 2026-12-03 RKMPP 四源交付
+
+最终 r4 可移植归档已从目标机独立解包，两条产品入口完成双轮四源验证。独立 CLI 输出 4K30，C 示例输出 720p30；两轮停源均恢复黑屏静音，重入后画面和所选音频恢复，调用方停止退出 0。两条链路发送超期为零，VLC 分别记录一次 41 ms 和 45 ms 迟显。库清单和调用示例链接已对照指定旧包验证。归档、参数和验收命令见[部署说明](../deployment.md)、[CLI 记录](realtime-composition-rk832-validation.md)和[C 示例记录](realtime-composition-rk833-validation.md)。
+
+共享 realtime 分支继续验证单源跨代节目时钟、单源停流尾帧排空和动态多输出发送期限。[分支验收矩阵](realtime-composition-current-acceptance-matrix.md)
+
 ## 2026-12-02 四源交付进度
 
 生产源码 `58412733` 已通过 Windows 和 RKMPP 的四源 4K30 独立 CLI 复验，以及 RKMPP 的 720p30、4K30 公共 C 入口复验。以上各轮均省略可选驻留上限；实测涵盖两轮全失源、黑场静音、重入和接收端逐格观察。原始 C 示例使用 720p30 输出画布。记录与遗留风险见[当前验收矩阵](realtime-composition-current-acceptance-matrix.md)。
