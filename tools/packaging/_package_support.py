@@ -7,7 +7,12 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import tempfile
+
+
+def progress(message):
+    print(f"[packaging] {message}", file=sys.stderr, flush=True)
 
 
 def run(args, **kwargs):

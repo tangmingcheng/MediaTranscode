@@ -13,7 +13,7 @@ import sys
 import tarfile
 
 sys.dont_write_bytecode = True
-from _package_support import (create_output, digest, entry, finish, publish_directory,
+from _package_support import (progress, create_output, digest, entry, finish, publish_directory,
                               require_elf, require_host, run, verify_manifest, verify_sdk)
 
 
@@ -106,6 +106,7 @@ def main():
     release = args.release_dir.resolve(strict=True)
     if (release / ".INCOMPLETE").exists():
         raise ValueError("Release directory is incomplete")
+    progress("Checking SDK manifest")
     verify_sdk(release)
     metadata = json.loads((release / "VERSION.json").read_text())
     if metadata.get("kind") != "rkmpp-sdk" or metadata.get("architecture") != "aarch64":
@@ -135,6 +136,7 @@ def main():
         include(load_name, origin)
         extra.append(origin)
     roots = programs + extra
+    progress("Resolving executable and runtime dependencies")
     for elf in roots:
         require_elf(elf)
         if elf not in programs:
@@ -170,6 +172,7 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
     out = create_output(destination)
     for name in ("bin", "lib", "tools/packaging", "examples"):
         (out / name).mkdir(parents=True)
+    progress(f"Copying {len(programs)} executables and {len(libraries)} libraries")
     for program in programs:
         shutil.copy2(program, out / "bin" / program.name)
     for name, origin in libraries.items():
@@ -205,12 +208,15 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
         "再按VALIDATION.md复验真实realtime链路；调用参数见examples/rkmpp_composition.md。"
         "本目录不提供SDK编译库，SDK留在第一阶段发布目录。静态依赖检查不替代媒体验收。\n",
         encoding="utf-8")
+    progress("Validating portable runtime and writing checksums")
     finish(out, lambda root: verify_runtime(root, building=True))
     if archive_requested:
         pending_archive = archive.with_name(archive.name + ".INCOMPLETE")
         pending_checksum = checksum.with_name(checksum.name + ".INCOMPLETE")
+        progress("Compressing portable archive")
         with pending_archive.open("xb") as stream:
             write_archive(out, stream)
+        progress("Computing archive SHA-256")
         with pending_checksum.open("x", encoding="utf-8") as stream:
             stream.write(digest(pending_archive) + "  " + archive.name + "\n")
         # Publish only complete files, atomically and without replacing a race winner.

@@ -12,7 +12,7 @@ import tempfile
 import sys
 
 sys.dont_write_bytecode = True
-from _package_support import (create_output, digest, entry, finish, publish_directory, require_elf,
+from _package_support import (progress, create_output, digest, entry, finish, publish_directory, require_elf,
                               require_host, run, verify_manifest, verify_sdk)
 
 
@@ -70,6 +70,7 @@ def main():
             parser.error("--from-sdk requires --sdk-manifest-sha256 from the verified delivery")
         if digest(sdk / "SHA256SUMS") != args.sdk_manifest_sha256:
             raise ValueError("Source SDK manifest differs from the trusted delivery")
+        progress("Checking source SDK")
         verify_sdk(sdk)
         metadata = json.loads((sdk / "VERSION.json").read_text(encoding="utf-8"))
         revision = metadata.get("declared_source_revision", "")
@@ -79,6 +80,7 @@ def main():
         destination = default_release(revision)
         if sdk == destination.resolve() or sdk in destination.resolve().parents:
             raise ValueError("New SDK must be outside the source SDK")
+        progress("Copying verified SDK into staging")
         with publish_directory(destination) as staging:
             out = create_output(staging)
             for path in sdk.iterdir():
@@ -151,6 +153,7 @@ def main():
             archive_name = "libmedia_transcode_beta_facade.a" if name == archives[0] else name
             shutil.copy2(build / name, out / "internal" / archive_name)
         # Relative fixed MRI names avoid treating spaces in build paths as commands.
+        progress("Merging SDK static libraries")
         with tempfile.TemporaryDirectory(prefix="mt-archive-") as temporary:
             work = Path(temporary)
             for index, path in enumerate(inputs[:3]):
@@ -165,6 +168,7 @@ def main():
             shutil.copy2(path, out / "examples" / path.name)
         shutil.copy2(inputs[7], out / "LICENSE.txt")
         shutil.copy2(inputs[8], out / "VALIDATION.md")
+        progress("Linking SDK composition example")
         with tempfile.TemporaryDirectory(prefix="mt-example-") as temporary:
             obj = Path(temporary) / "composition.o"
             run([cache["CMAKE_C_COMPILER"], "-std=c11", "-Wall", "-Wextra", "-Werror",
@@ -179,6 +183,7 @@ def main():
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
         (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         install_package_tools(out)
+        progress("Verifying SDK and writing checksums")
         finish(out)
     print(destination)
 
