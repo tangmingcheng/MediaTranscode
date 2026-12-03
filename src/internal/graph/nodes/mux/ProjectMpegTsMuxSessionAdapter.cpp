@@ -795,20 +795,17 @@ ProjectMpegTsMuxSessionAdapter::pollInternal(
                 polled.value().packetsWritten != 0,
                 std::nullopt});
         }
-        if (m_timelineState == TimelineState::AwaitingFirstAccessUnit) {
-            return ::media::Result<MediaMuxSessionPollResult>::success(
-                {false, std::nullopt});
-        }
-        if (m_timelineState != TimelineState::MediaTimelineActive) {
+        const bool awaitingFirstAccessUnit = m_timelineState == TimelineState::AwaitingFirstAccessUnit;
+        if (!awaitingFirstAccessUnit && m_timelineState != TimelineState::MediaTimelineActive) {
             return ::media::Result<MediaMuxSessionPollResult>::failure(
                 ::media::ErrorInfo::notInitialized(
                     "project MPEG-TS mux session has no pollable transport timeline"));
         }
         if (!m_outputPlan || !m_nextTransportDeadline ||
-            !m_latestAcceptedEmission) {
+            (awaitingFirstAccessUnit == m_latestAcceptedEmission.has_value())) {
             return ::media::Result<MediaMuxSessionPollResult>::failure(
                 ::media::ErrorInfo::notInitialized(
-                    "project MPEG-TS mux session has no transport emission watermark"));
+                    "project MPEG-TS mux session has inconsistent transport emission watermarks"));
         }
         // PCR/PSI maintenance follows its planned transport deadline even
         // while media is unavailable; an AU watermark cannot stop that clock.
