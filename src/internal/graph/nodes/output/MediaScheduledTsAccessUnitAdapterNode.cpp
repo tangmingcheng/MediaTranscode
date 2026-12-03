@@ -122,38 +122,34 @@ MediaScheduledTsAccessUnitAdapterNode::onProcess(
     const auto dequeued = mediaAccessUnitObservationNow();
     if (const auto* control = dynamic_cast<const MediaControlBuffer*>(
             input.value()->get())) {
-        if (control->controlKind() == MediaControlBufferKind::Flush) {
+        const auto kind = control->controlKind();
+        if (kind == MediaControlBufferKind::Flush || kind == MediaControlBufferKind::Eof ||
+            kind == MediaControlBufferKind::EndGeneration) {
+            auto generation = activation->generation;
+            if (kind == MediaControlBufferKind::EndGeneration) {
+                auto end = mediaEndGeneration(*input.value());
+                if (!end) return processProgress(::media::Status::failure(end.error()));
+                generation = *end.value();
+                auto disposition = m_generationState->classifyGeneration(generation);
+                if (!disposition) return processProgress(::media::Status::failure(disposition.error()));
+                using Disposition = MediaProtocolOutputGenerationState::GenerationDisposition;
+                if (disposition.value() == Disposition::Old) return processProgress();
+                if (disposition.value() == Disposition::Future || generation != activation->generation)
+                    return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                        "Scheduled TS end does not match its active generation")));
+            }
             {
-                auto reserved = m_generationState->reserveCommit(
-                    *m_authority, activation->generation);
+                auto reserved = m_generationState->reserveCommit(*m_authority, generation);
                 if (!reserved) {
-                    return reserved.error().code ==
-                            ::media::ErrorCode::Cancelled
+                    return reserved.error().code == ::media::ErrorCode::Cancelled
                         ? processProgress()
-                        : ::media::Result<MediaNodeProcessResult>::failure(
-                              reserved.error());
+                        : ::media::Result<MediaNodeProcessResult>::failure(reserved.error());
                 }
-                m_pendingCommitGeneration = activation->generation;
+                m_pendingCommitGeneration = generation;
             }
             auto forwarded = emitOutput(context, "packet", *input.value());
-            return forwarded ? processProgress()
-                             : processProgress(std::move(forwarded));
-        }
-        if (control->controlKind() == MediaControlBufferKind::Eof) {
-            {
-                auto reserved = m_generationState->reserveCommit(
-                    *m_authority, activation->generation);
-                if (!reserved) {
-                    return reserved.error().code ==
-                            ::media::ErrorCode::Cancelled
-                        ? processProgress()
-                        : ::media::Result<MediaNodeProcessResult>::failure(
-                              reserved.error());
-                }
-                m_pendingCommitGeneration = activation->generation;
-            }
-            return processFinished(
-                emitOutput(context, "packet", *input.value()));
+            return kind == MediaControlBufferKind::Eof ? processFinished(std::move(forwarded))
+                                                      : processProgress(std::move(forwarded));
         }
         return ::media::Result<MediaNodeProcessResult>::failure(
             control->controlKind() == MediaControlBufferKind::Abort
@@ -226,6 +222,10 @@ MediaScheduledTsAccessUnitAdapterNode::reserveOutputCommit(
                         view.error());
         }
         generation = view.value().generation;
+    } else {
+        auto end = mediaEndGeneration(buffer);
+        if (!end) return ::media::Result<MediaOutputCommitReservation>::failure(end.error());
+        if (end.value()) generation = end.value();
     }
     if (!generation) {
         return ::media::Result<MediaOutputCommitReservation>::failure(
@@ -262,6 +262,11 @@ MediaScheduledTsAccessUnitAdapterNode::reserveOutputCommit(
                      : view.error());
         }
     }
+    auto end = mediaEndGeneration(buffer);
+    if (!end) return ::media::Status::failure(end.error());
+    if (end.value() && end.value() != m_pendingCommitGeneration)
+        return ::media::Status::failure(::media::ErrorInfo::internalError(
+            "Scheduled TS end generation changed during publication"));
     if (const auto* control =
             dynamic_cast<const MediaControlBuffer*>(buffer.get());
         control && control->controlKind() == MediaControlBufferKind::Flush) {
