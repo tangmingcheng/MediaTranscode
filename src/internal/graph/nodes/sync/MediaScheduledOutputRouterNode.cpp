@@ -176,7 +176,15 @@ MediaScheduledOutputRouterNode::routeControl(
     MediaGraphExecutionContext& context,
     MediaControlBufferKind kind)
 {
-    if (kind != MediaControlBufferKind::Eof &&
+    const bool generationEnd = kind == MediaControlBufferKind::EndGeneration;
+    if (generationEnd) {
+        auto generation = mediaEndGeneration(m_pending);
+        if (!generation) return processProgress(::media::Status::failure(generation.error()));
+        if (m_mode != Mode::SerializedAv)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Scheduled generation end requires the serialized A/V output")));
+    }
+    if (!generationEnd && kind != MediaControlBufferKind::Eof &&
         kind != MediaControlBufferKind::Flush &&
         kind != MediaControlBufferKind::Abort) {
         return ::media::Result<MediaNodeProcessResult>::failure(
@@ -188,7 +196,7 @@ MediaScheduledOutputRouterNode::routeControl(
         switch (output->pushOutcome(m_pending).outcome) {
         case MediaQueuePushOutcome::Accepted:
             m_pending.reset();
-            return processFinished();
+            return generationEnd ? processProgress() : processFinished();
         case MediaQueuePushOutcome::WouldBlock:
             return processWaiting();
         case MediaQueuePushOutcome::Closed:
