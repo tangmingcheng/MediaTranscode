@@ -4,6 +4,23 @@
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
 
+## 当前可用包
+
+目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203/`。静态库是 `lib/libmedia_transcode_beta.a`，调用示例和参数表见 `examples/rkmpp_composition.c` 和 `examples/rkmpp_composition.md`。可移植程序及归档位于该 SDK 的 `dist/` 中。查看可执行程序用法和验证归档：
+
+~~~bash
+cd /home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203/dist
+bundle=media-transcode-beta-rkmpp-58412733-20261203-portable-aarch64
+sha256sum -c "$bundle.tar.gz.sha256"
+env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT "$bundle/bin/media_transcode_realtime_video_cli" --help
+~~~
+
+该 SDK 继承实流验收版本 `58412733`。本次重新解包后，SDK 的库、头、源码示例、程序与原包逐文件匹配；两个 portable 程序及 21 个运行库与 RK807 已验收解包逐字节一致。清空外部加载环境后的独立闭包检查通过，CLI 帮助退出 0，MPP 初始化打印 `client 12 driver is not ready!`。本次验证覆盖打包完整性与加载，实流记录见后面的 RK807、RK808。新归档 SHA-256 为 `3fa92d17260e46d9f6ab45e1f1a9adf7957e7459d19388f6cf9fda6e48e54e51`。
+
+同一目标机、同一组 SDK 程序和运行库的单次对照，第二阶段含归档从 41.57 秒缩短至 11.14 秒，归档步骤从 30.70 秒缩短至 1.95 秒。对照归档大小从 65,341,567 B 增至 68,994,800 B。正式 SDK 迁移耗时 3.28 秒，正式 dist 耗时 12.66 秒，归档为 68,995,966 B。
+
+## 构建与打包入口
+
 ~~~bash
 # 在验收构建的 RKMPP 仓库根目录操作。将变量设为本次实际构建、完整提交号及验收文档。
 source /opt/mt-tools/mtenv.sh
@@ -24,7 +41,25 @@ delivery=/home/tang/MediaTranscode-composition-09093919/out/delivery
 sdk="$delivery/media-transcode-rkmpp-58412733-20261202"
 trusted="$delivery/unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portable/VERSION.json"
 sdk_manifest_sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_manifest_sha256"])' "$trusted")
-./tools/packaging/package_media_transcode_beta.sh --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256"
+~~~
+
+58412733 打包时还须复现其已验收的 FFmpeg、MPP 与 RGA 库。下面从已验收 portable 记录读取库路径并核对每个源文件的哈希；将同一个 `LD_LIBRARY_PATH` 用于 SDK 迁移及包内第二阶段。新包 README 已记录本次目标机可直接执行的完整命令。已生成的 dist 可直接使用，再次打包同名目标会被拒绝。
+
+~~~bash
+verified_libs=$(python3 - "$trusted" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+libs = json.loads(Path(sys.argv[1]).read_text())["runtime_sources"].values()
+dirs = []
+for lib in libs:
+    path = Path(lib["path"])
+    if hashlib.sha256(path.read_bytes()).hexdigest() != lib["sha256"]:
+        raise SystemExit(f"运行库校验失败：{path}")
+    if str(path.parent) not in dirs:
+        dirs.append(str(path.parent))
+print(":".join(dirs))
+PY
+) && test -n "$verified_libs" &&   LD_LIBRARY_PATH="$verified_libs" ./tools/packaging/package_media_transcode_beta.sh     --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256" &&   LD_LIBRARY_PATH="$verified_libs" "/home/tang/packages/media-transcode-beta-rkmpp-58412733-$(date +%Y%m%d)/package_portable.sh"
 ~~~
 
 ## 新候选包 58412733
