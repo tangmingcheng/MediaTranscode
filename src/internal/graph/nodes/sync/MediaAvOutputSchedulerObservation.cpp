@@ -17,8 +17,8 @@ void MediaAvOutputSchedulerNode::observeMissingMediaWait()
             restored ? std::optional<std::uint64_t>(restored->generation()) : std::nullopt,
             restored ? std::optional<std::uint64_t>(restored->canonicalSequence().value()) : std::nullopt);
     };
-    observeHead(m_generationData->videoHead, m_generationData->audioHead, m_generationData->audioEof);
-    observeHead(m_generationData->audioHead, m_generationData->videoHead, m_generationData->videoEof);
+    observeHead(m_generationData->videoHead, m_generationData->audioHead, m_generationData->audioEnd.has_value());
+    observeHead(m_generationData->audioHead, m_generationData->videoHead, m_generationData->videoEnd.has_value());
     const auto steady = mediaSteadyClockNowNs();
     if (m_currentWait) {
         const auto& restored = m_currentWait->missing == Input::Video
@@ -45,12 +45,12 @@ void MediaAvOutputSchedulerNode::observeMissingMediaWait()
             if (!m_maximumWait || m_currentWait->end - m_currentWait->begin >
                 m_maximumWait->end - m_maximumWait->begin) m_maximumWait = m_currentWait;
         }
-        const bool eof = m_currentWait->missing == Input::Video ? m_generationData->videoEof : m_generationData->audioEof;
+        const bool eof = m_currentWait->missing == Input::Video ? m_generationData->videoEnd.has_value() : m_generationData->audioEnd.has_value();
         if (!same || restored || eof) m_currentWait.reset();
         else return;
     }
-    const std::optional<Input> missing = !m_generationData->videoHead && !m_generationData->videoEof
-        ? std::optional<Input>(Input::Video) : !m_generationData->audioHead && !m_generationData->audioEof
+    const std::optional<Input> missing = !m_generationData->videoHead && !m_generationData->videoEnd.has_value()
+        ? std::optional<Input>(Input::Video) : !m_generationData->audioHead && !m_generationData->audioEnd.has_value()
         ? std::optional<Input>(Input::Audio) : std::nullopt;
     if (!missing) return;
     const auto& held = *missing == Input::Video ? m_generationData->audioHead : m_generationData->videoHead;

@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/utils/MediaCleanupError.h"
 #include "internal/graph/diagnostics/MediaAudioStageObservation.h"
 
@@ -37,8 +38,9 @@ private:
         std::optional<MediaAvSchedulerPendingCommit> pendingCommit;
         std::optional<MediaAvSchedulerVideoProgress> videoProgress;
         std::optional<MediaNodeProcessResult> completedCommitResult;
-        bool videoEof = false;
-        bool audioEof = false;
+        std::optional<MediaControlBufferKind> videoEnd;
+        std::optional<MediaControlBufferKind> audioEnd;
+        bool generationEndPublished = false;
         bool nextEqualTimeVideo = false;
         bool firstVideoHeadDiagnosticEmitted = false;
         bool firstAudioHeadDiagnosticEmitted = false;

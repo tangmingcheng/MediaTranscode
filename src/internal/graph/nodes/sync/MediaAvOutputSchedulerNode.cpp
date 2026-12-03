@@ -155,7 +155,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         if (terminal->controlKind() != MediaControlBufferKind::Eof)
             return processTerminal(context, *control.value());
     }
-    if (control.value() || m_generationData->videoEof || m_generationData->audioEof)
+    if (control.value() || m_generationData->videoEnd || m_generationData->audioEnd)
         return Result::failure(::media::ErrorInfo::notInitialized(
             "Continuous output reached end of input before both encoded heads arrived"));
     if (!video || !audio) return processWaiting();
@@ -309,6 +309,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         m_generationData->completedCommitResult.reset();
         return ::media::Result<MediaNodeProcessResult>::success(completed);
     }
+    if (m_generationData->generationEndPublished) return processWaiting();
     if (m_generationData->pendingCommit) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::internalError(
@@ -349,7 +350,10 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         return ::media::Result<MediaNodeProcessResult>::failure(generationPreflight.error());
     }
     if (generationPreflight.value()) return processProgress();
-    if (m_generationData->videoEof && m_generationData->audioEof && !m_generationData->videoHead && !m_generationData->audioHead) {
+    if (m_generationData->videoEnd && m_generationData->audioEnd && !m_generationData->videoHead && !m_generationData->audioHead) {
+        if (m_generationData->videoEnd != m_generationData->audioEnd)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler input ends disagree on generation versus session end")));
         if (!m_generationData->terminal) {
             m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
                 MediaControlBufferKind::Eof, m_generationData->activation->generation);
@@ -357,7 +361,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         return emitWithCommit(
             context, m_generationData->terminal,
             MediaAvSchedulerPendingCommit{
-                MediaAvSchedulerCommitKind::Terminal, true});
+                MediaAvSchedulerCommitKind::Terminal, *m_generationData->videoEnd == MediaControlBufferKind::Eof});
     }
     auto selected = selectMediaHead();
     if (!selected) return ::media::Result<MediaNodeProcessResult>::failure(selected.error());
@@ -387,8 +391,8 @@ bool MediaAvOutputSchedulerNode::pendingOutputIsCurrent(
     MediaGraphExecutionContext& context, Input input)
 {
     auto& head = input == Input::Video ? m_generationData->videoHead : m_generationData->audioHead;
-    const bool eof = input == Input::Video ? m_generationData->videoEof : m_generationData->audioEof;
-    if (head || eof) return ::media::Result<bool>::success(false);
+    const auto end = input == Input::Video ? m_generationData->videoEnd : m_generationData->audioEnd;
+    if (head || end) return ::media::Result<bool>::success(false);
     const char* port = input == Input::Video ? "video" : "audio";
     auto* channel = context.findInputChannel(nodeId(), port);
     if (!channel) return ::media::Result<bool>::failure(
@@ -397,8 +401,8 @@ bool MediaAvOutputSchedulerNode::pendingOutputIsCurrent(
     if (!popped) return ::media::Result<bool>::failure(popped.error());
     if (!popped.value()) {
         if (channel->closed()) {
-            if (input == Input::Video) m_generationData->videoEof = true;
-            else m_generationData->audioEof = true;
+            if (input == Input::Video) m_generationData->videoEnd = MediaControlBufferKind::Eof;
+            else m_generationData->audioEnd = MediaControlBufferKind::Eof;
             return ::media::Result<bool>::success(true);
         }
         return ::media::Result<bool>::success(false);
@@ -498,8 +502,8 @@ void MediaAvOutputSchedulerNode::logMissingMediaWait()
 {
     if (!m_outputAuthority) return;
     const std::optional<Input> missing =
-        !m_generationData->videoHead && !m_generationData->videoEof ? std::optional<Input>(Input::Video) :
-        !m_generationData->audioHead && !m_generationData->audioEof ? std::optional<Input>(Input::Audio) :
+        !m_generationData->videoHead && !m_generationData->videoEnd ? std::optional<Input>(Input::Video) :
+        !m_generationData->audioHead && !m_generationData->audioEnd ? std::optional<Input>(Input::Audio) :
         std::nullopt;
     if (!missing || m_generationData->missingMediaWait == missing) return;
 
@@ -595,6 +599,7 @@ MediaAvOutputSchedulerNode::arbitrateControlHeads()
         switch (kind) {
         case MediaControlBufferKind::Abort: return 3;
         case MediaControlBufferKind::Flush: return 2;
+        case MediaControlBufferKind::EndGeneration:
         case MediaControlBufferKind::Eof: return 1;
         case MediaControlBufferKind::Unknown: return std::nullopt;
         }
@@ -672,7 +677,7 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
         auto checked = prepareVideoProgress(*m_generationData->videoHead->canonical());
         if (!checked) return ::media::Result<std::optional<Input>>::failure(checked.error());
     }
-    if ((!m_generationData->videoHead && !m_generationData->videoEof) || (!m_generationData->audioHead && !m_generationData->audioEof)) {
+    if ((!m_generationData->videoHead && !m_generationData->videoEnd) || (!m_generationData->audioHead && !m_generationData->audioEnd)) {
         if (!m_generationData->videoHead && m_generationData->audioHead) {
             auto permitted = audioPrecedesVideoProgress();
             if (!permitted) return ::media::Result<std::optional<Input>>::failure(permitted.error());
@@ -759,7 +764,7 @@ MediaAvOutputSchedulerNode::processSelected(
     return emitWithCommit(context, output.value(), MediaAvSchedulerPendingCommit{
         input == Input::Video ? MediaAvSchedulerCommitKind::Video : MediaAvSchedulerCommitKind::Audio,
         false, std::nullopt, now.value(), std::move(progress).value(),
-        input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEof});
+        input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEnd});
 }
 
 ::media::Result<MediaNodeProcessResult>
@@ -773,6 +778,42 @@ MediaAvOutputSchedulerNode::processTerminal(
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "A/V scheduler received an unknown control kind"));
+    }
+    const auto acceptEnd = [&] {
+        auto& end = input == Input::Video ? m_generationData->videoEnd : m_generationData->audioEnd;
+        end = control->controlKind();
+        if (!m_generationData->terminal) m_generationData->terminal = head->buffer();
+        head.reset();
+        return processProgress();
+    };
+    if (control->controlKind() == MediaControlBufferKind::EndGeneration) {
+        auto generation = mediaEndGeneration(head->buffer());
+        if (!generation) return processProgress(::media::Status::failure(generation.error()));
+        if (!generation.value() || m_group->plan().domainRole != MediaAvSyncDomainRole::SharedSourceOutput)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler received a generation end outside a shared source output")));
+        auto authority = m_group->reserveGenerationArbitration();
+        if (!authority) return processProgress(::media::Status::failure(authority.error()));
+        auto disposition = classifyMediaAvGenerationEvidence(authority.value().reacquisition(),
+            authority.value().epoch(), *generation.value());
+        if (!disposition) return processProgress(::media::Status::failure(disposition.error()));
+        if (disposition.value() == MediaAvGenerationEvidenceDisposition::Retired) {
+            head.reset();
+            return processProgress();
+        }
+        const auto closing = m_group->sourceDrainSnapshot();
+        if (disposition.value() != MediaAvGenerationEvidenceDisposition::Target ||
+            !authority.value().epoch().outputPermitted || !closing || !m_generationData->activation ||
+            generation.value() != m_generationData->activation->generation ||
+            closing->request.playbackGeneration != *generation.value())
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler generation end does not match the closing source")));
+        const auto* member = input == Input::Video ? &closing->video :
+            closing->audio ? &*closing->audio : nullptr;
+        if (!member || !member->acceptedFrontier)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler generation end precedes the member input seal")));
+        return acceptEnd();
     }
     if (control->controlKind() != MediaControlBufferKind::Eof) {
         MediaBufferRef terminal = head->buffer();
@@ -805,18 +846,7 @@ MediaAvOutputSchedulerNode::processTerminal(
             MediaAvSchedulerPendingCommit{
                 MediaAvSchedulerCommitKind::Terminal, true});
     }
-    if (!m_generationData->terminal) m_generationData->terminal = head->buffer();
-    head.reset();
-    if (input == Input::Video) {
-        m_generationData->videoEof = true;
-    } else {
-        m_generationData->audioEof = true;
-    }
-    if (!m_generationData->videoEof || !m_generationData->audioEof) return processProgress();
-    return emitWithCommit(
-        context, m_generationData->terminal,
-        MediaAvSchedulerPendingCommit{
-            MediaAvSchedulerCommitKind::Terminal, true});
+    return acceptEnd();
 }
 
 ::media::Result<MediaNodeProcessResult>
@@ -983,6 +1013,7 @@ MediaNodeProcessResult MediaAvOutputSchedulerNode::applyCommit(
         m_generationData->audioHead.reset();
         m_generationData->nextEqualTimeVideo = true;
     } else {
+        m_generationData->generationEndPublished = !commit.terminalFinishes;
         m_generationData->videoProgress.reset();
         m_generationData->videoHead.reset();
         m_generationData->audioHead.reset();
@@ -1066,8 +1097,9 @@ void MediaAvOutputSchedulerNode::clearSchedulingState() noexcept
     m_generationData->terminal.reset();
     m_generationData->pendingCommit.reset();
     m_generationData->completedCommitResult.reset();
-    m_generationData->videoEof = false;
-    m_generationData->audioEof = false;
+    m_generationData->videoEnd.reset();
+    m_generationData->audioEnd.reset();
+    m_generationData->generationEndPublished = false;
     m_generationData->nextEqualTimeVideo = false;
     m_generationData->firstVideoHeadDiagnosticEmitted = false;
     m_generationData->firstAudioHeadDiagnosticEmitted = false;
