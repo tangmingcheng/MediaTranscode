@@ -31,3 +31,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance -I dummy --ignore-config --no-media-li
 
 - 以单线程严格解码线端 H.264 时，最后成功输出的序号为 3569（从 0 计）；随后末图报 `error while decoding MB 206 48, bytestream -3` 和 `corrupt decoded frame`。线上最后一个视频包 PTS 为 118.994 秒，位于停流尾部。无持续 A/V 漂移遥测结论。
 本轮 12 个抓包、日志、录像、快照及 SDP 已逐项清理，独立工作树已移除；四个测试 PID 已退出，原片保留。
+
+## 旧代清理与输出完成的先后关系
+
+09:16:44.425 时钟组记录 generation=2、invalidated_generation=1。09:16:44.433 复用器中 generation=1 的音频序号 5126 仍待处理，发送器同一毫秒记录 generation_purged。约 5.3 秒后才出现编码器关闭及会话超时结果。已抓到的 5125 个 AAC 包均可解码。清理时仍有待发媒体，停止线程时编码器仍有延迟帧，两处都需要覆盖。该顺序尚不能证明末张视频具体在哪一个字节被截断。
+
+合屏汇聚节点在旧代源帧消费完毕后确认源排空。共享数据报发送节点则在批次输入全部排空、无待发序号缺口并成功完成 finishExecution 后才报告 finished。前者不能证明网络输出完成。单源需要在旧代失效前确定最后接收的数据边界，保留输出所有权直到编码、复用和发送完成，同时允许后续 RTP 源重入。超时退出要保留最早的错误原因。编码器析构时已无法证明下游仍能接受数据。[RTP 源离开语义](https://www.rfc-editor.org/rfc/rfc3550#section-6.6) · [FFmpeg 编解码器排空约定](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)
