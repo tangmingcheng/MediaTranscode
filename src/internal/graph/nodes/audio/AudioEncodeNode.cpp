@@ -276,6 +276,8 @@ void AudioEncodeNode::resetRuntimeState() noexcept
     if (!input.value()) {
         MediaChannel* frameInput = context.findInputChannel(nodeId(), "frame");
         if (frameInput && frameInput->closed()) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "audio_encode_trace stage=frame_channel_closed node=" + std::to_string(nodeId().value));
             m_lineageState->terminals.markClosed("frame");
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }
@@ -297,6 +299,9 @@ void AudioEncodeNode::resetRuntimeState() noexcept
         if (eof && m_lineageState->eofEmitted) {
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+            "audio_encode_trace stage=terminal_received node=" + std::to_string(nodeId().value) +
+            " kind=" + (eof ? "eof" : "flush"));
         m_flushPending = true;
         m_flushIsEof = eof;
         m_flushSent = false;
@@ -576,6 +581,9 @@ void AudioEncodeNode::resetRuntimeState() noexcept
             return ::media::Result<MediaNodeProcessResult>::failure(status.error());
         }
     }
+    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+        "audio_encode_trace stage=codec_drained node=" + std::to_string(nodeId().value) +
+        " kind=" + (m_flushIsEof ? "eof" : "flush"));
     const bool eof = m_flushIsEof;
     MediaBufferRef terminal = std::move(m_flushBuffer);
     m_flushPending = false;
