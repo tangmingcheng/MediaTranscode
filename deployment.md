@@ -8,6 +8,8 @@
 
 目标机 SDK 位于 /home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203-r4/。其 dist/ 下提供同名 portable-aarch64 程序目录、归档和 SHA-256 文件。此版按旧包逐名补齐 76 个 lib 成员，已从归档独立解包并用包内头文件和库重新编译链接 C 示例。[库清单、来源与调用命令](docs/rkmpp-58412733-r4-package-inventory.md)
 
+从 r4 归档解包的 realtime CLI 已通过两轮四源 4K30 实流。两次全失源期间维持黑屏静音，重入后恢复画面和所选音频。接收端 VLC 有一次 41 ms 迟显。[运行与接收记录](docs/realtime-composition-rk832-validation.md)
+
 ## 20261203 首版包记录
 
 目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203/`。静态库是 `lib/libmedia_transcode_beta.a`，调用示例和参数表见 `examples/rkmpp_composition.c` 和 `examples/rkmpp_composition.md`。可移植程序及归档位于该 SDK 的 `dist/` 中。查看可执行程序用法和验证归档：
