@@ -10,6 +10,8 @@
 
 从 r4 归档解包的 realtime CLI 已通过两轮四源 4K30 实流。两次全失源期间维持黑屏静音，重入后恢复画面和所选音频。接收端 VLC 有一次 41 ms 迟显。[运行与接收记录](docs/realtime-composition-rk832-validation.md)
 
+同一 r4 归档的 C 示例已通过双轮四源 720p30 实流验证。两轮全部停源后均输出黑屏和静音，重入后恢复；调用方停止退出 0，发送超期和工作线程错误为零。VLC 有一次 45 ms 迟显。[C 示例验收](docs/realtime-composition-rk833-validation.md)
+
 ## 20261203 首版包记录
 
 目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203/`。静态库是 `lib/libmedia_transcode_beta.a`，调用示例和参数表见 `examples/rkmpp_composition.c` 和 `examples/rkmpp_composition.md`。可移植程序及归档位于该 SDK 的 `dist/` 中。查看可执行程序用法和验证归档：
