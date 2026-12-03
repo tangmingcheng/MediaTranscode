@@ -50,6 +50,7 @@ struct MediaRtpWireDatagramMaterializerSnapshot final {
     std::uint64_t octetCount;
     bool terminalCommitted;
     bool poisoned;
+    bool committedPrefixValid;
 };
 
 class MediaRtpWireProtocolState;

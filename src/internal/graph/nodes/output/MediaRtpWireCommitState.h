@@ -81,6 +81,7 @@ private:
     bool terminalCommitted = false;
     bool projectedTerminal = false;
     bool poisoned = false;
+    bool reservationAbandoned = false;
 };
 
 class MediaRtpWireCommitTransaction final {

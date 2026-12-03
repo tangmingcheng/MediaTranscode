@@ -66,6 +66,8 @@ struct MediaMpegTsRtpWireDatagramMaterializerConfig final {
     std::uint32_t ssrc;
     std::uint32_t baseTimestamp;
     std::uint16_t initialRtpSequence;
+    std::uint64_t initialPacketCount;
+    std::uint64_t initialOctetCount;
     std::uint16_t maximumTsPackets;
     std::size_t maximumDatagramBytes;
     std::size_t maximumOutstandingDatagrams;

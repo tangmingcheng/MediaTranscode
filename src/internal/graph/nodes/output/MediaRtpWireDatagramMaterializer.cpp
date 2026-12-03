@@ -104,7 +104,7 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
             "RTP wire transaction exceeds the admitted datagram bound"));
     }
     std::unique_lock protocolLock(m_state->mutex);
-    if (m_state->poisoned || m_state->projectedTerminal || m_state->terminalCommitted) {
+    if (m_state->poisoned || m_state->reservationAbandoned || m_state->projectedTerminal || m_state->terminalCommitted) {
         return Result::failure(::media::ErrorInfo::internalError(
             "RTP wire protocol state is terminal or poisoned"));
     }
@@ -398,7 +398,7 @@ MediaRtpWireDatagramMaterializer::complete(
     using Result = ::media::Result<MediaWireDatagramBatchCollection>;
     std::unique_lock protocolLock(m_state->mutex);
     if (pending.m_state != m_state || !m_state->preparationActive ||
-        m_state->poisoned || m_state->projectedTerminal || m_state->terminalCommitted)
+        m_state->poisoned || m_state->reservationAbandoned || m_state->projectedTerminal || m_state->terminalCommitted)
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP completion requires its active preparation"));
     if (now < pending.entries().front().materializedAt || now > pending.m_deadline)
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP prepared transaction exceeded its immutable emission deadline"));
@@ -476,7 +476,7 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     auto canonicalDeadline = m_state->rtcpDeadline.canonicalDeadline(
         canonicalRelease, materializedAt, std::nullopt);
     if (!canonicalDeadline) return Result::failure(canonicalDeadline.error());
-    if (m_state->poisoned || m_state->projectedTerminal) {
+    if (m_state->poisoned || m_state->reservationAbandoned || m_state->projectedTerminal) {
         return Result::failure(::media::ErrorInfo::internalError(
             "RTP terminal report state is already terminal or poisoned"));
     }
@@ -567,7 +567,8 @@ MediaRtpWireDatagramMaterializer::snapshot() const noexcept
         m_state->packetCount,
         m_state->octetCount,
         m_state->terminalCommitted,
-        m_state->poisoned});
+        m_state->poisoned || m_state->reservationAbandoned,
+        !m_state->poisoned});
 }
 
 std::uint64_t MediaRtpWireDatagramMaterializer::generation() const noexcept

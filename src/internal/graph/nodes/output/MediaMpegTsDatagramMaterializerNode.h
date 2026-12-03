@@ -69,6 +69,12 @@ private:
     void emitDiagnostics(const char* stage) noexcept;
     ::media::Result<MediaNodeProcessResult> finishProtocol(
         MediaGraphExecutionContext& context);
+    ::media::Status preserveRtpSenderState();
+    struct RtpSenderState {
+        std::uint32_t ssrc;
+        MediaRtpWireDatagramMaterializerSnapshot committed;
+    };
+    std::optional<RtpSenderState> m_previousRtpSender;
     void resetState() noexcept;
     std::shared_ptr<MediaMpegTsMaterializerGenerationSession> m_generationSession;
     std::shared_ptr<MediaProtocolOutputGenerationState> m_generationState;

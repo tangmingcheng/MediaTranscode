@@ -193,6 +193,10 @@ MediaNodeKind MediaMpegTsDatagramMaterializerNode::staticKind() noexcept
     if (!reportSchedule) {
         return ::media::Status::failure(reportSchedule.error());
     }
+    const auto* previous = m_previousRtpSender && m_previousRtpSender->ssrc == rtp->ssrc()
+        ? &m_previousRtpSender->committed : nullptr;
+    if (previous && previous->terminalCommitted) return ::media::Status::failure(invalid(
+        "MPEG-TS RTP cannot continue a terminated sender identity"));
     auto created = MediaMpegTsRtpWireDatagramMaterializer::create(
         MediaMpegTsRtpWireDatagramMaterializerConfig{
             shaping.sessionKey(), shaping.serviceScope().scopeId,
@@ -200,7 +204,8 @@ MediaNodeKind MediaMpegTsDatagramMaterializerNode::staticKind() noexcept
             rtcpEndpointId.value(), rtpDeadline.value(),
             rtcpDeadline.value(), transport->globalSequence(),
             rtp->payloadType(), rtp->clockRate(), rtp->ssrc(),
-            rtp->baseTimestamp(), rtp->initialSequenceNumber(),
+            rtp->baseTimestamp(), previous ? previous->nextRtpSequence : rtp->initialSequenceNumber(),
+            previous ? previous->packetCount : 0, previous ? previous->octetCount : 0,
             rtp->tsPacketsPerPayload(), rtp->maximumDatagramBytes(),
             shaping.backlog().maximumDatagrams,
             shaping.batch(),
@@ -244,6 +249,7 @@ MediaMpegTsDatagramMaterializerNode::process(MediaGraphExecutionContext& context
                 if (!status) break;
             }
         }
+        if (status) status = preserveRtpSenderState();
         if (status) {
             cancelPendingOutputTransfer();
             status = m_generationState->purge(*purge);
@@ -559,8 +565,26 @@ void MediaMpegTsDatagramMaterializerNode::emitDiagnostics(
     }
 }
 
+::media::Status MediaMpegTsDatagramMaterializerNode::preserveRtpSenderState()
+{
+    const auto& data = *m_generationSession->data;
+    if (!data.materializer) return ::media::Status::success();
+    const auto* rtp = std::get_if<MediaMpegTsRtpWireDatagramMaterializer>(&*data.materializer);
+    if (!rtp) return ::media::Status::success();
+    const auto* protocol = dynamic_cast<const MediaProjectMpegTsRuntimePlanBuffer*>(data.protocolPlan.get());
+    const auto* plan = protocol ? std::get_if<MediaMpegTsRtpOutputPlan>(&protocol->outputPlan().transport) : nullptr;
+    if (!plan) return ::media::Status::failure(invalid("RTP sender has no matching output plan during purge"));
+    auto committed = rtp->snapshot();
+    if (!committed) return ::media::Status::failure(committed.error());
+    if (!committed.value().committedPrefixValid) return ::media::Status::failure(invalid(
+        "Cannot resume an RTP sender after a protocol accounting failure"));
+    m_previousRtpSender = RtpSenderState{plan->ssrc(), committed.value()};
+    return ::media::Status::success();
+}
+
 void MediaMpegTsDatagramMaterializerNode::resetState() noexcept
 {
+    m_previousRtpSender.reset();
     cancelPendingOutputTransfer();
     m_generationSession->data->pendingOutputs.clear();
     m_generationSession->data->pendingPreparation.reset();

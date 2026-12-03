@@ -87,7 +87,7 @@ MediaRtpWireCommitTransaction::~MediaRtpWireCommitTransaction() noexcept
 {
     if (m_state && m_nextAction != m_actions.size()) {
         std::lock_guard lock(m_state->mutex);
-        m_state->poisoned = true;
+        m_state->reservationAbandoned = true;
     }
 }
 
@@ -122,7 +122,7 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
     std::unique_lock lock(m_state->mutex);
     if (begin != m_nextAction || count == 0 ||
         begin > m_actions.size() || count > m_actions.size() - begin ||
-        m_state->poisoned || m_state->reservations.empty() ||
+        m_state->poisoned || m_state->reservationAbandoned || m_state->reservations.empty() ||
         m_state->reservations.front().identity != m_reservationIdentity ||
         m_state->reservations.front().actionCount != m_actions.size() ||
         m_state->reservations.front().committed != begin) {
