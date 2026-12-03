@@ -87,7 +87,7 @@ void setPrivateOption(AVCodecContext* context, const std::string& key, const std
 
 ::media::Status validateRequest(const CodecResolverEncoderContextBuildRequest& request)
 {
-    if (!request.frameInput) {
+    if (!request.frameInput || !request.options) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument("CodecResolverEncoderContextBuilder requires explicit raw-frame input facts"));
     }
@@ -361,6 +361,16 @@ void setPrivateOption(AVCodecContext* context, const std::string& key, const std
         return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
     if (auto status = MediaEncoderOpenContractAdapter::verifyForcedIdr(*encoderContext, forceIdr.value()); !status)
         return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
+    ::media::ffmpeg::BufferRefPtr device;
+    if (request.hardwareDevice) {
+        device.reset(av_buffer_ref(request.hardwareDevice));
+        if (!device) return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(
+            ::media::ErrorInfo::allocationFailed("Encoder reopen device reference"));
+    }
+    encoderContext.get_deleter().encoderRecipe =
+        std::make_shared<CodecResolverEncoderReopenRecipe>(CodecResolverEncoderReopenRecipe{
+            *request.frameInput, *options, std::move(device), request.preparationLineage,
+            formatPlan.generationReset, formatPlan.requiresHardwareFramesContext});
     result.context = std::move(encoderContext);
     return ::media::Result<CodecResolverEncoderContextBuildResult>::success(std::move(result));
 }

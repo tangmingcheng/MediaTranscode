@@ -11,6 +11,8 @@ struct AVCodec;
 
 namespace media::ffmpeg::graph {
 
+enum class MediaVideoEncoderGenerationReset { Unknown, Flush, Reopen };
+
 struct CodecResolverEncoderFormatPlanRequest {
     const AVCodec* encoder = nullptr;
     const MediaNodeOptions* options = nullptr;
@@ -22,6 +24,7 @@ struct CodecResolverEncoderFormatPlan {
     AVPixelFormat surfaceSoftwareFormat = AV_PIX_FMT_NONE;
     bool requiresHardwareDeviceContext = false;
     bool requiresHardwareFramesContext = false;
+    MediaVideoEncoderGenerationReset generationReset = MediaVideoEncoderGenerationReset::Unknown;
 };
 
 class CodecResolverEncoderFormatPlanner final {

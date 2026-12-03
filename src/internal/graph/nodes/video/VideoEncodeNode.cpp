@@ -17,6 +17,7 @@
 #include "internal/graph/sync/lineage/MediaFfmpegLineageToken.h"
 #include "internal/graph/runtime/ffmpeg/MediaFfmpegPayloadOwnership.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -68,6 +69,7 @@ void VideoEncodeLineageState::bindCodec(
 {
     m_codecOwner = std::move(owner);
     m_codecContext = context;
+    codecUsedSinceReset = false;
 }
 
 void VideoEncodeLineageState::resetCodecBinding() noexcept
@@ -80,9 +82,10 @@ void VideoEncodeLineageState::resetCodecBinding() noexcept
 void VideoEncodeLineageState::clearOwnedLineage(
     const MediaAvGenerationPurge&) noexcept
 {
-    if (m_codecApi && m_codecContext) {
-        m_codecApi->flushBuffers(m_codecContext);
-    }
+    // The purge callback cannot fail or reopen the base node's codec owner.
+    // Keep its storage charged and forbid further codec I/O until the owning
+    // worker executes the prepared reset contract. Shutdown releases it instead.
+    codecResetPending = codecResetPending || (m_codecContext && codecUsedSinceReset);
     clearLineageStorage();
 }
 
@@ -117,6 +120,8 @@ void VideoEncodeLineageState::resetForLifecycle() noexcept
     clearLineageStorage();
     resetGenerationLifecycle();
     resetCodecBinding();
+    codecResetPending = false;
+    codecUsedSinceReset = false;
 }
 namespace {
 
@@ -264,27 +269,30 @@ bool VideoEncodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
 }
 void VideoEncodeNode::abort(MediaGraphExecutionContext& context) noexcept
 {
-    if (m_abortPolicy == MediaVideoEncoderAbortPolicy::DrainThenAbort &&
-        hasCodecContext() && m_codecApi) {
-        auto status = ::media::Status::success();
-        try { status = drainEncoderForStop(); }
-        catch (const std::bad_alloc&) {
-            status = ::media::Status::failure(::media::ErrorInfo{::media::ErrorCode::AllocationFailed, 0, {}});
-        } catch (...) {
-            status = ::media::Status::failure(::media::ErrorInfo{::media::ErrorCode::InternalError, 0, {}});
-        }
-        if (!status) {
-            try {
-                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                    MediaGraphDiagnosticPhase::RuntimeLifecycle,
-                    "video_encode.abort_drain_failed error=" + status.error().describe());
+    {
+        auto lineageLock = m_lineageState->lock();
+        if (m_abortPolicy == MediaVideoEncoderAbortPolicy::DrainThenAbort &&
+            hasCodecContext() && m_codecApi && !m_lineageState->codecResetPending) {
+            auto status = ::media::Status::success();
+            try { status = drainEncoderForStop(); }
+            catch (const std::bad_alloc&) {
+                status = ::media::Status::failure(::media::ErrorInfo{::media::ErrorCode::AllocationFailed, 0, {}});
             } catch (...) {
-                // The configured drain was attempted; diagnostic failure must
-                // not prevent the required codec release and lineage reset.
+                status = ::media::Status::failure(::media::ErrorInfo{::media::ErrorCode::InternalError, 0, {}});
+            }
+            if (!status) {
+                try {
+                    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                        MediaGraphDiagnosticPhase::RuntimeLifecycle,
+                        "video_encode.abort_drain_failed error=" + status.error().describe());
+                } catch (...) {
+                    // The configured drain was attempted; diagnostic failure must
+                    // not prevent the required codec release and lineage reset.
+                }
             }
         }
+        FFmpegCodecNodeRuntime::abort(context);
     }
-    FFmpegCodecNodeRuntime::abort(context);
     resetRuntimeState();
 }
 void VideoEncodeNode::resetRuntimeState() noexcept
@@ -302,6 +310,10 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     m_inputContract.reset();
     m_drmPrimeFrames = 0;
     m_softwareFrames = 0;
+    m_reopenRecipe.reset();
+    m_preparationStorageOwner.reset();
+    m_openedReadback.reset();
+    m_preparedCompletion.reset();
     m_lineageState->resetForLifecycle();
 }
 
@@ -357,9 +369,13 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     if (hasCodecContext() && !codecMetadataPublished())
         return processProgress(publishCodecMetadata(context));
     auto lineageLock = m_lineageState->lock();
-    // Purge has already retired registry entries and flushed/cleared the old
-    // generation under this same owner lock. Revalidate retained evidence only
-    // at this explicit lifecycle boundary, never from prepare()/complete().
+    // Purge retires registry entries and local frames under this same lock.
+    // Complete its backend reset before any old codec receive or new input.
+    if (m_lineageState->codecResetPending) {
+        if (auto status = resetEncoder(); !status)
+            return ::media::Result<MediaNodeProcessResult>::failure(status.error());
+        m_lineageState->codecResetPending = false;
+    }
     if (auto status = m_lineageState->encodedProgress.resumeAfterReset(); !status)
         return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     if (m_lineageState->flushPending) {
@@ -396,6 +412,12 @@ void VideoEncodeNode::resetRuntimeState() noexcept
         const auto* metadata = dynamic_cast<const FFmpegCodecContextBuffer*>(buffer.get());
         const auto* prepared = metadata && metadata->preparedEncoder()
             ? &*metadata->preparedEncoder() : nullptr;
+        m_reopenRecipe = metadata->encoderRecipe();
+        m_preparationStorageOwner = metadata->preparationStorageOwner();
+        m_preparedCompletion = metadata->preparedEncoder();
+        auto readback = MediaVideoEncoderReadback::capture(*codecContext());
+        if (!readback) return ::media::Result<MediaNodeProcessResult>::failure(readback.error());
+        m_openedReadback = std::move(readback).value();
         const auto propagation = !m_copyOpaqueLineage ? MediaVideoLineagePropagation::Unknown
             : *m_copyOpaqueLineage ? MediaVideoLineagePropagation::CodecCopyOpaque
                                  : MediaVideoLineagePropagation::SubmissionOrder;
@@ -439,7 +461,18 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             ::media::ErrorInfo::notInitialized("VideoEncodeNode requires codec context before frames"));
     }
 
-    if (buffer->isEof() || buffer->isFlush()) {
+    auto endGeneration = mediaEndGeneration(buffer);
+    if (!endGeneration) return ::media::Result<MediaNodeProcessResult>::failure(endGeneration.error());
+    if (endGeneration.value()) {
+        auto admitted = m_lineageState->admitGenerationEnd(buffer);
+        if (!admitted) return ::media::Result<MediaNodeProcessResult>::failure(admitted.error());
+        if (admitted.value() == MediaVideoLineageGenerationDisposition::DropStale)
+            return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::progress());
+        if (!m_reopenRecipe || m_reopenRecipe->generationReset == MediaVideoEncoderGenerationReset::Unknown)
+            return ::media::Result<MediaNodeProcessResult>::failure(
+            ::media::ErrorInfo::notInitialized("Video generation end requires an opened reset contract"));
+    }
+    if (buffer->isEof() || buffer->isFlush() || endGeneration.value()) {
         const bool eof = buffer->isEof();
         if (eof && m_lineageState->eofEmitted) {
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
@@ -613,6 +646,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             FFmpegGraphError::fromCode(sendRet, "avcodec_send_frame(video)"));
     }
     if (sendRet == 0) {
+        m_lineageState->codecUsedSinceReset = true;
         if (acceptedInterval) acceptedInterval->input = m_lineageState->pendingInputObservation;
         if (m_lineageRegistry && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
             const auto* opaque = m_lineageState->pendingSubmissionLineage
@@ -647,18 +681,22 @@ void VideoEncodeNode::resetRuntimeState() noexcept
 
 ::media::Status VideoEncodeNode::stop(MediaGraphExecutionContext& context)
 {
-    if (hasCodecContext()) {
-        if (auto status = drainEncoderForStop(); !status) {
-            return status;
+    auto status = ::media::Status::success();
+    {
+        auto lineageLock = m_lineageState->lock();
+        if (hasCodecContext() && !m_lineageState->codecResetPending) {
+            if (auto status = drainEncoderForStop(); !status) {
+                return status;
+            }
         }
+        std::ostringstream summary;
+        summary << "video_encode.zero_copy_summary drm_prime=" << m_drmPrimeFrames
+                << " software_frame=" << m_softwareFrames;
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                                MediaGraphDiagnosticPhase::RuntimeLifecycle,
+                                summary.str());
+        status = FFmpegCodecNodeRuntime::stop(context);
     }
-    std::ostringstream summary;
-    summary << "video_encode.zero_copy_summary drm_prime=" << m_drmPrimeFrames
-            << " software_frame=" << m_softwareFrames;
-    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                            MediaGraphDiagnosticPhase::RuntimeLifecycle,
-                            summary.str());
-    auto status = FFmpegCodecNodeRuntime::stop(context);
     resetRuntimeState();
     return status;
 }
@@ -838,12 +876,87 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     }
 }
 
+::media::Status VideoEncodeNode::resetEncoder()
+{
+    if (!m_reopenRecipe || !hasCodecContext())
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "Video encoder reset requires its opened reset contract"));
+    m_lineageState->encodedProgress.suspendForReset();
+    m_lineageState->generationStartPending = true;
+    m_lineageState->firstGenerationPacketPending = true;
+    switch (m_reopenRecipe->generationReset) {
+    case MediaVideoEncoderGenerationReset::Flush:
+        m_codecApi->flushBuffers(codecContext());
+        if (auto status = m_lineageState->encodedProgress.resumeAfterReset(); !status) return status;
+        m_lineageState->codecUsedSinceReset = false;
+        return ::media::Status::success();
+    case MediaVideoEncoderGenerationReset::Reopen:
+        return reopenEncoder();
+    case MediaVideoEncoderGenerationReset::Unknown:
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Video encoder reset contract is unknown"));
+    }
+    return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+        "Video encoder reset contract is invalid"));
+}
+
+::media::Status VideoEncodeNode::reopenEncoder()
+{
+    if (!m_reopenRecipe || !m_openedReadback || !hasCodecContext())
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "Video encoder reopen requires its original opened contract"));
+    const auto* implementation = codecContext()->codec;
+    ::media::ffmpeg::BufferRefPtr retiredFrames;
+    // This witness is only for the private pool created by the original
+    // resolver builder; shared input pools are not reclaimed by this node.
+    if (m_reopenRecipe->ownsHardwareFramesPool) {
+        if (!codecContext()->hw_frames_ctx) return ::media::Status::failure(
+            ::media::ErrorInfo::invalidArgument("Encoder lost its privately prepared frame pool"));
+        retiredFrames.reset(av_buffer_ref(codecContext()->hw_frames_ctx));
+        if (!retiredFrames) return ::media::Status::failure(
+            ::media::ErrorInfo::allocationFailed("Retired encoder frame pool reference"));
+    }
+    m_lineageState->resetCodecBinding();
+    // Keep the original preparation reservation across the serial replacement.
+    // Never hold two codec instances/pools against one reservation.
+    if (auto status = releaseExclusiveCodecContext(); !status) return status;
+    if (retiredFrames && av_buffer_get_ref_count(retiredFrames.get()) != 1)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Retired video encoder frame pool still has outstanding owners"));
+    retiredFrames.reset();
+    auto opened = CodecResolverEncoderContextBuilder::build({m_reopenRecipe->frameInput,
+        &m_reopenRecipe->options, m_reopenRecipe->hardwareDevice.get(),
+        m_reopenRecipe->preparationLineage});
+    if (!opened) return ::media::Status::failure(opened.error());
+    auto readback = MediaVideoEncoderReadback::capture(*opened.value().context);
+    if (!readback) return ::media::Status::failure(readback.error());
+    if (opened.value().context->codec != implementation || readback.value() != *m_openedReadback)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Reopened video encoder differs from its published prepared configuration"));
+    opened.value().context.get_deleter().storageOwner = m_preparationStorageOwner;
+    auto owner = FFmpegBufferFactory::wrapCodecContext(
+        std::move(opened).value().context, m_preparedCompletion);
+    if (!owner) return ::media::Status::failure(owner.error());
+    if (!tryBindCodecContext(owner.value())) return ::media::Status::failure(
+        ::media::ErrorInfo::internalError("Reopened video encoder has no codec context"));
+    m_lineageState->bindCodec(owner.value(), codecContext());
+    const auto* metadata = static_cast<const FFmpegCodecContextBuffer*>(owner.value().get());
+    const auto propagation = !m_copyOpaqueLineage ? MediaVideoLineagePropagation::Unknown
+        : *m_copyOpaqueLineage ? MediaVideoLineagePropagation::CodecCopyOpaque
+                             : MediaVideoLineagePropagation::SubmissionOrder;
+    if (auto status = m_lineageState->encodedProgress.bind(
+            metadata->preparedEncoder() ? &*metadata->preparedEncoder() : nullptr,
+            *codecContext(), propagation); !status) return status;
+    return ::media::Status::success();
+}
+
 ::media::Result<MediaNodeProcessResult> VideoEncodeNode::continueFlush(
     MediaGraphExecutionContext& context)
 {
     if (!m_lineageState->flushSent) {
         const int sendRet = m_codecApi->sendFrame(codecContext(), nullptr);
         if (sendRet == 0 || sendRet == AVERROR_EOF) {
+            m_lineageState->codecUsedSinceReset = true;
             m_lineageState->flushSent = true;
         } else if (sendRet != AVERROR(EAGAIN)) {
             return ::media::Result<MediaNodeProcessResult>::failure(
@@ -855,11 +968,16 @@ void VideoEncodeNode::resetRuntimeState() noexcept
         return processProgress(::media::Status::failure(drainResult.error()));
     }
     if (!drainResult.value()) {
+        if (m_lineageState->flushSent)
+            return ::media::Result<MediaNodeProcessResult>::failure(::media::ErrorInfo::invalidArgument(
+                "Video encoder returned EAGAIN after accepting drain instead of EOF"));
         return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::progress());
     }
+    const auto endedGeneration = mediaEndGeneration(m_lineageState->flushBuffer);
+    if (!endedGeneration) return ::media::Result<MediaNodeProcessResult>::failure(endedGeneration.error());
     if (!m_lineageState->flushIsEof) {
-        m_lineageState->encodedProgress.suspendForReset();
-        m_codecApi->flushBuffers(codecContext());
+        if (auto status = resetEncoder(); !status)
+            return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     }
 
     if (m_lineageRegistry) {
@@ -870,9 +988,11 @@ void VideoEncodeNode::resetRuntimeState() noexcept
         m_lineageState->lineageGenerations.clear();
     }
 
-    if (!m_lineageState->flushIsEof) {
-        if (auto status = m_lineageState->encodedProgress.resumeAfterReset(); !status)
-            return ::media::Result<MediaNodeProcessResult>::failure(status.error());
+    if (endedGeneration.value()) {
+        encodeLog(MediaGraphDiagnosticLevel::State,
+            "generation_drained generation=" + std::to_string(*endedGeneration.value()) +
+            " received_eof=1 reset=" +
+            (m_reopenRecipe->generationReset == MediaVideoEncoderGenerationReset::Reopen ? "reopen" : "flush"));
     }
 
     const bool eof = m_lineageState->flushIsEof;
@@ -902,6 +1022,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             mediaCleanupError(::media::ErrorCode::FFmpegFailure, operation, code)); }
     };
     const int sendRet = m_codecApi->sendFrame(codecContext(), nullptr);
+    if (sendRet == 0 || sendRet == AVERROR_EOF) m_lineageState->codecUsedSinceReset = true;
     if (sendRet < 0 && sendRet != AVERROR_EOF) {
         return failure(sendRet, "avcodec_send_frame(video stop)");
     }

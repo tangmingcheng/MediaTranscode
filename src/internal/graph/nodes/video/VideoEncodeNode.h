@@ -10,6 +10,8 @@
 #include "internal/graph/nodes/video/MediaVideoEncodedProgressState.h"
 
 #include "internal/graph/diagnostics/MediaVideoEncoderExecutionObservation.h"
+#include "internal/graph/builder/codec/CodecResolverEncoderContextBuilder.h"
+#include "internal/graph/planner/capability/MediaVideoEncoderReadback.h"
 
 #include <set>
 #include <string_view>
@@ -44,6 +46,8 @@ public:
     std::deque<AVBufferRef*> submissionOrderLineage;
     bool generationStartPending = true;
     bool firstGenerationPacketPending = true;
+    bool codecResetPending = false;
+    bool codecUsedSinceReset = false;
 
     void bindCodec(MediaBufferRef owner, AVCodecContext* context) noexcept;
     void resetCodecBinding() noexcept;
@@ -89,6 +93,8 @@ private:
     ::media::Status drainEncoderForStop();
     void resetRuntimeState() noexcept;
     ::media::Status attachPendingLineage();
+    ::media::Status reopenEncoder();
+    ::media::Status resetEncoder();
 
 private:
     bool m_firstFrameDiagnosticEmitted = false;
@@ -107,6 +113,10 @@ private:
     std::optional<MediaHardwareDescriptor> m_inputContract;
     std::uint64_t m_drmPrimeFrames = 0;
     std::uint64_t m_softwareFrames = 0;
+    std::shared_ptr<const CodecResolverEncoderReopenRecipe> m_reopenRecipe;
+    std::shared_ptr<const void> m_preparationStorageOwner;
+    std::optional<MediaVideoEncoderReadback> m_openedReadback;
+    std::optional<MediaVideoEncoderCompletionContract> m_preparedCompletion;
 };
 
 } // namespace media::ffmpeg::graph

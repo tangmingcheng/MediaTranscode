@@ -29,6 +29,8 @@ public:
     ::media::ffmpeg::CodecContextPtr takeContext() noexcept;
     const std::optional<MediaVideoEncoderCompletionContract>& preparedEncoder() const noexcept
     { return m_preparedEncoder; }
+    const auto& encoderRecipe() const noexcept { return m_context.get_deleter().encoderRecipe; }
+    const auto& preparationStorageOwner() const noexcept { return m_context.get_deleter().storageOwner; }
 
 private:
     FFmpegCodecContextOwnership m_ownership = FFmpegCodecContextOwnership::Borrowed;

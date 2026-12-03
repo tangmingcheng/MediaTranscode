@@ -4,6 +4,7 @@
 #include <utility>
 
 extern "C" {
+#include <libavcodec/codec.h>
 #include <libavutil/pixdesc.h>
 }
 
@@ -153,6 +154,8 @@ std::string optionValue(const MediaNodeOptions* options, const std::string& key,
             ::media::ErrorInfo::invalidArgument("CodecResolverEncoderFormatPlanner rejects a synthetic hardware frames format when the contract does not require one"));
     }
 
+    plan.generationReset = (request.encoder->capabilities & AV_CODEC_CAP_ENCODER_FLUSH)
+        ? MediaVideoEncoderGenerationReset::Flush : MediaVideoEncoderGenerationReset::Reopen;
     return ::media::Result<CodecResolverEncoderFormatPlan>::success(plan);
 }
 
