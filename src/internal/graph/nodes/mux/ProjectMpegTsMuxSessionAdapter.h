@@ -46,6 +46,7 @@ private:
         MediaTimelineActive
     };
     State state = State::Acquiring;
+    bool inputGenerationEnded = false;
     std::shared_ptr<const MediaProjectMpegTsRuntimeOutputPlan> outputPlan;
     std::shared_ptr<MediaWireGlobalSequenceState> transport;
     std::optional<MediaTsPrefixServicePlan> prefixService;

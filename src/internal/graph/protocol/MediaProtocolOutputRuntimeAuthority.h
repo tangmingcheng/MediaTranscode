@@ -101,6 +101,7 @@ public:
 
     ~MediaAvProtocolOutputRuntimeAuthority() override;
     bool hasAutomaticTsStartup() const noexcept;
+    ::media::Status completeSubmittedSourceDrain(std::uint64_t generation);
     ::media::Result<MediaEncodedOutputActivationCandidate> prepareEncodedOutput(
         const MediaCanonicalAccessUnitBuffer& video, const MediaCanonicalAccessUnitBuffer& audio,
         MediaRunningTime activationLead, MediaRunningTime transportLead,

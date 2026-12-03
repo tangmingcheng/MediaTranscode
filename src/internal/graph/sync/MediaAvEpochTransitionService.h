@@ -76,6 +76,7 @@ public:
     ::media::Status beginSourceDrain(MediaAvSourceDrainRequest request);
     ::media::Status sealSourceDrainInput(std::uint64_t generation, MediaStreamKind stream,
         std::uint64_t ingressGeneration, std::uint64_t acceptedFrontier);
+    ::media::Status acknowledgeSubmittedSourceDrain(std::uint64_t generation);
     ::media::Result<bool> acknowledgeSourceDrained(std::uint64_t generation, MediaStreamKind stream);
     std::optional<MediaAvSourceDrainSnapshot> sourceDrainSnapshot() const noexcept;
 

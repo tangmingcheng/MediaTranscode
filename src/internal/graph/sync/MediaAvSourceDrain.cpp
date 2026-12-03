@@ -83,6 +83,20 @@ bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMe
     return Result::success(m_sourceDrain->complete());
 }
 
+::media::Status MediaAvEpochTransitionService::acknowledgeSubmittedSourceDrain(std::uint64_t generation)
+{
+    auto lock = acquireTransitionLock();
+    if (m_firstError) return ::media::Status::failure(*m_firstError);
+    if (m_aborted || !outputPermittedLocked(generation) || !m_sourceDrain ||
+        m_sourceDrain->request.playbackGeneration != generation ||
+        !m_sourceDrain->video.acceptedFrontier || !m_sourceDrain->audio ||
+        !m_sourceDrain->audio->acceptedFrontier)
+        return invalidDrain("Submitted A/V drain requires both sealed members of the active generation");
+    m_sourceDrain->video.drained = true;
+    m_sourceDrain->audio->drained = true;
+    return ::media::Status::success();
+}
+
 std::optional<MediaAvSourceDrainSnapshot> MediaAvEpochTransitionService::sourceDrainSnapshot() const noexcept
 {
     auto lock = acquirePermitLock();

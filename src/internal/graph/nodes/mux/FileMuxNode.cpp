@@ -1,4 +1,5 @@
 #include "internal/graph/nodes/mux/FileMuxNode.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/sync/MediaProtocolOutputGenerationState.h"
@@ -80,14 +81,21 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
 
     if (m_pendingSessionInput) {
         auto retained = m_pendingSessionInput;
+        auto retired = isRetiredGenerationEnd(retained);
+        if (!retired) return ::media::Result<MediaNodeProcessResult>::failure(retired.error());
+        if (retired.value()) {
+            m_pendingSessionInput.reset();
+            m_pendingFlushForward = false;
+            return processProgress();
+        }
         if (m_pendingFlushForward) {
             m_pendingSessionInput.reset();
             m_pendingFlushForward = false;
             return processProgress(forwardIfOutputsExist(context, retained));
         }
         auto written = submitSessionInput(context, retained);
-        if (!written && written.error().code == ::media::ErrorCode::WouldBlock &&
-            m_session->hasPendingOutput()) return pollOrWait(context);
+        if (!written && written.error().code == ::media::ErrorCode::WouldBlock)
+            return m_session->hasPendingOutput() ? pollOrWait(context) : processWaiting();
         if (written && retained->isFlush()) {
             if (m_session->hasPendingOutput()) {
                 m_pendingSessionInput = retained;
@@ -96,6 +104,10 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
             }
             return processProgress(forwardIfOutputsExist(context, retained));
         }
+        auto ended = mediaEndGeneration(retained);
+        if (!ended) return ::media::Result<MediaNodeProcessResult>::failure(ended.error());
+        if (written && ended.value())
+            return processProgress(forwardIfOutputsExist(context, retained));
         return processProgress(std::move(written));
     }
 
@@ -121,6 +133,9 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
     }
 
     MediaBufferRef buffer = input.value()->buffer;
+    auto retired = isRetiredGenerationEnd(buffer);
+    if (!retired) return ::media::Result<MediaNodeProcessResult>::failure(retired.error());
+    if (retired.value()) return processProgress();
     if (buffer->isEof() &&
         isUnsatisfiedBindingChannel(*input.value()->channel)) {
         const auto& state = m_bindingInputs.at(
@@ -141,7 +156,7 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
     if (!handled) {
         if (handled.error().code == ::media::ErrorCode::WouldBlock && m_pendingSessionInput) {
             if (m_session->hasPendingOutput()) return pollOrWait(context);
-            return processProgress(std::move(handled));
+            return processWaiting();
         }
         return terminalResult();
     }
@@ -449,6 +464,9 @@ void FileMuxNode::observeClosedInputs(MediaGraphExecutionContext& context)
 {
     auto forwarded = [&]() -> ::media::Status {
         if (outputChannels(context).empty()) return ::media::Status::success();
+        auto ended = mediaEndGeneration(buffer);
+        if (!ended) return ::media::Status::failure(ended.error());
+        if (ended.value()) return pushToAllOutputs(context, buffer);
         if (buffer->isEof() || buffer->isFlush()) {
             return broadcastControlToAllOutputs(context, buffer);
         }

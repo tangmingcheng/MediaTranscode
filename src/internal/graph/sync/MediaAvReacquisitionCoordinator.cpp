@@ -527,6 +527,22 @@ MediaAvReacquisitionCoordinator::validateAndQueueRequest(
         std::lock_guard stateLock(m_mutex);
         const auto previousSequence = m_transition
             ? std::optional<std::uint64_t>(m_transition->transitionSequence) : std::nullopt;
+        if (request.reason == MediaAvReacquisitionReason::SourceDrained &&
+            m_lifecycle.mode == MediaAvSourceLifecycleMode::FailSessionOnSourceLoss) {
+            if (m_firstError) return ::media::Status::failure(*m_firstError);
+            const auto epoch = m_transitionService->snapshot();
+            auto disposition = classifyMediaAvGenerationEvidence(
+                {m_phase, m_transition, m_request ? std::optional(m_request->reason) : std::nullopt},
+                epoch, request.observedGeneration);
+            if (!disposition) return ::media::Status::failure(disposition.error());
+            if (disposition.value() == MediaAvGenerationEvidenceDisposition::Retired)
+                return ::media::Status::success();
+            if (!epoch.outputPermitted || disposition.value() != MediaAvGenerationEvidenceDisposition::Target)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Sender drain fence requires its published generation"));
+            auto acknowledged = m_transitionService->acknowledgeSubmittedSourceDrain(request.observedGeneration);
+            if (!acknowledged) return acknowledged;
+        }
         auto status = beginRequestLocked(request);
         if (!status) return status;
         if (m_phase == MediaAvReacquisitionPhase::Purging && m_transition &&

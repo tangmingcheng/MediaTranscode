@@ -267,12 +267,20 @@ MediaMpegTsDatagramMaterializerNode::reserveOutputCommit(const MediaBufferRef& b
 {
     using Result = ::media::Result<MediaOutputCommitReservation>;
     const auto* plan = dynamic_cast<const MediaProjectMpegTsRuntimePlanBuffer*>(m_generationSession->data->protocolPlan.get());
-    std::optional<std::uint64_t> generation = plan ? std::optional(plan->activation().generation) : std::nullopt;
-    if (const auto* wire = dynamic_cast<const MediaWireDatagramBatchBuffer*>(buffer.get());
-        !wire || !generation || wire->generation() != *generation)
-        return Result::failure(invalid("MPEG-TS materializer wire publication differs from active generation"));
-    if (!generation) return Result::failure(invalid("Protocol materializer publication lacks its active plan"));
-    auto reserved = m_generationState->reserveCommit(*m_authority, *generation);
+    if (!plan) return Result::failure(invalid("Protocol materializer publication lacks its active plan"));
+    const auto generation = plan->activation().generation;
+    if (const auto* wire = dynamic_cast<const MediaWireDatagramBatchBuffer*>(buffer.get())) {
+        if (wire->generation() != generation)
+            return Result::failure(invalid("MPEG-TS wire batch differs from active generation"));
+    } else {
+        auto end = mediaEndGeneration(buffer);
+        if (!end) return Result::failure(end.error());
+        const auto& data = *m_generationSession->data;
+        if (end.value() != generation || buffer != data.pendingProtocolBatch ||
+            data.generationEndPublished || !data.pendingOutputs.empty())
+            return Result::failure(invalid("MPEG-TS wire output requires its pending generation end"));
+    }
+    auto reserved = m_generationState->reserveCommit(*m_authority, generation);
     if (!reserved) {
         // Revocation precedes delivery of the owner-thread purge request.
         // Keep the bounded output until that request authorizes cancellation.
@@ -348,8 +356,20 @@ MediaMpegTsDatagramMaterializerNode::onProcess(
     }
     if (const auto* control = dynamic_cast<const MediaControlBuffer*>(
             m_generationSession->data->pendingProtocolBatch.get())) {
-        auto terminal = classifyProtocolTerminalGeneration(*control, dynamic_cast<const MediaProjectMpegTsRuntimePlanBuffer*>(m_generationSession->data->protocolPlan.get())->activation().generation,
-            m_authority->streamSet(), m_completedPurge);
+        auto& data = *m_generationSession->data;
+        const auto generation = static_cast<const MediaProjectMpegTsRuntimePlanBuffer&>(*data.protocolPlan).activation().generation;
+        if (control->controlKind() == MediaControlBufferKind::EndGeneration) {
+            auto end = mediaEndGeneration(data.pendingProtocolBatch);
+            if (!end) return processProgress(::media::Status::failure(end.error()));
+            if (m_completedPurge && *end.value() <= m_completedPurge->oldGeneration) {
+                data.pendingProtocolBatch.reset();
+                return processProgress();
+            }
+            if (*end.value() != generation || data.generationEndPublished)
+                return processProgress(::media::Status::failure(invalid("MPEG-TS input has a duplicate or foreign generation end")));
+            return processProgress(emitOutput(context, "wire_batch", data.pendingProtocolBatch));
+        }
+        auto terminal = classifyProtocolTerminalGeneration(*control, generation, m_authority->streamSet(), m_completedPurge);
         if (!terminal) return processProgress(::media::Status::failure(terminal.error()));
         if (!terminal.value()) {
             m_generationSession->data->pendingProtocolBatch.reset();
@@ -368,6 +388,8 @@ MediaMpegTsDatagramMaterializerNode::onProcess(
         m_generationSession->data->pendingProtocolBatch.reset();
         return processProgress();
     }
+    if (m_generationSession->data->generationEndPublished)
+        return processProgress(::media::Status::failure(invalid("MPEG-TS data arrived after the generation end")));
     auto materializedAt = m_authority->now();
     if (!materializedAt) {
         return ::media::Result<MediaNodeProcessResult>::failure(
@@ -433,7 +455,13 @@ MediaMpegTsDatagramMaterializerNode::onProcess(
 ::media::Status MediaMpegTsDatagramMaterializerNode::commitReservedOutput(
     const MediaBufferRef& buffer)
 {
-    if (m_generationSession->data->pendingOutputs.empty() || buffer != m_generationSession->data->pendingOutputs.front()) {
+    auto& data = *m_generationSession->data;
+    if (buffer == data.pendingProtocolBatch && dynamic_cast<const MediaControlBuffer*>(buffer.get())) {
+        data.generationEndPublished = true;
+        data.pendingProtocolBatch.reset();
+        return ::media::Status::success();
+    }
+    if (data.pendingOutputs.empty() || buffer != data.pendingOutputs.front()) {
         return ::media::Status::failure(::media::ErrorInfo::cancelled(
             "MPEG-TS wire batch commit differs from pending output"));
     }
@@ -591,6 +619,7 @@ void MediaMpegTsDatagramMaterializerNode::resetState() noexcept
     m_generationSession->data->pendingProtocolBatch.reset();
     m_generationSession->data->terminal.reset();
     m_generationSession->data->terminalReportPrepared = false;
+    m_generationSession->data->generationEndPublished = false;
     m_generationSession->data->materializer.reset();
     m_generationSession->data->transportPlan.reset();
     m_generationSession->data->protocolPlan.reset();

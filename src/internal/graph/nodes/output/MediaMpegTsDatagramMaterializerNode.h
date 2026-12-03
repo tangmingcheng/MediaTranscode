@@ -22,6 +22,7 @@ struct MediaMpegTsMaterializerGenerationData final {
     MediaBufferRef transportPlan;
     MediaBufferRef terminal;
     bool terminalReportPrepared = false;
+    bool generationEndPublished = false;
     MediaBufferRef pendingProtocolBatch;
     MediaPendingWireDatagrams pendingOutputs;
     std::optional<MediaRtpWirePreparedTransaction> pendingPreparation;

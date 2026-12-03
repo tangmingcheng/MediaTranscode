@@ -1187,6 +1187,9 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
         if (const auto* control = dynamic_cast<const MediaControlBuffer*>(input.value()->get())) {
             if (control->controlKind() == MediaControlBufferKind::Abort)
                 return ::media::Status::failure(::media::ErrorInfo::cancelled("sender plan aborted during purge"));
+            if (control->controlKind() == MediaControlBufferKind::EndGeneration)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Sender plan input cannot carry a generation fence"));
             continue;
         }
         const auto* plan = dynamic_cast<const MediaDatagramTransportPlanBuffer*>(input.value()->get());
@@ -1206,6 +1209,11 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
         if (const auto* control = dynamic_cast<const MediaControlBuffer*>(input.value()->buffer.get())) {
             if (control->controlKind() == MediaControlBufferKind::Abort)
                 return ::media::Status::failure(::media::ErrorInfo::cancelled("sender batch aborted during purge"));
+            auto fence = mediaEndGeneration(input.value()->buffer);
+            if (!fence) return ::media::Status::failure(fence.error());
+            if (fence.value() && !authorizedPurge(*fence.value()))
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Sender queued generation fence is outside exact purge authorization"));
             continue;
         }
         const auto* batch = dynamic_cast<const MediaWireDatagramBatchBuffer*>(input.value()->buffer.get());
@@ -1259,6 +1267,9 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
     if (planInput.value()) {
         if (const auto* control = dynamic_cast<const MediaControlBuffer*>(
                 planInput.value()->get())) {
+            if (control->controlKind() == MediaControlBufferKind::EndGeneration)
+                return failTerminal(::media::ErrorInfo::invalidArgument(
+                    "Sender plan input cannot carry a generation fence"));
             if (control->controlKind() == MediaControlBufferKind::Abort) {
                 return failTerminal(::media::ErrorInfo::cancelled(
                     "scheduled datagram sender plan was aborted"));
@@ -1308,6 +1319,28 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
         if (control->controlKind() == MediaControlBufferKind::Abort) {
             return failTerminal(::media::ErrorInfo::cancelled(
                 "scheduled datagram sender received abort"));
+        }
+        if (control->controlKind() == MediaControlBufferKind::EndGeneration) {
+            auto fence = mediaEndGeneration(batchInput.value()->buffer);
+            if (!fence) return failTerminal(fence.error());
+            const auto generation = *fence.value();
+            if (m_completedPurge && generation <= m_completedPurge->oldGeneration)
+                return processProgress();
+            auto* authority = dynamic_cast<MediaAvProtocolOutputRuntimeAuthority*>(m_clock.get());
+            if (!authority || !m_serviceLedger || m_generation != generation ||
+                context.inputChannels(nodeId()).size() != 2)
+                return failTerminal(::media::ErrorInfo::invalidArgument(
+                    "Sender generation fence requires the active generation and a single ordered batch input"));
+            const auto ledger = m_serviceLedger->snapshot();
+            if (ledger.generation != generation || ledger.poisoned || ledger.reservationActive ||
+                ledger.cancelledDatagrams || ledger.currentDatagrams || ledger.currentWireBytes ||
+                ledger.lastSubmittedSequence != ledger.lastMaterializedSequence ||
+                ledger.lastCommittedSequence != ledger.lastMaterializedSequence ||
+                !m_queuedWireBatches.empty())
+                return failTerminal(::media::ErrorInfo::invalidArgument(
+                    "Sender generation fence reached before all materialized datagrams were submitted"));
+            auto completed = authority->completeSubmittedSourceDrain(generation);
+            if (!completed) return failTerminal(completed.error());
         }
         return processProgress();
     }

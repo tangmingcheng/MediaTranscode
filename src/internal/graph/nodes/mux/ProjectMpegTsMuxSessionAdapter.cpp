@@ -10,6 +10,7 @@
 #include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
 #include "internal/graph/runtime/buffer/MediaOutputByteSinkBuffer.h"
 #include "internal/graph/runtime/buffer/MediaTsAccessUnitBuffer.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/buffer/MediaProjectMpegTsRuntimePlanBuffer.h"
 #include "internal/graph/runtime/context/MediaGraphExecutionContext.h"
 #include "internal/graph/runtime/io/MediaOutputByteSink.h"
@@ -79,6 +80,7 @@ void ProjectMpegTsGenerationSessionState::
     timelineState = TimelineState::Dormant;
     generation.store(0, std::memory_order_release);
     state = State::Acquiring;
+    inputGenerationEnded = false;
 }
 
 ProjectMpegTsGenerationAuthority::ProjectMpegTsGenerationAuthority(
@@ -512,6 +514,29 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
     const MediaBufferRef& buffer)
 {
     const auto writeEntered = mediaAccessUnitObservationNow();
+    auto ended = mediaEndGeneration(buffer);
+    if (!ended) return fail(ended.error());
+    if (ended.value()) {
+        const auto generation = *ended.value();
+        auto disposition = m_generationState->classifyGeneration(generation);
+        if (!disposition) return fail(disposition.error());
+        if (disposition.value() == MediaProtocolOutputGenerationState::GenerationDisposition::Old)
+            return ::media::Status::success();
+        if (disposition.value() != MediaProtocolOutputGenerationState::GenerationDisposition::Current || !m_outputAuthority)
+            return fail(invalid("Project MPEG-TS generation end requires current output authority"));
+        auto permit = m_generationState->reserveCommit(*m_outputAuthority, generation);
+        if (!permit) return ::media::Status::failure(
+            permit.error().code == ::media::ErrorCode::Cancelled
+                ? ::media::ErrorInfo::wouldBlock("Project MPEG-TS generation end awaits revoked generation purge")
+                : permit.error());
+        if (m_state != State::Active || !m_session || !m_activation || m_activation->generation != generation)
+            return ::media::Status::failure(invalid("Project MPEG-TS generation end requires active session"));
+        if (m_session->hasPendingEmission() || m_session->hasScheduledBatch() ||
+            m_timelineState == TimelineState::StartupMaintenancePending)
+            return ::media::Status::failure(::media::ErrorInfo::wouldBlock("Project MPEG-TS generation end awaits ordered output"));
+        m_generationSession->inputGenerationEnded = true;
+        return ::media::Status::success();
+    }
     std::optional<std::int64_t> sessionReady;
     std::optional<MediaRunningTime> lateReady;
     const auto* accessUnit = dynamic_cast<const MediaTsAccessUnitBuffer*>(
@@ -560,6 +585,8 @@ ProjectMpegTsMuxSessionAdapter::generationPurgeTarget() const noexcept
         } else if (m_state != State::Active || !m_session) {
             failure = ::media::ErrorInfo::notInitialized(
                 "project MPEG-TS mux session cannot write before activation");
+        } else if (m_generationSession->inputGenerationEnded) {
+            failure = invalid("Project MPEG-TS access unit follows generation end");
         } else if (m_timelineState ==
                    TimelineState::StartupMaintenancePending) {
             failure = invalid(
@@ -737,6 +764,8 @@ ProjectMpegTsMuxSessionAdapter::pollInternal(
                     polled.value().nextDeadline,
                     MediaNodeDeadlineWakePolicy::DeadlineOrCancellation)});
         }
+        if (m_generationSession->inputGenerationEnded)
+            return ::media::Result<MediaMuxSessionPollResult>::success({false, std::nullopt});
         if (m_timelineState ==
             TimelineState::StartupMaintenancePending) {
             if (!m_nextTransportDeadline || m_latestAcceptedEmission) {

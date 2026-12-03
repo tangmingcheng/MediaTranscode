@@ -233,6 +233,15 @@ MediaAvProtocolOutputRuntimeAuthority::streamSet() const noexcept
     return MediaTranscodeStreamSet::AudioVideo;
 }
 
+::media::Status MediaAvProtocolOutputRuntimeAuthority::completeSubmittedSourceDrain(std::uint64_t generation)
+{
+    const auto& plan = m_group->plan();
+    if (plan.domainRole != MediaAvSyncDomainRole::SharedSourceOutput || !plan.projectMpegTsOutput)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "A sender drain acknowledgement requires a shared A/V MPEG-TS output"));
+    return m_group->requestReacquisition({generation, MediaAvReacquisitionReason::SourceDrained});
+}
+
 ::media::Result<MediaProtocolOutputActivation>
 MediaAvProtocolOutputRuntimeAuthority::validateActivation(
     const MediaBufferRef& buffer) const
