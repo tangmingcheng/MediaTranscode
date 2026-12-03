@@ -19,6 +19,8 @@ env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT "$bundle/bin/media_transcode_re
 
 同一目标机、同一组 SDK 程序和运行库的单次对照，第二阶段含归档从 41.57 秒缩短至 11.14 秒，归档步骤从 30.70 秒缩短至 1.95 秒。对照归档大小从 65,341,567 B 增至 68,994,800 B。正式 SDK 迁移耗时 3.28 秒，正式 dist 耗时 12.66 秒，归档为 68,995,966 B。
 
+部署时保留原目录。仓库打包入口位于 `/home/tang/MediaTranscode-composition-09093919/tools/packaging/package_media_transcode_beta.sh`，四个原脚本已归档到该项目的 `out/packaging-backups/scripts-before-58412733-layout-20261203100330.tar.gz`，附独立校验文件。本机验证了两个并发发布者只有一个能占用新目录；在临时 SDK 注入压缩器错误后，未留下 dist 或暂存目录，恢复压缩器后同名重试成功。
+
 ## 构建与打包入口
 
 ~~~bash
@@ -59,7 +61,10 @@ for lib in libs:
         dirs.append(str(path.parent))
 print(":".join(dirs))
 PY
-) && test -n "$verified_libs" &&   LD_LIBRARY_PATH="$verified_libs" ./tools/packaging/package_media_transcode_beta.sh     --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256" &&   LD_LIBRARY_PATH="$verified_libs" "/home/tang/packages/media-transcode-beta-rkmpp-58412733-$(date +%Y%m%d)/package_portable.sh"
+) && test -n "$verified_libs" && \
+  LD_LIBRARY_PATH="$verified_libs" ./tools/packaging/package_media_transcode_beta.sh \
+    --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256" && \
+  LD_LIBRARY_PATH="$verified_libs" "/home/tang/packages/media-transcode-beta-rkmpp-58412733-$(date +%Y%m%d)/package_portable.sh"
 ~~~
 
 ## 新候选包 58412733
