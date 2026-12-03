@@ -2,7 +2,30 @@
 
 仅针对Linux aarch64/RKMPP。**先完成合屏功能验收，再执行打包**。功能状态见[合屏计划](docs/realtime-video-composition-plan.md)。
 
-参考旧包`/home/tang/packages/media-transcode-beta-rkmpp-475eb8e2-20260910`，统一为下面两个Python 3入口。旧`package_media_transcode_beta.sh`已替换，不再手工补文档/示例/校验清单。`_package_support.py`是共享校验模块，不是第三个打包阶段。
+发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
+
+~~~bash
+# 在验收构建的 RKMPP 仓库根目录操作。将变量设为本次实际构建、完整提交号及验收文档。
+source /opt/mt-tools/mtenv.sh
+mtenv on
+ffenv on
+./tools/packaging/package_media_transcode_beta.sh "$build_dir" \
+  --source-revision "$revision" --validation-record "$validation_record"
+cd "/home/tang/packages/media-transcode-beta-rkmpp-${revision:0:8}-$(date +%Y%m%d)"
+./package_portable.sh
+~~~
+
+第一步打印 SDK 的绝对路径。第二步从 SDK 的 `bin/` 收集清单中全部可执行程序，包括合屏 C 示例，输出 `dist/<SDK名>-portable-aarch64/`、同名 `.tar.gz` 和 `.tar.gz.sha256`。SDK 根目录的 README 提供调用示例入口。若已保有验证通过的 SDK，可执行 `./tools/packaging/package_media_transcode_beta.sh --from-sdk /绝对路径/已验收SDK --sdk-manifest-sha256 "$sdk_manifest_sha256"`。从已验证交付的 portable 目录读取 VERSION.json 的 release_manifest_sha256，作为可信的 sdk_manifest_sha256。脚本核对旧清单和复制品，复制原库和程序，从 VERSION.json 继承源码提交，并在新 SDK 记录原清单哈希。输出目录已存在时直接报错。
+
+旧版 58412733 的 SDK 迁移命令如下。原清单的 SHA-256 已与解包实流通过的 portable 元数据逐项对照。新 SDK 沿用旧版本号及二进制；本次打包日期独立记录在目录名。
+
+~~~bash
+delivery=/home/tang/MediaTranscode-composition-09093919/out/delivery
+sdk="$delivery/media-transcode-rkmpp-58412733-20261202"
+trusted="$delivery/unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portable/VERSION.json"
+sdk_manifest_sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_manifest_sha256"])' "$trusted")
+./tools/packaging/package_media_transcode_beta.sh --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256"
+~~~
 
 ## 新候选包 58412733
 
@@ -112,7 +135,7 @@ python3 tools/packaging/package_portable.py \
 
 ## 完整性与交付验证
 
-- 两阶段均拒绝覆盖现有目标，保留旧包回退。创建目录时写入`.INCOMPLETE`，失败目录仅供诊断，不得交付；重试使用新目录。
+- 默认 SDK 根目录及其 dist/ 使用同文件系统的私有临时目录构建，校验通过后原子发布，拒绝覆盖。失败清除本次暂存，可原路径重试。显式指定外部 portable 目录时仍使用 .INCOMPLETE 标记，失败目录仅供诊断。
 - 所有正式文件写入SHA256SUMS并执行`sha256sum -c`，同时比对完整文件集合，额外文件也会失败。发布目录禁止符号链接，部署库实体化后校验。
 - `--archive`可选生成同级tar.gz及独立sha256，拒绝覆盖现有归档。归档先写带`.INCOMPLETE`后缀的文件，完整写入后才发布；归档失败不能凭目录存在宣称归档交付完成。
 - 脚本不安装系统、不切换运行服务。先核验构建产物的 CLI 与 C 入口，再执行两阶段打包，最后从新解包目录运行实流复验。

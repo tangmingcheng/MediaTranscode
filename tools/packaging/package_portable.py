@@ -2,6 +2,8 @@
 """Copy an RKMPP release's executables and resolved ELF closure into a portable directory."""
 import argparse
 import fnmatch
+import gzip
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -11,8 +13,30 @@ import sys
 import tarfile
 
 sys.dont_write_bytecode = True
-from _package_support import (create_output, digest, entry, files, finish,
-                              require_elf, require_host, run, verify_manifest)
+from _package_support import (create_output, digest, entry, finish, publish_directory,
+                              require_elf, require_host, run, verify_manifest, verify_sdk)
+
+
+def write_archive(root, stream):
+    """Use gzip-compatible compression, bounded by the process CPU affinity."""
+    pigz = shutil.which("pigz")
+    if pigz is None:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=stream, compresslevel=3, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w|") as bundle:
+                bundle.add(root, arcname=root.name)
+        return
+    workers = len(os.sched_getaffinity(0))
+    command = [pigz, "-n", "-3", "-p", str(workers), "-c"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=stream) as compressor:
+        try:
+            with compressor.stdin as compressed:
+                with tarfile.open(fileobj=compressed, mode="w|") as bundle:
+                    bundle.add(root, arcname=root.name)
+        except BaseException:
+            compressor.kill()
+            raise
+        if compressor.wait():
+            raise subprocess.CalledProcessError(compressor.returncode, command)
 
 
 def system_library(name):
@@ -48,7 +72,8 @@ def dependencies(elf, clean=False):
 def verify_runtime(root, building=False):
     if not building and (root / ".INCOMPLETE").exists():
         raise ValueError("Incomplete package")
-    verify_manifest(root)
+    if not building:
+        verify_manifest(root)
     for directory, rpath in (("bin", "$ORIGIN/../lib"), ("lib", "$ORIGIN")):
         for elf in sorted((root / directory).iterdir()):
             require_elf(elf)
@@ -57,7 +82,8 @@ def verify_runtime(root, building=False):
             for name, actual in dependencies(elf, clean=True).items():
                 if not system_library(name) and actual != (root / "lib" / name).resolve():
                     raise ValueError("Dependency escaped package: " + name + " -> " + str(actual))
-    print("Runtime closure and all file checksums verified: " + str(root))
+    if not building:
+        print("Runtime closure and all file checksums verified: " + str(root))
 
 
 def main():
@@ -75,12 +101,12 @@ def main():
             parser.error("--check cannot be combined with packaging arguments")
         verify_runtime(args.check.resolve(strict=True))
         return
-    if not args.release_dir or not args.portable_dir:
-        parser.error("release_dir and portable_dir are required")
+    if not args.release_dir:
+        parser.error("release_dir is required")
     release = args.release_dir.resolve(strict=True)
     if (release / ".INCOMPLETE").exists():
         raise ValueError("Release directory is incomplete")
-    verify_manifest(release)
+    verify_sdk(release)
     metadata = json.loads((release / "VERSION.json").read_text())
     if metadata.get("kind") != "rkmpp-sdk" or metadata.get("architecture") != "aarch64":
         raise ValueError("Expected a release produced by package_release.py")
@@ -118,12 +144,28 @@ def main():
             include(name, elf)
         for name, path in dependencies(elf).items():
             include(name, path)
+    if args.portable_dir is None:
+        distribution = release / "dist"
+        name = release.name + "-portable-aarch64"
+        with publish_directory(distribution) as staging:
+            staging.mkdir()
+            assemble(release, metadata, programs, libraries, staging / name, archive_requested=True)
+        print(distribution / name)
+        print(distribution / (name + ".tar.gz"))
+        return
     destination = args.portable_dir.absolute()
     if destination.resolve() == release or release in destination.resolve().parents:
         raise ValueError("Portable output must be outside the immutable release directory")
+    assemble(release, metadata, programs, libraries, destination, args.archive)
+    print(destination)
+    if args.archive:
+        print(destination.with_name(destination.name + ".tar.gz"))
+
+
+def assemble(release, metadata, programs, libraries, destination, archive_requested):
     archive = destination.with_name(destination.name + ".tar.gz")
     checksum = archive.with_name(archive.name + ".sha256")
-    if args.archive and (archive.exists() or archive.is_symlink() or checksum.exists() or checksum.is_symlink()):
+    if archive_requested and (archive.exists() or archive.is_symlink() or checksum.exists() or checksum.is_symlink()):
         raise ValueError("Archive/checksum destination already exists")
     out = create_output(destination)
     for name in ("bin", "lib", "tools/packaging", "examples"):
@@ -164,12 +206,11 @@ def main():
         "本目录不提供SDK编译库，SDK留在第一阶段发布目录。静态依赖检查不替代媒体验收。\n",
         encoding="utf-8")
     finish(out, lambda root: verify_runtime(root, building=True))
-    if args.archive:
+    if archive_requested:
         pending_archive = archive.with_name(archive.name + ".INCOMPLETE")
         pending_checksum = checksum.with_name(checksum.name + ".INCOMPLETE")
         with pending_archive.open("xb") as stream:
-            with tarfile.open(fileobj=stream, mode="w:gz") as bundle:
-                bundle.add(out, arcname=out.name)
+            write_archive(out, stream)
         with pending_checksum.open("x", encoding="utf-8") as stream:
             stream.write(digest(pending_archive) + "  " + archive.name + "\n")
         # Publish only complete files, atomically and without replacing a race winner.
@@ -177,7 +218,6 @@ def main():
         os.link(pending_checksum, checksum)
         pending_archive.unlink()
         pending_checksum.unlink()
-        print(archive)
 
 
 if __name__ == "__main__":
