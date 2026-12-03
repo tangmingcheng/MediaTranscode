@@ -341,6 +341,10 @@ void setPrivateOption(AVCodecContext* context, const std::string& key, const std
     if (auto status = MediaEncoderOpenContractAdapter::applyOutputBuffering(
             *encoderContext, outputBuffering.value()); !status)
         return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
+    auto forceIdr = requiredBoolNodeOption(options, "CodecResolverEncoderContextBuilder", "encoder.force_idr_on_intra_request");
+    if (!forceIdr) return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(forceIdr.error());
+    if (auto status = MediaEncoderOpenContractAdapter::applyForcedIdr(*encoderContext, forceIdr.value()); !status)
+        return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
     const int openRet = avcodec_open2(encoderContext.get(), encoder, nullptr);
     if (openRet < 0) {
         return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(
@@ -354,6 +358,8 @@ void setPrivateOption(AVCodecContext* context, const std::string& key, const std
 
     if (auto status = MediaEncoderOpenContractAdapter::verifyOutputBuffering(
             *encoderContext, outputBuffering.value()); !status)
+        return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
+    if (auto status = MediaEncoderOpenContractAdapter::verifyForcedIdr(*encoderContext, forceIdr.value()); !status)
         return ::media::Result<CodecResolverEncoderContextBuildResult>::failure(status.error());
     result.context = std::move(encoderContext);
     return ::media::Result<CodecResolverEncoderContextBuildResult>::success(std::move(result));

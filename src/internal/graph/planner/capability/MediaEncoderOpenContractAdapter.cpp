@@ -90,6 +90,20 @@ bool supportsImmediateOutput(const AVCodecContext& context)
 
 } // namespace
 
+::media::Status MediaEncoderOpenContractAdapter::applyForcedIdr(AVCodecContext& context, bool required)
+{
+    return required ? applyPrivateString(context, "forced-idr", "1") : ::media::Status::success();
+}
+
+::media::Status MediaEncoderOpenContractAdapter::verifyForcedIdr(const AVCodecContext& context, bool required)
+{
+    if (!required) return ::media::Status::success();
+    std::int64_t value = 0;
+    const int read = av_opt_get_int(context.priv_data, "forced-idr", 0, &value);
+    if (read < 0) return FFmpegGraphError::statusFromCode(read, "read planned forced-idr");
+    return value == 1 ? ::media::Status::success() : invalid("Opened encoder did not retain forced-idr");
+}
+
 void MediaEncoderOpenContractAdapter::applyLowLatency(
     AVCodecContext& context, bool lowLatency) noexcept
 {
@@ -173,6 +187,8 @@ void MediaEncoderOpenContractAdapter::applyLowLatency(
     if (auto status = applyPrivateString(context, "level", contract.level); !status) return status;
     if (auto status = applyOutputBuffering(context, contract.outputBuffering); !status) return status;
 
+    if (auto status = applyForcedIdr(context, contract.forceIdrOnIntraRequest); !status) return status;
+
     if (contract.quality) {
         const char* name = contract.rateControl.mode == MediaRateControlMode::Crf
             ? "crf" : contract.rateControl.mode == MediaRateControlMode::Auto
@@ -193,6 +209,8 @@ void MediaEncoderOpenContractAdapter::applyLowLatency(
 {
     if (auto status = verifyOutputBuffering(productionProbe, contract.outputBuffering); !status) return status;
     if (auto status = verifyOutputBuffering(packetLayoutProbe, contract.outputBuffering); !status) return status;
+    if (auto status = verifyForcedIdr(productionProbe, contract.forceIdrOnIntraRequest); !status) return status;
+    if (auto status = verifyForcedIdr(packetLayoutProbe, contract.forceIdrOnIntraRequest); !status) return status;
     const bool publicFieldsMatch =
         productionProbe.codec_id == packetLayoutProbe.codec_id &&
         productionProbe.width == packetLayoutProbe.width &&

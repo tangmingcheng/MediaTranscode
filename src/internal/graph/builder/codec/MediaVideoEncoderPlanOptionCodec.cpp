@@ -25,6 +25,7 @@ namespace media::ffmpeg::graph {
     options.set("encoder.requires_hw_device_ctx", boolean(input.requiresHardwareDeviceContext));
     options.set("encoder.requires_hw_frames_ctx", boolean(input.requiresHardwareFramesContext));
     const auto& open = *encoder.encoderOpenContract;
+    options.set("encoder.force_idr_on_intra_request", boolean(open.forceIdrOnIntraRequest));
     options.set("encoder.low_latency", boolean(open.lowLatency));
     switch (open.outputBuffering) {
     case MediaEncoderOutputBuffering::BackendManaged:

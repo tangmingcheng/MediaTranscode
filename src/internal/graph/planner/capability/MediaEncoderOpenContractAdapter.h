@@ -9,6 +9,8 @@ namespace media::ffmpeg::graph {
 
 class MediaEncoderOpenContractAdapter final {
 public:
+    static ::media::Status applyForcedIdr(AVCodecContext& context, bool required);
+    static ::media::Status verifyForcedIdr(const AVCodecContext& context, bool required);
     static void applyLowLatency(AVCodecContext& context, bool lowLatency) noexcept;
     static ::media::Status applyOutputBuffering(
         AVCodecContext& context, MediaEncoderOutputBuffering buffering);

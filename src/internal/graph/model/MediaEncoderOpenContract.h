@@ -30,6 +30,8 @@ struct MediaEncoderOpenContract final {
     bool lowLatency = false;
     MediaEncoderOutputBuffering outputBuffering = MediaEncoderOutputBuffering::BackendManaged;
 
+    bool forceIdrOnIntraRequest = false;
+
     friend bool operator==(
         const MediaEncoderOpenContract&,
         const MediaEncoderOpenContract&) = default;

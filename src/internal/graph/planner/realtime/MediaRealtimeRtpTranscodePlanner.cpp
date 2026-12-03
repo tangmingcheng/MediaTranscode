@@ -132,6 +132,8 @@ preparedDemuxTimestampFacts(
     MediaPipelinePlannerOptions plannerOptions(false,
                                                video.resizeRequested(),
                                                true);
+    plannerOptions.synchronizedGenerationStart =
+        options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo;
     plannerOptions.outputPath = outputUrl;
     plannerOptions.outputCodecName = video.codecName;
     plannerOptions.targetWidth = video.width.value_or(0);

@@ -141,6 +141,8 @@ namespace {
         opened, "avcodec_open2(encoder " + encoder.ffmpegName + ")");
     if (auto status = MediaEncoderOpenContractAdapter::verifyOutputBuffering(
             *context, open.outputBuffering); !status) return status;
+    if (auto status = MediaEncoderOpenContractAdapter::verifyForcedIdr(
+            *context, open.forceIdrOnIntraRequest); !status) return status;
     if (input.color && (context->color_range != input.color->range ||
         context->color_primaries != input.color->primaries || context->color_trc != input.color->transfer ||
         context->colorspace != input.color->matrix))

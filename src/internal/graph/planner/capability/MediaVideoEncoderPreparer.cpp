@@ -2,6 +2,8 @@
 
 #include "internal/graph/planner/capability/MediaEncoderEmissionPreflightAdapter.h"
 
+#include "internal/graph/planner/capability/MediaEncoderOpenContractAdapter.h"
+
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -22,6 +24,8 @@ namespace {
 {
     using Result = ::media::Result<MediaVideoEncoderPreparationEvidence>;
     if (auto status = validatePlan(encoder); !status) return Result::failure(status.error());
+    if (auto status = MediaEncoderOpenContractAdapter::verifyForcedIdr(
+            context, encoder.encoderOpenContract->forceIdrOnIntraRequest); !status) return Result::failure(status.error());
     auto emission = MediaEncoderEmissionPreflightAdapter::readAfterOpen(
         context, *encoder.encoderRateControl,
         encoder.encoderOpenContract->frameRate, *encoder.encodedPacketLayout,
