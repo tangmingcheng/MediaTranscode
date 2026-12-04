@@ -183,7 +183,7 @@ python3 tools/packaging/package_portable.py \
 
 通过ldd收集实际FFmpeg、MPP、RGA、C++运行库等依赖闭包，不硬编码旧版本SONAME。仅对可信本机构建运行ldd，并保持与验收相同的运行库环境。通过dlopen加载的库以可重复的`--runtime-library libfoo.so=/absolute/libfoo.so.1.2`加入，脚本实体保留加载名和SONAME并收集依赖。maps仅提供实际文件，加载名须另从调用/平台配置核实；绝对路径dlopen不能仅靠搬迁库解决。缺库、非AArch64 ELF或同名不同内容库立即失败。
 
-输出是纯运行目录：`bin/`、`lib/`、参数文档、验收记录、版本与依赖来源/原始哈希、许可和检查入口。SDK静态库、头文件和源示例留在第一阶段。动态库以所需SONAME实体复制，不产生悬空或指向包外的符号链接。
+输出同时包含运行与开发文件：`bin/`、`lib/`、参数文档、验收记录、版本与依赖来源/原始哈希、许可和检查入口；合并静态库复制到 `lib/`，匹配头文件、三个原始静态库和源示例分别随 `include/`、`internal/`、`examples/` 一并复制。动态库以所需SONAME实体复制，不产生悬空或指向包外的符号链接。
 
 只修改包内复制品：bin RUNPATH=`$ORIGIN/../lib`，共享库RUNPATH=`$ORIGIN`。移除LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT后核对非系统依赖全部来自包内。glibc及loader不打包；目标仍需匹配aarch64 Linux、glibc、内核、RKMPP/RGA驱动及设备权限。不会修改系统安装或外部FFmpeg。
 
