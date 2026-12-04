@@ -86,7 +86,9 @@ MediaScheduledOutputRouterNode::onProcess(
         if (!input.value()) {
             MediaChannel* scheduled = context.findInputChannel(
                 nodeId(), "scheduled");
-            if (scheduled && scheduled->closed()) {
+            // Upstream may publish its terminal and close after our empty pop.
+            // Once closed, no new writer can publish. Drain any queued item first.
+            if (scheduled && scheduled->closed() && scheduled->size() == 0) {
                 if (m_interrupted) {
                     return ::media::Result<
                         MediaNodeProcessResult>::failure(

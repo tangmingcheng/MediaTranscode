@@ -74,7 +74,7 @@ private:
     ::media::Status validatePorts(MediaGraphExecutionContext& context) const;
     ::media::Status bindPlan(const MediaDatagramTransportPlanBuffer& plan);
     ::media::Result<MediaNodeProcessResult> progressPendingBatch();
-    ::media::Status waitUntil(MediaRunningTime deadline);
+    ::media::Status waitUntil(MediaRunningTime deadline, MediaDatagramTimerPhase phase);
     ::media::Status beginSubmitGroup();
     ::media::Status preflightBatchTelemetry(
         const MediaWireDatagramBatchBuffer& batch) const;

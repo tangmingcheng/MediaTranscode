@@ -4,6 +4,7 @@
 #include <limits>
 #include <array>
 #include <ostream>
+#include <string_view>
 
 namespace media::ffmpeg::graph {
 struct MediaDatagramWaitAttempt final {
@@ -30,10 +31,10 @@ struct MediaDatagramWaitMetric final {
         }
         ++count; total += value; if (value > maximum) maximum = value;
     }
-    void append(std::ostream& out, const char* name) const
+    void append(std::ostream& out, const char* name, std::string_view prefix) const
     {
-        out << ' ' << name << "_count=" << count << ' ' << name << "_total_ns=" << total
-            << ' ' << name << "_max_ns=" << maximum;
+        out << ' ' << prefix << name << "_count=" << count << ' ' << prefix << name << "_total_ns=" << total
+            << ' ' << prefix << name << "_max_ns=" << maximum;
     }
 };
 
@@ -119,45 +120,45 @@ struct MediaDatagramWaitObservation final {
         return "unavailable";
     }
 
-    void append(std::ostream& out) const
+    void append(std::ostream& out, std::string_view prefix) const
     {
-        out << " wait_attempts=" << attempts << " wait_incomplete=" << incomplete
-            << " wait_notified_count=" << notified << " wait_deadline_count=" << deadlines
-            << " wait_interrupted_count=" << interrupted << " wait_unavailable_count=" << unavailable;
-        call.append(out, "wait_call"); beforeCall.append(out, "wait_before_call");
-        arm.append(out, "wait_arm"); api.append(out, "wait_api_wall");
-        linuxSlackSet.append(out, "wait_linux_slack_set"); linuxSlackRestore.append(out, "wait_linux_slack_restore");
-        afterCall.append(out, "wait_return_to_next_clock"); targetLateness.append(out, "wait_target_lateness");
+        out << ' ' << prefix << "wait_attempts=" << attempts << ' ' << prefix << "wait_incomplete=" << incomplete
+            << ' ' << prefix << "wait_notified_count=" << notified << ' ' << prefix << "wait_deadline_count=" << deadlines
+            << ' ' << prefix << "wait_interrupted_count=" << interrupted << ' ' << prefix << "wait_unavailable_count=" << unavailable;
+        call.append(out, "wait_call", prefix); beforeCall.append(out, "wait_before_call", prefix);
+        arm.append(out, "wait_arm", prefix); api.append(out, "wait_api_wall", prefix);
+        linuxSlackSet.append(out, "wait_linux_slack_set", prefix); linuxSlackRestore.append(out, "wait_linux_slack_restore", prefix);
+        afterCall.append(out, "wait_return_to_next_clock", prefix); targetLateness.append(out, "wait_target_lateness", prefix);
         if (latestReturn) {
             const auto& attempt = *latestReturn;
-            out << " max_lateness_sequence=" << attempt.sequence
-                << " max_lateness_target_master_ns=" << attempt.targetMasterNs
-                << " max_lateness_next_master_ns=" << attempt.nextMasterNs
-                << " max_lateness_requested_ns=" << attempt.requestedNs
-                << " max_lateness_outcome=" << outcomeName(attempt.outcome);
+            out << ' ' << prefix << "max_lateness_sequence=" << attempt.sequence
+                << ' ' << prefix << "max_lateness_target_master_ns=" << attempt.targetMasterNs
+                << ' ' << prefix << "max_lateness_next_master_ns=" << attempt.nextMasterNs
+                << ' ' << prefix << "max_lateness_requested_ns=" << attempt.requestedNs
+                << ' ' << prefix << "max_lateness_outcome=" << outcomeName(attempt.outcome);
             if (attempt.sampledSteadyNs >= 0 && attempt.apiBegin && attempt.apiEnd &&
                 attempt.nextSteadyNs && attempt.sampledSteadyNs <= *attempt.apiBegin &&
                 *attempt.apiBegin <= *attempt.apiEnd && *attempt.apiEnd <= *attempt.nextSteadyNs) {
-                out << " max_lateness_sampled_steady_ns=" << attempt.sampledSteadyNs
-                    << " max_lateness_next_steady_ns=" << *attempt.nextSteadyNs;
+                out << ' ' << prefix << "max_lateness_sampled_steady_ns=" << attempt.sampledSteadyNs
+                    << ' ' << prefix << "max_lateness_next_steady_ns=" << *attempt.nextSteadyNs;
 
-                out << " max_lateness_api_begin_steady_ns=" << *attempt.apiBegin
-                    << " max_lateness_api_end_steady_ns=" << *attempt.apiEnd;
+                out << ' ' << prefix << "max_lateness_api_begin_steady_ns=" << *attempt.apiBegin
+                    << ' ' << prefix << "max_lateness_api_end_steady_ns=" << *attempt.apiEnd;
             } else {
-                out << " max_lateness_steady_interval=unavailable";
+                out << ' ' << prefix << "max_lateness_steady_interval=unavailable";
             }
         }
         if (!worst) return;
         const auto& s = *worst;
         const auto field = [&](const char* name, const auto& value) {
-            out << ' ' << name << '=';
+            out << ' ' << prefix << name << '=';
             if (value) out << *value; else out << "unavailable";
         };
-        out << " worst_wait_metric=call_wall worst_wait_sequence=" << s.sequence
-            << " worst_wait_target_master_ns=" << s.targetMasterNs
-            << " worst_wait_sampled_master_ns=" << s.sampledMasterNs
-            << " worst_wait_sampled_steady_ns=" << s.sampledSteadyNs
-            << " worst_wait_timeout_ns=" << s.timeoutNs;
+        out << ' ' << prefix << "worst_wait_metric=call_wall" << ' ' << prefix << "worst_wait_sequence=" << s.sequence
+            << ' ' << prefix << "worst_wait_target_master_ns=" << s.targetMasterNs
+            << ' ' << prefix << "worst_wait_sampled_master_ns=" << s.sampledMasterNs
+            << ' ' << prefix << "worst_wait_sampled_steady_ns=" << s.sampledSteadyNs
+            << ' ' << prefix << "worst_wait_timeout_ns=" << s.timeoutNs;
         field("worst_wait_entered_steady_ns", s.wait.entered);
         field("worst_wait_returned_steady_ns", s.wait.returned);
         field("worst_wait_arm_before_steady_ns", s.wait.armBefore);
@@ -182,7 +183,7 @@ struct MediaDatagramWaitObservation final {
         field("worst_wait_linux_slack_restore_error", s.wait.linuxSlackRestoreError);
         field("worst_wait_next_master_ns", s.nextMasterNs);
         field("worst_wait_next_steady_ns", s.nextSteadyNs);
-        out << " worst_wait_outcome=" << (s.outcome ? outcomeName(*s.outcome) : "unavailable");
+        out << ' ' << prefix << "worst_wait_outcome=" << (s.outcome ? outcomeName(*s.outcome) : "unavailable");
     }
 };
 } // namespace media::ffmpeg::graph

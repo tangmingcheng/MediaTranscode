@@ -2,6 +2,7 @@
 
 #include "internal/graph/diagnostics/MediaDiagnosticMasterClock.h"
 #include "internal/graph/diagnostics/MediaDatagramWaitObservation.h"
+#include "internal/graph/diagnostics/MediaDatagramArbitrationObservation.h"
 #include "internal/graph/diagnostics/MediaWireProtocolDeadlineDiagnostic.h"
 #include "internal/graph/runtime/buffer/MediaWireDatagramDescriptor.h"
 
@@ -9,6 +10,7 @@
 #include <string_view>
 
 namespace media::ffmpeg::graph {
+enum class MediaDatagramTimerPhase { LocalReservation, SharedScope };
 
 // Owner-thread observations, never inputs to admission or scheduling.
 struct MediaDatagramReservationObservation final {
@@ -25,6 +27,9 @@ struct MediaDatagramReservationObservation final {
     std::optional<MediaRunningTime> waitCompletedAt;
     std::optional<MediaRunningTime> submitObservedAt;
     MediaDatagramWaitObservation waits;
+    MediaDatagramWaitObservation scopeWaits;
+    std::optional<MediaRunningTime> scopeWaitStartedAt, scopeWaitCompletedAt;
+    MediaDatagramArbitrationObservation arbitration;
 
     void append(std::ostream& out) const
     {
@@ -39,7 +44,11 @@ struct MediaDatagramReservationObservation final {
         appendMediaDiagnosticMasterTime(out, "wait_started", waitStartedAt);
         appendMediaDiagnosticMasterTime(out, "wait_completed", waitCompletedAt);
         appendMediaDiagnosticMasterTime(out, "submit_observed", submitObservedAt);
-        waits.append(out);
+        waits.append(out, "");
+        scopeWaits.append(out, "scope_");
+        appendMediaDiagnosticMasterTime(out, "scope_wait_started", scopeWaitStartedAt);
+        appendMediaDiagnosticMasterTime(out, "scope_wait_completed", scopeWaitCompletedAt);
+        arbitration.append(out);
     }
 
     void logFailure(std::string_view stage, std::uint64_t generation, std::uint64_t endpoint,

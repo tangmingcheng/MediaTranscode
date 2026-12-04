@@ -315,8 +315,11 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
 }
 
 ::media::Status MediaScheduledDatagramSenderNode::waitUntil(
-    MediaRunningTime deadline)
+    MediaRunningTime deadline, MediaDatagramTimerPhase phase)
 {
+    const bool scope = phase == MediaDatagramTimerPhase::SharedScope;
+    auto& started = scope ? m_reservationObservation.scopeWaitStartedAt : m_reservationObservation.waitStartedAt;
+    auto& completed = scope ? m_reservationObservation.scopeWaitCompletedAt : m_reservationObservation.waitCompletedAt;
     const auto token = m_generationPurge->waitStopToken();
     std::stop_callback wakeOnPurge(token, [this] { m_wakeup.notify(); });
     const bool observe = mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State);
@@ -334,7 +337,8 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             pending.reset();
         }
         ~Capture() { complete(std::nullopt, std::nullopt); }
-    } capture{{}, m_reservationObservation.waits, m_batchObservation.waits};
+    } capture{{}, scope ? m_reservationObservation.scopeWaits : m_reservationObservation.waits,
+        scope ? m_batchObservation.scopeWaits : m_batchObservation.waits};
     while (true) {
         const auto sequence = m_wakeup.sequence();
         if (token.stop_requested()) return ::media::Status::success();
@@ -343,10 +347,9 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         capture.complete(now ? std::optional<std::int64_t>(now.value().nanoseconds()) : std::nullopt,
             sampledSteady);
         if (!now) return ::media::Status::failure(now.error());
-        if (!m_reservationObservation.waitStartedAt)
-            m_reservationObservation.waitStartedAt = now.value();
+        if (!started) started = now.value();
         if (now.value() >= deadline) {
-            m_reservationObservation.waitCompletedAt = now.value();
+            completed = now.value();
             return ::media::Status::success();
         }
         const auto remaining = deadline.nanoseconds() - now.value().nanoseconds();
@@ -760,6 +763,7 @@ MediaScheduledDatagramSenderNode::failSubmit(
 ::media::Result<MediaNodeProcessResult>
 MediaScheduledDatagramSenderNode::progressPendingBatch()
 {
+    bool sameInvocationRetry = false;
     while (m_pendingBatch) {
         if (m_generationPurge->pending()) return processWaiting();
         if (m_nextDatagram == m_pendingBatch->m_datagrams.size()) {
@@ -774,17 +778,28 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
 
         if (m_state == SubmitState::WaitReservation) {
             {
-                const auto activationStartedAt = m_reservationObservation.activationStartedAt;
-                const auto activationCompletedAt = m_reservationObservation.activationCompletedAt;
-                m_reservationObservation = {};
-                m_reservationObservation.activationStartedAt = activationStartedAt;
-                m_reservationObservation.activationCompletedAt = activationCompletedAt;
+                const auto& next = m_pendingBatch->m_datagrams[m_nextDatagram];
+                if (m_reservationObservation.arbitration.generation != next.generation() ||
+                    m_reservationObservation.arbitration.sequence != next.globalSequence()) {
+                    const auto activationStartedAt = m_reservationObservation.activationStartedAt;
+                    const auto activationCompletedAt = m_reservationObservation.activationCompletedAt;
+                    m_reservationObservation = {};
+                    m_reservationObservation.activationStartedAt = activationStartedAt;
+                    m_reservationObservation.activationCompletedAt = activationCompletedAt;
+                    m_reservationObservation.arbitration.generation = next.generation();
+                    m_reservationObservation.arbitration.sequence = next.globalSequence();
+                }
+                auto& arbitration = m_reservationObservation.arbitration;
+                arbitration.increment(arbitration.reservationPermits);
                 m_reservationObservation.permitStartedAt = mediaDiagnosticMasterClockNow(*m_clock);
                 auto publication = m_clock->reserveCommit(*m_generation);
                 m_reservationObservation.permitCompletedAt = mediaDiagnosticMasterClockNow(*m_clock);
                 if (!publication) {
                     if (publication.error().code == ::media::ErrorCode::Cancelled ||
-                        publication.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
+                        publication.error().code == ::media::ErrorCode::WouldBlock) {
+                        arbitration.increment(arbitration.reservationPermitRetries);
+                        return processWaiting();
+                    }
                     return failTerminal(publication.error());
                 }
                 auto begun = beginSubmitGroup();
@@ -793,7 +808,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     return failTerminal(begun.error());
                 }
             }
-            auto waited = waitUntil(m_groupNotBefore);
+            auto waited = waitUntil(m_groupNotBefore, MediaDatagramTimerPhase::LocalReservation);
             if (!waited) return failTerminal(waited.error());
             if (m_generationPurge->pending()) return processWaiting();
             m_state = SubmitState::TrySubmit;
@@ -834,6 +849,9 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
         if (m_state == SubmitState::TrySubmit) {
             auto now = m_clock->now();
             if (!now) return failTerminal(now.error());
+            auto& arbitration = m_reservationObservation.arbitration;
+            arbitration.enter(now.value(), sameInvocationRetry);
+            sameInvocationRetry = false;
             if (now.value() < m_groupNotBefore) {
                 return failTerminal(::media::ErrorInfo::internalError(
                     "scheduled datagram submit violated physical service spacing"));
@@ -872,6 +890,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             const auto& physicalDatagram = m_pendingBatch->m_datagrams[m_groupBegin];
             const auto physicalWireBytes = static_cast<std::uint64_t>(physicalDatagram.bytes().size()) +
                 m_wireOverheadBytes.at(physicalDatagram.endpointId());
+            arbitration.increment(arbitration.scopeAttempts);
             auto acquired = m_scopeMember->tryAcquire(now.value(), physicalWireBytes, m_groupDeadline);
             if (!acquired) {
                 m_reservationObservation.submitObservedAt = now.value();
@@ -883,17 +902,39 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 return failTerminal(acquired.error());
             }
             if (!acquired.value().permit) {
+                if (acquired.value().activeSubmission) arbitration.increment(arbitration.activeDenied);
+                if (acquired.value().nonHead) arbitration.increment(arbitration.nonHeadDenied);
+                if (acquired.value().beforeTheoreticalArrival) arbitration.increment(arbitration.tatDenied);
+                arbitration.lastScopeDeniedAt = now.value();
+                arbitration.lastScopeNotBefore = acquired.value().notBefore;
+                arbitration.awaiting = MediaDatagramArbitrationObservation::Retry::Scope;
+                if (acquired.value().beforeTheoreticalArrival &&
+                    !acquired.value().activeSubmission && !acquired.value().nonHead) {
+                    // No scope lock or submit permit crosses the cancellable
+                    // timer wait. Every wake still rechecks time and arbitration.
+                    auto waited = waitUntil(*acquired.value().notBefore, MediaDatagramTimerPhase::SharedScope);
+                    if (!waited) return failTerminal(waited.error());
+                    if (m_generationPurge->pending()) return processWaiting();
+                    sameInvocationRetry = true;
+                    continue;
+                }
                 return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult{
                     MediaNodeProcessState::Waiting,
                     m_clock->deadlineWait(*acquired.value().notBefore,
                         MediaNodeDeadlineWakePolicy::InputOrDeadline)});
             }
             auto permit = std::move(*acquired.value().permit);
+            arbitration.increment(arbitration.scopeGranted);
+            arbitration.increment(arbitration.submitPermits);
             auto publication = m_clock->reserveCommit(*m_generation);
             if (!publication) {
                 if (publication.error().code == ::media::ErrorCode::WouldBlock ||
                     publication.error().code == ::media::ErrorCode::Cancelled ||
-                    m_generationPurge->pending()) return processWaiting();
+                    m_generationPurge->pending()) {
+                    arbitration.increment(arbitration.submitPermitRetries);
+                    arbitration.awaiting = MediaDatagramArbitrationObservation::Retry::Permit;
+                    return processWaiting();
+                }
                 return failTerminal(publication.error());
             }
             const bool retry = m_session->hasPendingRetry();
