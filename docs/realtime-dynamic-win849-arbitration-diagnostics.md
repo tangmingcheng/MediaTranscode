@@ -17,3 +17,13 @@ WIN849 序号 15667 在 wait 返回至提交观测之间约 1.093 ms 后超过�
 ## 验证状态
 
 静态核对所有原调度分支及共享锁边界，未改变返回值中的 permit/notBefore；新增旗标只反映锁内既有判断。待双独立源码审查、既有全量构建及原规格动态实流复验，当前不能声称运行通过。
+
+## 2641fee7 后的队首 TAT 等待修复
+
+仅当共享仲裁明确返回无 active、当前为队首且未到 TAT 时，在仲裁锁外复用原 cancel-aware `waitUntil` 等到返回的 notBefore，然后在同次 worker 调用中重新读取 master time、检查原最晚开工期限并重新仲裁。等待期间不持 scope 锁、SubmitGuard 或 generation permit；原 purge token、stop interruption 与错误路径保留。不改变 FIFO、TAT 或部署参数，不用新的轮询/忙等常数。active 与非队首仍沿原通知/截止唤醒路径返回 worker。
+
+该实现复用现有单调时钟绝对目标与可取消等待状态机；目标由已验证的共享服务约束提供，不引入自定义调度算法。时钟采样仍在原 wait helper 内完成。
+
+本地预约的 `wait_*` 与共享队首等待的 `scope_wait_*` 分别计数并保留各自最差样本，批次也分开累计。共享重试区分 `scope_worker_reentries` 和 `scope_same_invocation_retries`，对应时刻也分别记录。后者只在本次函数内完成 TAT 等待后设置，不跨调用保留，因此不会把同次循环称为重新调度。
+
+该局部修改待双审、全量构建与同规格实流。尚未证明能够消除平台定时返回后迟调度。

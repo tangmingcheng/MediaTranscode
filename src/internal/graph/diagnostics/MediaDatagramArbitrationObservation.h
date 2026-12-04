@@ -14,23 +14,28 @@ struct MediaDatagramArbitrationObservation final {
     std::uint64_t reservationPermits = 0, reservationPermitRetries = 0;
     std::uint64_t submitPermits = 0, submitPermitRetries = 0;
     std::uint64_t scopeReentries = 0, permitReentries = 0;
+    std::uint64_t scopeInlineRetries = 0;
     bool incomplete = false;
     enum class Retry { None, Scope, Permit };
     Retry awaiting = Retry::None;
     std::optional<MediaRunningTime> firstTryAt, lastTryAt;
     std::optional<MediaRunningTime> lastScopeDeniedAt, lastScopeNotBefore;
     std::optional<MediaRunningTime> scopeReenteredAt, permitReenteredAt;
+    std::optional<MediaRunningTime> scopeInlineRetriedAt;
 
     void increment(std::uint64_t& count) noexcept {
         if (count == (std::numeric_limits<std::uint64_t>::max)()) incomplete = true;
         else ++count;
     }
-    void enter(MediaRunningTime now) noexcept {
+    void enter(MediaRunningTime now, bool sameInvocationRetry) noexcept {
         increment(trySubmits);
         if (!firstTryAt) firstTryAt = now;
         if (lastTryAt && now < *lastTryAt) incomplete = true;
         lastTryAt = now;
-        if (awaiting == Retry::Scope) { increment(scopeReentries); scopeReenteredAt = now; }
+        if (awaiting == Retry::Scope) {
+            if (sameInvocationRetry) { increment(scopeInlineRetries); scopeInlineRetriedAt = now; }
+            else { increment(scopeReentries); scopeReenteredAt = now; }
+        }
         if (awaiting == Retry::Permit) { increment(permitReentries); permitReenteredAt = now; }
         awaiting = Retry::None;
     }
@@ -43,12 +48,14 @@ struct MediaDatagramArbitrationObservation final {
             << " reservation_permit_retries=" << reservationPermitRetries
             << " submit_permit_attempts=" << submitPermits << " submit_permit_retries=" << submitPermitRetries
             << " scope_worker_reentries=" << scopeReentries << " permit_worker_reentries=" << permitReentries
+            << " scope_same_invocation_retries=" << scopeInlineRetries
             << " arbitration_incomplete=" << incomplete;
         appendMediaDiagnosticMasterTime(out, "first_try_submit", firstTryAt);
         appendMediaDiagnosticMasterTime(out, "last_try_submit", lastTryAt);
         appendMediaDiagnosticMasterTime(out, "last_scope_denied", lastScopeDeniedAt);
         appendMediaDiagnosticMasterTime(out, "last_scope_not_before", lastScopeNotBefore);
         appendMediaDiagnosticMasterTime(out, "scope_reentered", scopeReenteredAt);
+        appendMediaDiagnosticMasterTime(out, "scope_same_invocation_retried", scopeInlineRetriedAt);
         appendMediaDiagnosticMasterTime(out, "permit_reentered", permitReenteredAt);
     }
 };

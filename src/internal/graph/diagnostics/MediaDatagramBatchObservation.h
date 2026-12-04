@@ -22,6 +22,7 @@ struct MediaDatagramBatchObservation final {
     std::uint64_t maximumStartLatenessSequence = 0;
     MediaDatagramReservationObservation worstStartObservation;
     MediaDatagramWaitObservation waits;
+    MediaDatagramWaitObservation scopeWaits;
     std::uint64_t accountedSubmissions = 0;
     std::uint64_t lastAccountedSequence = 0;
     std::int64_t totalServiceNs = 0;
@@ -111,7 +112,8 @@ struct MediaDatagramBatchObservation final {
             appendMediaDiagnosticMasterTime(out, "worst_wait_started", worstStartObservation.waitStartedAt);
             appendMediaDiagnosticMasterTime(out, "worst_wait_completed", worstStartObservation.waitCompletedAt);
             appendMediaDiagnosticMasterTime(out, "worst_submit_observed", worstStartObservation.submitObservedAt);
-            waits.append(out);
+            waits.append(out, "");
+            scopeWaits.append(out, "scope_");
             out << " accounted_submissions=" << accountedSubmissions
                 << " last_accounted_sequence=" << lastAccountedSequence
                 << " total_service_ns=" << totalServiceNs
