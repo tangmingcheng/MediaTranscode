@@ -44,6 +44,11 @@ public:
     struct Attempt final {
         std::optional<SubmitGuard> permit;
         std::optional<MediaRunningTime> notBefore;
+        // Observations of the existing decision under the scope lock. Multiple
+        // causes can coexist; these flags never participate in scheduling.
+        bool activeSubmission = false;
+        bool nonHead = false;
+        bool beforeTheoreticalArrival = false;
     };
     class Member final : public std::enable_shared_from_this<Member> {
     public:

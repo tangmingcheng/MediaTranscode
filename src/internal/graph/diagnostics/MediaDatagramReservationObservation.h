@@ -2,6 +2,7 @@
 
 #include "internal/graph/diagnostics/MediaDiagnosticMasterClock.h"
 #include "internal/graph/diagnostics/MediaDatagramWaitObservation.h"
+#include "internal/graph/diagnostics/MediaDatagramArbitrationObservation.h"
 #include "internal/graph/diagnostics/MediaWireProtocolDeadlineDiagnostic.h"
 #include "internal/graph/runtime/buffer/MediaWireDatagramDescriptor.h"
 
@@ -25,6 +26,7 @@ struct MediaDatagramReservationObservation final {
     std::optional<MediaRunningTime> waitCompletedAt;
     std::optional<MediaRunningTime> submitObservedAt;
     MediaDatagramWaitObservation waits;
+    MediaDatagramArbitrationObservation arbitration;
 
     void append(std::ostream& out) const
     {
@@ -40,6 +42,7 @@ struct MediaDatagramReservationObservation final {
         appendMediaDiagnosticMasterTime(out, "wait_completed", waitCompletedAt);
         appendMediaDiagnosticMasterTime(out, "submit_observed", submitObservedAt);
         waits.append(out);
+        arbitration.append(out);
     }
 
     void logFailure(std::string_view stage, std::uint64_t generation, std::uint64_t endpoint,

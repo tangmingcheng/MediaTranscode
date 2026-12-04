@@ -88,7 +88,8 @@ MediaDatagramServiceScopeArbiter::Member::tryAcquire(
         ++owner.m_snapshot.waitingMembers;
     }
     if (owner.m_active || owner.m_head != this)
-        return Result::success(Attempt{std::nullopt, immutableDeadline});
+        return Result::success(Attempt{std::nullopt, immutableDeadline,
+            owner.m_active != nullptr, owner.m_head != this, false});
     if (owner.m_theoreticalArrival && now < *owner.m_theoreticalArrival) {
         if (*owner.m_theoreticalArrival > immutableDeadline) {
             const auto eligible = *owner.m_theoreticalArrival;
@@ -102,7 +103,7 @@ MediaDatagramServiceScopeArbiter::Member::tryAcquire(
                 " latest_start_ns=" + std::to_string(immutableDeadline.nanoseconds()) +
                 " wire_bytes=" + std::to_string(wireBytes)));
         }
-        return Result::success(Attempt{std::nullopt, owner.m_theoreticalArrival});
+        return Result::success(Attempt{std::nullopt, owner.m_theoreticalArrival, false, false, true});
     }
     owner.unlinkLocked(*this);
     owner.m_active = this;
