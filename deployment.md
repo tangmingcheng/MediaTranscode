@@ -4,7 +4,11 @@
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
 
-## 当前修订包 r4
+## 当前交付版本 bc0a5dda
+
+目标机 `192.168.130.229` 的 SDK 目录是 `/home/tang/packages/media-transcode-beta-rkmpp-bc0a5dda-20261204/`。开发使用 `lib/libmedia_transcode_beta.a`、`include/` 和 `examples/rkmpp_composition.c`，参数说明见包内 `examples/rkmpp_composition.md`。分发可使用 `dist/media-transcode-beta-rkmpp-bc0a5dda-20261204-portable-aarch64.tar.gz`。该归档解出的 realtime CLI 和 C 示例分别完成了 4K30 与 720p30 四源双轮验证。[目录、SHA-256 与依赖核验](docs/rkmpp-bc0a5dda-package-inventory.md)
+
+## 20261203 修订包 r4
 
 目标机 SDK 位于 /home/tang/packages/media-transcode-beta-rkmpp-58412733-20261203-r4/。其 dist/ 下提供同名 portable-aarch64 程序目录、归档和 SHA-256 文件。此版按旧包逐名补齐 76 个 lib 成员，已从归档独立解包并用包内头文件和库重新编译链接 C 示例。[库清单、来源与调用命令](docs/rkmpp-58412733-r4-package-inventory.md)
 

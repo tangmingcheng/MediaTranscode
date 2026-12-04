@@ -1,5 +1,9 @@
 # 合屏当前验收覆盖与收尾顺序
 
+## 2026-12-04 四源交付完成
+
+生产源码 `bc0a5dda` 完成 [Windows 4K30](realtime-composition-win859-drain-validation.md)、[RKMPP 4K30](realtime-composition-rk860-drain-validation.md) 与 [RKMPP 静态库 C 示例](realtime-composition-rk861-c-validation.md) 验收。最终归档独立解包后，[4K30 CLI](realtime-composition-rk862-unpacked-cli.md) 和 [720p30 C 示例](realtime-composition-rk863-unpacked-c.md) 均通过四源双轮 120 秒、全失源黑屏静音、重入恢复及调用方停止排空。两项发送超期均为零，VLC 各有一次 45 ms、48 ms 迟显。长期运行稳定性与短于 200 ms 的冻结仍超出本轮画面证据范围。[交付路径与校验](../deployment.md)
+
 ## 2026-12-03 修订包复验
 
 r4 归档的独立 CLI 已通过 RK832 双轮四源 4K30、全失源黑屏静音、重入和调用方停止。发送超期和工作线程错误均为零，VLC 有一次 41 ms 迟显。开发库已从同一归档解包验证。[运行与接收](realtime-composition-rk832-validation.md) · [库清单与链接验证](rkmpp-58412733-r4-package-inventory.md)

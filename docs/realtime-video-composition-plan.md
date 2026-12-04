@@ -1,5 +1,9 @@
 # 固定实时视频合屏实施计划
 
+## 2026-12-04 四源交付完成
+
+生产源码 `bc0a5dda` 完成 [Windows 4K30](realtime-composition-win859-drain-validation.md)、[RKMPP 4K30](realtime-composition-rk860-drain-validation.md) 与 [RKMPP 静态库 C 示例](realtime-composition-rk861-c-validation.md) 验收。最终归档独立解包后，[4K30 CLI](realtime-composition-rk862-unpacked-cli.md) 和 [720p30 C 示例](realtime-composition-rk863-unpacked-c.md) 均通过四源双轮 120 秒、全失源黑屏静音、重入恢复及调用方停止排空。两项发送超期均为零，VLC 各有一次 45 ms、48 ms 迟显。长期运行稳定性与短于 200 ms 的冻结仍超出本轮画面证据范围。[交付路径与校验](../deployment.md)
+
 ## 2026-12-03 RKMPP 四源交付
 
 最终 r4 可移植归档已从目标机独立解包，两条产品入口完成双轮四源验证。独立 CLI 输出 4K30，C 示例输出 720p30；两轮停源均恢复黑屏静音，重入后画面和所选音频恢复，调用方停止退出 0。两条链路发送超期为零，VLC 分别记录一次 41 ms 和 45 ms 迟显。库清单和调用示例链接已对照指定旧包验证。归档、参数和验收命令见[部署说明](../deployment.md)、[CLI 记录](realtime-composition-rk832-validation.md)和[C 示例记录](realtime-composition-rk833-validation.md)。
