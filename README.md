@@ -12,7 +12,7 @@ include/media_transcode/
     Result.h               # shared Result<T> and ErrorInfo type
 ```
 
-Only the graph architecture and `Result.h` are documented as active project surfaces.
+Start with the [中文使用指南与文档目录](docs/README.md) for realtime CLI usage, the beta C SDK, RKMPP packaging, and version-specific validation.
 
 ## Build
 
