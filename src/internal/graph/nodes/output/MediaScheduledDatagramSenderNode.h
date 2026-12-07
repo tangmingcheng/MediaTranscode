@@ -60,6 +60,7 @@ protected:
 
 private:
     enum class SubmitState {
+        DiscardExpired,
         WaitReservation,
         TrySubmit,
         WaitWritableWithinOriginalDeadline
@@ -75,7 +76,8 @@ private:
     ::media::Status bindPlan(const MediaDatagramTransportPlanBuffer& plan);
     ::media::Result<MediaNodeProcessResult> progressPendingBatch();
     ::media::Status waitUntil(MediaRunningTime deadline, MediaDatagramTimerPhase phase);
-    ::media::Status beginSubmitGroup();
+    ::media::Result<bool> beginSubmitGroup();
+    ::media::Result<MediaNodeProcessResult> discardExpiredDatagram();
     ::media::Status preflightBatchTelemetry(
         const MediaWireDatagramBatchBuffer& batch) const;
     ::media::Status enqueueWireBatch(
@@ -156,6 +158,8 @@ private:
     std::uint64_t m_bytes = 0;
     std::uint64_t m_wouldBlockEvents = 0;
     std::uint64_t m_writableWaits = 0;
+    bool m_lossSinceRandomAccessBoundary = false;
+    std::uint64_t m_lateSubmittedDatagrams = 0;
     std::uint64_t m_deadlineMisses = 0;
     std::uint64_t m_pressureFailures = 0;
     std::uint64_t m_partialSubmittedFailures = 0;

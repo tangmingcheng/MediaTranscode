@@ -14,7 +14,6 @@
 #include <limits>
 #include <new>
 #include <sstream>
-#include <cstdio>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -182,6 +181,8 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_bytes = 0;
     m_wouldBlockEvents = 0;
     m_writableWaits = 0;
+    m_lossSinceRandomAccessBoundary = false;
+    m_lateSubmittedDatagrams = 0;
     m_deadlineMisses = 0;
     m_pressureFailures = 0;
     m_partialSubmittedFailures = 0;
@@ -278,6 +279,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_session = std::move(session).value();
     m_serviceLedger = planBuffer.globalSequence();
     m_generation = plan.shaping.generation();
+    m_lossSinceRandomAccessBoundary = false;
     m_serviceScopeId = plan.shaping.serviceScope().scopeId;
     m_executionMode = MediaDatagramTransmitExecutionMode::UserspaceNonblocking;
     m_wireOverheadBytes.clear();
@@ -371,18 +373,18 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     }
 }
 
-::media::Status MediaScheduledDatagramSenderNode::beginSubmitGroup()
+::media::Result<bool> MediaScheduledDatagramSenderNode::beginSubmitGroup()
 {
     if (!m_pendingBatch || !m_generation || !m_session ||
         !m_pacingController ||
         m_nextDatagram >= m_pendingBatch->m_datagrams.size()) {
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+        return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "scheduled datagram sender has no reservable wire job"));
     }
     auto& first = m_pendingBatch->m_datagrams[m_nextDatagram];
     if (first.generation() != *m_generation ||
         !m_pendingBatch->m_commitSlice || !m_pendingBatch->m_commitSlice->valid()) {
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+        return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "scheduled wire job violates generation or commit ownership"));
     }
     m_groupBegin = m_nextDatagram;
@@ -391,14 +393,14 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         first.bytes().size() > m_maximumBatchBytes ||
         first.bytes().size() + overhead->second > m_burstWireBytes) {
         ++m_pressureFailures;
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+        return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "scheduled wire job exceeds the activated batch or burst envelope"));
     }
     m_groupEndpointId = first.endpointId();
     m_reservationObservation.snapshotStartedAt = mediaDiagnosticMasterClockNow(*m_clock);
     auto queue = m_serviceLedger->pacingQueueSnapshot(*m_clock);
     m_reservationObservation.snapshotCompletedAt = mediaDiagnosticMasterClockNow(*m_clock);
-    if (!queue) return ::media::Status::failure(queue.error());
+    if (!queue) return ::media::Result<bool>::failure(queue.error());
     m_reservationObservation.snapshotSampledAt = queue.value().sampledAt;
     auto pacing = m_pacingController->reserve(
         MediaDatagramPacingJob{
@@ -414,19 +416,25 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         m_reservationObservation.logFailure("reservation_failed", first.generation(), first.endpointId(),
             first.globalSequence(), first.canonicalRelease(), first.canonicalDeadline(),
             first.protocolDeadlineObservation(), pacing.error());
-        return ::media::Status::failure(pacing.error());
+        return ::media::Result<bool>::failure(pacing.error());
+    }
+    if (auto expiry = std::get_if<MediaRunningTime>(&pacing.value())) {
+        m_groupDeadline = *expiry;
+        return ::media::Result<bool>::success(false);
     }
     m_groupReservedAt = queue.value().sampledAt;
-    m_groupPacingReservation = pacing.value();
-    m_groupNotBefore = pacing.value().notBefore;
-    m_groupDeadline = pacing.value().notAfter;
+    m_groupPacingReservation = std::get<MediaDatagramPacingReservation>(pacing.value());
+    m_groupNotBefore = m_groupPacingReservation->notBefore;
+    m_groupDeadline = m_groupPacingReservation->notAfter;
     if (m_groupNotBefore > m_groupDeadline) {
-        return ::media::Status::failure(::media::ErrorInfo::ioFailure(
+        return ::media::Result<bool>::failure(::media::ErrorInfo::ioFailure(
             "scheduled wire job cannot satisfy its GBRA completion deadline"));
     }
     m_submitEntry = {first.bytes(), first.globalSequence(), m_groupDeadline, std::nullopt};
     m_groupDeadlineSubmitAttempted = false;
-    return ::media::Status::success();
+    auto prepared = m_pendingBatch->prepareNextSubmit(m_nextDatagram);
+    if (!prepared) return ::media::Result<bool>::failure(prepared.error());
+    return ::media::Result<bool>::success(true);
 }
 
 ::media::Status MediaScheduledDatagramSenderNode::preflightBatchTelemetry(
@@ -666,15 +674,15 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
     if (!m_pendingBatch->m_commitSlice) return ::media::Status::failure(::media::ErrorInfo::internalError(
         "submitted batch has no bound commit slice"));
     const auto& protocol = m_pendingBatch->m_datagrams[m_nextDatagram].protocolDeadlineObservation();
-    auto committed = m_pendingBatch->m_commitSlice->commitSubmittedPrefix(
-        count, MediaDatagramSubmittedService{
+    const MediaDatagramSubmittedService service{
             m_pendingBatch->m_datagrams[m_nextDatagram].generation(),
             m_groupPacingReservation->globalSequence, submitCompletedAt,
             m_groupPacingReservation->serviceDuration, scopeAvailableAt,
             m_groupPacingReservation->notBefore,
             protocol && protocol->publication
                 ? std::optional(protocol->publication->publicationIdentity) : std::nullopt,
-            protocol && protocol->protectsMediaPublication});
+            protocol && protocol->protectsMediaPublication};
+    auto committed = m_pendingBatch->m_commitSlice->resolvePrefix(count, submitCompletedAt, &service);
     if (!committed) return committed;
 
     std::uint64_t submittedBytes = 0;
@@ -690,11 +698,12 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
         if (datagram.m_layout.mediaBoundary ==
                 MediaWireMediaBoundary::VideoRandomAccessUnitEnd) {
             std::lock_guard lock(m_videoReadyMutex);
-            if (!m_videoReadyEvidence) {
+            if (!m_videoReadyEvidence && !m_lossSinceRandomAccessBoundary) {
                 m_videoReadyEvidence = MediaVideoOutputReadyEvidence{
                     datagram.generation(), datagram.globalSequence(),
                     submitCompletedAt.nanoseconds()};
             }
+            m_lossSinceRandomAccessBoundary = false;
         }
     }
     m_datagrams += static_cast<std::uint64_t>(count);
@@ -761,6 +770,36 @@ MediaScheduledDatagramSenderNode::failSubmit(
 }
 
 ::media::Result<MediaNodeProcessResult>
+MediaScheduledDatagramSenderNode::discardExpiredDatagram()
+{
+    auto waited = waitUntil(m_groupDeadline, MediaDatagramTimerPhase::LocalReservation);
+    if (!waited) return failTerminal(waited.error());
+    if (m_generationPurge->pending()) return processWaiting();
+    auto publication = m_clock->reserveCommit(*m_generation);
+    if (!publication) {
+        if (publication.error().code == ::media::ErrorCode::WouldBlock ||
+            publication.error().code == ::media::ErrorCode::Cancelled)
+            return processWaiting();
+        return failTerminal(publication.error());
+    }
+    auto now = m_clock->now();
+    if (!now) return failTerminal(now.error());
+    auto cleared = m_session->discardUnsubmittedRetry();
+    if (!cleared) return failTerminal(cleared.error());
+    auto cancelled = m_pacingController->cancelReservation(*m_generation);
+    if (!cancelled) return failTerminal(cancelled.error());
+    m_scopeMember->withdraw();
+    auto resolved = m_pendingBatch->m_commitSlice->resolvePrefix(1, now.value(), nullptr);
+    if (!resolved) return failTerminal(resolved.error());
+    m_lossSinceRandomAccessBoundary = true;
+    ++m_deadlineMisses;
+    ++m_nextDatagram;
+    m_groupPacingReservation.reset();
+    m_state = SubmitState::WaitReservation;
+    return processProgress();
+}
+
+::media::Result<MediaNodeProcessResult>
 MediaScheduledDatagramSenderNode::progressPendingBatch()
 {
     bool sameInvocationRetry = false;
@@ -776,6 +815,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             return processProgress();
         }
 
+        if (m_state == SubmitState::DiscardExpired) return discardExpiredDatagram();
         if (m_state == SubmitState::WaitReservation) {
             {
                 const auto& next = m_pendingBatch->m_datagrams[m_nextDatagram];
@@ -807,7 +847,9 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     if (begun.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
                     return failTerminal(begun.error());
                 }
+                if (!begun.value()) m_state = SubmitState::DiscardExpired;
             }
+            if (m_state == SubmitState::DiscardExpired) return discardExpiredDatagram();
             auto waited = waitUntil(m_groupNotBefore, MediaDatagramTimerPhase::LocalReservation);
             if (!waited) return failTerminal(waited.error());
             if (m_generationPurge->pending()) return processWaiting();
@@ -817,13 +859,8 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
         if (m_state == SubmitState::WaitWritableWithinOriginalDeadline) {
             auto now = m_clock->now();
             if (!now) return failTerminal(now.error());
-            if (now.value() > m_groupDeadline) {
-                ++m_deadlineMisses;
-                return failTerminal(::media::ErrorInfo::ioFailure(
-                    "scheduled datagram remained blocked through its original deadline"));
-            }
-            if (now.value() == m_groupDeadline) {
-                m_state = SubmitState::TrySubmit;
+            if (now.value() >= m_groupDeadline) {
+                m_state = SubmitState::DiscardExpired;
                 continue;
             }
             auto remaining = m_groupDeadline.checkedSubtract(now.value());
@@ -835,9 +872,8 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             if (m_generationPurge->pending()) return processWaiting();
             if (!waited) return failTerminal(waited.error());
             if (waited.value() == MediaDatagramWritableWaitResult::TimedOut) {
-                ++m_deadlineMisses;
-                return failTerminal(::media::ErrorInfo::ioFailure(
-                    "scheduled datagram writability wait reached its original deadline"));
+                m_state = SubmitState::DiscardExpired;
+                continue;
             }
             if (waited.value() == MediaDatagramWritableWaitResult::Stopped) {
                 return failTerminal(::media::ErrorInfo::cancelled(
@@ -856,37 +892,12 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 return failTerminal(::media::ErrorInfo::internalError(
                     "scheduled datagram submit violated physical service spacing"));
             }
-            if (now.value() > m_groupDeadline) {
-                ++m_deadlineMisses;
-                const auto& datagram = m_pendingBatch->m_datagrams[m_groupBegin];
-                char detail[512];
-                std::snprintf(detail, sizeof(detail),
-                    "scheduled datagram submit exceeded its original deadline"
-                    " generation=%llu sequence=%llu endpoint=%llu release_ns=%lld"
-                    " reserved_at_ns=%lld not_before_ns=%lld deadline_ns=%lld observed_at_ns=%lld",
-                    static_cast<unsigned long long>(datagram.generation()),
-                    static_cast<unsigned long long>(datagram.globalSequence()),
-                    static_cast<unsigned long long>(datagram.endpointId()),
-                    static_cast<long long>(datagram.canonicalRelease().nanoseconds()),
-                    static_cast<long long>(m_groupReservedAt.nanoseconds()),
-                    static_cast<long long>(m_groupNotBefore.nanoseconds()),
-                    static_cast<long long>(m_groupDeadline.nanoseconds()),
-                    static_cast<long long>(now.value().nanoseconds()));
-                auto error = ::media::ErrorInfo::ioFailure(detail);
-                m_reservationObservation.submitObservedAt = now.value();
-                m_reservationObservation.logFailure("submit_deadline_missed", datagram.generation(),
-                    datagram.endpointId(), datagram.globalSequence(), datagram.canonicalRelease(),
-                    datagram.canonicalDeadline(), datagram.protocolDeadlineObservation(), error);
-                return failTerminal(std::move(error));
+            if (now.value() > m_groupDeadline ||
+                (now.value() == m_groupDeadline && m_groupDeadlineSubmitAttempted)) {
+                m_state = SubmitState::DiscardExpired;
+                continue;
             }
-            if (now.value() == m_groupDeadline) {
-                if (m_groupDeadlineSubmitAttempted) {
-                    ++m_deadlineMisses;
-                    return failTerminal(::media::ErrorInfo::ioFailure(
-                        "scheduled datagram remained blocked at its original deadline"));
-                }
-                m_groupDeadlineSubmitAttempted = true;
-            }
+            m_groupDeadlineSubmitAttempted = now.value() == m_groupDeadline;
             const auto& physicalDatagram = m_pendingBatch->m_datagrams[m_groupBegin];
             const auto physicalWireBytes = static_cast<std::uint64_t>(physicalDatagram.bytes().size()) +
                 m_wireOverheadBytes.at(physicalDatagram.endpointId());
@@ -900,6 +911,10 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     physicalDatagram.canonicalDeadline(), physicalDatagram.protocolDeadlineObservation(),
                     acquired.error());
                 return failTerminal(acquired.error());
+            }
+            if (acquired.value().deadlineInfeasible) {
+                m_state = SubmitState::DiscardExpired;
+                continue;
             }
             if (!acquired.value().permit) {
                 if (acquired.value().activeSubmission) arbitration.increment(arbitration.activeDenied);
@@ -936,6 +951,12 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     return processWaiting();
                 }
                 return failTerminal(publication.error());
+            }
+            now = m_clock->now();
+            if (!now) return failTerminal(now.error());
+            if (now.value() > m_groupDeadline) {
+                m_state = SubmitState::DiscardExpired;
+                continue;
             }
             const bool retry = m_session->hasPendingRetry();
             permit.submissionStarted();
@@ -977,6 +998,10 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 m_pendingBatch->m_datagrams[m_groupBegin].globalSequence();
             m_batchObservation.observe(submittedSequence, m_groupNotBefore,
                 now.value(), physicalCompletedAt.value(), m_reservationObservation);
+            if (physicalCompletedAt.value() > m_groupDeadline) {
+                ++m_deadlineMisses;
+                ++m_lateSubmittedDatagrams;
+            }
             auto committed = recordSubmittedPrefix(
                 1, physicalCompletedAt.value(), scopeAvailableAt);
             // The transport has confirmed submission. Retain its prefix even
@@ -1040,6 +1065,8 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " would_block=" << m_wouldBlockEvents
                    << " writable_waits=" << m_writableWaits
                    << " deadline_misses=" << m_deadlineMisses
+                   << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)
+                   << " submitted_after_deadline=" << m_lateSubmittedDatagrams
                    << " pressure_failures=" << m_pressureFailures
                    << " partial_submitted_failures="
                    << m_partialSubmittedFailures
@@ -1375,11 +1402,10 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
             const auto ledger = m_serviceLedger->snapshot();
             if (ledger.generation != generation || ledger.poisoned || ledger.reservationActive ||
                 ledger.cancelledDatagrams || ledger.currentDatagrams || ledger.currentWireBytes ||
-                ledger.lastSubmittedSequence != ledger.lastMaterializedSequence ||
                 ledger.lastCommittedSequence != ledger.lastMaterializedSequence ||
                 !m_queuedWireBatches.empty())
                 return failTerminal(::media::ErrorInfo::invalidArgument(
-                    "Sender generation fence reached before all materialized datagrams were submitted"));
+                    "Sender generation fence reached before all materialized datagrams were resolved"));
             auto completed = authority->completeSubmittedSourceDrain(generation);
             if (!completed) return failTerminal(completed.error());
         }

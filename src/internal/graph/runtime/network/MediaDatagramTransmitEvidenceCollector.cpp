@@ -280,8 +280,6 @@ MediaDatagramTransmitEvidenceCollector::create(
                     *launchLow, evidenceIds[index]);
             }
         }
-        endpoint->second.nextKernelCorrelationId = nextKernelId;
-        endpoint->second.kernelCorrelationIdsExhausted = kernelIdsExhausted;
         m_lastEvidenceId = previous;
         m_lastNow = submittedAt;
         return ::media::Status::success();
@@ -301,12 +299,21 @@ MediaDatagramTransmitEvidenceCollector::create(
     }
 }
 
-void MediaDatagramTransmitEvidenceCollector::markSubmittedPrefix(
+void MediaDatagramTransmitEvidenceCollector::markSubmittedPrefix(std::uint64_t endpointId,
     std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
     std::uint64_t submittedPrefix) noexcept
 {
     if (submittedPrefix > reservations.size()) return;
+    auto& endpoint = m_endpoints.at(endpointId);
     for (std::uint64_t index = 0; index < submittedPrefix; ++index) {
+        // Kernel-generated timestamp IDs belong to accepted sends. A prepared
+        // job can expire after EAGAIN without consuming any kernel ID.
+        if (reservations[index].platformCorrelationId &&
+            endpoint.capabilities.correlationMode == MediaDatagramTransmitCorrelationMode::KernelSequentialUint32) {
+            const auto id = *reservations[index].platformCorrelationId;
+            endpoint.kernelCorrelationIdsExhausted = id == (std::numeric_limits<std::uint32_t>::max)();
+            if (!endpoint.kernelCorrelationIdsExhausted) endpoint.nextKernelCorrelationId = id + 1;
+        }
         if (reservations[index].observationRequested) {
             incrementCounter(m_telemetry.submitted);
         }

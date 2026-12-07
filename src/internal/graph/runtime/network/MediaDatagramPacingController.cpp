@@ -73,12 +73,12 @@ MediaDatagramPacingController::create(MediaDatagramPacingContract contract)
     return ::media::Status::success();
 }
 
-::media::Result<MediaDatagramPacingReservation>
+::media::Result<MediaDatagramPacingDecision>
 MediaDatagramPacingController::reserve(
     const MediaDatagramPacingJob& job,
     MediaRunningTime now)
 {
-    using Result = ::media::Result<MediaDatagramPacingReservation>;
+    using Result = ::media::Result<MediaDatagramPacingDecision>;
     const auto zero = MediaRunningTime::fromNanoseconds(0);
     if (m_pending || job.generation != m_contract.generation ||
         job.endpointId == 0 || job.globalSequence == 0 || job.wireBytes == 0 ||
@@ -137,28 +137,7 @@ MediaDatagramPacingController::reserve(
     const auto effectiveStart = (std::max)(now, notBefore);
     if (!notAfter || effectiveStart > notAfter.value()) {
         if (!notAfter) return Result::failure(notAfter.error());
-        std::ostringstream message;
-        message << "Datagram GBRA reservation misses its immutable completion deadline"
-                << " sequence=" << job.globalSequence
-                << " now_ns=" << now.nanoseconds()
-                << " release_ns=" << job.canonicalRelease.nanoseconds()
-                << " deadline_ns=" << job.canonicalDeadline.nanoseconds()
-                << " not_before_ns=" << notBefore.nanoseconds()
-                << " not_after_ns=" << notAfter.value().nanoseconds()
-                << " duration_ns=" << duration.nanoseconds()
-                << " rate=" << adjustedRate
-                << " queue_wire_bytes=" << job.queue.wireBytes
-                << " average_queue_residence_ns="
-                << job.queue.averageResidence.nanoseconds();
-        // Report existing owner-thread state without per-packet logs. The observed
-        // time may come from a successful reservation, not a physical submit.
-        if (m_lastSubmittedSequence)
-            message << " previous_submitted_sequence=" << *m_lastSubmittedSequence;
-        if (m_lastObservedTime)
-            message << " last_observed_ns=" << m_lastObservedTime->nanoseconds();
-        if (m_theoreticalArrivalTime)
-            message << " theoretical_arrival_ns=" << m_theoreticalArrivalTime->nanoseconds();
-        return Result::failure(::media::ErrorInfo::ioFailure(message.str()));
+        return Result::success(notAfter.value());
     }
     if (m_telemetry.reservedDatagrams ==
             (std::numeric_limits<std::uint64_t>::max)() ||
@@ -215,7 +194,6 @@ MediaDatagramPacingController::reserve(
         submitStartedAt < m_pending->value.notBefore ||
         submitStartedAt > m_pending->value.notAfter ||
         submitCompletedAt < submitStartedAt ||
-        submitCompletedAt > m_pending->value.notAfter ||
         (m_lastObservedTime && submitStartedAt < *m_lastObservedTime)) {
         std::ostringstream message;
         message << "Datagram pacing submit differs from its active GBRA reservation"

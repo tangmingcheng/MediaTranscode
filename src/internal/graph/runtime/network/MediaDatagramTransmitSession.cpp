@@ -335,6 +335,18 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::retryPending(
     return submitPending(now);
 }
 
+::media::Status MediaDatagramTransmitSession::discardUnsubmittedRetry() noexcept
+{
+    auto owner = validateOwnerThread();
+    if (!owner) return owner;
+    if (m_terminalFailure) return ::media::Status::failure(*m_terminalFailure);
+    if (m_pendingActive) {
+        m_evidence->cancelPrepared(m_pending->reservations, 0);
+        clearPending();
+    }
+    return ::media::Status::success();
+}
+
 void MediaDatagramTransmitSession::clearPending() noexcept
 {
     if (!m_pending) return;
@@ -384,7 +396,7 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
                 MediaDatagramTransmitFailureKind::AmbiguousSubmittedPrefix, 0);
         }
         const auto prefix = error.submittedPrefixDatagrams;
-        m_evidence->markSubmittedPrefix(m_pending->reservations, prefix);
+        m_evidence->markSubmittedPrefix(m_pending->endpointId, m_pending->reservations, prefix);
         m_evidence->cancelPrepared(m_pending->reservations, prefix);
         clearPending();
         return terminateSubmit(error);
@@ -398,7 +410,7 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
             ::media::ErrorInfo::internalError(
                 "Datagram port returned an unknown submit result")));
     }
-    m_evidence->markSubmittedPrefix(
+    m_evidence->markSubmittedPrefix(m_pending->endpointId,
         m_pending->reservations, m_pending->reservations.size());
     clearPending();
     return submitted;

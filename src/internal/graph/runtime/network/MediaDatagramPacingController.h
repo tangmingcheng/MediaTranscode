@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 
 namespace media::ffmpeg::graph {
 
@@ -48,6 +49,9 @@ struct MediaDatagramPacingReservation final {
     std::uint64_t wireBytesPerSecond;
 };
 
+// No admissible service slot returns the latest immutable start time.
+using MediaDatagramPacingDecision = std::variant<MediaDatagramPacingReservation, MediaRunningTime>;
+
 struct MediaDatagramPacingTelemetry final {
     std::uint64_t reservedDatagrams = 0;
     std::uint64_t submittedDatagrams = 0;
@@ -66,7 +70,7 @@ public:
     create(MediaDatagramPacingContract contract);
 
     ::media::Status rebind(MediaDatagramPacingContract contract);
-    ::media::Result<MediaDatagramPacingReservation> reserve(
+    ::media::Result<MediaDatagramPacingDecision> reserve(
         const MediaDatagramPacingJob& job,
         MediaRunningTime now);
     ::media::Status cancelReservation(std::uint64_t generation);

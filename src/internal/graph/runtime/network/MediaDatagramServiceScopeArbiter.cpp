@@ -64,6 +64,11 @@ void MediaDatagramServiceScopeArbiter::unlinkLocked(Member& member) noexcept
 
 MediaDatagramServiceScopeArbiter::Member::~Member()
 {
+    withdraw();
+}
+
+void MediaDatagramServiceScopeArbiter::Member::withdraw() noexcept
+{
     std::lock_guard lock(m_owner->m_mutex);
     m_owner->unlinkLocked(*this);
     m_owner->notifyWaitersLocked();
@@ -92,16 +97,9 @@ MediaDatagramServiceScopeArbiter::Member::tryAcquire(
             owner.m_active != nullptr, owner.m_head != this, false});
     if (owner.m_theoreticalArrival && now < *owner.m_theoreticalArrival) {
         if (*owner.m_theoreticalArrival > immutableDeadline) {
-            const auto eligible = *owner.m_theoreticalArrival;
             owner.unlinkLocked(*this);
             owner.notifyWaitersLocked();
-            lock.unlock();
-            return Result::failure(::media::ErrorInfo::ioFailure(
-                "shared datagram service cannot meet immutable deadline"
-                " observed_ns=" + std::to_string(now.nanoseconds()) +
-                " earliest_service_ns=" + std::to_string(eligible.nanoseconds()) +
-                " latest_start_ns=" + std::to_string(immutableDeadline.nanoseconds()) +
-                " wire_bytes=" + std::to_string(wireBytes)));
+            return Result::success(Attempt{std::nullopt, std::nullopt, false, false, true, true});
         }
         return Result::success(Attempt{std::nullopt, owner.m_theoreticalArrival, false, false, true});
     }

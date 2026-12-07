@@ -1,6 +1,7 @@
 #include "internal/graph/nodes/output/MediaRtpWireCommitState.h"
 
 #include "internal/graph/runtime/threading/MediaNodeWakeup.h"
+#include "internal/graph/protocol/rtp/MediaRtcpSenderReportGenerator.h"
 
 #include <limits>
 #include <utility>
@@ -110,10 +111,21 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
     return marked ? marked : poison(marked.error());
 }
 
-::media::Status MediaRtpWireCommitTransaction::commitSubmittedPrefix(
+::media::Status MediaRtpWireCommitTransaction::prepareSubmit(
+    std::size_t index, std::span<std::uint8_t> bytes) noexcept
+{
+    if (index != m_nextAction || index >= m_actions.size())
+        return poison(::media::ErrorInfo::internalError("RTP wire submit is outside its active prefix"));
+    if (m_actions[index].kind == MediaRtpWireCommitActionKind::Media)
+        return ::media::Status::success();
+    std::lock_guard lock(m_state->mutex);
+    return MediaRtcpSenderReportGenerator::writeSenderCounts(bytes, m_state->packetCount, m_state->octetCount);
+}
+
+::media::Status MediaRtpWireCommitTransaction::resolvePrefix(
     std::size_t begin,
     std::size_t count,
-    const MediaDatagramSubmittedService& submitted) noexcept
+    MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept
 {
     if (!m_state) {
         return ::media::Status::failure(::media::ErrorInfo::internalError(
@@ -161,9 +173,11 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
                     "RTP wire media prefix differs from its prepared counters"));
             }
             ++nextRtpSequence;
-            ++packetCount;
-            octetCount += action.payloadOctets;
-            lastTimestamp = *action.timestamp;
+            if (submitted) {
+                ++packetCount;
+                octetCount += action.payloadOctets;
+                lastTimestamp = *action.timestamp;
+            }
             break;
         case MediaRtpWireCommitActionKind::TerminalReport:
             if (action.reportToken || action.timestamp ||
@@ -172,23 +186,23 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
                 return poisonLocked(::media::ErrorInfo::internalError(
                     "RTP terminal report action differs from its reservation"));
             }
-            terminalCommitted = true;
+            terminalCommitted = submitted != nullptr;
             break;
         }
     }
     if (protocolEntries != 0) {
         if (!m_protocolCommit || !m_protocolCommit->valid() ||
             protocolEntries >
-                m_protocolCommit->size() - m_protocolCommit->committed()) {
+                m_protocolCommit->size() - m_protocolCommit->resolved()) {
             return poisonLocked(::media::ErrorInfo::internalError(
                 "RTP wire media prefix lacks its protocol transaction range"));
         }
     }
-    auto globalCommitted = m_globalReservation.commit(begin, count, submitted);
+    auto globalCommitted = m_globalReservation.resolve(begin, count, resolvedAt, submitted);
     if (!globalCommitted) return poisonLocked(globalCommitted.error());
     if (protocolEntries != 0) {
         auto protocolCommitted =
-            m_protocolCommit->commitNextPrefix(protocolEntries);
+            m_protocolCommit->resolveNextPrefix(protocolEntries, submitted != nullptr);
         if (!protocolCommitted) return poisonLocked(protocolCommitted.error());
     }
     for (std::size_t index = begin; index < begin + count; ++index) {

@@ -84,6 +84,7 @@ public:
     {
         return m_terminalSubmitFailure;
     }
+    ::media::Status discardUnsubmittedRetry() noexcept;
     bool hasPendingRetry() const noexcept { return m_pendingActive; }
 
 private:

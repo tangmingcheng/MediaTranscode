@@ -109,10 +109,11 @@ public:
         std::size_t begin,
         std::size_t count,
         MediaRunningTime now) noexcept;
-    ::media::Status commitSubmittedPrefix(
+    ::media::Status prepareSubmit(std::size_t index, std::span<std::uint8_t> bytes) noexcept;
+    ::media::Status resolvePrefix(
         std::size_t begin,
         std::size_t count,
-        const MediaDatagramSubmittedService& submitted) noexcept;
+        MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept;
 
 private:
     ::media::Status poison(::media::ErrorInfo error) noexcept;

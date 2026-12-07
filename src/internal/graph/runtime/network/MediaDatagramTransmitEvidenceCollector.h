@@ -59,7 +59,7 @@ public:
         MediaRunningTime submittedAt,
         std::vector<MediaDatagramTransmitEvidenceReservation>& reservations)
         noexcept;
-    void markSubmittedPrefix(
+    void markSubmittedPrefix(std::uint64_t endpointId,
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t submittedPrefix) noexcept;
     void cancelPrepared(
