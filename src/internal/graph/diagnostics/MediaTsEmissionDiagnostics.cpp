@@ -30,6 +30,8 @@ void MediaTsEmissionDiagnostics::recordAccessUnitDecision(
     const MediaTsAccessUnitEmissionDecision& decision) noexcept
 {
     saturatingAdd(m_snapshot.accessUnits, std::uint64_t{1});
+    if (decision.disposition == MediaTsAccessUnitDisposition::ExpiredBeforePublication)
+        saturatingAdd(m_snapshot.expiredUnpublishedAccessUnits, std::uint64_t{1});
     m_snapshot.currentSchedulingDebtNanoseconds =
         (std::max)(decision.schedulingDebt.nanoseconds(), std::int64_t{0});
     m_snapshot.maximumSchedulingDebtNanoseconds = (std::max)(
@@ -132,6 +134,7 @@ void MediaTsEmissionDiagnostics::logSnapshot(
         << " pending_bytes=" << m_snapshot.pendingBytes
         << " peak_pending_bytes=" << m_snapshot.peakPendingBytes
         << " access_units=" << m_snapshot.accessUnits
+        << " expired_unpublished_access_units=" << m_snapshot.expiredUnpublishedAccessUnits
         << " current_scheduling_debt_ns="
         << m_snapshot.currentSchedulingDebtNanoseconds
         << " maximum_scheduling_debt_ns="

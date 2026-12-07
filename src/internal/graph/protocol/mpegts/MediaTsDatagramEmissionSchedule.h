@@ -13,7 +13,10 @@ namespace media::ffmpeg::graph {
 
 class MediaTsDatagramEmissionScheduleState;
 
+enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication };
+
 struct MediaTsAccessUnitEmissionDecision final {
+    MediaTsAccessUnitDisposition disposition;
     MediaRunningTime schedulingDebt;
     MediaRunningTime completionDeadline;
 };

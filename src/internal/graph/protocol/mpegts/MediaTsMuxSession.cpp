@@ -952,12 +952,6 @@ MediaTsMuxSession::writeAccessUnit(
             return ::media::Result<AdvanceResult>::failure(prepared.error());
         return advanceFailure(prepared.error());
     }
-    m_pendingObservation = observation;
-    m_preparationObservation.reset();
-    if (begin && end) m_preparationObservation.emplace(PreparationObservation{prefetched, begin, end, {}, {}});
-    m_pendingEmission.emplace(std::move(prepared).value());
-    m_emissionDiagnostics.recordPendingBytes(
-        m_pendingEmission->pendingBytes());
     auto schedulingNow = m_masterClock->now();
     if (!schedulingNow) return advanceFailure(schedulingNow.error());
     if (schedulingNow.value() < actualMasterNow) {
@@ -965,12 +959,24 @@ MediaTsMuxSession::writeAccessUnit(
             "MPEG-TS master clock regressed while preparing an access unit"));
     }
     auto emissionDecision = m_emissionSchedule->beginAccessUnit(
-        unit.stream, m_pendingEmission->pendingBytes(),
+        unit.stream, prepared.value().pendingBytes(),
         unit.emitOnMaster, unit.dispatchOnMaster,
         schedulingNow.value());
     if (!emissionDecision) return advanceFailure(emissionDecision.error());
     m_emissionDiagnostics.recordAccessUnitDecision(
         emissionDecision.value());
+    if (emissionDecision.value().disposition == MediaTsAccessUnitDisposition::ExpiredBeforePublication) {
+        // No publication, continuity reservation, or wire sequence exists for
+        // this AU. The prepared clock and deferred PES cursor cancel by RAII.
+        m_lastAccessUnitEmission = unit.emitOnMaster;
+        return advanced;
+    }
+    m_pendingObservation = observation;
+    m_preparationObservation.reset();
+    if (begin && end) m_preparationObservation.emplace(PreparationObservation{prefetched, begin, end, {}, {}});
+    m_pendingEmission.emplace(std::move(prepared).value());
+    m_emissionDiagnostics.recordPendingBytes(
+        m_pendingEmission->pendingBytes());
     if (m_preparationObservation) m_preparationObservation->activated = mediaAccessUnitObservationNow();
     // Ownership has transferred. Publication and pressure are handled by poll;
     // returning WouldBlock now would make the caller submit this AU twice.
