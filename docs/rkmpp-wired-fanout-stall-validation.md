@@ -39,3 +39,15 @@ D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and udp dst port 4287
 - **停源与主动关闭**。源自然退出 0。八秒后按实际 CLI PID 发 SIGINT，业务输出依次 draining、retired 且无错误，sender stage=finished、CLI end_reason=caller_stop、退出 0，GDB 退出 0。报告未单列 EOF 数量。最终 workers=0、workerErrors=0、errors=0、queued=0、编码推入/弹出均为 14173、droppedBuffers=0；平均/峰值整机 CPU 5.28%/11.48%，工作集 27508736→32583680 B。主动关闭与源自然退出分别计量。
 
 此项通过的范围是固定输入 SSRC、单输出、应用分支满队列后的编码隔离、同一输出恢复和主动关闭。主动淘汰的过期访问单元已计入上述 17 个；没有把它们计为成功交付。验收未使用 .232。
+
+## 4afbe767 双段切源修订后的同规格背压回归
+
+单独运行固定 SSRC 1882336693、H.264 RTP 720p30 8.013 Mbps → HEVC MPEG-TS/RTP 1080p30 CBR 6 Mbps，120 秒，视频 GOP 60。使用双段切源同一二进制 `/home/tang/mt229-lifecycle-4afbe767/bin/media_transcode_realtime_video_cli`（SHA-256 224f8df3bf266b00e1a726b2dff9086d22de0187e2eeeb6d3d15cca5259abece）。GDB、CLI 与 FFmpeg 完整参数沿用本文顶部命令，仅替换 CLI 路径。接收端 Qt 与抓包前缀为 mt229-fanout-latest，抓包时限 200 秒。板端控制脚本 SHA-256 为 3d90fb97bc1901a5ff1d60981ad8a9cae7392e67b814f08992a0059900323c61，脚本/GDB/CLI/FFmpeg PID 为 1562978/1562982/1562994/1563003，接收端 VLC/dumpcap 为 59224/53048。
+
+只停止视频输出调度线程 23，另外 43 个线程均处于 running。冻结 1.403416 秒，编码推入计数依次为 1834、1850、1864、1872、1879、1887。冻结后 0.549 秒记录 fanout.pressure，内部 output_id=2 edge=17 capacity=17 queued=17 media=unaccepted；解除后 1.330 秒相同订阅及边记录 fanout.recovered，queued=1。业务输出保持 ID 1，截止错过 0，过期未发布 AU 18，缺失参考 AU 0。
+
+接收端全流 74267 个 PT33 包均为 SSRC 1267331428，序号连续。解除后首个可独立解码 AU 在 +1.385 秒到达，RTP 序号 28908、PES PTS=2945046000，含 VPS、SPS、PPS、type 19 IDR。解除后 +0.10 至 +15 秒按 RTP 接收时间抽取，严格解码 409 帧；整条流严格解码 3508 帧。命令均为 `D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -nostats -v error -xerror -err_detect explode -progress pipe:1 -threads 4 -c:v hevc -f mpegts -i FILE -map 0:v:0 -fps_mode passthrough -f null NUL`，FILE 分别为 out/acceptance/mt229-fanout-latest-second.ts 与 out/acceptance/mt229-fanout-latest-full.ts。两次退出 0，dup/drop 均 0。恢复后正常 Qt 原生快照在 15:36:53、15:37:14、15:37:36、15:38:01 的 SHA-256 前缀依次为 01B0D7397F621A10、1E5EA900FE036B39、35A2EADA200CBD8F、F4E32A909BF41163。VLC 仍记录约 1.65 秒迟到画面。
+
+源正常退出 0。8.061 秒后主动 SIGINT，CLI 1.096 秒后以 caller_stop 退出 0，GDB 退出 0。业务输出经历 draining、retired；workerErrors=0、errors=0、queued=0，编码推入/弹出均 14173，67464 次图内预留全部释放；整机口径进程 CPU 平均 5.153%、峰值 10.753%，工作集 25571328→30654464 字节。此次通过范围为同一输入 SSRC 下，消费线程短暂停顿后的编码隔离、同一分支恢复和可解码画面。
+
+两轮本机抓包、快照、离线媒体、日志及板端临时控制脚本均已逐项清理，板端核对 CLI、GDB、FFmpeg PID 均已退出。4afbe767 独立候选、既有 ebe7b7c8 回退候选及标准源留存。
