@@ -962,8 +962,14 @@ public:
         if (!cause && (runtime.state() == MediaGraphRuntimeState::Compiled ||
             runtime.state() == MediaGraphRuntimeState::DefaultRegistrationPending))
             runtime.abort();
-        else if (runtime.threadedRunning())
+        else if (!cause && runtime.threadedRunning())
             runtime.threadedExecutor().requestStop(runtime.context());
+        if (cause) {
+            // Close producer admission first. Encoding groups borrow the root
+            // payload ledger until their workers have drained and retired.
+            for (const auto& entry : registry.groups())
+                fanout->unsubscribe(entry.second.branch->id());
+        }
         if (auto change = control.takeOutputChange()) reject(change->outputId,
             change->addition ? change->addition->output.sdpPath : std::string{}, MediaRealtimeOutputFailureStage::Publication,
             ::media::ErrorInfo::cancelled("session is finishing"));
