@@ -1,0 +1,27 @@
+# Windows 单源 RTP 两次入流与主动退出
+
+b5cc69d3 全量 Release CLI SHA-256 为 `332197d4c60c23e89d9e97474e1f8d9ed80eec5b146cf869504cb564a560de9e`。H.264 1280×720 30 fps 约 8.01 Mbps 的同一 120 秒连续原片，由两个 FFmpeg 进程依次完整播放；输出 MPEG-TS/RTP HEVC 1920×1080 30 fps CBR 6000 kbps，GOP 60，仅视频。实际采用 cuda-nvenc、scale_cuda、hevc_nvenc。CLI 54140，源 54812 和48716，VLC 54288，dumpcap 55684。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --no-qt-minimal-view --embedded-video --no-fullscreen --network-caching=1000 --avcodec-threads=1 --extraintf=rc --rc-host=127.0.0.1:45873 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=winlife-r1- --snapshot-format=png rtp://@:42972
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst portrange 45172-45173 or dst portrange 42972-42973)" -a duration:340 -w D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r1.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id winlife-r1 --input-type rtp --video-rtp-url rtp://127.0.0.1:45172 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42972 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r1.sdp --video-codec hevc --rc cbr --width 1920 --height 1080 --fps 30 --bitrate 6000 --gop 60 --no-audio
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230001 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230002 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+```
+
+第一源自然退出后等待并向 CLI 输入 `status 1`；第二源结束后向同一终端发送 Ctrl+C。VLC 的 RC 端口在每段输入均接收三次 `snapshot`。
+
+| 检查 | 结果 |
+|---|---|
+| 断流驻留 | 两源各接收 106671 个 PT96 RTP 包，各自序号连续。前段末包 14:01:34.833，后段首包 14:01:57.268，无输入 22.4353 秒。14:01:46.662 原 CLI 返回 output_id=1 running。 |
+| 新源接收及编码 | 14:01:57.268 收到 SSRC 230002 的 generation=1 时钟证据；57.784 收到完整关键帧。58.011 报 media_resumed，此前最近一次编码推入/弹出已从断流期 14280/14280 增至 14294/14288。 |
+| 原输出恢复 | 失败。14:01:59.081 output_id=1 failed，59.348 retired。原始报错 `output branch publication rejected edge=16 capacity=33 queued=33 outcome=WouldBlock`。编码推入/弹出最终停在 14362/14329。 |
+| 线上和画面 | 输出 SSRC 397535487，全程 66957 个 PT33，零序号缺口。新源首包后仅 59 个 RTP，末包 14:01:58.906。逐个拆解 TS，共 17 个 PAT、17 个 PMT、25 个视频 PID 257 仅有 adaptation field，视频有效负载包数 0。第一源三张原生快照不同；第二源 14:02:45、50、55 三张均为 SHA-256 `dc55564a02eeed77e0111fb01a26f3c3d77426f679d6285ea6fa728316fc2e0b`。 |
+| 主动退出 | 两个源分别在 14:01:34.860 和 14:03:56.763 自然退出 0。输出退役后原 CLI 保持运行。14:04:08.420 主动 Ctrl+C 后日志记录 `stop.done state=Stopped`、`end_reason=caller_stop`、`realtime video validation stopped successfully`，进程退出 0。 |
+
+接收比对使用 tshark 对 UDP 45172、42972 显式按 RTP 解码，提取 frame.time_epoch、udp.dstport、rtp.ssrc、rtp.seq 和 rtp.timestamp。第二段输出用 rtp.payload 每 188 字节解析 PID 与 adaptation_field_control。回环采集 280380 包，内核和 dumpcap 丢包均为 0。发送器结束统计为 66988 个已提交数据报，WouldBlock、超期、压力失败均为 0。22 逻辑核平均/峰值进程占整机 CPU 0.529%/2.639%；工作集初始 73990144 B、峰值 203046912 B、最终 168665088 B；最终载荷预留和释放各 55336。仅视频，A/V 漂移不适用。
+
+## 最早可观察的时序异常
+
+14:01:57.790，VideoFrameRateNode 报 `skip_missing_interval current_pts=3111849714 previous_pts=1603132159`，两值以 90 kHz 计，相差约 16763.53 秒；第二个 SSRC 的线上起始 RTP timestamp 为 3111759714。编码器跨断流的实际调用间隔为 22.950 秒，前后 encoder_pts 为 534377 和 1037283，以 1/30 计同样相差约 16763.53 秒。节点 12 是视频输出调度器，保留首段 source_start_ns=17693600000000。其源码按原始源起点计算 DTS 偏移并加回 master release，等待将来 deadline 时优先处理 pending AU，期间不再读取输入。节点 11→12 的已编码视频 edge 16 到达 33/33，fanout 失败并退役该输出。故障当时未导出节点 12 的 pending deadline，等待远期截止是结合 PTS、队列和代码得出的解释。未修改生产代码，整轮持续恢复未通过。
