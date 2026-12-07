@@ -49,3 +49,29 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -v error -xerror -err
 ```
 
 两个源自然退出 0。14:58:47.252 CLI 主动停止，end_reason=caller_stop，真实退出 0。最终 encodedPacketsPushed/Popped 均 14280，workerErrors=1，载荷预留/释放均 55137；平均/峰值进程 CPU 为整机的 0.613%/2.809%，初始、峰值和结束工作集分别为 73875456、203235328、167211008 B。仅视频，A/V 漂移不适用。换源后继续输出的门禁失败。
+
+## 4afbe767 双段各 120 秒，同一已订阅输出恢复通过
+
+Release SHA-256 为 5C89E4AB1FF6834DF421A1C91C0196BBBB6D7B0A98E8760371D739D7E467D4F1。CLI 52716，FFmpeg 44140、52160，Qt VLC 41364。全程 H.264 RTP 1280×720 30 fps 约 8.01 Mbps → CUDA/NVENC HEVC MPEG-TS/RTP 1920×1080 30 fps CBR 6000 kbps GOP 60，无音频。源间隔 12 秒，无注入背压。两个源自然退出后均查询 status 1，末段结束等待 12 秒后向 CLI 独立进程组发送 CTRL_BREAK_EVENT。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --no-qt-minimal-view --embedded-video --no-fullscreen --network-caching=1000 --avcodec-threads=1 --extraintf=rc --rc-host=127.0.0.1:45873 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=winlife-r3- --snapshot-format=png rtp://@:42972
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst portrange 45172-45173 or dst portrange 42972-42973)" -a duration:340 -w D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r3.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id winlife-r3 --input-type rtp --video-rtp-url rtp://127.0.0.1:45172 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42972 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r3.sdp --video-codec hevc --rc cbr --width 1920 --height 1080 --fps 30 --bitrate 6000 --gop 60 --no-audio
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230001 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230002 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+```
+
+输入 SSRC 230001 与 230002 的 RTP 各 106671 包，各自零缺序。前段 15:08:30.866–15:10:30.339，raw 162058473→172855473；后段 15:10:42.395–15:12:41.885，raw 150569917→161366917。物理入流间隔 12.056 秒；可解码视频 AU 的实测 receiver_gap_ns=12564650100。15:10:42.904 runtime 记录 previous_pts=172855473、raw_rtp_ticks=150659917、pts=173986292，增加 1130819 ticks，等于接收间隔按 90 kHz 向上取整。15:10:43.040 media_resumed。
+
+**持续订阅。** 首段、断流和第二源结束时 output_id=1 均 running，输出 SSRC 始终 0x4c94e73d，线上共 133048 个 RTP，零缺序。回环捕获 346503 包，dumpcap 丢包 0。末个旧视频 AU PTS 172854000，首个新视频 AU PTS 173985000。第二段 15:10:42.970–15:12:41.937 有 3570 个视频 AU、59 个 IDR、77402461 字节真实 HEVC。连续捕获的全流严格解码 7140 帧，退出 0，无重复或丢帧，验证接续帧引用仍可用。第二段 12 张正常 Qt VLC 原生截图哈希各异，观察到人物动作及位置变化。
+
+**独立加入。** 从新源首包起单独提取 TS，首个 AU 为 type 1；严格解码退出 1、零帧，报 PPS id out of range、Could not find ref with POC 29。第 31 个 AU 于 15:10:43.970 出现 VPS/SPS/PPS/SEI/IDR（类型 19），距首恢复视频 1.000 秒。从该 AU 开始独立严格解码 3540 帧，退出 0。以下为对抓包提取媒体的离线命令。
+
+```powershell
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -nostats -v error -xerror -err_detect explode -progress pipe:1 -threads 4 -f mpegts -i D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r3-full.ts -map 0:v:0 -fps_mode passthrough -f null NUL
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -nostats -v error -xerror -err_detect explode -progress pipe:1 -threads 4 -f mpegts -i D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r3-segment2.ts -map 0:v:0 -fps_mode passthrough -f null NUL
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -nostats -v error -xerror -err_detect explode -progress pipe:1 -threads 4 -f hevc -i D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r3-idr.hevc -map 0:v:0 -fps_mode passthrough -f null NUL
+```
+
+两源和主动停止 CLI 的真实退出码均为 0，CLI 记录 end_reason=caller_stop。最终 workerErrors=0，encodedPacketsPushed/Popped 均 28564，载荷预留/释放均 89241，CPU 平均/峰值占整机 0.731%/2.500%，工作集初始 73932800 B、结束和峰值 204464128 B。仅视频，A/V 漂移不适用。
