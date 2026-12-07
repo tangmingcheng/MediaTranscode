@@ -37,6 +37,7 @@ private:
                  MediaBranchPublicationBoundary boundary);
     MediaNodeProcessResult controlResultLocked();
 
+    bool m_eofPublished = false;
     MediaBufferRef m_pendingControl;
     std::shared_ptr<MediaNodeWakeup> m_controlWakeup;
     std::mutex m_mutex;

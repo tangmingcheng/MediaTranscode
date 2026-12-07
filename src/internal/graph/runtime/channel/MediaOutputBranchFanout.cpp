@@ -20,6 +20,8 @@ namespace media::ffmpeg::graph {
             "output subscription requires a declared external edge"));
     }
     std::lock_guard lock(m_mutex);
+    if (m_eofPublished) return ::media::Status::failure(::media::ErrorInfo::cancelled(
+        "output distributor closed subscriptions at end of stream"));
     if (std::any_of(m_subscriptions.begin(), m_subscriptions.end(),
                    [&branch](const auto& subscription) {
                        return subscription.branch->id() == branch->id();
@@ -122,6 +124,7 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
     if (m_pendingControl) return ProcessResult::failure(::media::ErrorInfo::internalError(
         "fanout cannot overtake a pending control"));
     const bool control = boundary == MediaBranchPublicationBoundary::Control;
+    if (control && source->isEof()) m_eofPublished = true;
     for (auto& subscription : m_subscriptions) {
         if (subscription.branch->state() != MediaRuntimeBranchState::Running) continue;
         if (source->isFlush() && subscription.gate == MediaBranchStartGate::RandomAccessUnit)
