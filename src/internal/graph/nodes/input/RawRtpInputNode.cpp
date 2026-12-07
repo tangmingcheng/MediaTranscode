@@ -873,7 +873,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 auto pts = m_videoTimeline->observe(m_protocol->generation(), unit.rtpTimestamp, *packet.receivedAtNs);
                 if (!pts) return ::media::Status::failure(pts.error());
                 unit.packet->pts = pts.value();
-                if (unit.packet->dts != AV_NOPTS_VALUE) unit.packet->dts = pts.value();
+                // The RTP timestamp identifies presentation. Decode order comes from the bitstream.
+                unit.packet->dts = AV_NOPTS_VALUE;
             }
             const auto actualBytes =
                 static_cast<std::uint64_t>(unit.packet->size);
