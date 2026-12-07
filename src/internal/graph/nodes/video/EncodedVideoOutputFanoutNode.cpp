@@ -11,7 +11,6 @@ namespace {
     const MediaBufferRef& source, MediaBranchPublicationBoundary boundary)
 {
     using Result = ::media::Result<MediaBufferRef>;
-    if (source->isEof() || source->isFlush()) return Result::success(source);
     const auto* packet = FFmpegPacketView::packet(source);
     auto lineage = FFmpegPacketView::canonicalLineage(source);
     const auto& credit = FFmpegPacketView::payloadCredit(source);
@@ -79,10 +78,12 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
     MediaGraphExecutionContext& context)
 {
     if (nodeOption(context, "fanout.zero_outputs") != "consume" ||
-        nodeOption(context, "fanout.overflow") != "fail_branch") {
+        nodeOption(context, "fanout.overflow") != "recover_at_media_boundary") {
         return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
             "Encoded video fanout requires planner lifecycle policies")));
     }
+    if (auto resumed = m_fanout.resumeControl())
+        return ::media::Result<MediaNodeProcessResult>::success(*resumed);
     auto input = tryPopInputOptional(context, "packet");
     if (!input) return processProgress(::media::Status::failure(input.error()));
     if (!input.value()) {
@@ -126,8 +127,6 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
     const auto boundary = control ? MediaBranchPublicationBoundary::Control
         : independentIdr ? MediaBranchPublicationBoundary::RandomAccessUnit
                          : MediaBranchPublicationBoundary::Ordinary;
-    auto published = m_fanout.publish(source, boundary, retainPacketHeader);
-    if (!published) return processProgress(std::move(published));
-    return source->isEof() ? processFinished() : processProgress();
+    return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()));
 }
 } // namespace media::ffmpeg::graph

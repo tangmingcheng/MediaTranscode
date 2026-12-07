@@ -96,11 +96,13 @@ VideoOutputFanoutNode::hardwareFrames() const
     MediaGraphExecutionContext& context)
 {
     if (nodeOption(context, "fanout.zero_outputs") != "consume" ||
-        nodeOption(context, "fanout.overflow") != "fail_branch") {
+        nodeOption(context, "fanout.overflow") != "recover_at_media_boundary") {
         return processProgress(::media::Status::failure(
             ::media::ErrorInfo::notInitialized(
                 "Video output fanout requires planner lifecycle policies")));
     }
+    if (auto resumed = m_fanout.resumeControl())
+        return ::media::Result<MediaNodeProcessResult>::success(*resumed);
     auto input = tryPopInputOptional(context, "frame");
     if (!input) {
         return processProgress(::media::Status::failure(input.error()));
@@ -190,10 +192,8 @@ VideoOutputFanoutNode::hardwareFrames() const
     }
     const auto boundary = source->isEof() || source->isFlush()
         ? MediaBranchPublicationBoundary::Control : MediaBranchPublicationBoundary::Ordinary;
-    auto published = m_fanout.publish(source, boundary,
+    return m_fanout.publish(source, boundary,
         [](const MediaBufferRef& input, MediaBranchPublicationBoundary) -> ::media::Result<MediaBufferRef> {
-            if (input->isEof() || input->isFlush())
-                return ::media::Result<MediaBufferRef>::success(input);
             auto cloned = FFmpegBufferFactory::cloneFrame(input, MediaStreamKind::Video);
             if (!cloned) return cloned;
             auto output = std::move(cloned).value();
@@ -203,9 +203,7 @@ VideoOutputFanoutNode::hardwareFrames() const
             if (auto lineage = FFmpegFrameView::canonicalLineage(input))
                 return MediaCanonicalVideoFrameBuffer::create(std::move(output), std::move(lineage), std::nullopt);
             return ::media::Result<MediaBufferRef>::success(std::move(output));
-        });
-    if (!published) return processProgress(std::move(published));
-    return source->isEof() ? processFinished() : processProgress();
+        }, context.findNodeWakeup(nodeId()));
 }
 
 } // namespace media::ffmpeg::graph

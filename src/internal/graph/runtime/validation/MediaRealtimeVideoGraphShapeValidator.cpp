@@ -301,7 +301,7 @@ const MediaEdge* exactEdge(
                 {"fanout.zero_outputs", "fanout.overflow", "fanout.epoch.authority",
                  "fanout.epoch.protocol_session", "fanout.epoch.identity_transition"}) ||
             distributor.options.value("fanout.zero_outputs") != "consume" ||
-            distributor.options.value("fanout.overflow") != "fail_branch" ||
+            distributor.options.value("fanout.overflow") != "recover_at_media_boundary" ||
             distributor.options.value("fanout.epoch.authority") != "protocol_session" ||
             distributor.options.value("fanout.epoch.identity_transition") != "replan_session" ||
             distributor.options.value("fanout.epoch.protocol_session") !=
@@ -358,7 +358,7 @@ const MediaEdge* exactEdge(
         !exactEdge(graph, *encoders.front(), "packet", *distributors.front(), "packet", runtime.edgePolicies.synchronizedPacket) ||
         !exactEdge(graph, *distributors.front(), "packet", scheduler, "video", runtime.edgePolicies.synchronizedPacket) ||
         distributors.front()->options.value("fanout.zero_outputs") != "consume" ||
-        distributors.front()->options.value("fanout.overflow") != "fail_branch")
+        distributors.front()->options.value("fanout.overflow") != "recover_at_media_boundary")
         return invalid("encoded group distributor or scheduler edge contract");
     const MediaEdge* schedulerInput = nullptr;
     for (const MediaEdge& edge : graph.edges()) {

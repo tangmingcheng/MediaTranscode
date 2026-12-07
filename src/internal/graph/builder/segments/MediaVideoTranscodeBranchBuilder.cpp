@@ -387,7 +387,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                 return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
         }
         if (options.plan.outputFanout->noOutputs != MediaVideoNoOutputPolicy::Consume ||
-            options.plan.outputFanout->overflow != MediaVideoOutputOverflowPolicy::FailBranch) {
+            options.plan.outputFanout->overflow != MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary) {
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(
                 ::media::ErrorInfo::unsupported("unsupported planned video output fanout policy"));
         }
@@ -421,7 +421,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                 graph, owner, nodes.outputFanout, "fanout.zero_outputs", "consume"); !status)
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
         if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
-                graph, owner, nodes.outputFanout, "fanout.overflow", "fail_branch"); !status)
+                graph, owner, nodes.outputFanout, "fanout.overflow", "recover_at_media_boundary"); !status)
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     }
     if (options.sharedDecode) {

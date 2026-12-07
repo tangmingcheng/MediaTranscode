@@ -19,7 +19,7 @@ MediaRealtimeVideoEncodingGroupBuilder::appendFanout(
     if (prefix.empty() || !codec || !packet || !encoder ||
         encoder->kind != MediaNodeKind::VideoEncode ||
         policy.noOutputs != MediaVideoNoOutputPolicy::Consume ||
-        policy.overflow != MediaVideoOutputOverflowPolicy::FailBranch) {
+        policy.overflow != MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary) {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "encoding group requires its encoder endpoints and typed distributor policy"));
     }
@@ -32,7 +32,7 @@ MediaRealtimeVideoEncodingGroupBuilder::appendFanout(
     const auto fanout = graph.addNode(MediaNodeKind::EncodedVideoOutputFanout,
         prefix + ".encoded_output_fanout", "Encoded video output distributor");
     for (const auto& option : {std::pair{"fanout.zero_outputs", "consume"},
-                              std::pair{"fanout.overflow", "fail_branch"}}) {
+                              std::pair{"fanout.overflow", "recover_at_media_boundary"}}) {
         if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
             graph, owner, fanout, option.first, option.second); !status) {
             return Result::failure(status.error());

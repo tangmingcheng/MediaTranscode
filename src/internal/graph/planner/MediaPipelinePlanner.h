@@ -80,7 +80,7 @@ struct MediaInputVideoStreamInfo {
 };
 
 enum class MediaVideoNoOutputPolicy { Consume };
-enum class MediaVideoOutputOverflowPolicy { FailBranch };
+enum class MediaVideoOutputOverflowPolicy { RecoverAtMediaBoundary };
 
 struct MediaVideoOutputFanoutPlan final {
     MediaVideoNoOutputPolicy noOutputs;

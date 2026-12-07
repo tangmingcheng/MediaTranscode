@@ -18,9 +18,11 @@ public:
     ::media::Status subscribe(std::shared_ptr<MediaRuntimeBranch> branch,
                              MediaEdgeId edge, MediaBranchStartGate gate);
     void unsubscribe(std::uint64_t outputId);
-    ::media::Status publish(const MediaBufferRef& source,
+    using ProcessResult = ::media::Result<MediaNodeProcessResult>;
+    std::optional<MediaNodeProcessResult> resumeControl();
+    ProcessResult publish(const MediaBufferRef& source,
                            MediaBranchPublicationBoundary boundary,
-                           ReplicaFactory replica);
+                           ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup);
 private:
     struct Subscription final {
         std::shared_ptr<MediaRuntimeBranch> branch;
@@ -28,7 +30,15 @@ private:
         MediaBranchStartGate gate;
         bool awaitingRandomAccess;
         ::media::ErrorInfo replicaAllocationFailure;
+        bool awaitingControl = false;
+        bool underPressure = false;
     };
+    void deliver(Subscription& subscription, MediaBufferRef buffer,
+                 MediaBranchPublicationBoundary boundary);
+    MediaNodeProcessResult controlResultLocked();
+
+    MediaBufferRef m_pendingControl;
+    std::shared_ptr<MediaNodeWakeup> m_controlWakeup;
     std::mutex m_mutex;
     std::vector<Subscription> m_subscriptions;
 };
