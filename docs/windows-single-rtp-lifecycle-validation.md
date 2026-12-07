@@ -25,3 +25,27 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ## 最早可观察的时序异常
 
 14:01:57.790，VideoFrameRateNode 报 `skip_missing_interval current_pts=3111849714 previous_pts=1603132159`，两值以 90 kHz 计，相差约 16763.53 秒；第二个 SSRC 的线上起始 RTP timestamp 为 3111759714。编码器跨断流的实际调用间隔为 22.950 秒，前后 encoder_pts 为 534377 和 1037283，以 1/30 计同样相差约 16763.53 秒。节点 12 是视频输出调度器，保留首段 source_start_ns=17693600000000。其源码按原始源起点计算 DTS 偏移并加回 master release，等待将来 deadline 时优先处理 pending AU，期间不再读取输入。节点 11→12 的已编码视频 edge 16 到达 33/33，fanout 失败并退役该输出。故障当时未导出节点 12 的 pending deadline，等待远期截止是结合 PTS、队列和代码得出的解释。未修改生产代码，整轮持续恢复未通过。
+
+## ebe7b7c8 双段各 120 秒，换 SSRC 时输出退役
+
+新 CLI 51752，两个 FFmpeg PID 51096、54824，普通 Qt VLC PID 48240。两段使用同一个 120 秒 H.264 RTP 720p30 约 8.01 Mbps 源，转 HEVC MPEG-TS/RTP 1080p30 CBR 6000 kbps GOP 60。源间隔 12 秒，每段源自然退出后对同一 CLI 输入 status 1。末段结束等待 12 秒，向 CLI 独立进程组发送 CTRL_BREAK_EVENT，使用进程句柄获取真实退出码。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --no-qt-minimal-view --embedded-video --no-fullscreen --network-caching=1000 --avcodec-threads=1 --extraintf=rc --rc-host=127.0.0.1:45873 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=winlife-r2- --snapshot-format=png rtp://@:42972
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst portrange 45172-45173 or dst portrange 42972-42973)" -a duration:340 -w D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r2.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id winlife-r2 --input-type rtp --video-rtp-url rtp://127.0.0.1:45172 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42972 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r2.sdp --video-codec hevc --rc cbr --width 1920 --height 1080 --fps 30 --bitrate 6000 --gop 60 --no-audio
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230001 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230002 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+```
+
+首段输入 SSRC 230001 在 14:54:24.166–14:56:23.640 发送 106671 个 RTP，raw RTP 时间戳 2616139170→2626936170。次段 SSRC 230002 在 14:56:35.696–14:58:35.169 发送 106671 个，raw 319117338→329914338。两段各自零缺序。首末包相隔 12.056 秒。新源首个 raw 比上一源末包小 2307818832 ticks。日志未出现 rtp_video_timeline，因此运行时 receiver_gap_ns 和投影 PTS 没有观测值。
+
+14:56:23.872 输出 1 仍在运行。14:56:35.696 首次收到新源 generation=1 的时钟证据。14:56:36.213 首个 worker.failed 来自 node=7 VideoFrameRateNode，报 input pts moved backwards current=319207338 last=2626936170。实际节点依次为 RawRtpInput、CodecResolver、PacketStartGate、VideoDecode、HardwareTransfer、VideoTimestamp、VideoFrameRate；注册列表没有 RTP packet clock binder。14:56:36.328 输出 1 failed，36.859 retired。36.874 上报 media_resumed 后输出仍已退役。
+
+回环捕获 279985 包，dumpcap 丢包 0。全程唯一输出 SSRC 0x1cb956fa，共 66558 个数据 RTP，零缺序。新源首包后抓取到 4512 字节 TS，7 个 PAT、7 个 PMT、10 个仅 adaptation 的 PID 257 包，无视频 PES、IDR 和 HEVC 负载。第二段 11 张原生截图与断流期间末帧 SHA-256 均为 dc55564a02eeed77e0111fb01a26f3c3d77426f679d6285ea6fa728316fc2e0b。对所捕第二段 TS 执行严格解码，退出 1，报 Cannot determine format of input 0:0 after EOF，输出零帧。
+
+```powershell
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -v error -xerror -err_detect explode -f mpegts -i D:/Code/MyCode/MediaTranscode/out/acceptance/winlife-r2-segment2.ts -map 0:v:0 -f null NUL
+```
+
+两个源自然退出 0。14:58:47.252 CLI 主动停止，end_reason=caller_stop，真实退出 0。最终 encodedPacketsPushed/Popped 均 14280，workerErrors=1，载荷预留/释放均 55137；平均/峰值进程 CPU 为整机的 0.613%/2.809%，初始、峰值和结束工作集分别为 73875456、203235328、167211008 B。仅视频，A/V 漂移不适用。换源后继续输出的门禁失败。
