@@ -87,6 +87,8 @@ template <typename Value>
              set(graph, nodeId, key("scope.id"), d.serviceScope.scopeId),
              set(graph, nodeId, key("scope.authority"), d.serviceScope.coverageAuthority),
              put("mtu.family", static_cast<unsigned>(d.mtu.addressFamily)),
+             set(graph, nodeId, key("mtu.remote_address"), d.mtu.remoteNumericAddress),
+             put("mtu.remote_port", d.mtu.remotePort),
              put("mtu.ip_bytes", d.mtu.maximumIpPacketBytes),
              put("mtu.payload_bytes", d.mtu.senderMaximumPayloadBytes),
              set(graph, nodeId, key("mtu.authority"), d.mtu.authority),
@@ -199,6 +201,8 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
     auto scopeId = required(node.options, key("scope.id"));
     auto scopeAuthority = required(node.options, key("scope.authority"));
     auto mtuFamily = parse<std::uint8_t>(node.options, key("mtu.family"));
+    auto mtuRemoteAddress = required(node.options, key("mtu.remote_address"));
+    auto mtuRemotePort = parse<std::uint16_t>(node.options, key("mtu.remote_port"));
     auto mtuIp = parse<std::uint64_t>(node.options, key("mtu.ip_bytes"));
     auto mtuPayload = parse<std::uint64_t>(node.options, key("mtu.payload_bytes"));
     auto mtuAuthority = required(node.options, key("mtu.authority"));
@@ -253,6 +257,7 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
 #define REQUIRE_VALUE(name) if (!(name)) return Result::failure((name).error())
     REQUIRE_VALUE(session); REQUIRE_VALUE(scopeKind); REQUIRE_VALUE(scopeId);
     REQUIRE_VALUE(scopeAuthority); REQUIRE_VALUE(mtuFamily); REQUIRE_VALUE(mtuIp);
+    REQUIRE_VALUE(mtuRemoteAddress); REQUIRE_VALUE(mtuRemotePort);
     REQUIRE_VALUE(mtuPayload); REQUIRE_VALUE(mtuAuthority);
     REQUIRE_VALUE(provisionedCapacity);
     REQUIRE_VALUE(serviceAuthority);
@@ -360,7 +365,8 @@ MediaDatagramTransportPlanSourceNodePlanCodec::decode(const MediaNode& node)
         {static_cast<MediaDatagramServiceScopeKind>(scopeKind.value()),
          std::move(scopeId).value(), std::move(scopeAuthority).value()},
         {static_cast<MediaIpAddressFamily>(mtuFamily.value()),
-         std::move(mtuAuthority).value(), mtuIp.value(), mtuPayload.value()},
+         std::move(mtuAuthority).value(), mtuIp.value(), mtuPayload.value(),
+         std::move(mtuRemoteAddress).value(), mtuRemotePort.value()},
         {provisionedCapacity.value(),
          std::move(serviceAuthority).value()},
         {networkBytes.value(), static_cast<MediaDatagramProtocolLayout>(protocolLayout.value()),
