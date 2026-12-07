@@ -40,3 +40,15 @@ src 61020 -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -rtpflags send_bye 'r
 VLC 原生快照按四格缩小至 64×36 再统计亮度标准差。帧 301 为 18.5/17.4/16.7/14.5，2401、2701、3001 四格全部为零，3301 恢复为 12.3/12.3/12.3/23.8。仅代表采样时刻。录像为 H.264 1280×720、30 fps 和 AAC 44100 Hz 双声道，silencedetect（-55 dB，至少 12 秒）观察到 59.427302–111.206939 秒静音。四个重入源自然退出 0。重入后锁钟日志出现 generation=2，末次 filtered_phase_ns=2267。
 
 第二轮结束附近，08:44:19 发送器报 scheduled datagram writability wait reached its original deadline，would_block=1、writable_waits=1、deadline_misses=1，已提交 195862 个数据报，压力失败为零。程序在请求 SIGINT 之前自行退出 1，最终 elapsed_ms=233128、encoded=76171、worker_errors=2、rss_bytes=76046336、cpu_machine_percent=10.763。离线严格解码 VLC 录像时 H.264 解码报 Invalid data found when processing input，退出 1，音频时间戳亦有非单调提示。新板已证实四格、黑屏静音与重入恢复；稳定发送、严格解码及正常收尾验收未通过。缺少发送和接收两端同步抓包，未定位接收损坏发生点。
+
+## 单源 Qt 窗口同规格复测
+
+同一板卡、包、原片和上文单源 CLI、FFmpeg 参数。工作目录 /tmp/mt232-single-qt-1207。Windows VLC PID 36160 位于桌面会话 1，窗口句柄 462658，标题 rtp://:42870 - VLC media player。接收机打开了媒体信息窗口。实际启动参数如下。
+
+```powershell
+& D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --no-qt-minimal-view --embedded-video --no-fullscreen --network-caching=1000 --video-filter=scene --scene-ratio=600 --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance --scene-prefix=mt232-qt-1207 --sout '#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/mt232-qt-1207.ts}}' rtp://@:42870
+```
+
+首轮 CLI/源 PID 1573733/1573734，源退出 0；CLI 在预检报 AllocationFailed: raw RTP probe exceeded total byte capacity: observed_bytes=4999317 capacity=5000000，退出 1。第二轮保持全部参数，仅在 CLI 与发流之间等待 1 秒。CLI/源 PID 1576303/1576308。接收机 dumpcap PID 分别为 30548、31916，网卡 WLAN，过滤 src host 192.168.110.232 and udp dst port 42870。
+
+第二轮 VLC 原生快照及录像确认 HEVC 1920×1080、30 fps。接收录像长 8.189122 秒，严格解码命令退出 0，null 输出报告两条非单调 DTS。接收抓包 5372 个 PT 33 RTP 数据报，相邻序号不连续 8 次。源自然退出 0。板端 10:22:41 将输出 1 退役，原因为 scheduled datagram writability wait reached its original deadline。随后记录多次输入 RTP 序号缺口，10:24:35 CLI 以 no input media before timeout while no outputs were active 退出 1。工作线程错误 2 次，整机平均 CPU 1.15%、峰值 3.63%，峰值工作集约 32.6 MB。本轮为纯视频。已确认 Qt 播放窗口及短时转码输出，未通过完整 120 秒持续播放验证。
