@@ -73,6 +73,10 @@ struct RealtimePacketInputChain {
     }
 
     if (inputKind == MediaNodeKind::RawRtpInput) {
+        if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
+                graph, owner, input, "rtp.packet_timeline",
+                requiresProtocolClock ? "clock_binder" : "receiver_video"); !status)
+            return ::media::Result<RealtimePacketInputChain>::failure(status.error());
         if (!inputPlan.rtpDepacketizer) {
             return ::media::Result<RealtimePacketInputChain>::failure(
                 ::media::ErrorInfo::invalidArgument("raw RTP input requires depacketizer plan"));

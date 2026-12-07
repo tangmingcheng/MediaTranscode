@@ -7,6 +7,7 @@
 #include "internal/graph/protocol/rtp/MediaRtpInputProtocolSession.h"
 #include "internal/graph/protocol/rtp/MediaRtpDepacketizer.h"
 #include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
+#include "internal/graph/protocol/rtp/MediaRtpVideoIngressTimeline.h"
 #include "internal/graph/protocol/rtp/MediaRtpUdpTransport.h"
 #include "internal/graph/planner/realtime/MediaPreparedRealtimeInput.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpAccessUnitEnvelope.h"
@@ -100,6 +101,7 @@ private:
     std::size_t m_runtimeIngressMaximumBatchBytes = 0;
     std::unique_ptr<MediaRtpInputProtocolSession> m_protocol;
     MediaRtpDepacketizerConfig m_config;
+    std::optional<MediaRtpVideoIngressTimeline> m_videoTimeline;
     MediaPreparedRtpAccessUnitEnvelope m_accessUnitEnvelope;
     std::vector<MediaGraphPayloadReservation> m_pendingPayloadReservations;
     MediaBufferRef m_streamSnapshot;

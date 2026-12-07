@@ -6,7 +6,6 @@
 extern "C" {
 #include <libavutil/avutil.h>
 }
-#include <algorithm>
 #include <limits>
 #include <string>
 #include <utility>
@@ -81,47 +80,6 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
     return Result::success(PacketDisposition::Bind);
 }
 
-::media::Result<MediaRtpPacketClockSession::VideoTimelinePoint>
-MediaRtpPacketClockSession::projectVideoTimeline(
-    const MediaRtpPacketProvenance& ingress, std::uint64_t timestamp) const
-{
-    using Result = ::media::Result<VideoTimelinePoint>;
-    if (ingress.receivedAtNs <= 0)
-        return Result::failure(::media::ErrorInfo::invalidArgument("RTP video lacks a receiver clock observation"));
-    // The projector already verified that the extended RTP timestamp fits int64.
-    const auto ticks = static_cast<std::int64_t>(timestamp);
-    VideoTimelinePoint point{ingress.ingressGeneration, timestamp, ticks, ticks, ingress.receivedAtNs};
-    if (!m_lastVideoTimelinePoint) return Result::success(point);
-
-    const auto& previous = *m_lastVideoTimelinePoint;
-    std::int64_t base = previous.presentationTicks;
-    std::int64_t delta;
-    if (point.ingressGeneration == previous.ingressGeneration) {
-        // RTP carries presentation order even when the sender transmits in decode order.
-        delta = ticks - static_cast<std::int64_t>(previous.extendedTimestamp);
-        point.receivedAtNs = (std::max)(point.receivedAtNs, previous.receivedAtNs);
-    } else {
-        // Independent senders have unrelated RTP and NTP origins. Bridge the
-        // segments once on the receiver clock, then retain exact RTP tick deltas.
-        if (point.ingressGeneration < previous.ingressGeneration || point.receivedAtNs <= previous.receivedAtNs)
-            return Result::failure(::media::ErrorInfo::invalidArgument("RTP video generation has no forward ingress interval"));
-        auto elapsed = MediaCheckedArithmetic::ceilScale(
-            static_cast<std::uint64_t>(point.receivedAtNs - previous.receivedAtNs),
-            *m_videoClockRate, 1'000'000'000, "RTP video receiver interval");
-        if (!elapsed) return Result::failure(elapsed.error());
-        if (elapsed.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
-            return Result::failure(::media::ErrorInfo::invalidArgument("RTP video receiver interval exceeds packet timestamp range"));
-        base = previous.presentationHighWater;
-        delta = static_cast<std::int64_t>(elapsed.value());
-    }
-    if ((delta > 0 && base > (std::numeric_limits<std::int64_t>::max)() - delta) ||
-        (delta < 0 && base <= AV_NOPTS_VALUE - delta))
-        return Result::failure(::media::ErrorInfo::invalidArgument("RTP video timeline exceeds packet timestamp range"));
-    point.presentationTicks = base + delta;
-    point.presentationHighWater = (std::max)(previous.presentationHighWater, point.presentationTicks);
-    return Result::success(point);
-}
-
 ::media::Result<MediaBufferRef> MediaRtpPacketClockSession::timedPacket(
     MediaBufferRef buffer,
     std::uint64_t& extendedTimestamp)
@@ -186,15 +144,9 @@ MediaRtpPacketClockSession::projectVideoTimeline(
                 "RTP source AU identity allocation failed"));
         }
     }
-    std::optional<VideoTimelinePoint> videoPoint;
-    if (m_lockedSnapshot->members == MediaTranscodeStreamSet::VideoOnly && !sourcePresentation) {
-        auto point = projectVideoTimeline(*source->rtpProvenance(), extendedTimestamp);
-        if (!point) return ::media::Result<MediaBufferRef>::failure(point.error());
-        videoPoint = point.value();
-    }
     auto packet = source->takePacket();
     const std::int64_t materializedTimestamp =
-        videoPoint ? videoPoint->presentationTicks : static_cast<std::int64_t>(extendedTimestamp);
+        static_cast<std::int64_t>(extendedTimestamp);
     packet->pts = materializedTimestamp;
     if (sourcePresentation) {
         packet->dts = AV_NOPTS_VALUE;
@@ -226,18 +178,6 @@ MediaRtpPacketClockSession::projectVideoTimeline(
     wrapped.value()->setHardwareDescriptor(hardware);
     if (lineage)
         return MediaVideoDecodeBuffer::create(*m_allocation.resource(), std::move(wrapped).value(), std::move(lineage), std::nullopt);
-    if (videoPoint) {
-        if (m_lastVideoTimelinePoint && videoPoint->ingressGeneration != m_lastVideoTimelinePoint->ingressGeneration &&
-            mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
-            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
-                "rtp_video_timeline generation=" + std::to_string(videoPoint->ingressGeneration) +
-                " previous_pts=" + std::to_string(m_lastVideoTimelinePoint->presentationHighWater) +
-                " raw_rtp_ticks=" + std::to_string(extendedTimestamp) +
-                " pts=" + std::to_string(videoPoint->presentationTicks) +
-                " receiver_gap_ns=" + std::to_string(videoPoint->receivedAtNs - m_lastVideoTimelinePoint->receivedAtNs));
-        }
-        m_lastVideoTimelinePoint = *videoPoint;
-    }
     return wrapped;
 }
 

@@ -4,7 +4,6 @@
 #include "internal/graph/protocol/rtp/MediaRtpPacketTimestampAligner.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/model/MediaRtpVideoTimingPlan.h"
-#include "internal/graph/model/MediaRtpPacketProvenance.h"
 #include "internal/graph/sync/startup/MediaInitialClockAcquisitionDeadline.h"
 #include "internal/graph/runtime/storage/MediaLineageUniquePtr.h"
 #include <deque>
@@ -48,16 +47,6 @@ private:
     ::media::Status acceptClock(const MediaRtpClockGroupSnapshot& snapshot, MediaTranscodeStreamSet members);
     ::media::Status bufferAcquiring(MediaBufferRef buffer, std::optional<MediaRunningTime> observedAt);
     void invalidateClockProjection() noexcept;
-    struct VideoTimelinePoint {
-        std::uint64_t ingressGeneration;
-        std::uint64_t extendedTimestamp;
-        std::int64_t presentationTicks;
-        std::int64_t presentationHighWater;
-        std::int64_t receivedAtNs;
-    };
-    ::media::Result<VideoTimelinePoint> projectVideoTimeline(
-        const MediaRtpPacketProvenance& ingress, std::uint64_t timestamp) const;
-    std::optional<VideoTimelinePoint> m_lastVideoTimelinePoint;
     std::optional<std::uint64_t> m_ingressCutoff;
     MediaRtpPacketClockProjector m_projector;
     MediaRtpPacketTimestampAligner m_timestampAligner;
