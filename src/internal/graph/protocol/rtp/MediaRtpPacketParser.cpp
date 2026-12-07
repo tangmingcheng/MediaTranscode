@@ -51,7 +51,8 @@ uint32_t readU32(std::span<const uint8_t> bytes, std::size_t offset)
         {},
         std::nullopt,
         0,
-        {}
+        {},
+        std::nullopt
     };
 
     std::size_t offset = FixedHeaderSize;

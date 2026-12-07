@@ -10,6 +10,7 @@ struct MediaRtpPacketProvenance final {
     std::uint32_t ssrc;
     std::uint64_t ingressGeneration;
     std::uint64_t ingressSequence;
+    std::int64_t receivedAtNs;
 };
 
 } // namespace media::ffmpeg::graph

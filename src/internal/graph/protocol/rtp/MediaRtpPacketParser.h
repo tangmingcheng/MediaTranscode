@@ -25,6 +25,7 @@ struct MediaRtpPacket final {
     std::optional<MediaRtpHeaderExtension> extension;
     uint8_t paddingSize;
     std::vector<uint8_t> payload;
+    std::optional<std::int64_t> receivedAtNs;
 };
 
 class MediaRtpPacketParser final {

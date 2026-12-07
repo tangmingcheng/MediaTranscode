@@ -62,6 +62,7 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
         ? m_clock.observeMedia(packet.ssrc)
         : ::media::Result<std::uint64_t>::success(m_clock.generation());
     if (!generationBefore) return ::media::Status::failure(generationBefore.error());
+    packet.receivedAtNs = observedAtNs;
     auto reordered = m_reorder->push(std::move(packet),
         std::chrono::steady_clock::time_point(std::chrono::nanoseconds(observedAtNs)));
     if (!reordered) return ::media::Status::failure(reordered.error());
