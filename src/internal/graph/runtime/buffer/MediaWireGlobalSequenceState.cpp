@@ -128,19 +128,6 @@ MediaWireGlobalSequenceReservation::sequence(std::size_t index) const noexcept
         *this, begin, count, now, m_state->m_lastScheduledSequence);
 }
 
-::media::Status MediaWireGlobalSequenceReservation::markSubmitted(
-    std::size_t begin,
-    std::size_t count,
-    MediaRunningTime now) noexcept
-{
-    if (!m_state) {
-        return ::media::Status::failure(::media::ErrorInfo::internalError(
-            "wire global sequence reservation is inactive"));
-    }
-    return m_state->markStageRange(
-        *this, begin, count, now, m_state->m_lastSubmittedSequence);
-}
-
 ::media::Status MediaWireGlobalSequenceReservation::canCommit(
     std::size_t begin, std::size_t count) const noexcept
 {
@@ -152,16 +139,16 @@ MediaWireGlobalSequenceReservation::sequence(std::size_t index) const noexcept
     return m_state->canCommitRangeLocked(*this, begin, count);
 }
 
-::media::Status MediaWireGlobalSequenceReservation::commit(
+::media::Status MediaWireGlobalSequenceReservation::resolve(
     std::size_t begin,
     std::size_t count,
-    const MediaDatagramSubmittedService& submitted) noexcept
+    MediaRunningTime now,
+    const MediaDatagramSubmittedService* submitted) noexcept
 {
     if (!m_state) {
         return ::media::Status::failure(::media::ErrorInfo::internalError(
             "wire global sequence reservation is inactive"));
     }
-    const auto now = submitted.submittedAt;
     bool completed = false;
     bool notifyWaiters = false;
     {
@@ -173,21 +160,12 @@ MediaWireGlobalSequenceReservation::sequence(std::size_t index) const noexcept
         }
         const auto lastSequence = m_firstSequence +
             static_cast<std::uint64_t>(begin + count - 1);
-        if (count != 1 || submitted.generation != m_state->m_generation ||
-            submitted.globalSequence != lastSequence) {
+        if (count != 1 || now < m_materializedAt[begin] ||
+            (submitted && (submitted->generation != m_state->m_generation ||
+                submitted->globalSequence != lastSequence || submitted->submittedAt != now))) {
             m_state->m_poisoned = true;
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                "wire submitted service identity differs from its single datagram commit"));
-        }
-        if (!m_state->m_lastSubmittedSequence ||
-            *m_state->m_lastSubmittedSequence != lastSequence) {
-            auto marked = m_state->markStageRangeLocked(
-                *this, begin, count, now,
-                m_state->m_lastSubmittedSequence);
-            if (!marked) {
-                m_state->m_poisoned = true;
-                return marked;
-            }
+                "wire disposition does not match its single reserved datagram"));
         }
         std::uint64_t committedWireBytes = 0;
         for (std::size_t index = begin; index < begin + count; ++index) {
@@ -267,9 +245,10 @@ MediaWireGlobalSequenceReservation::sequence(std::size_t index) const noexcept
         }
         m_state->m_lastCommittedSequence =
             lastSequence;
-        // Preserve confirmed submission even if frontier arithmetic later
-        // fails. Publish under the ledger lock before either waiter wakes.
-        m_state->m_lastSubmittedService = submitted;
+        if (submitted) {
+            m_state->m_lastSubmittedSequence = lastSequence;
+            m_state->m_lastSubmittedService = *submitted;
+        }
         m_committed += count;
         if (m_committed == m_wireBytes.size()) {
             m_state->m_lastCompletedReservation = MediaWireCompletedReservationObservation{

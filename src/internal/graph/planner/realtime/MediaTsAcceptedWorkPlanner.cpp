@@ -85,9 +85,10 @@ namespace {
     if (!generation || wire.generation != generation || wire.poisoned || observedNow.nanoseconds() < 0)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS accepted-work observation lost its generation"));
     auto available = observedNow;
-    if (wire.lastCommittedSequence) {
+    if (wire.lastSubmittedSequence) {
         if (!wire.lastSubmittedService || wire.lastSubmittedService->generation != generation ||
-            wire.lastSubmittedService->globalSequence != *wire.lastCommittedSequence ||
+            wire.lastSubmittedService->globalSequence != *wire.lastSubmittedSequence ||
+            !wire.lastCommittedSequence || *wire.lastSubmittedSequence > *wire.lastCommittedSequence ||
             !wire.lastSubmittedService->scopeAvailableAt || wire.lastSubmittedService->scopeAvailableAt->nanoseconds() < 0)
             return Result::failure(::media::ErrorInfo::invalidArgument("TS submitted service differs from the observed watermark"));
         auto sender = wire.lastSubmittedService->serviceAvailableAt();
