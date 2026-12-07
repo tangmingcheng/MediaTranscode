@@ -4,6 +4,7 @@
 
 #include "internal/graph/diagnostics/MediaTsPublicationObservation.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -11,8 +12,22 @@ namespace media::ffmpeg::graph {
 
 enum class MediaWireMediaBoundary : std::uint8_t {
     None,
-    VideoRandomAccessUnitEnd
+    VideoRandomAccessUnitEnd,
+    VideoRandomAccessUnitBegin,
+    VideoRandomAccessUnitFragment,
+    VideoRandomAccessUnitComplete
 };
+
+inline MediaWireMediaBoundary mediaDatagramAccessUnitBoundary(
+    MediaWireMediaBoundary finalBoundary, std::size_t index, std::size_t count) noexcept
+{
+    if (finalBoundary != MediaWireMediaBoundary::VideoRandomAccessUnitEnd)
+        return MediaWireMediaBoundary::None;
+    if (count == 1) return MediaWireMediaBoundary::VideoRandomAccessUnitComplete;
+    if (index == 0) return MediaWireMediaBoundary::VideoRandomAccessUnitBegin;
+    if (index + 1 == count) return MediaWireMediaBoundary::VideoRandomAccessUnitEnd;
+    return MediaWireMediaBoundary::VideoRandomAccessUnitFragment;
+}
 
 // Diagnostic provenance only. Scheduling uses canonicalDeadline below.
 struct MediaWireProtocolDeadlineObservation final {

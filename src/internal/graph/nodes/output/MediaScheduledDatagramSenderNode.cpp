@@ -181,7 +181,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_bytes = 0;
     m_wouldBlockEvents = 0;
     m_writableWaits = 0;
-    m_lossSinceRandomAccessBoundary = false;
+    m_randomAccessPrefixSubmitted = false;
     m_lateSubmittedDatagrams = 0;
     m_deadlineMisses = 0;
     m_pressureFailures = 0;
@@ -279,7 +279,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_session = std::move(session).value();
     m_serviceLedger = planBuffer.globalSequence();
     m_generation = plan.shaping.generation();
-    m_lossSinceRandomAccessBoundary = false;
+    m_randomAccessPrefixSubmitted = false;
     m_serviceScopeId = plan.shaping.serviceScope().scopeId;
     m_executionMode = MediaDatagramTransmitExecutionMode::UserspaceNonblocking;
     m_wireOverheadBytes.clear();
@@ -654,6 +654,27 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
     return m_videoReadyEvidence;
 }
 
+bool MediaScheduledDatagramSenderNode::resolveVideoRandomAccessFragment(
+    MediaWireMediaBoundary boundary, bool submitted) noexcept
+{
+    switch (boundary) {
+    case MediaWireMediaBoundary::VideoRandomAccessUnitComplete:
+        m_randomAccessPrefixSubmitted = false;
+        return submitted;
+    case MediaWireMediaBoundary::VideoRandomAccessUnitBegin:
+        m_randomAccessPrefixSubmitted = submitted;
+        break;
+    case MediaWireMediaBoundary::VideoRandomAccessUnitFragment:
+        m_randomAccessPrefixSubmitted = m_randomAccessPrefixSubmitted && submitted;
+        break;
+    case MediaWireMediaBoundary::VideoRandomAccessUnitEnd:
+        return std::exchange(m_randomAccessPrefixSubmitted, false) && submitted;
+    case MediaWireMediaBoundary::None:
+        break;
+    }
+    return false;
+}
+
 ::media::Status MediaScheduledDatagramSenderNode::recordSubmittedPrefix(
     std::size_t count,
     MediaRunningTime submitCompletedAt,
@@ -695,15 +716,12 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
         auto endpointBytes = m_endpointBytes.find(datagram.endpointId());
         ++endpointDatagrams->second;
         endpointBytes->second += bytes;
-        if (datagram.m_layout.mediaBoundary ==
-                MediaWireMediaBoundary::VideoRandomAccessUnitEnd) {
+        if (resolveVideoRandomAccessFragment(datagram.m_layout.mediaBoundary, true)) {
             std::lock_guard lock(m_videoReadyMutex);
-            if (!m_videoReadyEvidence && !m_lossSinceRandomAccessBoundary) {
+            if (!m_videoReadyEvidence) {
                 m_videoReadyEvidence = MediaVideoOutputReadyEvidence{
-                    datagram.generation(), datagram.globalSequence(),
-                    submitCompletedAt.nanoseconds()};
+                    datagram.generation(), datagram.globalSequence(), submitCompletedAt.nanoseconds()};
             }
-            m_lossSinceRandomAccessBoundary = false;
         }
     }
     m_datagrams += static_cast<std::uint64_t>(count);
@@ -791,7 +809,7 @@ MediaScheduledDatagramSenderNode::discardExpiredDatagram()
     m_scopeMember->withdraw();
     auto resolved = m_pendingBatch->m_commitSlice->resolvePrefix(1, now.value(), nullptr);
     if (!resolved) return failTerminal(resolved.error());
-    m_lossSinceRandomAccessBoundary = true;
+    resolveVideoRandomAccessFragment(m_pendingBatch->m_datagrams[m_nextDatagram].m_layout.mediaBoundary, false);
     ++m_deadlineMisses;
     ++m_nextDatagram;
     m_groupPacingReservation.reset();

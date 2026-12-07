@@ -288,7 +288,7 @@ MediaMpegTsProtocolDatagramBatchBuffer::create(
             std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(
                 payload.data() + packetOffset * std::size_t{188}), count * std::size_t{188}),
             presentationOnMaster, canonicalRelease, canonicalDeadline, completionLimit,
-            index + 1 == entryCount ? finalBoundary : MediaWireMediaBoundary::None));
+            mediaDatagramAccessUnitBoundary(finalBoundary, index, entryCount)));
         packetOffset += count;
     }
     output->m_series->cursor.emplace(std::move(cursor));

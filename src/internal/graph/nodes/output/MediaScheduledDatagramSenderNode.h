@@ -24,6 +24,7 @@ namespace media::ffmpeg::graph {
 class MediaDatagramTransportPlanBuffer;
 class MediaWireDatagramBatchBuffer;
 class MediaWireGlobalSequenceState;
+enum class MediaWireMediaBoundary : std::uint8_t;
 
 struct MediaScheduledDatagramSenderNodeDependencies final {
     std::shared_ptr<MediaProtocolOutputRuntimeAuthority> clock;
@@ -85,6 +86,7 @@ private:
     ::media::Result<bool> activateNextWireBatch();
     bool allBatchInputsDrained(
         MediaGraphExecutionContext& context) const noexcept;
+    bool resolveVideoRandomAccessFragment(MediaWireMediaBoundary boundary, bool submitted) noexcept;
     ::media::Status recordSubmittedPrefix(
         std::size_t count,
         MediaRunningTime submitCompletedAt,
@@ -158,7 +160,7 @@ private:
     std::uint64_t m_bytes = 0;
     std::uint64_t m_wouldBlockEvents = 0;
     std::uint64_t m_writableWaits = 0;
-    bool m_lossSinceRandomAccessBoundary = false;
+    bool m_randomAccessPrefixSubmitted = false;
     std::uint64_t m_lateSubmittedDatagrams = 0;
     std::uint64_t m_deadlineMisses = 0;
     std::uint64_t m_pressureFailures = 0;
