@@ -51,7 +51,8 @@ private:
     struct VideoTimelinePoint {
         std::uint64_t ingressGeneration;
         std::uint64_t extendedTimestamp;
-        std::uint64_t presentationTicks;
+        std::int64_t presentationTicks;
+        std::int64_t presentationHighWater;
         std::int64_t receivedAtNs;
     };
     ::media::Result<VideoTimelinePoint> projectVideoTimeline(
