@@ -65,7 +65,9 @@ public:
         requires std::is_nothrow_move_constructible_v<Reservation> &&
                  std::is_nothrow_destructible_v<Reservation> &&
                  requires(Reservation& reservation, std::size_t begin,
-                          std::size_t count, const MediaDatagramSubmittedService& submitted) {
+                          std::size_t count, MediaRunningTime resolvedAt,
+                          std::span<std::uint8_t> bytes, const MediaDatagramSubmittedService* submitted) {
+                     { reservation.prepareSubmit(begin, bytes) } noexcept -> std::same_as<::media::Status>;
                      { reservation.size() } noexcept ->
                          std::same_as<std::size_t>;
                      { reservation.sequence(begin) } noexcept ->
@@ -74,8 +76,8 @@ public:
                          begin, count,
                          MediaRunningTime::fromNanoseconds(0)) } noexcept ->
                          std::same_as<::media::Status>;
-                     { reservation.commitSubmittedPrefix(
-                         begin, count, submitted) } noexcept ->
+                     { reservation.resolvePrefix(
+                         begin, count, resolvedAt, submitted) } noexcept ->
                          std::same_as<::media::Status>;
                  }
     static ::media::Result<Prepared<Reservation>> prepare(std::uint64_t generation,
@@ -137,10 +139,11 @@ private:
             std::size_t begin,
             std::size_t count,
             MediaRunningTime now) noexcept = 0;
-        virtual ::media::Status commitSubmittedPrefix(
+        virtual ::media::Status prepareSubmit(std::size_t index, std::span<std::uint8_t> bytes) noexcept = 0;
+        virtual ::media::Status resolvePrefix(
             std::size_t begin,
             std::size_t count,
-            const MediaDatagramSubmittedService& submitted) noexcept = 0;
+            MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept = 0;
         virtual void abandon() noexcept = 0;
     };
 
@@ -170,26 +173,35 @@ private:
             return ::media::Status::success();
         }
 
-        ::media::Status commitSubmittedPrefix(
-            std::size_t begin,
-            std::size_t count,
-            const MediaDatagramSubmittedService& submitted) noexcept override
+        ::media::Status prepareSubmit(std::size_t index, std::span<std::uint8_t> bytes) noexcept override
         {
             std::lock_guard lock(m_mutex);
-            if (!m_reservation || begin != m_nextCommitted || count == 0 ||
+            if (!m_reservation || index != m_nextResolved || index >= m_nextScheduled)
+                return ::media::Status::failure(::media::ErrorInfo::internalError(
+                    "Datagram preparation requires the next unresolved scheduled entry"));
+            return m_reservation->prepareSubmit(index, bytes);
+        }
+
+        ::media::Status resolvePrefix(
+            std::size_t begin,
+            std::size_t count,
+            MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept override
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_reservation || begin != m_nextResolved || count == 0 ||
                 count > m_size - begin || begin + count > m_nextScheduled) {
                 abandonLocked();
                 return ::media::Status::failure(::media::ErrorInfo::internalError(
                     "datagram submitted prefix is stale, empty, unscheduled, or outside its transaction"));
             }
-            auto committed = m_reservation->commitSubmittedPrefix(
-                begin, count, submitted);
+            auto committed = m_reservation->resolvePrefix(
+                begin, count, resolvedAt, submitted);
             if (!committed) {
                 abandonLocked();
                 return committed;
             }
-            m_nextCommitted += count;
-            if (m_nextCommitted == m_size) m_reservation.reset();
+            m_nextResolved += count;
+            if (m_nextResolved == m_size) m_reservation.reset();
             return ::media::Status::success();
         }
 
@@ -213,7 +225,7 @@ private:
         std::optional<Reservation> m_reservation;
         std::size_t m_size = 0;
         std::size_t m_nextScheduled = 0;
-        std::size_t m_nextCommitted = 0;
+        std::size_t m_nextResolved = 0;
     };
 
     MediaDatagramCommitTransaction(
@@ -283,9 +295,10 @@ private:
     bool matches(std::uint64_t generation,
                  std::uint64_t firstGlobalSequence,
                  std::size_t count) const noexcept;
+    ::media::Status prepareSubmit(std::size_t index, std::span<std::uint8_t> bytes) noexcept;
     ::media::Status scheduleAll(MediaRunningTime now) noexcept;
-    ::media::Status commitSubmittedPrefix(
-        std::size_t count, const MediaDatagramSubmittedService& submitted) noexcept;
+    ::media::Status resolvePrefix(
+        std::size_t count, MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept;
     void abandon() noexcept;
 
     friend class MediaDatagramCommitTransaction;
@@ -297,7 +310,7 @@ private:
     std::uint64_t m_firstGlobalSequence = 0;
     std::size_t m_begin = 0;
     std::size_t m_count = 0;
-    std::size_t m_committed = 0;
+    std::size_t m_resolved = 0;
     bool m_scheduled = false;
 };
 
@@ -405,6 +418,7 @@ private:
         std::shared_ptr<MediaNetworkMemoryResource> resource,
         MediaOwnedMemoryAllocation control);
 
+    ::media::Status prepareNextSubmit(std::size_t index) noexcept;
     ::media::Status bindCommit(MediaDatagramCommitSlice slice);
 
     const std::shared_ptr<const MediaWireGlobalSequenceState> m_identity;

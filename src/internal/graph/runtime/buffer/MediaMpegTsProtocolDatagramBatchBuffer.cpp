@@ -74,7 +74,7 @@ public:
     MediaTsProtocolCommitPrefix(const MediaTsProtocolCommitPrefix&) = delete;
     ~MediaTsProtocolCommitPrefix() noexcept
     {
-        if (m_state && m_committed != m_count) {
+        if (m_state && m_resolved != m_count) {
             std::unique_lock lock(m_state->mutex);
             m_state->abandonReservation(m_reservationIdentity, m_reservationBegin, m_reservationEnd);
             auto waiter = m_state->takeCommitWaiter();
@@ -83,13 +83,13 @@ public:
         }
     }
     std::size_t size() const noexcept { return m_count; }
-    ::media::Status commitNextPrefix(std::size_t count) noexcept
+    ::media::Status resolveNextPrefix(std::size_t count, bool submitted) noexcept
     {
         std::unique_lock lock(m_state->mutex);
         if (m_state->failed ||
             !m_state->matchesReservation(m_reservationIdentity, m_reservationBegin, m_reservationEnd) ||
-            count == 0 || count > m_count - m_committed ||
-            m_state->transaction->committed() != m_begin - m_reservationBegin + m_committed) {
+            count == 0 || count > m_count - m_resolved ||
+            m_state->transaction->resolved() != m_begin - m_reservationBegin + m_resolved) {
             m_state->abandonReservation(m_reservationIdentity, m_reservationBegin, m_reservationEnd);
             auto waiter = m_state->takeCommitWaiter();
             lock.unlock();
@@ -97,12 +97,12 @@ public:
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "MPEG-TS protocol prefix commit violates order or bounds"));
         }
-        auto status = m_state->transaction->commitNextPrefix(count);
-        if (status) m_committed += count;
+        auto status = m_state->transaction->resolveNextPrefix(count, submitted);
+        if (status) m_resolved += count;
         else m_state->failed = true;
-        if (status && m_state->transaction->committed() == m_state->transaction->size())
+        if (status && m_state->transaction->resolved() == m_state->transaction->size())
             m_state->protocolCommitCompletedSteadyNs = mediaAccessUnitObservationNow();
-        auto waiter = !status || m_state->transaction->committed() == m_state->transaction->size()
+        auto waiter = !status || m_state->transaction->resolved() == m_state->transaction->size()
             ? m_state->takeCommitWaiter() : std::shared_ptr<MediaNodeWakeup>{};
         lock.unlock();
         if (waiter) waiter->notify();
@@ -115,7 +115,7 @@ private:
     std::size_t m_reservationBegin;
     std::size_t m_reservationEnd;
     MediaTsPacketReservationIdentity m_reservationIdentity;
-    std::size_t m_committed = 0;
+    std::size_t m_resolved = 0;
 };
 
 class MediaTsProtocolCommitReservation final {
@@ -135,7 +135,8 @@ public:
         : m_cursor(other.m_cursor),
           m_token(std::move(other.m_token)),
           m_entryCount(other.m_entryCount),
-          m_nextEntry(other.m_nextEntry)
+          m_nextEntry(other.m_nextEntry),
+          m_firstEntrySubmitted(other.m_firstEntrySubmitted)
     {
         other.m_nextEntry = other.m_entryCount;
     }
@@ -149,18 +150,19 @@ public:
 
     std::size_t size() const noexcept { return m_entryCount; }
 
-    ::media::Status commitNextPrefix(std::size_t count) noexcept
+    ::media::Status resolveNextPrefix(std::size_t count, bool submitted) noexcept
     {
         if (count > m_entryCount - m_nextEntry) {
             m_cursor->poison();
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "MPEG-TS protocol commit prefix exceeds its transaction"));
         }
+        if (m_nextEntry == 0) m_firstEntrySubmitted = submitted;
         m_nextEntry += count;
         if (m_nextEntry != m_entryCount) return ::media::Status::success();
-        auto committed = m_cursor->commit(std::move(m_token));
+        auto committed = m_cursor->resolve(std::move(m_token), m_firstEntrySubmitted);
         if (!committed) m_cursor->poison();
-        else m_cursor->recordSubmittedPcr(); // A PCR-only cursor contains exactly one TS packet.
+        else if (submitted) m_cursor->recordSubmittedPcr(); // A PCR-only cursor contains exactly one TS packet.
         return committed;
     }
 
@@ -171,6 +173,7 @@ private:
     MediaTsPacketCommitToken m_token;
     std::size_t m_entryCount;
     std::size_t m_nextEntry = 0;
+    bool m_firstEntrySubmitted = false;
 };
 
 } // namespace
@@ -325,7 +328,7 @@ MediaMpegTsProtocolDatagramBatchBuffer::create(
     if (m_series->failed || !m_series->transaction)
         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
             "MPEG-TS series has no commit reservation"));
-    if (m_series->transaction->committed() == m_series->transaction->size()) {
+    if (m_series->transaction->resolved() == m_series->transaction->size()) {
         protocolCommitCompletedSteadyNs = m_series->protocolCommitCompletedSteadyNs;
         return ::media::Status::success();
     }
@@ -357,7 +360,7 @@ MediaMpegTsProtocolDatagramBatchBuffer::create(
         allocation.bytes() != geometry.bytes || allocation.alignment() != geometry.alignment)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS next prefix requires its exact range and admitted commit model"));
-    if (m_series->transaction->committed() != m_series->transaction->size())
+    if (m_series->transaction->resolved() != m_series->transaction->size())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS next prefix requires the previous commit to finish"));
     std::size_t packetCount = 0;

@@ -34,9 +34,9 @@ public:
     template <typename Reservation>
         requires std::is_nothrow_move_constructible_v<Reservation> &&
                  std::is_nothrow_destructible_v<Reservation> &&
-                 requires(Reservation& reservation, std::size_t count) {
+                 requires(Reservation& reservation, std::size_t count, bool submitted) {
                      { reservation.size() } noexcept -> std::same_as<std::size_t>;
-                     { reservation.commitNextPrefix(count) } noexcept -> std::same_as<::media::Status>;
+                     { reservation.resolveNextPrefix(count, submitted) } noexcept -> std::same_as<::media::Status>;
                  }
     static ::media::Result<MediaProtocolDatagramCommitTransaction> bindPrepared(
         Reservation reservation, MediaOwnedMemoryAllocation allocation)
@@ -64,10 +64,10 @@ public:
     template <typename Reservation>
         requires std::is_nothrow_move_constructible_v<Reservation> &&
                  std::is_nothrow_destructible_v<Reservation> &&
-                 requires(Reservation& reservation, std::size_t count) {
+                 requires(Reservation& reservation, std::size_t count, bool submitted) {
                      { reservation.size() } noexcept ->
                          std::same_as<std::size_t>;
-                     { reservation.commitNextPrefix(count) } noexcept ->
+                     { reservation.resolveNextPrefix(count, submitted) } noexcept ->
                          std::same_as<::media::Status>;
                  }
     static ::media::Result<MediaProtocolDatagramCommitTransaction> create(
@@ -104,16 +104,16 @@ public:
 
     bool valid() const noexcept { return m_reservation != nullptr; }
     std::size_t size() const noexcept { return m_size; }
-    std::size_t committed() const noexcept { return m_committed; }
-    ::media::Status commitNextPrefix(std::size_t count) noexcept;
+    std::size_t resolved() const noexcept { return m_resolved; }
+    ::media::Status resolveNextPrefix(std::size_t count, bool submitted) noexcept;
     void abandon() noexcept { m_reservation.reset(); }
 
 private:
     class Concept {
     public:
         virtual ~Concept() = default;
-        virtual ::media::Status commitNextPrefix(
-            std::size_t count) noexcept = 0;
+        virtual ::media::Status resolveNextPrefix(
+            std::size_t count, bool submitted) noexcept = 0;
     };
 
     template <typename Reservation>
@@ -124,9 +124,9 @@ private:
         {
         }
 
-        ::media::Status commitNextPrefix(std::size_t count) noexcept override
+        ::media::Status resolveNextPrefix(std::size_t count, bool submitted) noexcept override
         {
-            return m_reservation.commitNextPrefix(count);
+            return m_reservation.resolveNextPrefix(count, submitted);
         }
 
     private:
@@ -141,7 +141,7 @@ private:
     }
 
     std::size_t m_size = 0;
-    std::size_t m_committed = 0;
+    std::size_t m_resolved = 0;
     ReservationOwner m_reservation;
 };
 
