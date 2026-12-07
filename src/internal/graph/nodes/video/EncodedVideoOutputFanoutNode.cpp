@@ -105,24 +105,11 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
         if (!packet->data || packet->size <= 0)
             return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "encoded fanout received an empty access unit")));
-        struct AccessUnitEvidence { MediaAnnexBCodec codec; bool idr; bool otherVcl; } evidence{m_joinPlan->codec, false, false};
-        auto scanned = MediaVideoNalUnitScanner::visit(
+        auto facts = MediaVideoNalUnitScanner::inspect(
             std::span<const std::uint8_t>(packet->data, static_cast<std::size_t>(packet->size)),
-            m_joinPlan->codec, m_joinPlan->packetLayout, &evidence,
-            [](void* state, std::span<const std::uint8_t> unit) {
-                auto& value = *static_cast<AccessUnitEvidence*>(state);
-                const auto type = value.codec == MediaAnnexBCodec::H264
-                    ? unit[0] & 0x1fU : (unit[0] >> 1U) & 0x3fU;
-                const bool idr = value.codec == MediaAnnexBCodec::H264
-                    ? type == 5U : type == 19U || type == 20U;
-                const bool vcl = value.codec == MediaAnnexBCodec::H264
-                    ? (type >= 1U && type <= 5U) || type == 19U || type == 20U || type == 21U
-                    : type <= 31U;
-                value.idr = value.idr || idr;
-                value.otherVcl = value.otherVcl || (vcl && !idr);
-            });
-        if (!scanned) return processProgress(std::move(scanned));
-        independentIdr = evidence.idr && !evidence.otherVcl;
+            m_joinPlan->codec, m_joinPlan->packetLayout);
+        if (!facts) return processProgress(::media::Status::failure(facts.error()));
+        independentIdr = facts.value().independentIdr;
     }
     const auto boundary = control ? MediaBranchPublicationBoundary::Control
         : independentIdr ? MediaBranchPublicationBoundary::RandomAccessUnit

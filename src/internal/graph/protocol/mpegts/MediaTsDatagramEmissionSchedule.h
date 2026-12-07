@@ -13,7 +13,7 @@ namespace media::ffmpeg::graph {
 
 class MediaTsDatagramEmissionScheduleState;
 
-enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication };
+enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication, MissingVideoReference };
 
 struct MediaTsAccessUnitEmissionDecision final {
     MediaTsAccessUnitDisposition disposition;
@@ -93,7 +93,7 @@ public:
         std::size_t totalPayloadBytes,
         MediaRunningTime emitOnMaster,
         MediaRunningTime dispatchOnMaster,
-        MediaRunningTime actualMasterNow);
+        MediaRunningTime actualMasterNow, bool independentIdr);
     ::media::Result<MediaTsPreparedDatagramEmission> prepareAccessUnit(
         std::size_t payloadBytes);
     ::media::Result<MediaTsDatagramReservationPreview> previewAccessUnit(

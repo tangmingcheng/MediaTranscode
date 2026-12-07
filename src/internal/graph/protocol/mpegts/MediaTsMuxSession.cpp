@@ -961,11 +961,11 @@ MediaTsMuxSession::writeAccessUnit(
     auto emissionDecision = m_emissionSchedule->beginAccessUnit(
         unit.stream, prepared.value().pendingBytes(),
         unit.emitOnMaster, unit.dispatchOnMaster,
-        schedulingNow.value());
+        schedulingNow.value(), unit.videoPayload && unit.videoPayload->independentIdr());
     if (!emissionDecision) return advanceFailure(emissionDecision.error());
     m_emissionDiagnostics.recordAccessUnitDecision(
         emissionDecision.value());
-    if (emissionDecision.value().disposition == MediaTsAccessUnitDisposition::ExpiredBeforePublication) {
+    if (emissionDecision.value().disposition != MediaTsAccessUnitDisposition::Scheduled) {
         // No publication, continuity reservation, or wire sequence exists for
         // this AU. The prepared clock and deferred PES cursor cancel by RAII.
         m_lastAccessUnitEmission = unit.emitOnMaster;

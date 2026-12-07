@@ -95,7 +95,7 @@ MediaTsAccessUnitBuffer::MediaTsAccessUnitBuffer(
     , m_dispatchOnMaster(dispatchOnMaster)
     , m_emitOnMaster(emitOnMaster)
     , m_randomAccess(m_stream == MediaScheduledStream::Video &&
-                     m_outer->isKeyFrame())
+                     (m_outer->isKeyFrame() || (videoPayload && videoPayload->independentIdr())))
     , m_videoPayload(std::move(videoPayload))
     , m_processingTrace(std::move(processingTrace))
 {
