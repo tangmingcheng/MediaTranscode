@@ -91,7 +91,6 @@ MediaMpegTsUdpWireDatagramMaterializer::create(
         "MPEG-TS UDP preparation requires a nonempty batch"));
     MediaWireDatagramBatchPartitionBuilder::Sizing sizing(
         m_config.batchPlan, m_config.globalSequence->commitStorage().batchGeometry);
-    std::optional<MediaRunningTime> earliestDeadline;
     for (const auto& datagram : datagrams) {
         if (datagram.bytes().empty() || datagram.bytes().size() % m_config.tsPacketBytes ||
             datagram.bytes().size() > m_config.maximumDatagramBytes ||
@@ -103,8 +102,6 @@ MediaMpegTsUdpWireDatagramMaterializer::create(
         if (!deadline) return Result::failure(deadline.error());
         auto sized = sizing.append(datagram.bytes().size(), deadline.value());
         if (!sized) return sized;
-        earliestDeadline = earliestDeadline
-            ? (std::min)(*earliestDeadline, deadline.value()) : deadline.value();
     }
     auto outputCost = sizing.storageFootprint();
     auto workspaceCost = MediaMpegTsUdpWirePreparationWorkspace::storageFootprint(datagrams.size());
@@ -139,7 +136,7 @@ MediaMpegTsUdpWireDatagramMaterializer::create(
         workspace.value().globalEntries.view(), 0);
     if (!registered) return Result::failure(registered.error());
     m_pending.emplace(MediaMpegTsUdpWirePreparedTransaction{
-        std::move(protocolBatch), offset, materializedAt, *earliestDeadline,
+        std::move(protocolBatch), offset, materializedAt,
         std::move(workspace.value().globalEntries), std::move(storage).value(), std::move(control).value()});
     return Result::success();
 }
@@ -154,9 +151,9 @@ MediaMpegTsUdpWireDatagramMaterializer::complete(MediaRunningTime now)
         m_pending->protocol->datagrams().size() < m_pending->entries.size())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS UDP completion requires its active unchanged preparation"));
-    if (now < m_pending->materializedAt || now > m_pending->deadline)
+    if (now < m_pending->materializedAt)
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS UDP prepared transaction exceeded its immutable emission deadline"));
+            "MPEG-TS UDP completion clock precedes materialization"));
     if (!m_pending->storage.protocolPrefix)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS UDP completion requires prepared protocol prefix storage"));
@@ -237,6 +234,7 @@ MediaMpegTsRtpWireDatagramMaterializer::create(
             config.initialRtpSequence,
             config.initialPacketCount,
             config.initialOctetCount,
+            config.previouslyParticipated,
             config.maximumDatagramBytes,
             config.maximumOutstandingDatagrams,
             config.batchPlan,

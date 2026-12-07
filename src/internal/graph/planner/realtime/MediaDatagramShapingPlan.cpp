@@ -4,7 +4,6 @@
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <limits>
 #include <new>
 #include <sstream>
@@ -188,21 +187,9 @@ MediaDatagramWireDeadlinePlan::canonicalDeadline(
     // Wire residence starts when the datagram exists and is eligible to send.
     // Source lateness is not time spent in the wire queue. Fix this deadline
     // once at materialization; sender retries must never extend it.
-    if (protocolDeadline &&
-        (*protocolDeadline < canonicalRelease || materializedAt > *protocolDeadline)) {
-        char detail[512];
-        std::snprintf(detail, sizeof(detail),
-            "protocol datagram exceeded its absolute emission deadline before materialization"
-            " endpoint=%llu release_ns=%lld materialized_ns=%lld protocol_deadline_ns=%lld"
-            " deadline_before_release=%d materialized_after_deadline=%d",
-            static_cast<unsigned long long>(endpointId),
-            static_cast<long long>(canonicalRelease.nanoseconds()),
-            static_cast<long long>(materializedAt.nanoseconds()),
-            static_cast<long long>(protocolDeadline->nanoseconds()),
-            *protocolDeadline < canonicalRelease ? 1 : 0,
-            materializedAt > *protocolDeadline ? 1 : 0);
-        return Result::failure(::media::ErrorInfo::invalidArgument(detail));
-    }
+    if (protocolDeadline && *protocolDeadline < canonicalRelease)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Protocol datagram deadline precedes canonical release"));
     if (protocolDeadline && useProtocolDeadlineWhenAvailable)
         return Result::success(*protocolDeadline);
     auto residenceDeadline = (std::max)(canonicalRelease, materializedAt).checkedAdd(maximumResidence);

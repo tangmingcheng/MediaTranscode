@@ -2,59 +2,26 @@
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include <algorithm>
 #include <limits>
-#include <sstream>
 
 namespace media::ffmpeg::graph {
 namespace {
 ::media::Status advanceService(MediaRunningTime& available, MediaRunningTime release,
-    MediaRunningTime deadline, MediaRunningTime duration, const char* stage,
-    std::uint64_t publication, const MediaTsReleaseRangeService* range = nullptr,
-    const MediaTsAcceptedWorkObservation* observation = nullptr, bool afterMaintenance = false)
+    MediaRunningTime deadline, MediaRunningTime duration)
 {
     if (release.nanoseconds() < 0 || deadline < release || duration.nanoseconds() <= 0)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("TS accepted service timing is invalid"));
     const auto start = (std::max)(available, release);
     auto finish = start.checkedAdd(duration);
     if (!finish) return ::media::Status::failure(finish.error());
-    if (finish.value() > deadline) {
-        const auto latestStartNs = deadline.nanoseconds() - duration.nanoseconds();
-        const auto shortfallNs = finish.value().nanoseconds() - deadline.nanoseconds();
-        std::ostringstream message;
-        message << "TS accepted-work admission check exceeds original deadline"
-            << " stage=" << stage << " publication=" << publication
-            << " available_ns=" << available.nanoseconds() << " release_ns=" << release.nanoseconds()
-            << " deadline_ns=" << deadline.nanoseconds() << " duration_ns=" << duration.nanoseconds()
-            << " earliest_start_ns=" << start.nanoseconds() << " latest_start_ns=" << latestStartNs
-            << " service_shortfall_ns=" << shortfallNs;
-        if (observation) {
-            message << " admission_path=" << (afterMaintenance ? "after_maintenance" : "pending_media")
-                    << " observed_now_ns=" << observation->observedNow.nanoseconds()
-                    << " projected_available_ns=" << observation->projectedAvailableAt.nanoseconds();
-            if (observation->submittedService) {
-                const auto& packet = *observation->submittedService;
-                message << " watermark_sequence=" << packet.globalSequence
-                        << " watermark_pacing_not_before_ns=" << packet.pacingNotBefore.nanoseconds()
-                        << " watermark_submitted_ns=" << packet.submittedAt.nanoseconds();
-                if (packet.publicationIdentity)
-                    message << " watermark_publication=" << *packet.publicationIdentity
-                            << " watermark_leading_report=" << packet.leadingReport;
-            }
-        }
-        if (range) {
-            message << " remaining_ts_bytes=" << range->payloadBytes
-                    << " remaining_media_datagrams=" << range->datagrams
-                    << " media_service_ns=" << range->mediaDuration.nanoseconds()
-                    << " rtcp_allowance_ns=" << range->reportAllowance.nanoseconds();
-        }
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(message.str()));
-    }
+    // Keep conservative demand until the resolved watermark removes it.
+    // A prediction is neither proof of submission nor authority to drop.
     available = finish.value();
     return ::media::Status::success();
 }
 
 ::media::Status preparedService(const MediaTsPreparedWireWork& work, std::size_t mediaSkip,
     bool reportPending, MediaRunningTime& available, const MediaTsPrefixServicePlan& service,
-    std::uint64_t publication, MediaRunningTime protocolLimit)
+    MediaRunningTime protocolLimit)
 {
     if (mediaSkip > work.media.count)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("TS committed media exceeds prepared work"));
@@ -63,7 +30,7 @@ namespace {
         auto duration = service.durationForSerialized(report.endpointId, report.payloadBytes, report.payloadBytes, 1);
         if (!duration) return ::media::Status::failure(duration.error());
         auto status = advanceService(available, report.release, (std::min)(report.deadline, protocolLimit),
-            duration.value(), "actual_report", publication);
+            duration.value());
         if (!status) return status;
     }
     if (mediaSkip == work.media.count) return ::media::Status::success();
@@ -72,7 +39,7 @@ namespace {
         media.lastPayloadBytes, media.count - mediaSkip);
     if (!duration) return ::media::Status::failure(duration.error());
     return advanceService(available, media.release, (std::min)(media.deadline, protocolLimit),
-        duration.value(), "actual_media", publication);
+        duration.value());
 }
 }
 
@@ -133,7 +100,7 @@ namespace {
                 skip = *wire.lastCommittedSequence >= range.lastSequence ? bound.work.media.count
                     : static_cast<std::size_t>(*wire.lastCommittedSequence - range.firstMediaSequence + 1);
             const bool reportPending = !wire.lastCommittedSequence || *wire.lastCommittedSequence < range.firstSequence;
-            auto status = preparedService(bound.work, skip, reportPending, available, service, publication, protocolLimit);
+            auto status = preparedService(bound.work, skip, reportPending, available, service, protocolLimit);
             if (!status) return Result::failure(status.error());
             next = range.protocolEnd;
         }
@@ -142,7 +109,7 @@ namespace {
             if (prepared.protocolBegin != next || prepared.media.release != protocol.release ||
                 !prepared.media.count || prepared.media.count > end - next)
                 return Result::failure(::media::ErrorInfo::invalidArgument("TS observed prepared range is inconsistent"));
-            auto status = preparedService(prepared, 0, true, available, service, publication, protocolLimit);
+            auto status = preparedService(prepared, 0, true, available, service, protocolLimit);
             if (!status) return Result::failure(status.error());
             next += prepared.media.count;
         }
@@ -164,26 +131,11 @@ namespace {
             end - next, protocol.release, protocol.release);
         if (!duration) return Result::failure(duration.error());
         auto status = advanceService(available, protocol.release, protocolLimit,
-            duration.value().totalDuration, "protocol_conservative_possible_report_allowance", publication, &duration.value());
+            duration.value().totalDuration);
         if (!status) return Result::failure(status.error());
     }
     return Result::success(MediaTsPublishedWorkService{available,
         {generation, observedNow, wire.lastCommittedSequence, wire.lastSubmittedService, available}});
 }
 
-::media::Status MediaTsAcceptedWorkPlanner::validateTail(const MediaTsUnpublishedTail& tail,
-    const MediaTsPublishedWorkService& accepted, const MediaTsPrefixServicePlan& service,
-    std::optional<MediaRunningTime> maintenanceFinish)
-{
-    // The emission schedule keeps all remaining prefix releases monotone and
-    // within the original AU deadline. RTCP prepare uses canonical release,
-    // not availableAt; published media is excluded from this unpublished tail.
-    auto duration = service.durationForReleaseRange(tail.payloadBytes, tail.datagramCount,
-        tail.release, tail.deadline);
-    if (!duration) return ::media::Status::failure(duration.error());
-    auto availableAt = maintenanceFinish.value_or(accepted.availableAt);
-    return advanceService(availableAt, tail.release, tail.deadline, duration.value().totalDuration,
-        "unpublished_AU_conservative_possible_report_allowance", 0, &duration.value(),
-        &accepted.observation, maintenanceFinish.has_value());
-}
 } // namespace media::ffmpeg::graph

@@ -373,9 +373,6 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         m_state->globalSequence->storageResource(), std::move(storage.value().control));
     if (!prepared) return Result::failure(prepared.error());
 
-    auto deadline = rtpDeadlines.front();
-    for (const auto& value : rtpDeadlines) deadline = (std::min)(deadline, value);
-    if (rtcpPlan) deadline = (std::min)(deadline, rtcpDeadline.value());
     if (protocolBatch) {
         auto registered = protocolBatch->registerPreparedWire(outputInputs.view(), globalEntries.view(),
             reportDecision.value() ? 1 : 0);
@@ -387,7 +384,7 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         std::move(actions), std::move(prepared).value(),
         reportDecision.value() ? std::optional(reportDecision.value()->commitToken) : std::nullopt,
         false, datagrams.size(), totalPayloadOctets, timestamps.back(),
-        datagrams.timing(datagrams.size() - 1).canonicalRelease, deadline,
+        datagrams.timing(datagrams.size() - 1).canonicalRelease,
         std::move(protocolBatch)));
 }
 
@@ -400,8 +397,8 @@ MediaRtpWireDatagramMaterializer::complete(
     if (pending.m_state != m_state || !m_state->preparationActive ||
         m_state->poisoned || m_state->reservationAbandoned || m_state->projectedTerminal || m_state->terminalCommitted)
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP completion requires its active preparation"));
-    if (now < pending.entries().front().materializedAt || now > pending.m_deadline)
-        return Result::failure(::media::ErrorInfo::invalidArgument("RTP prepared transaction exceeded its immutable emission deadline"));
+    if (now < pending.entries().front().materializedAt)
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTP completion clock precedes materialization"));
     auto& protocol = pending.m_protocol;
     if (protocol && (protocol->generation() != m_state->generation ||
         protocol->materializedDatagrams() != pending.m_protocolOffset ||
@@ -480,9 +477,13 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
         return Result::failure(::media::ErrorInfo::internalError(
             "RTP terminal report state is already terminal or poisoned"));
     }
-    // RFC 3550 section 6.3.7: a source that never sent RTP or RTCP
-    // leaves silently. Sender reports here are only projected with media.
-    if (m_state->projectedPacketCount == 0) return Result::success(std::nullopt);
+    // RFC 3550 6.3.7 requires earlier RTP or RTCP participation by this SSRC.
+    if (!m_state->participated) {
+        if (!m_state->outstandingDatagrams) return Result::success(std::nullopt);
+        m_state->awaitingParticipation = true;
+        return Result::failure(::media::ErrorInfo::wouldBlock(
+            "RTP terminal report awaits the first confirmed submission or an empty queue"));
+    }
     auto report = MediaRtcpWireDatagramComposer::prepare(
         m_state->identity.ssrc(),
         m_state->cname,
@@ -553,7 +554,7 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     return Result::success(MediaRtpWirePreparedTransaction(
         m_state, std::move(storage).value(), globalEntries,
         std::move(actions), std::move(prepared).value(), std::nullopt,
-        true, 0, 0, std::nullopt, canonicalRelease, canonicalDeadline.value(), nullptr));
+        true, 0, 0, std::nullopt, canonicalRelease, nullptr));
 }
 
 ::media::Result<MediaRtpWireDatagramMaterializerSnapshot>
@@ -566,6 +567,7 @@ MediaRtpWireDatagramMaterializer::snapshot() const noexcept
         m_state->nextRtpSequence,
         m_state->packetCount,
         m_state->octetCount,
+        m_state->participated,
         m_state->terminalCommitted,
         m_state->poisoned || m_state->reservationAbandoned,
         !m_state->poisoned});

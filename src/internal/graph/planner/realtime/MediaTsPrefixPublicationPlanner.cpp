@@ -3,7 +3,6 @@
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
 
 #include <algorithm>
-#include <sstream>
 
 namespace media::ffmpeg::graph {
 
@@ -27,20 +26,6 @@ MediaTsPrefixPublicationPlanner::plan(
          order != MediaTsPublicationOrder::PreserveSelectedMaintenance))
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "MPEG-TS prefix publication requires valid AU and maintenance timing facts"));
-
-    const char* publicationKind = order == MediaTsPublicationOrder::PreserveSelectedMaintenance
-        ? "maintenance" : "media";
-    // Check expiry before a media prefix may yield to maintenance.
-    // Otherwise a missed AU could be kept waiting indefinitely for maintenance.
-    if (observedNow >= accessUnitDeadline) {
-        std::ostringstream message;
-        message << "MPEG-TS deadline expired before prefix publication"
-                << " publication_kind=" << publicationKind
-                << " prefix_release_ns=" << prefixRelease.nanoseconds()
-                << " publication_deadline_ns=" << accessUnitDeadline.nanoseconds()
-                << " observed_ns=" << observedNow.nanoseconds();
-        return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
-    }
 
     // Backward latest-start calculation for the supplied FIFO obligations.
     // This protects their deadlines under the service model; it does not
@@ -71,26 +56,16 @@ MediaTsPrefixPublicationPlanner::plan(
     // reservation of shared-scope capacity. Due checks still use real now.
     auto earliestCompletion = earliestStart.checkedAdd(requiredServiceDuration);
     if (!earliestCompletion) return Result::failure(earliestCompletion.error());
-    if (earliestCompletion.value() > accessUnitDeadline) {
-        std::ostringstream message;
-        message << "MPEG-TS publication exceeds its original deadline under conservative service admission"
-                << " publication_kind=" << publicationKind
-                << " release_ns=" << prefixRelease.nanoseconds()
-                << " observed_ns=" << observedNow.nanoseconds()
-                << " earliest_service_start_ns=" << earliestStart.nanoseconds()
-                << " required_service_ns=" << requiredServiceDuration.nanoseconds()
-                << " original_deadline_ns=" << accessUnitDeadline.nanoseconds();
-        return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
-    }
     if (!maintenance.empty() && order == MediaTsPublicationOrder::YieldMediaToDueMaintenance) {
         const auto nextRelease = maintenance.front().release;
-        if (observedNow >= nextRelease || prefixRelease >= nextRelease ||
-            earliestCompletion.value() > limit)
+        // A late AU must retire before maintenance outside its original window.
+        if (nextRelease < accessUnitDeadline && (observedNow >= nextRelease ||
+            prefixRelease >= nextRelease || earliestCompletion.value() > limit))
             return Result::success(MediaTsMaintenancePublicationBoundary{nextRelease});
     }
-    if (earliestCompletion.value() > limit)
+    if (limit <= prefixRelease)
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS selected maintenance exceeds successor limits under conservative service admission"));
+            "MPEG-TS publication has no canonical service window before its successor"));
 
     // This checks conservative serialization demand, not scheduling delays.
     // Sender completion must still be checked against both recorded limits.
@@ -128,8 +103,8 @@ MediaTsPrefixPublicationPlanner::planBatch(
         return Result::success(*boundary);
     const auto window = std::get<MediaTsPrefixPublicationWindow>(first.value());
     if (!capacity.availableHolders || capacity.availablePayloadBytes < firstBytes)
-        return Result::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS protocol batches exceed the planned queued byte capacity"));
+        return Result::failure(::media::ErrorInfo::wouldBlock(
+            "MPEG-TS protocol prefix awaits queue capacity"));
 
     // The existing network ledger admits a complete shaping batch plus a
     // possible RTP report, including preparation/active/handoff and worst-case
@@ -146,7 +121,9 @@ MediaTsPrefixPublicationPlanner::planBatch(
     const auto start = (std::max)(tail.release, publishedWork.availableAt);
     auto budget = window.completionLimit.checkedSubtract(start);
     if (!budget) return Result::failure(budget.error());
-    std::size_t selected = 1;
+    // Keep the smallest legal prefix when projected service is short. Only
+    // the sender resolves actual expiry. Already-expired work can drain in bulk.
+    std::size_t selected = observedNow > window.completionLimit ? maximum : 1;
     while (selected < maximum) {
         const auto distance = maximum - selected;
         const auto candidate = selected + distance / 2 + distance % 2;
