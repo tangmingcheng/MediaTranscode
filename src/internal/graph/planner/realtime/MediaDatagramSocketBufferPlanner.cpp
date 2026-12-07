@@ -8,10 +8,10 @@ namespace media::ffmpeg::graph {
 
 ::media::Result<MediaDatagramSocketBufferPlan>
 MediaDatagramSocketBufferPlanner::plan(
-    std::uint64_t minimumRequiredEffectiveBytes,
     const MediaDatagramSocketBufferPlatformCapability& capability) noexcept
 {
     using Result = ::media::Result<MediaDatagramSocketBufferPlan>;
+    const auto minimumRequiredEffectiveBytes = capability.requiredEffectiveBytes;
     if (minimumRequiredEffectiveBytes == 0 || capability.authority.empty() ||
         capability.minimumEffectiveBytes == 0 ||
         capability.maximumEffectiveBytes < capability.minimumEffectiveBytes ||

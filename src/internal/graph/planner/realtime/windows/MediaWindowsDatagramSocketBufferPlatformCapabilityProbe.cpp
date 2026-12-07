@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaDatagramSocketBufferPlanner.h"
+#include "internal/graph/planner/realtime/MediaRealtimeDeploymentEnvelope.h"
 #include "internal/graph/planner/realtime/windows/MediaWindowsSocketProbeHandle.h"
 
 #ifdef _WIN32
@@ -10,7 +11,9 @@ namespace media::ffmpeg::graph {
 ::media::Result<MediaDatagramSocketBufferPlatformCapability>
 MediaDatagramSocketBufferPlatformCapabilityProbe::scan(
     std::uint64_t minimumRequiredEffectiveBytes,
-    MediaIpAddressFamily addressFamily) noexcept
+    const MediaRealtimeDeploymentMtuFact& route,
+        std::uint64_t,
+        std::uint64_t) noexcept
 {
     using Result =
         ::media::Result<MediaDatagramSocketBufferPlatformCapability>;
@@ -27,7 +30,7 @@ MediaDatagramSocketBufferPlatformCapabilityProbe::scan(
             session.error()));
     }
     int nativeFamily = AF_UNSPEC;
-    switch (addressFamily) {
+    switch (route.addressFamily) {
     case MediaIpAddressFamily::Ipv4:
         nativeFamily = AF_INET;
         break;
@@ -73,7 +76,7 @@ MediaDatagramSocketBufferPlatformCapabilityProbe::scan(
         verifiedBytes,
         verifiedBytes,
         verifiedBytes,
-        "Winsock provider per-target SO_SNDBUF set/get exact readback"});
+        "Winsock provider per-target SO_SNDBUF set/get exact readback", minimumRequiredEffectiveBytes});
 }
 
 } // namespace media::ffmpeg::graph

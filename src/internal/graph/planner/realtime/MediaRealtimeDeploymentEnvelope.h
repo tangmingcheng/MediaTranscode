@@ -78,6 +78,8 @@ struct MediaRealtimeDeploymentMtuFact final {
     std::string authority;
     std::uint64_t maximumIpPacketBytes = 0;
     std::uint64_t senderMaximumPayloadBytes = 0;
+    std::string remoteNumericAddress;
+    std::uint16_t remotePort = 0;
     friend bool operator==(const MediaRealtimeDeploymentMtuFact&,
                            const MediaRealtimeDeploymentMtuFact&) = default;
 };
