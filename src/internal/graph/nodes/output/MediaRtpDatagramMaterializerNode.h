@@ -102,6 +102,7 @@ private:
     MediaSeparateRtpSdpRuntimePlan m_sdpPlan;
     MediaRtpDatagramMaterializerNodeDependencies m_dependencies;
     MediaBufferRef m_codec;
+    std::optional<MediaRtpWireDatagramMaterializerSnapshot> m_previousSender;
 };
 
 } // namespace media::ffmpeg::graph

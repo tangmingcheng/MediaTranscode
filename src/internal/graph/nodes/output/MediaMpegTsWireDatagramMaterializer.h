@@ -68,6 +68,7 @@ struct MediaMpegTsRtpWireDatagramMaterializerConfig final {
     std::uint16_t initialRtpSequence;
     std::uint64_t initialPacketCount;
     std::uint64_t initialOctetCount;
+    bool previouslyParticipated;
     std::uint16_t maximumTsPackets;
     std::size_t maximumDatagramBytes;
     std::size_t maximumOutstandingDatagrams;

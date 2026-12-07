@@ -297,7 +297,10 @@ std::string_view MediaRtpDatagramMaterializerNode::generationPurgeIdentity() con
             identity.value(), mapper.value(),
             *m_dependencies.authority->sharedNtpEpoch(),
             std::move(schedule).value(), m_outputPlan.cname,
-            initialSequence, 0, 0,
+            m_previousSender ? m_previousSender->nextRtpSequence : initialSequence,
+            m_previousSender ? m_previousSender->packetCount : 0,
+            m_previousSender ? m_previousSender->octetCount : 0,
+            m_previousSender && m_previousSender->participated,
             m_outputPlan.packetization.maximumDatagramBytes(),
             transport->plan().shaping.backlog().maximumDatagrams,
             transport->plan().shaping.batch(),
@@ -480,6 +483,13 @@ MediaRtpDatagramMaterializerNode::process(MediaGraphExecutionContext& context)
                 }
                 if (!status) break;
             }
+        }
+        if (status && m_generationSession->data->wireMaterializer) {
+            auto sender = m_generationSession->data->wireMaterializer->snapshot();
+            if (!sender) status = ::media::Status::failure(sender.error());
+            else if (!sender.value().committedPrefixValid || sender.value().terminalCommitted)
+                status = ::media::Status::failure(invalid("Cannot resume a failed or terminated RTP sender"));
+            else m_previousSender = sender.value();
         }
         if (status) {
             cancelPendingOutputTransfer();
@@ -667,6 +677,7 @@ void MediaRtpDatagramMaterializerNode::abort(
 
 void MediaRtpDatagramMaterializerNode::resetState() noexcept
 {
+    m_previousSender.reset();
     cancelPendingOutputTransfer();
     m_generationSession->data->pendingPreparation.reset();
     m_generationSession->data->packetizedAccessUnit.reset();

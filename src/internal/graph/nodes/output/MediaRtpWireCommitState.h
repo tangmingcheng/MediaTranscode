@@ -78,6 +78,8 @@ private:
     };
     MediaFixedCapacityStorage<ReservationRecord> reservations;
     bool preparationActive = false;
+    bool awaitingParticipation = false;
+    bool participated;
     bool terminalCommitted = false;
     bool projectedTerminal = false;
     bool poisoned = false;

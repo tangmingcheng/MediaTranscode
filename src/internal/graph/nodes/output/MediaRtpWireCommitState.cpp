@@ -34,7 +34,8 @@ MediaRtpWireProtocolState::MediaRtpWireProtocolState(
       maximumOutstandingDatagrams(storagePermit.capacity()),
       batchPlan(config.batchPlan),
       reservationWakeup(std::move(config.reservationWakeup)),
-      reservations(storagePermit.capacity(), storagePermit.resource())
+      reservations(storagePermit.capacity(), storagePermit.resource()),
+      participated(config.previouslyParticipated)
 {
 }
 
@@ -217,6 +218,7 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
     m_state->packetCount = packetCount;
     m_state->octetCount = octetCount;
     m_state->lastCommittedTimestamp = lastTimestamp;
+    if (submitted) m_state->participated = true;
     m_state->terminalCommitted = terminalCommitted;
     m_nextAction += count;
     m_state->reservations.front().committed += count;
@@ -234,6 +236,11 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
             m_state->blockedReservationDatagrams.reset();
             reservationWakeup = m_state->reservationWakeup.lock();
         }
+    }
+    if (m_state->awaitingParticipation &&
+        (m_state->participated || m_state->outstandingDatagrams == 0)) {
+        m_state->awaitingParticipation = false;
+        reservationWakeup = m_state->reservationWakeup.lock();
     }
     lock.unlock();
     if (reservationWakeup) reservationWakeup->notify();
