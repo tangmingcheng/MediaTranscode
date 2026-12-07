@@ -25,3 +25,23 @@ VLC 通过 RC 的 snapshot 每五秒采样，并核对 RTX 4060 D3D11VA 解码�
 回环共捕获 127617 包，dumpcap 丢包 0。输入 106671 个 RTP（14:27:32.243–14:29:31.714），SSRC 230001，零序号缺口；输出 SSRC 0x642FA7B6 的 20946 个 RTP（14:27:32.797–14:28:12.291），缺 20 个序号。解冻前视频 PID 257 的 HEVC 片段 24438717 字节，19 个 IDR 类型 19 NAL，最后视频负载时间 14:28:10.352；解冻后没有输出 RTP、视频负载或 IDR。压力前四张 VLC 原生截图不同，14:28:12.310 至 14:28:42.319 的七张连续截图 SHA-256 均为 `c074996465841154b306caa230c4f8805ff73180fdc58426df75aafdeb2839e9`。
 
 发送器确认提交 20955 个 RTP/RTCP 数据报，超期未交 20、已交超期 1、WouldBlock 0、pressure/partial/ambiguous 均为 0。最先出现的终止错误是调度消费恢复时，积压 AU 的原始 dispatch 已早于 maintenance 的发送位置。最终编码推入/弹出 4656/4624，整机平均/峰值进程 CPU 0.476%/3.005%，工作集初始 74579968 B、峰值 202772480 B、退出前 167526400 B，载荷预留/释放均 22052。仅视频，A/V 漂移不适用。
+
+## 72f26082 满队列后恢复，主动停止失败
+
+Windows Release SHA-256 为 BD481E0E6E7BAE452B4260C94392BFEA2413AEE790210AADA67A4C87E4EA83EB。CLI 30244、FFmpeg 25560、Qt VLC 53376、dumpcap 54204。沿用 120 秒 H.264 RTP 720p30 约 8.01 Mbps 输入和 CUDA/NVENC HEVC MPEG-TS/RTP 1080p30 CBR 6000 kbps、GOP 60 输出。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --no-qt-minimal-view --embedded-video --no-fullscreen --network-caching=1000 --avcodec-threads=1 --extraintf=rc --rc-host=127.0.0.1:45873 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=winedge-r2- --snapshot-format=png rtp://@:42972
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst port 45172 or dst port 42972)" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/winedge-r2.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id winedge-r2 --input-type rtp --video-rtp-url rtp://127.0.0.1:45172 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --egress-capacity-bps 50000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42972 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/winedge-r2.sdp --video-codec hevc --rc cbr --width 1920 --height 1080 --fps 30 --bitrate 6000 --gop 60 --no-audio
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -ssrc 230001 -rtpflags send_bye "rtp://127.0.0.1:45172?pkt_size=1200"
+& 'C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' -p 30244 -y 'D:/Code/MyCode/MediaTranscode/out/build/x64-release' -logo 'D:/Code/MyCode/MediaTranscode/out/acceptance/winedge-r2-delay.log' -c 'bp /1 media_transcode_realtime_video_cli!media::ffmpeg::graph::MediaVideoOutputSchedulerNode::onProcess ".echo EDGE_CONSUMER_FREEZE;.time;~.;kb 4;~.f;bp /1 media_transcode_realtime_video_cli!media::ffmpeg::graph::MediaGraphRuntimeReport::summary 0n8 \".echo EDGE_CONSUMER_THAW;.time;~.;~*u;qd\";g";bl;g'
+```
+
+14:36:24.918 至 14:36:26.947 仅冻结输出调度消费线程。14:36:25.813 报 fanout.pressure，内部 output_id=2、edge=16、capacity=33、queued=33、media=unaccepted。14:36:27.852 同订阅报 fanout.recovered，queued=1。外部 output_id=1 在 14:35:44.109、14:36:33.548、14:37:11.478 均为 running。压力和恢复附近的编码推入/弹出由 4954/4929 增至 5095/5095，随后达 10335/10335。
+
+回环捕获 171552 包，dumpcap 丢包 0。输入 RTP 106671 包，唯一 SSRC 230001，零序号缺口。输出 RTP 64881 包，唯一 SSRC 0x5d12058b，缺 21 个序号。恢复后 14:36:27.894 出现 HEVC IDR，至 14:37:42.904 的视频 PID 257 负载为 48706793 字节，含 38 个类型 19 IDR。Qt VLC 在 14:36:06.676 至 14:37:41.839 的 20 张原生截图哈希各不相同，恢复后画面持续变化。VLC 日志亦有参考帧和 PSI 连续性错误。
+
+源于 14:37:42.875 自然退出 0。约 11 秒后发送 Ctrl+C。14:37:53.881 输入接收取消，14:37:53.882 发送器结束，已提交 64915 个 RTP/RTCP 数据报，超期未交 21，已交超期、WouldBlock、pressure、partial、ambiguous 均为 0。14:37:54.412 首个 worker.failed 为 node=8 VideoFilterNode 在 edge=13 等待载荷信用时收到 Cancelled: graph payload credit waiters were cancelled。14:37:54.951 图进入 Stopped，CLI 退出 1，未记录 end_reason=caller_stop。主动停止门禁失败。
+
+最终编码推入/弹出 14104/14104，载荷预留/释放 44493/44493，整机口径进程平均/峰值 CPU 0.723%/2.730%，工作集初始 73981952 B、结束 204148736 B、峰值 204152832 B。仅视频，A/V 漂移不适用。
