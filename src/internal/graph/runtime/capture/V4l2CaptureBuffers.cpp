@@ -16,10 +16,14 @@ V4l2CaptureBuffers::V4l2CaptureBuffers(std::unique_ptr<V4l2CaptureDevice> sessio
 
 V4l2CaptureBuffers::~V4l2CaptureBuffers()
 {
+    if (m_streaming) {
+        auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        while (::ioctl(m_session->descriptor(), VIDIOC_STREAMOFF, &type) < 0 && errno == EINTR) {}
+    }
+    m_session.reset();
     for (const auto& slot : m_slots) {
         for (const Plane& plane : slot) ::munmap(plane.address, plane.length);
     }
-    // Closing the owned session after unmapping releases the driver's buffer allocation.
 }
 
 Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::prepare(
@@ -50,6 +54,47 @@ Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::prepare(
     } catch (const std::bad_alloc&) {
         return Prepared::failure(ErrorInfo::allocationFailed("cannot allocate V4L2 capture buffer descriptors"));
     }
+}
+
+Result<void> V4l2CaptureBuffers::queueSlot(std::uint32_t index)
+{
+    std::array<v4l2_plane, VIDEO_MAX_PLANES> planes{};
+    v4l2_buffer buffer{};
+    buffer.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    buffer.memory = V4L2_MEMORY_MMAP;
+    buffer.index = index;
+    buffer.m.planes = planes.data();
+    buffer.length = static_cast<std::uint32_t>(m_slots[index].size());
+    for (std::size_t i = 0; i < buffer.length; ++i) {
+        planes[i].length = static_cast<std::uint32_t>(m_slots[index][i].length);
+    }
+    if (::ioctl(m_session->descriptor(), VIDIOC_QBUF, &buffer) < 0) {
+        const int error = errno;
+        return Result<void>::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_QBUF", error));
+    }
+    return Result<void>::success();
+}
+
+Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::start(
+    std::unique_ptr<V4l2CaptureBuffers> prepared)
+{
+    using Started = Result<std::unique_ptr<V4l2CaptureBuffers>>;
+    if (!prepared || prepared->m_streaming) {
+        return Started::failure(ErrorInfo::invalidArgument("V4L2 startup requires a prepared, idle pool"));
+    }
+    auto source = prepared->m_session->checkSourceEvents();
+    if (!source) return Started::failure(source.error());
+    for (std::uint32_t i = 0; i < prepared->count(); ++i) {
+        auto queued = prepared->queueSlot(i);
+        if (!queued) return Started::failure(queued.error());
+    }
+    auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    if (::ioctl(prepared->m_session->descriptor(), VIDIOC_STREAMON, &type) < 0) {
+        const int error = errno;
+        return Started::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_STREAMON", error));
+    }
+    prepared->m_streaming = true;
+    return Started::success(std::move(prepared));
 }
 
 Result<void> V4l2CaptureBuffers::mapSlot(std::uint32_t index)
