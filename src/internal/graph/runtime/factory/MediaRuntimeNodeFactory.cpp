@@ -331,7 +331,13 @@ template <typename Node>
         if (!capture) return Created::failure(ErrorInfo::internalError("invalid prepared capture buffer"));
         auto session = capture->takeSession();
         if (!session) return Created::failure(session.error());
-        return Created::success(std::make_unique<CaptureInputNode>(node.id, std::move(session.value()), count.value()));
+        std::optional<int> audioBlock;
+        if (node.options.has("capture.audio_block_samples")) {
+            auto limit = requiredPositiveIntNodeOption(&node.options, "CaptureInputNode", "capture.audio_block_samples");
+            if (!limit) return Created::failure(limit.error());
+            audioBlock = limit.value();
+        }
+        return Created::success(std::make_unique<CaptureInputNode>(node.id, std::move(session.value()), count.value(), audioBlock));
     }
     case MediaNodeKind::RealtimeInput:
         if (!binding || binding->nodeId != node.id || !binding->prepared.valid()) {

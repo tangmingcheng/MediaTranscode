@@ -1072,7 +1072,15 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 ErrorInfo::invalidArgument("HDMI requires a prepared device and a bounded frame queue"));
         plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::Capture;
-        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(plan.queues.frame)};
+        std::optional<int> audioBlockSamples;
+        if (plan.audioPlan) {
+            const auto& audio = preparedResource->captureFacts()->audio;
+            if (!audio || audio->periodSamples <= 0)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::invalidArgument("capture audio requires a negotiated positive block limit"));
+            audioBlockSamples = audio->periodSamples;
+        }
+        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(plan.queues.frame), audioBlockSamples};
     } else if (preparedResource) {
         const auto preparedKind = preparedResource->kind();
         if (!preparedKind || *preparedKind != MediaPreparedRealtimeInputKind::RawRtp) {

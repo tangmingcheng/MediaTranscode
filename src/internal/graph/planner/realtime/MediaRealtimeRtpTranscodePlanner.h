@@ -34,6 +34,7 @@ struct MediaRealtimeInputStreamInfo;
 struct MediaDetectedRtpVideoSignaling;
 struct MediaCaptureInputPlan final {
     std::uint32_t videoBufferCount;
+    std::optional<int> audioBlockSamples;
 };
 
 struct MediaRealtimeRtpTranscodePlanCore {

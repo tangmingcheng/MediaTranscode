@@ -538,6 +538,16 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         auto codec = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "source_codec",
             MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, true, false);
         if (!codec) return Input::failure(codec.error());
+        if (plan.capture->audioBlockSamples) {
+            auto limit = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+                "capture.audio_block_samples", std::to_string(*plan.capture->audioBlockSamples));
+            if (!limit) return Input::failure(limit.error());
+            auto audio = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "audio",
+                MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
+            if (!audio) return Input::failure(audio.error());
+            input.audioFrame = {source, "audio"};
+            input.audioFormat = {source, "format"};
+        }
         input.videoFormat = {source, "format"};
         input.videoFrame = {source, "video"};
         input.sourceMembers.push_back(source);

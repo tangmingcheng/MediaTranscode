@@ -1,12 +1,13 @@
 #include "internal/graph/nodes/input/CaptureInputNode.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
+#include <algorithm>
 
 namespace media::ffmpeg::graph {
 
 CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session,
-                                   std::uint32_t buffers)
+                                   std::uint32_t buffers, std::optional<int> audioBlock)
     : FFmpegNodeRuntime(id, MediaNodeKind::CaptureInput, "CaptureInputNode"),
-      m_session(std::move(session)), m_buffers(buffers)
+      m_session(std::move(session)), m_buffers(buffers), m_audioBlock(audioBlock)
 {
 }
 
@@ -51,7 +52,13 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     if (!codecBuffer) return Status::failure(codecBuffer.error());
     m_format = std::move(formatBuffer.value());
     m_sourceCodec = std::move(codecBuffer.value());
-    return m_session->startVideo(m_buffers);
+    auto started = m_session->startVideo(m_buffers);
+    if (!started || !m_audioBlock) return started;
+    if (!facts.audio || *m_audioBlock <= 0 || *m_audioBlock > facts.audio->periodSamples)
+        return Status::failure(ErrorInfo::invalidArgument("planned audio block exceeds prepared PCM contract"));
+    const auto audioPeriod = std::chrono::nanoseconds(av_rescale(1000000000, *m_audioBlock, facts.audio->sampleRate));
+    m_framePeriod = std::min(m_framePeriod, audioPeriod);
+    return m_session->startAudio();
 }
 
 Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionContext& context)
@@ -59,17 +66,22 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
     using Step = Result<MediaNodeProcessResult>;
     if (m_format) return processProgress(emitOutput(context, "format", std::exchange(m_format, {})));
     if (m_sourceCodec) return processProgress(emitOutput(context, "source_codec", std::exchange(m_sourceCodec, {})));
-    auto frame = m_session->readVideo();
-    if (!frame) {
-        if (frame.error().code == ErrorCode::WouldBlock)
-            return Step::success(MediaNodeProcessResult::waitingUntilInputOrDeadline(
-                std::chrono::steady_clock::now() + m_framePeriod));
-        return Step::failure(frame.error());
+    bool audio = m_audioBlock && m_audioFirst;
+    const int tracks = m_audioBlock ? 2 : 1;
+    for (int index = 0; index < tracks; ++index, audio = !audio) {
+        auto frame = audio ? m_session->readAudio(*m_audioBlock) : m_session->readVideo();
+        if (!frame) {
+            if (frame.error().code == ErrorCode::WouldBlock) continue;
+            return Step::failure(frame.error());
+        }
+        const auto kind = audio ? MediaStreamKind::Audio : MediaStreamKind::Video;
+        auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
+        if (!payload) return Step::failure(payload.error());
+        m_audioFirst = !audio;
+        return processProgress(emitOutput(context, audio ? "audio" : "video", payload.value()));
     }
-    auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), MediaStreamKind::Video,
-                                                   MediaRuntimeLineageAllocation{});
-    if (!payload) return Step::failure(payload.error());
-    return processProgress(emitOutput(context, "video", payload.value()));
+    return Step::success(MediaNodeProcessResult::waitingUntilInputOrDeadline(
+        std::chrono::steady_clock::now() + m_framePeriod));
 }
 
 ::media::Status CaptureInputNode::stop(MediaGraphExecutionContext& context)
