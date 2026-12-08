@@ -3,6 +3,8 @@
 #ifdef __linux__
 #ifdef MT_HAVE_ALSA_CAPTURE
 #include <alsa/asoundlib.h>
+#include <algorithm>
+#include <limits>
 #endif
 
 namespace media::ffmpeg::graph {
@@ -11,11 +13,51 @@ namespace {
 class OpenPcm final : public AlsaCapturePcm {
 public:
     using Handle = std::unique_ptr<snd_pcm_t, decltype(&snd_pcm_close)>;
-    OpenPcm(Handle pcm, unsigned channels) : m_pcm(std::move(pcm)), m_channels(channels) {}
+    OpenPcm(Handle pcm, unsigned channels, int rate) : m_pcm(std::move(pcm)), m_channels(channels), m_rate(rate) {}
+    Result<void> start() override
+    {
+        const int rc = snd_pcm_start(m_pcm.get());
+        if (rc < 0) return Result<void>::failure(ErrorInfo::ioFailure("start capture PCM: " + std::string(snd_strerror(rc)), -rc));
+        return Result<void>::success();
+    }
+
+    Result<FramePtr> read(int maxSamples) override
+    {
+        using Block = Result<FramePtr>;
+        if (maxSamples <= 0) return Block::failure(ErrorInfo::invalidArgument("PCM block needs a positive sample limit"));
+        snd_pcm_uframes_t available{};
+        snd_htimestamp_t stamp{};
+        const int rc = snd_pcm_htimestamp(m_pcm.get(), &available, &stamp);
+        if (rc == -EAGAIN) return Block::failure(ErrorInfo::wouldBlock("PCM timestamp not ready"));
+        if (rc < 0) return Block::failure(ErrorInfo::ioFailure("query capture timestamp: " + std::string(snd_strerror(rc)), -rc));
+        if (!available) return Block::failure(ErrorInfo::wouldBlock("PCM samples not ready"));
+        if (stamp.tv_sec < 0 || stamp.tv_nsec < 0 || stamp.tv_nsec >= 1000000000 ||
+            stamp.tv_sec > (INT64_MAX - stamp.tv_nsec) / 1000000000 || available > INT64_MAX)
+            return Block::failure(ErrorInfo::ioFailure("invalid PCM hardware position or timestamp"));
+        FramePtr frame(av_frame_alloc());
+        if (!frame) return Block::failure(ErrorInfo::allocationFailed("allocate PCM capture frame"));
+        frame->format = AV_SAMPLE_FMT_S16;
+        frame->sample_rate = m_rate;
+        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, maxSamples));
+        av_channel_layout_default(&frame->ch_layout, m_channels);
+        const int allocated = av_frame_get_buffer(frame.get(), 0);
+        if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
+        const auto samples = snd_pcm_readi(m_pcm.get(), frame->data[0], frame->nb_samples);
+        if (samples == -EAGAIN || samples == 0) return Block::failure(ErrorInfo::wouldBlock("PCM samples not ready"));
+        if (samples < 0) return Block::failure(ErrorInfo::ioFailure("read capture PCM: " + std::string(snd_strerror(samples)), -samples));
+        // htimestamp provides the hardware position and unread count in a single observation.
+        frame->time_base = {1, m_rate};
+        frame->pts = av_rescale(stamp.tv_sec * INT64_C(1000000000) + stamp.tv_nsec, m_rate, 1000000000)
+                   - static_cast<int64_t>(available);
+        frame->nb_samples = static_cast<int>(samples);
+        return Block::success(std::move(frame));
+    }
+
     unsigned channels() const noexcept override { return m_channels; }
 private:
     Handle m_pcm;
     unsigned m_channels;
+    int m_rate;
 };
 }
 #endif
@@ -44,10 +86,20 @@ Result<std::unique_ptr<AlsaCapturePcm>> AlsaCapturePcm::open(const std::string& 
     if (rc < 0) return failure("select receiver sample rate", rc);
     rc = snd_pcm_hw_params(pcm, params);
     if (rc < 0) return failure("apply PCM capture parameters", rc);
+    snd_pcm_sw_params_t* software;
+    snd_pcm_sw_params_alloca(&software);
+    rc = snd_pcm_sw_params_current(pcm, software);
+    if (rc < 0) return failure("query PCM software parameters", rc);
+    rc = snd_pcm_sw_params_set_tstamp_mode(pcm, software, SND_PCM_TSTAMP_ENABLE);
+    if (rc < 0) return failure("enable capture timestamps", rc);
+    rc = snd_pcm_sw_params_set_tstamp_type(pcm, software, SND_PCM_TSTAMP_TYPE_MONOTONIC);
+    if (rc < 0) return failure("select monotonic capture clock", rc);
+    rc = snd_pcm_sw_params(pcm, software);
+    if (rc < 0) return failure("apply monotonic capture clock", rc);
     unsigned channels{};
     rc = snd_pcm_hw_params_get_channels(params, &channels);
     if (rc < 0) return failure("read negotiated channel count", rc);
-    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), channels));
+    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), channels, sourceRate));
 #else
     return Opened::failure(ErrorInfo::unsupported("ALSA capture support is unavailable for " + device));
 #endif
