@@ -4,6 +4,11 @@
 #include "internal/graph/planner/MediaPipelineCapabilityScanner.h"
 #include "internal/graph/planner/video/MediaVideoOutputPlanner.h"
 #include "internal/graph/planner/MediaPipelineScorer.h"
+#include "internal/graph/planner/capability/MediaVideoEncoderCapabilityProbe.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegCodecPixelFormatCapability.h"
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 #include "internal/graph/planner/capability/MediaHardwareCapabilityProbe.h"
 #include "internal/graph/planner/capability/MediaVideoCapabilityScanner.h"
 #include "internal/graph/utils/MediaCodecNameUtils.h"
@@ -257,10 +262,41 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         return ::media::Result<MediaPipelinePlan>::success(std::move(plan));
     }
 
-    auto candidates = MediaPipelineCapabilityScanner::enumerateVideoTranscodeCandidates(
-        plan.inputCodecName,
-        plan.outputCodecName,
-        options);
+    std::vector<MediaPipelineChainPlan> candidates;
+    if (inputInfo.suppliedFrameFormat) {
+        const auto format = *inputInfo.suppliedFrameFormat;
+        const auto* name = av_get_pix_fmt_name(format);
+        if (!name || (options.targetWidth > 0 && options.targetWidth != inputInfo.width) ||
+            (options.targetHeight > 0 && options.targetHeight != inputInfo.height)) {
+            return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::unsupported(
+                "direct frame encoding requires a known pixel format and matching source geometry"));
+        }
+        for (auto& encoder : MediaVideoOutputPlanner::planCandidates(plan.outputCodecName,
+                 {inputInfo.width, inputInfo.height})) {
+            const auto* codec = avcodec_find_encoder_by_name(encoder.ffmpegName.c_str());
+            if (!encoder.available || !codec || !ffmpegCodecSupportsPixelFormat(codec, format)) continue;
+            auto& domain = *encoder.inputFrame;
+            domain.frameKind = MediaHardwareFrameKind::Software;
+            domain.transferDirection = MediaHardwareTransferDirection::None;
+            domain.pixelFormat = name;
+            domain.surfacePixelFormat.clear();
+            domain.framesContextName.clear();
+            domain.requiresHardwareDeviceContext = false;
+            domain.requiresHardwareFramesContext = false;
+            domain.zeroCopyPreferred = false;
+            MediaPipelineChainPlan chain;
+            chain.label = encoder.ffmpegName;
+            chain.available = true;
+            chain.score = encoder.priority;
+            chain.filterImplementation = MediaVideoFilterImplementation::None;
+            chain.transferDirection = MediaHardwareTransferDirection::None;
+            chain.encoder = std::move(encoder);
+            candidates.push_back(std::move(chain));
+        }
+    } else {
+        candidates = MediaPipelineCapabilityScanner::enumerateVideoTranscodeCandidates(
+            plan.inputCodecName, plan.outputCodecName, options);
+    }
     if (runningDecoder) {
         std::erase_if(candidates, [&](const MediaPipelineChainPlan& candidate) {
             const auto& decoder = candidate.decoder;
@@ -282,7 +318,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         });
         for (auto& candidate : candidates) candidate.decoder = *runningDecoder;
     }
-    plan.candidates = MediaPipelineScorer::scoreAndSortChains(std::move(candidates), options);
+    plan.candidates = inputInfo.suppliedFrameFormat ? std::move(candidates) : MediaPipelineScorer::scoreAndSortChains(std::move(candidates), options);
 
     if (plan.candidates.empty()) {
         return ::media::Result<MediaPipelinePlan>::failure(
@@ -307,8 +343,16 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         }
         candidate.encoder.encoderRateControl = intent.value().open.rateControl;
         candidate.encoder.encoderOpenContract = intent.value().open;
-        auto preflight = MediaPipelinePlanner::preflightSelectedCandidate(
+        auto preflight = inputInfo.suppliedFrameFormat
+            ? MediaVideoOutputPlanner::materializeExecutionContract(candidate)
+            : MediaPipelinePlanner::preflightSelectedCandidate(
             candidate, options, outputProbe ? *outputProbe : hardwareProbe);
+        if (preflight && inputInfo.suppliedFrameFormat) {
+            preflight = MediaVideoEncoderCapabilityProbe::inspect(candidate.encoder,
+                {inputInfo.sampleAspectRatio.isKnown() ? inputInfo.sampleAspectRatio : MediaRational{0, 1},
+                 inputInfo.sourceColorRange, nullptr, nullptr,
+                 mediaHardwareDeviceKindName(candidate.encoder.deviceKind()), std::nullopt});
+        }
         if (!preflight) {
             candidate.available = false;
             candidate.reason = preflight.error().message;
