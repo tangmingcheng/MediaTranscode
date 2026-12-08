@@ -6,6 +6,7 @@
 
 namespace media::ffmpeg::graph {
 
+Result<AVPixelFormat> v4l2PackedPixelFormat(std::uint32_t fourcc);
 Result<FramePtr> wrapV4l2PackedVideoFrame(std::unique_ptr<V4l2CapturedFrame> capture);
 
 } // namespace media::ffmpeg::graph

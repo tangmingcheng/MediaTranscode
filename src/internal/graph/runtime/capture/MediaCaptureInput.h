@@ -1,0 +1,28 @@
+#pragma once
+
+#include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
+#include "media_transcode/Result.h"
+
+#include <optional>
+#include <string>
+
+namespace media::ffmpeg::graph {
+
+struct MediaCaptureInputFacts {
+    int width;
+    int height;
+    AVPixelFormat pixelFormat;
+    AVRational frameRate;
+    std::optional<int> audioSampleRate;
+};
+
+class MediaCaptureInput {
+public:
+    virtual ~MediaCaptureInput() = default;
+    static Result<std::unique_ptr<MediaCaptureInput>> open(const std::string& deviceId);
+    virtual const MediaCaptureInputFacts& facts() const noexcept = 0;
+    virtual Result<void> startVideo(std::uint32_t plannedBufferCount) = 0;
+    virtual Result<FramePtr> readVideo() = 0;
+};
+
+} // namespace media::ffmpeg::graph

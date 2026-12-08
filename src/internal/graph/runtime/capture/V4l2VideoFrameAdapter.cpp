@@ -9,6 +9,18 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+Result<AVPixelFormat> v4l2PackedPixelFormat(std::uint32_t fourcc)
+{
+    using Format = Result<AVPixelFormat>;
+    switch (fourcc) {
+    case V4L2_PIX_FMT_BGR24: return Format::success(AV_PIX_FMT_BGR24);
+    case V4L2_PIX_FMT_RGB24: return Format::success(AV_PIX_FMT_RGB24);
+    case V4L2_PIX_FMT_YUYV: return Format::success(AV_PIX_FMT_YUYV422);
+    case V4L2_PIX_FMT_UYVY: return Format::success(AV_PIX_FMT_UYVY422);
+    default: return Format::failure(ErrorInfo::unsupported("unsupported packed V4L2 pixel format"));
+    }
+}
+
 Result<FramePtr> wrapV4l2PackedVideoFrame(std::unique_ptr<V4l2CapturedFrame> capture)
 {
     using Wrapped = Result<FramePtr>;
@@ -17,14 +29,9 @@ Result<FramePtr> wrapV4l2PackedVideoFrame(std::unique_ptr<V4l2CapturedFrame> cap
     if (capture->planes().size() != 1 || layout.field != V4L2_FIELD_NONE) {
         return Wrapped::failure(ErrorInfo::unsupported("capture requires a progressive packed video plane"));
     }
-    AVPixelFormat format;
-    switch (layout.pixelformat) {
-    case V4L2_PIX_FMT_BGR24: format = AV_PIX_FMT_BGR24; break;
-    case V4L2_PIX_FMT_RGB24: format = AV_PIX_FMT_RGB24; break;
-    case V4L2_PIX_FMT_YUYV: format = AV_PIX_FMT_YUYV422; break;
-    case V4L2_PIX_FMT_UYVY: format = AV_PIX_FMT_UYVY422; break;
-    default: return Wrapped::failure(ErrorInfo::unsupported("unsupported packed V4L2 pixel format"));
-    }
+    auto pixelFormat = v4l2PackedPixelFormat(layout.pixelformat);
+    if (!pixelFormat) return Wrapped::failure(pixelFormat.error());
+    const auto format = pixelFormat.value();
     const auto stride = layout.plane_fmt[0].bytesperline;
     if (av_image_check_size(layout.width, layout.height, 0, nullptr) < 0 ||
         stride > std::numeric_limits<int>::max()) {
