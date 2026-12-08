@@ -398,38 +398,11 @@ std::string FFmpegNodeRuntime::nodeOption(MediaGraphExecutionContext& context,
 
 ::media::Result<std::optional<MediaBufferRef>> FFmpegNodeRuntime::tryPopFirstInputOptional(MediaGraphExecutionContext& context)
 {
-    const auto& channels = context.inputChannels(nodeId());
-    if (channels.empty()) return ::media::Result<std::optional<MediaBufferRef>>::success(std::nullopt);
-    const std::size_t start = m_nextInputIndex % channels.size();
-    for (std::size_t offset = 0; offset < channels.size(); ++offset) {
-        const std::size_t index = (start + offset) % channels.size();
-        MediaChannel* channel = channels[index];
-        if (!channel) {
-            continue;
-        }
-
-        MediaBufferRef buffer;
-        if (channel->tryPop(buffer)) {
-            auto typeStatus = validateChannelBufferType(*channel, buffer, "tryPopFirstInput");
-            if (!typeStatus) {
-                return ::media::Result<std::optional<MediaBufferRef>>::failure(typeStatus.error());
-            }
-
-            logEdgeTransfer(context,
-                            MediaGraphDiagnosticPhase::RuntimeEdge,
-                            "try_pop",
-                            nodeId(),
-                            name(),
-                            *channel,
-                            buffer);
-            m_nextInputIndex = (index + 1) % channels.size();
-            return ::media::Result<std::optional<MediaBufferRef>>::success(std::move(buffer));
-        }
-    }
-
-    m_nextInputIndex = (start + 1) % channels.size();
-
-    return ::media::Result<std::optional<MediaBufferRef>>::success(std::nullopt);
+    using Result = ::media::Result<std::optional<MediaBufferRef>>;
+    auto input = tryPopFirstInputWithChannelOptional(context);
+    if (!input) return Result::failure(input.error());
+    if (!input.value()) return Result::success(std::nullopt);
+    return Result::success(std::move(input.value()->buffer));
 }
 
 ::media::Result<std::optional<FFmpegNodeRuntime::PoppedChannelBuffer>>
@@ -462,7 +435,13 @@ FFmpegNodeRuntime::tryPopFirstInputWithChannelOptional(
             }
         }
         MediaBufferRef buffer;
-        if (!channel->tryPop(buffer)) continue;
+        if (!channel->tryPop(buffer)) {
+            if (channel->aborted()) {
+                return ::media::Result<std::optional<PoppedChannelBuffer>>::failure(
+                    ::media::ErrorInfo::cancelled("Input channel aborted: " + std::to_string(channel->id().value)));
+            }
+            continue;
+        }
         auto typeStatus = validateChannelBufferType(*channel, buffer, "tryPopFirstInputWithChannel");
         if (!typeStatus) {
             return ::media::Result<std::optional<PoppedChannelBuffer>>::failure(typeStatus.error());
@@ -488,6 +467,10 @@ FFmpegNodeRuntime::tryPopFirstInputWithChannelOptional(
 
     MediaBufferRef buffer;
     if (!channel->tryPop(buffer)) {
+        if (channel->aborted()) {
+            return ::media::Result<std::optional<MediaBufferRef>>::failure(
+                ::media::ErrorInfo::cancelled("Input channel aborted: " + portName));
+        }
         return ::media::Result<std::optional<MediaBufferRef>>::success(std::nullopt);
     }
 
