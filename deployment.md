@@ -4,6 +4,20 @@
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
 
+## 20261208 发布库 59b63204
+
+在目标机 `192.168.130.229` 使用以下目录。
+
+```sh
+cd /home/tang/packages/media-transcode-beta-rkmpp-59b63204-20261208
+```
+
+- SDK 静态库为 `lib/libmedia_transcode_beta.a`，公共头文件为 `include/media_transcode_beta/realtime.h`。
+- 单路转码、动态增删输出和四源合屏示例依次为 `bin/realtime_beta_c`、`bin/rkmpp_beta_minimal`、`bin/rkmpp_composition`。包内 `examples/` 提供对应的 C 源码和中文命令说明。
+- 便携归档为 `dist/media-transcode-beta-rkmpp-59b63204-20261208-portable-aarch64.tar.gz`，SHA-256 为 `703d6f7e484e612cf1a30a952334a870e0cb622cfb01bc3fc622c5784cb2294f`。
+
+从归档解包后，单源转码、动态增删输出、四源合屏 CLI 及同库重编的 C 合屏示例均通过实流验证。[单源与动态输出](docs/rkmpp-59b63204-sdk-examples-validation.md) · [四源合屏与主动停止](docs/rkmpp-59b63204-portable-validation.md)
+
 ## 20261208 验证包 bf96024c
 
 目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-bf96024c-20261208/`。链接库使用 `lib/libmedia_transcode_beta.a`，程序、C 源码和参数说明分别在 `bin/` 和 `examples/`。
