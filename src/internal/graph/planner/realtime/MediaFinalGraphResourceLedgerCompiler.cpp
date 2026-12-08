@@ -705,7 +705,14 @@ compileLedger(
                 auto ingressBytes = optionUnsigned(
                     node, "rtp.ingress.batch_byte_capacity");
                 if (!ingressBytes) return Result::failure(ingressBytes.error());
-                nodePayload = ingressBytes.value();
+                // A prepared input's receive arena lives inside its shared reservation.
+                const bool alreadyReserved = std::any_of(planningLedger.fixedStorage.begin(),
+                    planningLedger.fixedStorage.end(), [&](const auto& storage) {
+                        return storage.ownsPreparedRtpIngressArenas &&
+                            std::find(storage.retentionNodes.begin(), storage.retentionNodes.end(),
+                                node.id) != storage.retentionNodes.end();
+                    });
+                if (!alreadyReserved) nodePayload = ingressBytes.value();
             }
             auto total = addTo(
                 ledger.admittedGraphPayloadAndReservedStorageBytes,
@@ -719,7 +726,7 @@ compileLedger(
                 nodePayload, 0, retainedRefs, retainedRefs,
                 false,
                 node.kind == MediaNodeKind::RawRtpInput
-                    ? "final-node-port-retention+planned-raw-rtp-ingress-arena"
+                    ? (nodePayload ? "final-node-port-retention+planned-raw-rtp-ingress-arena" : "final-node-port-retention+shared-prepared-ingress-arena")
                     : "conservative-final-node-port-retention" +
                         (filterInputRetentionAuthority.empty() ? std::string{}
                             : "+source-filter-input-cache:" + filterInputRetentionAuthority), {}, {}, node.id, std::nullopt, MediaFinalGraphReferenceKind::Node});

@@ -29,7 +29,7 @@ MediaPreparedRtpStorageAdmissionPlanner::plan(const MediaGraph& graph,
     return Result::success({"prepared-input:" + video->name + ":" + std::to_string(allocationIndex), {},
         MediaFinalGraphResourceScope::EngineManagedPayloadAndReservedStorage,
         reservation.maximumAllocationBytes, 0, 0, 0, false, reservation.authority,
-        {owners.begin(), owners.end()}, reservation.allocationOwner, {}, {}, MediaFinalGraphReferenceKind::RetainingGroup});
+        {owners.begin(), owners.end()}, reservation.allocationOwner, {}, {}, MediaFinalGraphReferenceKind::RetainingGroup, true});
 }
 catch (const std::bad_alloc&) {
     return ::media::Result<MediaFinalGraphResourceLedgerEntry>::failure(
