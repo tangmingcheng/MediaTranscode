@@ -11,6 +11,21 @@ import sys
 import tempfile
 
 
+SDK_EXAMPLES = {
+    "realtime_beta_c": "单源转码",
+    "rkmpp_beta_minimal": "动态增删输出",
+    "rkmpp_composition": "四源合屏",
+}
+
+
+def example_index(root):
+    return "".join(
+        f"- [{title}](examples/{name}.md) — `./bin/{name}`\n"
+        for name, title in SDK_EXAMPLES.items()
+        if (root / "bin" / name).is_file() and (root / "examples" / (name + ".md")).is_file()
+    )
+
+
 def progress(message):
     print(f"[packaging] {message}", file=sys.stderr, flush=True)
 
