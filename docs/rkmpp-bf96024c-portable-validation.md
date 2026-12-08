@@ -33,3 +33,28 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -re -i D:/Code/MyCode
 
 调用方主动停止，CLI 报 caller_stop、退出 0。发送确认 244720 报文、deadline_misses=0。workerErrors、errors、stalledIntervals、droppedBuffers 均为 0，encodedPackets 推入/弹出均 96420，载荷预留/释放均 369690。graphPayloadPressureFailures=4。平均/峰值进程 CPU 占整机 17.612%/38.624%，RSS 46673920→68665344 B，两代末滤后 A/V 相位 22675/18141 ns。
 
+## 同包重编 C 示例四源 H.264/HEVC RTP 至 1280×720p30 H.264 VBR 8–12 Mbps、AAC 192 kbps MPEG-TS/RTP
+
+**主动停止失败。** 4 个输入在两轮均完整发送、自然退出 0。四格活动、全失源黑屏静音及重入恢复均有线端和正常 Qt VLC 证据。第二轮全失源后 caller_stop 触发 `encoded audio canonicalizer required input closed before a buffer was available: encoded`，error=7、stage=9，output 1 先 failed 后 retired。示例退出 1，因此该包的 C 合屏验收未通过。
+
+Windows 两轮启动时刻为北京时间 10:39:00、10:41:30。板端控制器 2436414、示例 2441864、采样 2441866，进程映射了 26 个包内库。首轮源 PID 2441862/2441863/30104/5392；第二轮 2455255/2455256/22208/12844。Windows Qt VLC 11700、以太网抓包 11172。板端使用同一原片和上段两条视频 FFmpeg 命令，将回环地址改为 192.168.130.229，源 2/3 仍由 Windows 提供。
+
+~~~text
+/home/tang/mt229-release-bf96024c/recompiled/rkmpp_composition 192.168.130.229 192.168.96.122 42874
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_{A0811EF8-0715-41D7-B26D-BA0B299F3086}" -s 0 -f "udp and (dst portrange 42874-42875)" -w D:/Code/MyCode/MediaTranscode/out/acceptance/pkg1208-c.pcapng -a duration:370 -q
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf qt --verbose=2 --network-caching=1000 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/pkg1208-c-vlc.log --extraintf=rc --rc-host=127.0.0.1:42876 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=pkg1208-c-native- --snapshot-format=png --video-filter=scene --scene-format=png --scene-ratio=150 --scene-width=480 --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance --scene-prefix=pkg1208-c-live- --sout "#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/pkg1208-c-received.ts}}" --sout-keep rtp://@:42874
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye "rtp://192.168.130.229:61020?rtcpport=61021&pkt_size=1200&localaddr=192.168.96.122" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -rtpflags send_bye "rtp://192.168.130.229:61022?rtcpport=61023&pkt_size=1200&localaddr=192.168.96.122"
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -map 0:v:0 -an -c:v hevc_nvenc -rc cbr -b:v 8000k -g 60 -f rtp -payload_type 96 -rtpflags send_bye "rtp://192.168.130.229:61050?rtcpport=61051&pkt_size=1200&localaddr=192.168.96.122"
+~~~
+
+输出 `four-source-composition`，业务 output_id=1，SSRC 0x28ce8c0e，PT33。捕获 245788 包、丢弃 0；245716 个 RTP、72 个 SR，所有 SR 计数与抓包位置匹配，RTP 序号连续，最大间隔 38.064 ms。298386456 字节 TS 边界及同步字均正确。
+
+| 实测 | 线端 TS | VLC 录像 |
+|---|---|---|
+| 严格音视频解码 | 退出 0，8490 帧 | 退出 0，8483 帧 |
+| 连续全黑帧区间，右端不含 | [3582,4339)、[7960,8490) | [3582,4339)、[7960,8483) |
+| 连续静音低于 −60 dB，秒 | 118.518–144.823、263.806–283.005 | 118.441–144.746、263.730–282.696 |
+| 视频 PTS 首末、最大间隔 | 0–282.967 s、33.334 ms | 0.400–283.057 s、55.345 ms |
+| 音频 PTS 首末、最大间隔 | 0–282.982 s、23.223 ms | 0.400–283.073 s、45.233 ms |
+
+62 张 VLC scene 原生帧覆盖两轮四格运动及黑场。第二代四格起点为 4339/4340/4345/4405。VLC 有 1 次迟显 48 ms。两份解码画面各有 669 个低运动候选，666 个在原片内完整对齐，有效区间未检出额外冻结，其余 3 个跨原片边界。板端运行 289169 ms，状态 5、completion=2、worker_errors=1、encoded=94922，RSS 93765632 B、进程 CPU 占整机 17.909%。
