@@ -1335,6 +1335,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         if (rawInput) {
             sourceTimeBase = MediaRational{
                 1, rawInput->videoTransport.clockRate};
+        } else if (preparedResource && preparedResource->captureFacts()) {
+            const auto timeBase = preparedResource->captureFacts()->timestampTimeBase;
+            sourceTimeBase = {timeBase.num, timeBase.den};
         } else {
             if (!preparedResource) {
                 return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(

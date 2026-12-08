@@ -47,7 +47,7 @@ struct MediaRealtimeRtpTranscodePlanCore {
     std::optional<MediaRealtimeGraphResourceLedgerPlan> resourceLedger;
     std::optional<MediaPreparedRealtimeInputKind> requiredPreparedInputKind;
     bool videoInputStartRequiresKeyFrame = false;
-    MediaRealtimeRtpInputNodePlan input;
+    MediaRealtimeRtpInputNodePlan input{};
     std::optional<MediaCaptureInputPlan> capture;
 };
 

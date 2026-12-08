@@ -70,7 +70,7 @@ Result<std::unique_ptr<MediaCaptureInput>> MediaCaptureInput::open(const std::st
     if (rate.num <= 0 || rate.den <= 0)
         return Opened::failure(ErrorInfo::unsupported("invalid HDMI capture cadence"));
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
-                                 format.value(), rate, device.value()->audioRate()};
+                                 format.value(), rate, v4l2CaptureTimeBase, device.value()->audioRate()};
     return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts));
 #else
     (void)deviceId;

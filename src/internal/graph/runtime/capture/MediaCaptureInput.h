@@ -13,6 +13,7 @@ struct MediaCaptureInputFacts {
     int height;
     AVPixelFormat pixelFormat;
     AVRational frameRate;
+    AVRational timestampTimeBase;
     std::optional<int> audioSampleRate;
 };
 

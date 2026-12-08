@@ -29,7 +29,7 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     codec->width = facts.width;
     codec->height = facts.height;
     codec->pix_fmt = facts.pixelFormat;
-    codec->pkt_timebase = AVRational{1, AV_TIME_BASE};
+    codec->pkt_timebase = facts.timestampTimeBase;
     codec->framerate = facts.frameRate;
     stream->time_base = codec->pkt_timebase;
     stream->avg_frame_rate = facts.frameRate;
