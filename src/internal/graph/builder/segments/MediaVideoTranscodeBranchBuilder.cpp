@@ -367,7 +367,14 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                                                                   options.plan.filterActive,
                                                                   options.sharedDecode.has_value(), false, false);
     const MediaEndpoint outputCodec{nodes.codecResolver, "encoder"};
-    if (options.plan.outputFanout && !options.sharedDecode) {
+    const auto* frameProducer = options.sharedDecode
+        ? graph.findNode(options.sharedDecode->frame.node) : nullptr;
+    if (options.sharedDecode && !frameProducer) {
+        return ::media::Result<MediaEncodedBranchEndpoints>::failure(
+            ::media::ErrorInfo::invalidArgument("frame input producer is missing from the graph"));
+    }
+    const bool existingDistributor = frameProducer && frameProducer->kind == MediaNodeKind::VideoOutputFanout;
+    if (options.plan.outputFanout && !existingDistributor) {
         if (!options.plan.sharedSource) return ::media::Result<MediaEncodedBranchEndpoints>::failure(
             ::media::ErrorInfo::notInitialized("shared video output requires its source allocation contract"));
         const auto& source = *options.plan.sharedSource;
