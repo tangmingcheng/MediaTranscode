@@ -5,6 +5,7 @@
 #include <alsa/asoundlib.h>
 #include <algorithm>
 #include <limits>
+#include <optional>
 #endif
 
 namespace media::ffmpeg::graph {
@@ -45,11 +46,19 @@ public:
         const auto samples = snd_pcm_readi(m_pcm.get(), frame->data[0], frame->nb_samples);
         if (samples == -EAGAIN || samples == 0) return Block::failure(ErrorInfo::wouldBlock("PCM samples not ready"));
         if (samples < 0) return Block::failure(ErrorInfo::ioFailure("read capture PCM: " + std::string(snd_strerror(samples)), -samples));
-        // htimestamp provides the hardware position and unread count in a single observation.
+        // Anchor the first unread sample to the device clock. Within one uninterrupted
+        // PCM run, readi consumes consecutive samples even when hardware observations jitter.
         frame->time_base = {1, m_rate};
-        frame->pts = av_rescale(stamp.tv_sec * INT64_C(1000000000) + stamp.tv_nsec, m_rate, 1000000000)
-                   - static_cast<int64_t>(available);
+        if (!m_nextPts) {
+            const auto hardwarePts = av_rescale(stamp.tv_sec * INT64_C(1000000000) + stamp.tv_nsec,
+                                                m_rate, 1000000000);
+            m_nextPts = hardwarePts - static_cast<int64_t>(available);
+        }
+        if (*m_nextPts > INT64_MAX - samples)
+            return Block::failure(ErrorInfo::ioFailure("PCM capture timeline overflow"));
+        frame->pts = *m_nextPts;
         frame->nb_samples = static_cast<int>(samples);
+        *m_nextPts += samples;
         return Block::success(std::move(frame));
     }
 
@@ -58,6 +67,7 @@ private:
     Handle m_pcm;
     unsigned m_channels;
     int m_rate;
+    std::optional<int64_t> m_nextPts;
 };
 }
 #endif
