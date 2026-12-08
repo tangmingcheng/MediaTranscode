@@ -294,7 +294,7 @@ void FileMuxNode::abort(MediaGraphExecutionContext& context) noexcept
                     "FileMuxNode required " + found->second.portName +
                     " binding channel aborted before a binding payload was accepted")));
         }
-        if (channel->closed() && channel->size() == 0) {
+        if (channel->drained()) {
             return remember(::media::Status::failure(
                 ::media::ErrorInfo::notInitialized(
                     "FileMuxNode required " + found->second.portName +
@@ -324,7 +324,7 @@ void FileMuxNode::observeClosedInputs(MediaGraphExecutionContext& context)
     for (MediaChannel* channel : context.inputChannels(nodeId())) {
         if (channel &&
             channel->binding().edgeKind == MediaEdgeKind::EncodedPacket &&
-            channel->closed() && channel->size() == 0) {
+            channel->drained()) {
             m_completion->markClosed(std::to_string(channel->id().value));
         }
     }

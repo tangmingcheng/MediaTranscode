@@ -4,7 +4,15 @@
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
 
-## 当前交付版本 bc0a5dda
+## 20261208 验证包 bf96024c
+
+目标机 `192.168.130.229` 上的 SDK 位于 `/home/tang/packages/media-transcode-beta-rkmpp-bf96024c-20261208/`。链接库使用 `lib/libmedia_transcode_beta.a`，程序、C 源码和参数说明分别在 `bin/` 和 `examples/`。
+
+便携归档为 `dist/media-transcode-beta-rkmpp-bf96024c-20261208-portable-aarch64.tar.gz`，SHA-256 为 `f7ecc23cf7ef54ae1ad8e1cd897455787f4010f122d2ad039ca9542f43722aa3`。在 SDK 根目录执行 `./package_portable.sh` 可从发布清单生成便携包。
+
+4K 合屏 CLI 实流通过，720p 合屏 C 示例主动停止时退出 1。[解包验收记录](docs/rkmpp-bf96024c-portable-validation.md)
+
+## 20261204 交付版本 bc0a5dda
 
 目标机 `192.168.130.229` 的 SDK 目录是 `/home/tang/packages/media-transcode-beta-rkmpp-bc0a5dda-20261204/`。开发使用 `lib/libmedia_transcode_beta.a`、`include/` 和 `examples/rkmpp_composition.c`，参数说明见包内 `examples/rkmpp_composition.md`。分发可使用 `dist/media-transcode-beta-rkmpp-bc0a5dda-20261204-portable-aarch64.tar.gz`。该归档解出的 realtime CLI 和 C 示例分别完成了 4K30 与 720p30 四源双轮验证。[目录、SHA-256 与依赖核验](docs/rkmpp-bc0a5dda-package-inventory.md)
 

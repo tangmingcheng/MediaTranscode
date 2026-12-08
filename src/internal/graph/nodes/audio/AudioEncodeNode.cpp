@@ -282,7 +282,7 @@ void AudioEncodeNode::resetRuntimeState() noexcept
     }
     if (!input.value()) {
         MediaChannel* frameInput = context.findInputChannel(nodeId(), "frame");
-        if (frameInput && frameInput->closed()) {
+        if (frameInput && frameInput->drained()) {
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
                 "audio_encode_trace stage=frame_channel_closed node=" + std::to_string(nodeId().value));
             m_lineageState->terminals.markClosed("frame");

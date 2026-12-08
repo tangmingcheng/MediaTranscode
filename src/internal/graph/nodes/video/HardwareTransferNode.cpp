@@ -235,7 +235,7 @@ void HardwareTransferNode::logSummary() const
         }
         if (!input.value()) {
             MediaChannel* frameInput = context.findInputChannel(nodeId(), "frame");
-            if (frameInput && frameInput->closed()) {
+            if (frameInput && frameInput->drained()) {
                 m_terminals.markClosed("frame");
                 return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
             }

@@ -165,12 +165,12 @@ MediaProjectMpegTsPlanSourceNode::onProcess(
     const auto* activationChannel = context.findInputChannel(nodeId(), "activation");
     const auto* transportChannel = context.findInputChannel(nodeId(), "transport_plan");
     if (published) {
-        return activationChannel->closed() && transportChannel->closed()
+        return activationChannel->drained() && transportChannel->drained()
             ? processFinished() : processWaiting();
     }
     if (!activation || !transportBuffer) {
-        if ((!activation && activationChannel->closed()) ||
-            (!transportBuffer && transportChannel->closed()))
+        if ((!activation && activationChannel->drained()) ||
+            (!transportBuffer && transportChannel->drained()))
             return Result::failure(::media::ErrorInfo::notInitialized(
                 "MPEG-TS runtime plan input closed before its required binding"));
         return processWaiting();

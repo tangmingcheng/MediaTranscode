@@ -109,7 +109,7 @@ VideoOutputFanoutNode::hardwareFrames() const
     }
     if (!input.value()) {
         auto* channel = context.findInputChannel(nodeId(), "frame");
-        return channel && channel->closed() ? processFinished()
+        return channel && channel->drained() ? processFinished()
             : ::media::Result<MediaNodeProcessResult>::success(
                   MediaNodeProcessResult::waiting());
     }

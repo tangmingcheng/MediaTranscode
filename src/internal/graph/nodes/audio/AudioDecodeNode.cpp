@@ -195,7 +195,7 @@ void AudioDecodeNode::resetRuntimeState() noexcept
     }
     if (!input.value()) {
         MediaChannel* packetInput = context.findInputChannel(nodeId(), "packet");
-        if (packetInput && packetInput->closed()) {
+        if (packetInput && packetInput->drained()) {
             m_lineageState->terminals.markClosed("packet");
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }

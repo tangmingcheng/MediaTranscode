@@ -642,7 +642,7 @@ bool MediaScheduledDatagramSenderNode::allBatchInputsDrained(
             continue;
         }
         found = true;
-        if (!channel->closed() || channel->size() != 0) return false;
+        if (!channel->drained()) return false;
     }
     return found;
 }
@@ -1373,7 +1373,7 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
     }
     if (!m_session) {
         const auto* channel = context.findInputChannel(nodeId(), "plan");
-        if (channel && channel->closed()) {
+        if (channel && channel->drained()) {
             return failTerminal(::media::ErrorInfo::notInitialized(
                 "scheduled datagram sender plan input closed before activation"));
         }

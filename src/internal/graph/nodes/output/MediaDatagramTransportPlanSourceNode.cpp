@@ -138,7 +138,7 @@ MediaDatagramTransportPlanSourceNode::onProcess(
     }
     if (!input.value()) {
         const auto* channel = context.findInputChannel(nodeId(), "activation");
-        return channel && channel->closed() ? processFinished()
+        return channel && channel->drained() ? processFinished()
                                             : processWaiting();
     }
     auto activation = m_authority->validateActivation(*input.value());

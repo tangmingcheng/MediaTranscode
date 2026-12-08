@@ -147,7 +147,7 @@ bool VideoPreparationNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) 
         if (!input) return processProgress(::media::Status::failure(input.error()));
         if (!input.value()) {
             const auto* channel = context.findInputChannel(nodeId(), "frame");
-            if (channel && channel->closed()) {
+            if (channel && channel->drained()) {
                 if (preparation.phase != MediaAvStartupVideoPreparationPhase::ReleaseCommitted)
                     return processProgress(invalid("Video preparation input ended before readiness"));
                 return processFinished();

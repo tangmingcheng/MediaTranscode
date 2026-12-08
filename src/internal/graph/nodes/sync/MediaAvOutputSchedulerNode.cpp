@@ -400,7 +400,7 @@ bool MediaAvOutputSchedulerNode::pendingOutputIsCurrent(
     auto popped = tryPopInputOptional(context, port);
     if (!popped) return ::media::Result<bool>::failure(popped.error());
     if (!popped.value()) {
-        if (channel->closed()) {
+        if (channel->drained()) {
             if (input == Input::Video) m_generationData->videoEnd = MediaControlBufferKind::Eof;
             else m_generationData->audioEnd = MediaControlBufferKind::Eof;
             return ::media::Result<bool>::success(true);
