@@ -61,6 +61,13 @@ namespace media::ffmpeg::graph {
                 "Aggregate producer bound differs from its prepared frame product"));
         return contract;
     }
+    if (node.kind == MediaNodeKind::CaptureInput) {
+        if (stream != MediaStreamKind::Audio && stream != MediaStreamKind::Video)
+            return Result::failure(::media::ErrorInfo::invalidArgument("capture frame credit requires a media stream"));
+        return Result::success(MediaFrameCreditContract{
+            MediaFrameCreditAllocationScope::EngineLogicalBytes, maximumLogicalBytes, 1,
+            "prepared-capture-frame-footprint"});
+    }
     if (node.kind == MediaNodeKind::AudioDecode ||
         node.kind == MediaNodeKind::AudioStartupTrim ||
         node.kind == MediaNodeKind::AudioResample) {

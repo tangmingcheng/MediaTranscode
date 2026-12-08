@@ -1,5 +1,6 @@
 #include "internal/graph/nodes/input/CaptureInputNode.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
+#include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
 #include <algorithm>
 
 namespace media::ffmpeg::graph {
@@ -65,14 +66,22 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
     bool audio = m_audioBlock && m_audioFirst;
     const int tracks = m_audioBlock ? 2 : 1;
     for (int index = 0; index < tracks; ++index, audio = !audio) {
+        const auto kind = audio ? MediaStreamKind::Audio : MediaStreamKind::Video;
+        auto reservation = context.reservePayload(nodeId(), kind, MediaPayloadKind::Frame);
+        if (!reservation) return Step::failure(reservation.error());
         auto frame = audio ? m_session->readAudio(*m_audioBlock) : m_session->readVideo();
         if (!frame) {
             if (frame.error().code == ErrorCode::WouldBlock) continue;
             return Step::failure(frame.error());
         }
-        const auto kind = audio ? MediaStreamKind::Audio : MediaStreamKind::Video;
+        auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame.value(), kind);
+        if (!footprint) return Step::failure(footprint.error());
+        if (auto status = reservation.value().shrinkToActual(footprint.value()); !status)
+            return Step::failure(status.error());
         auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
         if (!payload) return Step::failure(payload.error());
+        if (auto status = reservation.value().attachTo(*payload.value()); !status)
+            return Step::failure(status.error());
         m_audioFirst = !audio;
         return processProgress(emitOutput(context, audio ? "audio" : "video", payload.value()));
     }

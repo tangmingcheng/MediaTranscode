@@ -21,6 +21,8 @@ inline std::optional<MediaGraphPayloadProducerOutput> mediaGraphPayloadProducerO
     case MediaNodeKind::PacketNormalize:
     case MediaNodeKind::RtpPacketClockBinder:
         return MediaGraphPayloadProducerOutput{MediaPayloadKind::Packet, std::nullopt};
+    case MediaNodeKind::CaptureInput:
+        return MediaGraphPayloadProducerOutput{MediaPayloadKind::Frame, std::nullopt};
     case MediaNodeKind::VideoDecode:
     case MediaNodeKind::HardwareTransfer:
     case MediaNodeKind::VideoFilter:

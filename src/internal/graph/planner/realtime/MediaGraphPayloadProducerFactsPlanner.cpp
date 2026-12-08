@@ -60,7 +60,8 @@ namespace {
     }
     if (edge.payloadKind == MediaPayloadKind::Frame &&
         edge.streamKind == MediaStreamKind::Video &&
-        (producerKind == MediaNodeKind::VideoDecode ||
+        (producerKind == MediaNodeKind::CaptureInput ||
+         producerKind == MediaNodeKind::VideoDecode ||
          producerKind == MediaNodeKind::HardwareTransfer ||
          producerKind == MediaNodeKind::VideoFilter)) {
         return ::media::Result<std::uint64_t>::success(
@@ -68,7 +69,8 @@ namespace {
     }
     if (edge.payloadKind == MediaPayloadKind::Frame &&
         edge.streamKind == MediaStreamKind::Audio &&
-        (producerKind == MediaNodeKind::AudioDecode ||
+        (producerKind == MediaNodeKind::CaptureInput ||
+         producerKind == MediaNodeKind::AudioDecode ||
          producerKind == MediaNodeKind::AudioStartupTrim ||
          producerKind == MediaNodeKind::AudioResample) &&
         ledger.audioFrameUnitBytes) {
