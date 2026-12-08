@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
 
 #ifdef __linux__
+#include "internal/graph/runtime/capture/RkHdmiAudioDevice.h"
 #include "internal/graph/runtime/capture/RkHdmiAudioProbe.h"
 
 #include <cerrno>
@@ -40,7 +41,11 @@ Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const s
     auto audio = probeRkHdmiAudioRate(session->m_descriptor);
     if (!audio) return Prepared::failure(audio.error());
     session->m_video = video.value();
-    session->m_audioRate = audio.value();
+    if (audio.value()) {
+        auto pcm = resolveRkHdmiCapturePcm();
+        if (!pcm) return Prepared::failure(pcm.error());
+        session->m_audio = RkHdmiAudioSource{*audio.value(), std::move(pcm.value())};
+    }
     auto status = session->checkSourceEvents();
     if (!status) return Prepared::failure(status.error());
     return Prepared::success(std::move(session));

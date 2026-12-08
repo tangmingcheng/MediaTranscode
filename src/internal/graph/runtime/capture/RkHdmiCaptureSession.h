@@ -11,6 +11,11 @@
 
 namespace media::ffmpeg::graph {
 
+struct RkHdmiAudioSource {
+    int sampleRate;
+    std::string pcmDevice;
+};
+
 class RkHdmiCaptureSession final : public V4l2CaptureDevice {
 public:
     static Result<std::unique_ptr<RkHdmiCaptureSession>> open(const std::string& devicePath);
@@ -21,14 +26,14 @@ public:
     int descriptor() const noexcept override { return m_descriptor; }
     const v4l2_pix_format_mplane& layout() const noexcept override { return m_video.layout; }
     const RkHdmiVideoSignal& video() const noexcept { return m_video; }
-    std::optional<int> audioRate() const noexcept { return m_audioRate; }
+    const std::optional<RkHdmiAudioSource>& audio() const noexcept { return m_audio; }
     Result<void> checkSourceEvents() const override;
 
 private:
     RkHdmiCaptureSession() = default;
     int m_descriptor = -1;
     RkHdmiVideoSignal m_video{};
-    std::optional<int> m_audioRate;
+    std::optional<RkHdmiAudioSource> m_audio;
 };
 
 } // namespace media::ffmpeg::graph
