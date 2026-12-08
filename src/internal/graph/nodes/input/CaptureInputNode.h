@@ -1,0 +1,24 @@
+#pragma once
+
+#include "internal/graph/nodes/FFmpegNodeRuntime.h"
+#include "internal/graph/runtime/capture/MediaCaptureInput.h"
+
+namespace media::ffmpeg::graph {
+
+class CaptureInputNode final : public FFmpegNodeRuntime {
+public:
+    CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session, std::uint32_t buffers);
+    ::media::Status start(MediaGraphExecutionContext& context) override;
+    ::media::Status stop(MediaGraphExecutionContext& context) override;
+    void abort(MediaGraphExecutionContext& context) noexcept override;
+
+protected:
+    ::media::Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
+
+private:
+    std::unique_ptr<MediaCaptureInput> m_session;
+    std::uint32_t m_buffers;
+    std::chrono::nanoseconds m_framePeriod{};
+};
+
+} // namespace media::ffmpeg::graph

@@ -16,6 +16,7 @@
 #include "internal/graph/nodes/demux/MpegTsDemuxNode.h"
 #include "internal/graph/nodes/demux/StreamSplitNode.h"
 #include "internal/graph/nodes/input/FileInputNode.h"
+#include "internal/graph/nodes/input/CaptureInputNode.h"
 #include "internal/graph/nodes/input/RawRtpInputNode.h"
 #include "internal/graph/nodes/input/MediaRtpControlOutputNode.h"
 #include "internal/graph/nodes/input/RealtimeInputNode.h"
@@ -317,6 +318,21 @@ template <typename Node>
     switch (node.kind) {
     case MediaNodeKind::FileInput:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<FileInputNode>(node.id));
+    case MediaNodeKind::CaptureInput: {
+        using Created = ::media::Result<std::unique_ptr<MediaRuntimeNode>>;
+        if (!binding || binding->nodeId != node.id || binding->expectedKind != MediaPreparedRealtimeInputKind::Capture ||
+            binding->prepared.kind() != MediaPreparedRealtimeInputKind::Capture)
+            return Created::failure(ErrorInfo::notInitialized("capture input requires a matching prepared device"));
+        auto count = requiredPositiveIntNodeOption(&node.options, "CaptureInputNode", "capture.buffer_count");
+        if (!count) return Created::failure(count.error());
+        auto buffer = binding->prepared.releaseBuffer();
+        if (!buffer) return Created::failure(buffer.error());
+        auto* capture = dynamic_cast<MediaPreparedCaptureBuffer*>(buffer.value().get());
+        if (!capture) return Created::failure(ErrorInfo::internalError("invalid prepared capture buffer"));
+        auto session = capture->takeSession();
+        if (!session) return Created::failure(session.error());
+        return Created::success(std::make_unique<CaptureInputNode>(node.id, std::move(session.value()), count.value()));
+    }
     case MediaNodeKind::RealtimeInput:
         if (!binding || binding->nodeId != node.id || !binding->prepared.valid()) {
             return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
@@ -1240,6 +1256,7 @@ bool MediaRuntimeNodeFactory::supported(MediaNodeKind kind) noexcept
     switch (kind) {
     case MediaNodeKind::FileInput:
     case MediaNodeKind::RealtimeInput:
+    case MediaNodeKind::CaptureInput:
     case MediaNodeKind::RawRtpInput:
     case MediaNodeKind::Demux:
     case MediaNodeKind::MpegTsDemux:
