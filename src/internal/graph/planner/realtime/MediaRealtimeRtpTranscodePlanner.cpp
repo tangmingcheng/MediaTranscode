@@ -739,6 +739,14 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
     }
     MediaRealtimeRtpTranscodeRequest options = requestedOptions;
+    if (preparedResource && preparedResource->kind() == MediaPreparedRealtimeInputKind::Capture) {
+        const auto* facts = preparedResource->captureFacts();
+        if (!facts || !preparedInput || preparedInput->hasAudio != facts->audio.has_value())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ::media::ErrorInfo::notInitialized("capture track selection requires consistent prepared audio presence"));
+        if (!preparedInput->hasAudio)
+            options.parameters.execution.streamSet = MediaTranscodeStreamSet::VideoOnly;
+    }
     std::optional<MediaSize> rawRtpCodedSize;
     std::optional<MediaRational> rawRtpSampleAspectRatio;
     if (MediaRealtimeRequestClassifier::rawRtpInput(options)) {
