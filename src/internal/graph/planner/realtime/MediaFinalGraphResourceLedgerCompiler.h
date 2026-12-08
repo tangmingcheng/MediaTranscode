@@ -47,6 +47,7 @@ struct MediaFinalGraphResourceLedgerEntry final {
     std::optional<MediaNodeId> referenceNode;
     std::optional<MediaEdgeId> referenceEdge;
     MediaFinalGraphReferenceKind referenceKind = MediaFinalGraphReferenceKind::Unspecified;
+    bool ownsPreparedRtpIngressArenas = false;
     bool validReferenceIdentity() const noexcept {
         switch(referenceKind){
         case MediaFinalGraphReferenceKind::None:return !referenceNode && !referenceEdge && retentionNodes.empty();
