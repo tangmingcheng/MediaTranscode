@@ -12,6 +12,8 @@ struct MediaCaptureAudioFacts {
     int sampleRate;
     int channels;
     AVSampleFormat format;
+
+    AVCodecID pcmCodec() const noexcept { return av_get_pcm_codec(format, -1); }
 };
 
 struct MediaCaptureInputFacts {

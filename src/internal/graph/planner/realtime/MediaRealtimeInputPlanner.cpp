@@ -796,6 +796,11 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};
         scan.streams.hasAudio = facts.audio.has_value();
         if (facts.audio) {
+            const auto codec = facts.audio->pcmCodec();
+            if (codec == AV_CODEC_ID_NONE)
+                return Scan::failure(::media::ErrorInfo::unsupported("capture sample format has no PCM codec descriptor"));
+            scan.streams.audio.streamIndex = scan.streams.video.streamIndex + 1;
+            scan.streams.audio.codecName = avcodec_get_name(codec);
             scan.streams.audio.sampleRate = facts.audio->sampleRate;
             scan.streams.audio.channels = facts.audio->channels;
             scan.streams.audio.sampleFormat = av_get_sample_fmt_name(facts.audio->format);

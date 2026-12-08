@@ -35,6 +35,16 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     stream->avg_frame_rate = facts.frameRate;
     const int copied = avcodec_parameters_from_context(stream->codecpar, codec.get());
     if (copied < 0) return Status::failure(ErrorInfo::ffmpegFailure("capture stream parameters", copied));
+    if (facts.audio) {
+        auto* audio = avformat_new_stream(format.get(), nullptr);
+        if (!audio) return Status::failure(ErrorInfo::allocationFailed("capture audio stream"));
+        audio->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
+        audio->codecpar->codec_id = facts.audio->pcmCodec();
+        audio->codecpar->format = facts.audio->format;
+        audio->codecpar->sample_rate = facts.audio->sampleRate;
+        av_channel_layout_default(&audio->codecpar->ch_layout, facts.audio->channels);
+        audio->time_base = {1, facts.audio->sampleRate};
+    }
     auto formatBuffer = FFmpegBufferFactory::wrapInputFormatContext(std::move(format));
     if (!formatBuffer) return Status::failure(formatBuffer.error());
     auto codecBuffer = FFmpegBufferFactory::wrapCodecContext(std::move(codec), std::nullopt);
