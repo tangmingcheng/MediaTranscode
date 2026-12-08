@@ -39,7 +39,8 @@ enum class MediaBufferType {
     ScheduledWireDatagramBatch,
     DatagramShapingPlan,
     DatagramTransportPlan,
-    MpegTsProtocolDatagramBatch
+    MpegTsProtocolDatagramBatch,
+    CaptureInput
 };
 
 enum class MediaBufferFlag : uint32_t {

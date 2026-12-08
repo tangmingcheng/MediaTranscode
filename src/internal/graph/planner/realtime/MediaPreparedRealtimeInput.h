@@ -6,6 +6,7 @@
 #include "internal/graph/runtime/buffer/MediaRawRtpPreparedInputBuffer.h"
 #include "internal/graph/protocol/mpegts/MediaTsInputSession.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
+#include "internal/graph/runtime/buffer/MediaPreparedCaptureBuffer.h"
 #include "media_transcode/Result.h"
 
 #include <memory>
@@ -26,7 +27,7 @@ struct MediaRealtimePreflightIo final {
     MediaTsInputSessionOpener openMpegTs;
 };
 
-enum class MediaPreparedRealtimeInputKind { Generic, MpegTs, RawRtp };
+enum class MediaPreparedRealtimeInputKind { Generic, MpegTs, RawRtp, Capture };
 
 class MediaPreparedRealtimeInput final {
 public:
@@ -48,6 +49,8 @@ public:
     static ::media::Result<MediaPreparedRealtimeInput> createRawRtp(
         MediaPreparedRawRtpInput prepared);
 
+    static ::media::Result<MediaPreparedRealtimeInput> openCapture(const std::string& deviceId);
+    const MediaCaptureInputFacts* captureFacts() const noexcept;
     bool valid() const noexcept;
     std::optional<MediaPreparedRealtimeInputKind> kind() const noexcept;
     const FFmpegInputStreamSnapshot* inputStreamSnapshot(int streamIndex) const noexcept;
@@ -80,6 +83,7 @@ private:
     explicit MediaPreparedRealtimeInput(
         std::shared_ptr<MediaRawRtpPreparedInputBuffer> buffer);
 
+    std::unique_ptr<MediaPreparedCaptureBuffer> m_captureBuffer;
     std::unique_ptr<FFmpegFormatContextBuffer> m_genericBuffer;
     std::unique_ptr<MediaPreparedGenericInputBuffer> m_preparedGenericBuffer;
     std::unique_ptr<MediaTsPreparedInputBuffer> m_tsBuffer;
