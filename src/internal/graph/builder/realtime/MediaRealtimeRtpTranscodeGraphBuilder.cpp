@@ -149,6 +149,10 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     const bool audioBranchEnabled = avRuntime != nullptr;
     registration.reset();
     if (avRuntime) {
+        if (!synchronizedInput) {
+            return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::notInitialized(
+                "Synchronized realtime graph requires a prepared input clock and epoch endpoints"));
+        }
         registration.emplace();
         registration->input = synchronizedInput->registration;
         registration->processing.source = inputs.value().sourceMembers;
@@ -245,7 +249,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     }
 
     if (avRuntime) {
-        if (!synchronizedInput || !audio) {
+        if (!audio) {
             return ::media::Result<MediaGraph>::failure(
                 ::media::ErrorInfo::notInitialized(
                     "Synchronized realtime output requires complete A/V endpoints"));
