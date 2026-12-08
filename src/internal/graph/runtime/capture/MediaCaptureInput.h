@@ -14,7 +14,14 @@ struct MediaCaptureAudioFacts {
     AVSampleFormat format;
     int periodSamples;
 
-    AVCodecID pcmCodec() const noexcept { return av_get_pcm_codec(format, -1); }
+    void describe(AVCodecParameters& parameters) const noexcept
+    {
+        parameters.codec_type = AVMEDIA_TYPE_AUDIO;
+        parameters.codec_id = av_get_pcm_codec(format, -1);
+        parameters.format = format;
+        parameters.sample_rate = sampleRate;
+        av_channel_layout_default(&parameters.ch_layout, channels);
+    }
 };
 
 struct MediaCaptureInputFacts {

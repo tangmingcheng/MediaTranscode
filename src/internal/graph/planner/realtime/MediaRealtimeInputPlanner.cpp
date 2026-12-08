@@ -14,6 +14,7 @@
 #include "internal/graph/utils/MediaCodecNameUtils.h"
 #include "internal/graph/utils/MediaUrlUtils.h"
 
+#include "internal/graph/runtime/ffmpeg/FFmpegDescriptorMapper.h"
 #include <algorithm>
 #include <limits>
 #include <numeric>
@@ -796,11 +797,17 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};
         scan.streams.hasAudio = facts.audio.has_value();
         if (facts.audio) {
-            const auto codec = facts.audio->pcmCodec();
+            AVCodecParameters parameters{};
+            facts.audio->describe(parameters);
+            const auto descriptor = FFmpegDescriptorMapper::fromCodecParameters(&parameters);
+            av_channel_layout_uninit(&parameters.ch_layout);
+            const auto codec = parameters.codec_id;
             if (codec == AV_CODEC_ID_NONE)
                 return Scan::failure(::media::ErrorInfo::unsupported("capture sample format has no PCM codec descriptor"));
             scan.streams.audio.streamIndex = scan.streams.video.streamIndex + 1;
             scan.streams.audio.codecName = avcodec_get_name(codec);
+            scan.streams.audio.profile = MediaAudioProfile::notApplicable();
+            scan.streams.audio.channelLayout = descriptor.audio.channelLayout;
             scan.streams.audio.sampleRate = facts.audio->sampleRate;
             scan.streams.audio.channels = facts.audio->channels;
             scan.streams.audio.maximumAccessUnitSamples = facts.audio->periodSamples;
