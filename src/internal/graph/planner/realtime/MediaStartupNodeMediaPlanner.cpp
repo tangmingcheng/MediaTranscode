@@ -19,14 +19,14 @@ try {
         if (std::count_if(events.begin(), events.end(), [&](const auto& actual) {
             return actual.edge == expected.edge && actual.coordinator == expected.coordinator &&
                 actual.form == expected.form && actual.videoPayload == expected.videoPayload &&
-                actual.videoUnits == expected.videoUnits && actual.audioPacketUnits == expected.audioPacketUnits &&
-                actual.wrapperSlots == expected.wrapperSlots;
+                actual.videoUnits == expected.videoUnits && actual.audioUnits == expected.audioUnits &&
+                actual.audioPayload == expected.audioPayload && actual.wrapperSlots == expected.wrapperSlots;
         }) != 1) return invalid("Startup node media events differ from validated graph");
     }
     const auto* coordinator = graph.findNode(batch.coordinator);
     auto readiness = decodeMediaVideoStartupReadiness(coordinator->options.value("av_startup.video_readiness"));
     if (!readiness) return R::failure(readiness.error());
-    auto shape = MediaStartupRoutePlanner::describe(batch.audioPacketUnits
+    auto shape = MediaStartupRoutePlanner::describe(batch.audioUnits
         ? MediaTranscodeStreamSet::AudioVideo : MediaTranscodeStreamSet::VideoOnly, readiness.value());
     if (!shape) return R::failure(shape.error());
     const MediaEdgePolicy* metadata = nullptr;
@@ -51,14 +51,18 @@ try {
     if (!metadata || !atomicMetadata) return invalid("Startup node route lacks queue roles");
     auto route = MediaStartupRoutePlanner::bind(shape.value(), *metadata, *atomicMetadata);
     if (!route) return R::failure(route.error());
-    auto media = MediaStartupRouteMediaPlanner::plan(route.value(), batch.videoUnits, batch.audioPacketUnits);
+    auto media = MediaStartupRouteMediaPlanner::plan(route.value(), batch.videoUnits, batch.audioUnits);
     if (!media) return R::failure(media.error());
+    const auto audioEnvelope = std::find_if(events.begin(), events.end(), [](const auto& event) {
+        return event.form == MediaStartupEventMediaForm::AudioEnvelope;
+    });
     std::vector<MediaStartupNodeMediaBound> result;
     for (std::size_t role = 0; role < media.value().nodes.size(); ++role) {
         const auto& units = media.value().nodes[role];
         if (!units) continue;
         if (!owners[role]) return invalid("Startup retained role has no graph owner");
-        result.push_back({*owners[role], batch.coordinator, media.value().videoPayload, units->video, units->audio});
+        result.push_back({*owners[role], batch.coordinator, media.value().videoPayload, units->video, units->audio,
+            units->audio && audioEnvelope != events.end() ? audioEnvelope->audioPayload : std::nullopt});
     }
     return R::success(std::move(result));
 } catch (const std::bad_alloc&) {

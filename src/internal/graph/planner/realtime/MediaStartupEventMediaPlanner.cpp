@@ -18,11 +18,11 @@ try {
     auto current = MediaStartupBatchPayloadPlanner::plan(*coordinator);
     if (!current) return Result::failure(current.error());
     if (current.value().videoPayload != batch.videoPayload || current.value().videoUnits != batch.videoUnits ||
-        current.value().audioPacketUnits != batch.audioPacketUnits)
+        current.value().audioUnits != batch.audioUnits)
         return invalid("Startup media route batch differs from its coordinator");
     auto readiness = decodeMediaVideoStartupReadiness(coordinator->options.value("av_startup.video_readiness"));
     if (!readiness) return Result::failure(readiness.error());
-    auto shape = MediaStartupRoutePlanner::describe(batch.audioPacketUnits
+    auto shape = MediaStartupRoutePlanner::describe(batch.audioUnits
         ? MediaTranscodeStreamSet::AudioVideo : MediaTranscodeStreamSet::VideoOnly, readiness.value());
     if (!shape) return Result::failure(shape.error());
     std::array<std::size_t, std::tuple_size_v<MediaStartupRouteShape::Connections>> connectionCounts{};
@@ -56,10 +56,11 @@ try {
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Startup route has inconsistent policies for the same queue role"));
         observedPolicy = &edge.policy;
         ++connectionCounts[static_cast<std::size_t>(connection - shape.value().connections().data())];
-        result.push_back({edge.id, batch.coordinator, form, batch.videoPayload, std::nullopt, std::nullopt,
+        result.push_back({edge.id, batch.coordinator, form, batch.videoPayload, std::nullopt, std::nullopt, std::nullopt,
             static_cast<std::uint64_t>(edge.policy.queuePolicy.capacity)});
         return ::media::Status::success();
     };
+    std::optional<MediaPayloadKind> audioPayload;
     std::size_t videos = 0, audios = 0;
     for (const auto& edge : graph.edges()) {
         if (edge.to.nodeId != coordinator->id) continue;
@@ -82,9 +83,21 @@ try {
             return invalid("Startup envelope belongs to a different source or stream");
         auto status = add(edge, video ? MediaStartupEventMediaForm::VideoEnvelope : MediaStartupEventMediaForm::AudioEnvelope);
         if (!status) return Result::failure(status.error());
-        if (video) ++videos; else ++audios;
+        if (video) {
+            ++videos;
+        } else {
+            ++audios;
+            for (const auto& incoming : graph.edges()) {
+                if (incoming.to.nodeId != source->id || incoming.streamKind != MediaStreamKind::Audio) continue;
+                if (audioPayload || (incoming.payloadKind != MediaPayloadKind::Frame &&
+                                     incoming.payloadKind != MediaPayloadKind::Packet))
+                    return invalid("Startup audio envelope requires one packet or frame input");
+                audioPayload = incoming.payloadKind;
+            }
+            if (!audioPayload) return invalid("Startup audio envelope has no media input");
+        }
     }
-    if (videos != 1 || audios != (batch.audioPacketUnits ? 1u : 0u))
+    if (videos != 1 || audios != (batch.audioUnits ? 1u : 0u))
         return invalid("Startup media envelope inputs differ from planned members");
     std::vector<MediaNodeId> pending{coordinator->id};
     for (std::size_t index = 0; index < pending.size(); ++index) {
@@ -127,7 +140,7 @@ try {
     for (std::size_t i = 0; i != connectionCounts.size(); ++i)
         if (connectionCounts[i] != (route.value().shape.includes(route.value().shape.connections()[i]) ? 1u : 0u))
             return invalid("Startup graph does not realize every planned route connection exactly once");
-    auto media = MediaStartupRouteMediaPlanner::plan(route.value(), batch.videoUnits, batch.audioPacketUnits);
+    auto media = MediaStartupRouteMediaPlanner::plan(route.value(), batch.videoUnits, batch.audioUnits);
     if (!media) return Result::failure(media.error());
     if (media.value().videoPayload != batch.videoPayload) return invalid("Startup route payload differs from readiness");
     for (auto& event : result) {
@@ -139,7 +152,8 @@ try {
         const auto& units = media.value().events[static_cast<std::size_t>(connection - route.value().shape.connections().data())];
         if (!units) return invalid("Validated startup connection has no media product");
         event.videoUnits = units->media.video;
-        event.audioPacketUnits = units->media.audio;
+        event.audioUnits = units->media.audio;
+        if (event.audioUnits) event.audioPayload = audioPayload;
         event.wrapperSlots = units->wrapperSlots;
     }
     return Result::success(std::move(result));

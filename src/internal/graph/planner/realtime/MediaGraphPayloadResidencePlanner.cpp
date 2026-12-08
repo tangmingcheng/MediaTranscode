@@ -173,8 +173,8 @@ try {
     const auto mediaUnits = [&](const auto& bound) -> std::optional<std::uint64_t> {
         if (producer.streamKind == MediaStreamKind::Video && bound.videoPayload == producer.payloadKind)
             return bound.videoUnits;
-        if (producer.streamKind == MediaStreamKind::Audio && producer.payloadKind == MediaPayloadKind::Packet)
-            return bound.audioPacketUnits;
+        if (producer.streamKind == MediaStreamKind::Audio && bound.audioPayload == producer.payloadKind)
+            return bound.audioUnits;
         return std::nullopt;
     };
     const auto eventFor = [&](MediaEdgeId id) {

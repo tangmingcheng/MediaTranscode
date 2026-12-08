@@ -77,7 +77,7 @@ try {
             return invalid("Composition startup node position is invalid");
         if(std::count_if(actual.startupNodeMedia.begin(),actual.startupNodeMedia.end(),[&](const auto& bound){
             return bound.node==identity.positions[expected.position] && bound.coordinator==identity.positions[expected.coordinator] &&
-                bound.videoPayload==expected.videoPayload && bound.videoUnits==expected.units.video && bound.audioPacketUnits==expected.units.audio;
+                bound.videoPayload==expected.videoPayload && bound.videoUnits==expected.units.video && bound.audioUnits==expected.units.audio && bound.audioPayload==(expected.units.audio ? std::optional{MediaPayloadKind::Packet} : std::nullopt);
         })!=1)return invalid("Composition startup node media readback differs");
     }
     for(const auto& expected:reference.startupEvents){
@@ -86,7 +86,7 @@ try {
         if(std::count_if(actual.startupEventMedia.begin(),actual.startupEventMedia.end(),[&](const auto& bound){
             return bound.edge==identity.connections[expected.connection] && bound.coordinator==identity.positions[expected.coordinator] &&
                 bound.videoPayload==expected.videoPayload && bound.videoUnits==expected.units.media.video &&
-                bound.audioPacketUnits==expected.units.media.audio && bound.form==expected.units.form && bound.wrapperSlots==expected.units.wrapperSlots;
+                bound.audioUnits==expected.units.media.audio && bound.audioPayload==(expected.units.media.audio ? std::optional{MediaPayloadKind::Packet} : std::nullopt) && bound.form==expected.units.form && bound.wrapperSlots==expected.units.wrapperSlots;
         })!=1)return invalid("Composition startup event media readback differs");
     }
     std::vector<MediaNodeId> aggregate;

@@ -685,7 +685,7 @@ compileLedger(
                     ledger.startupNodeMedia.push_back(bound);
                 }
                 auto batch = Arithmetic::add(payload.value().videoUnits,
-                    payload.value().audioPacketUnits.value_or(0),
+                    payload.value().audioUnits.value_or(0),
                     "startup batch payload object retention");
                 auto retained = batch ? Arithmetic::add(retainedRefs, batch.value(),
                     "startup store and release-batch object credits") : batch;
