@@ -37,6 +37,15 @@ MediaAudioBranchShape MediaAudioBranchConnectionsPlanner::source(bool normalizeP
     shape.present[static_cast<std::size_t>(Role::Drift)] = synchronized;
     return shape;
 }
+MediaAudioBranchShape MediaAudioBranchConnectionsPlanner::frameSource(bool synchronized, bool externalCorrection) noexcept
+{
+    using Role = MediaAudioBranchRole;
+    auto shape = source(false, synchronized, externalCorrection);
+    shape.present[static_cast<std::size_t>(Role::Packet)] = false;
+    shape.present[static_cast<std::size_t>(Role::Decode)] = false;
+    shape.present[static_cast<std::size_t>(Role::InputFrame)] = true;
+    return shape;
+}
 namespace {
 template<bool Updating> ::media::Status compileConnections(
     const MediaAudioBranchShape& shape, const MediaRealtimeEdgePolicySet& policies,
@@ -68,17 +77,24 @@ template<bool Updating> ::media::Status compileConnections(
                 policies.audioPacket, ".packet_normalize.packet -> decode.packet", MediaStreamKind::Audio);
         else add(Role::Packet, "", Role::Decode, "packet", MediaPayloadKind::Packet,
             packet, ".packet -> decode.packet", MediaStreamKind::Audio);
+    }
+    if (shape.has(Role::InputFrame))
+        add(Role::Format, "", Role::CodecResolver, "format", MediaPayloadKind::FormatContext,
+            policies.metadata, ".format -> codec_resolver.format", MediaStreamKind::Metadata);
+    if (shape.has(Role::Resample)) {
+        const auto source = shape.has(Role::InputFrame) ? Role::InputFrame : Role::Decode;
+        const auto port = source == Role::InputFrame ? "" : "frame";
         add(Role::OutputCodec, "", Role::Resample, "codec", MediaPayloadKind::CodecContext,
             policies.metadata, ".codec_resolver.encoder -> resample.codec", MediaStreamKind::Audio);
         if (shape.has(Role::Trim)) {
-            add(Role::Decode, "frame", Role::Trim, "frame", MediaPayloadKind::Frame,
-                policies.audioFrame, ".decode.frame -> startup_trim.frame", MediaStreamKind::Audio);
+            add(source, port, Role::Trim, "frame", MediaPayloadKind::Frame,
+                policies.audioFrame, source == Role::InputFrame ? ".frame -> startup_trim.frame" : ".decode.frame -> startup_trim.frame", MediaStreamKind::Audio);
             add(Role::Trim, "frame", Role::Drift, "audio", MediaPayloadKind::Frame,
                 policies.audioFrame, ".startup_trim.frame -> drift_controller.audio", MediaStreamKind::Audio);
             add(Role::Drift, "audio", Role::Resample, "frame", MediaPayloadKind::Frame,
                 policies.audioDriftTransaction, ".drift_controller.audio -> resample.frame", MediaStreamKind::Audio);
-        } else add(Role::Decode, "frame", Role::Resample, "frame", MediaPayloadKind::Frame,
-            policies.audioFrame, ".decode.frame -> resample.frame", MediaStreamKind::Audio);
+        } else add(source, port, Role::Resample, "frame", MediaPayloadKind::Frame,
+            policies.audioFrame, source == Role::InputFrame ? ".frame -> resample.frame" : ".decode.frame -> resample.frame", MediaStreamKind::Audio);
         if (shape.externalCorrection)
             add(Role::Drift, "correction", Role::Resample, "correction", MediaPayloadKind::GraphEvent,
                 policies.audioDriftTransaction, ".drift_controller.correction -> resample.correction", MediaStreamKind::Audio);

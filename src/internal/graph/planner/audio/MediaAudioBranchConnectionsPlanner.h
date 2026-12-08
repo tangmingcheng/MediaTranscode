@@ -12,7 +12,7 @@
 namespace media::ffmpeg::graph {
 enum class MediaAudioBranchRole : std::size_t {
     Format, Packet, OutputCodec, Normalize, CodecResolver, Decode, Trim,
-    Drift, Resample, Encode, Canonicalizer, Count
+    Drift, Resample, Encode, Canonicalizer, InputFrame, Count
 };
 struct MediaAudioBranchShape final {
     std::array<bool, static_cast<std::size_t>(MediaAudioBranchRole::Count)> present;
@@ -37,6 +37,7 @@ public:
     // the candidate. Successful rebinding performs no allocations.
     static ::media::Status rebind(const MediaAudioBranchShape& shape,
         const MediaRealtimeEdgePolicySet& policies, std::span<MediaAudioBranchConnection> connections);
+    static MediaAudioBranchShape frameSource(bool synchronized, bool externalCorrection) noexcept;
     static MediaAudioBranchShape outputEncoder(bool synchronized) noexcept;
     static MediaAudioBranchShape source(bool normalizePackets, bool synchronized, bool externalCorrection) noexcept;
     static ::media::Result<MediaPlanningCatalog<MediaAudioBranchConnection>> plan(
