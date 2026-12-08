@@ -43,6 +43,14 @@ env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT "$bundle/bin/media_transcode_re
 
 ## 构建与打包入口
 
+从源码构建的 SDK 和便携目录在 `bin/` 下提供三个 C 示例。每个程序对应 `examples/` 下的同名源码及中文运行说明。
+
+| 用途 | 程序 |
+|---|---|
+| 单源实时转码 | `realtime_beta_c` |
+| 运行中添加、查看和移除输出 | `rkmpp_beta_minimal` |
+| 四路视频合屏和选定音频 | `rkmpp_composition` |
+
 ~~~bash
 # 在验收构建的 RKMPP 仓库根目录操作。将变量设为本次实际构建、完整提交号及验收文档。
 source /opt/mt-tools/mtenv.sh

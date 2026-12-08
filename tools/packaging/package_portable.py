@@ -14,7 +14,7 @@ import sys
 import tarfile
 
 sys.dont_write_bytecode = True
-from _package_support import (progress, create_output, digest, entry, finish, publish_directory,
+from _package_support import (example_index, progress, create_output, digest, entry, finish, publish_directory,
                               require_elf, require_host, run, verify_manifest, verify_sdk)
 
 
@@ -251,7 +251,8 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
         "无需启用ffenv。目标仍须匹配aarch64 Linux、glibc、内核及RKMPP/RGA驱动/设备权限。\n\n"
         "先清除LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT，运行：\n"
         "`python3 tools/packaging/package_portable.py --check .`\n\n"
-        "再按VALIDATION.md复验真实realtime链路；调用参数见examples/rkmpp_composition.md。"
+        f"示例与运行命令\n\n{example_index(out)}\n"
+        "按 VALIDATION.md 复验实时链路。"
         "开发头文件位于 include/，静态库位于 lib/ 和 internal/。静态依赖检查不替代媒体验收。\n",
         encoding="utf-8")
     progress("Validating portable runtime and writing checksums")

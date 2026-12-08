@@ -13,7 +13,7 @@ import tempfile
 import sys
 
 sys.dont_write_bytecode = True
-from _package_support import (progress, create_output, digest, entry, finish, publish_directory, require_elf,
+from _package_support import (SDK_EXAMPLES, example_index, progress, create_output, digest, entry, finish, publish_directory, require_elf,
                               require_host, run, verify_manifest, verify_sdk)
 
 
@@ -30,10 +30,8 @@ def install_package_tools(out):
         if loader_path else "-u LD_LIBRARY_PATH")
     (out / "README.md").write_text(
         "# RKMPP SDK\n\n"
-        "在目标机启用与验收相同的媒体库环境，从发布目录运行四源合屏示例：\n\n"
-        "```bash\n./bin/rkmpp_composition 192.168.130.229 192.168.96.122\n```\n\n"
-        "依次替换输入绑定地址和接收端地址。输入源、端口、配置结构与参数含义见 "
-        "[合屏示例](examples/rkmpp_composition.md)，调用源码为 examples/rkmpp_composition.c。"
+        "启用目标机的媒体库环境，从 SDK 根目录运行示例。各说明包含参数和完整命令。\n\n"
+        f"{example_index(out)}\n"
         "接入自己的 C/C++ 程序时使用 include/media_transcode_beta/realtime.h 和 "
         "lib/libmedia_transcode_beta.a。验收记录见 VALIDATION.md。\n\n"
         "在发布目录使用与本次交付相同的库搜索路径生成可移植程序：\n\n"
@@ -146,16 +144,17 @@ def main():
         raise ValueError("Run the packager from the CMake source checkout")
     archives = ["libmedia_transcode_beta.a", "libmedia_transcode_realtime_application.a",
                 "libmedia_transcode_core.a"]
-    inputs = [build / name for name in archives]
-    inputs += [build / "media_transcode_realtime_video_cli",
-               source / "include/media_transcode_beta/realtime.h",
-               source / "examples/rkmpp_composition.c", source / "examples/rkmpp_composition.md",
-               source / "LICENSE.txt", args.validation_record.resolve(strict=True)]
-    example_arguments = source / "examples/realtime_example_arguments.h"
-    for path in [*inputs, example_arguments]:
+    cli = build / "media_transcode_realtime_video_cli"
+    header = source / "include/media_transcode_beta/realtime.h"
+    examples = [source / "examples" / (name + suffix)
+                for name in SDK_EXAMPLES for suffix in (".c", ".md")]
+    examples.append(source / "examples/realtime_example_arguments.h")
+    validation = args.validation_record.resolve(strict=True)
+    inputs = [build / name for name in archives] + [cli, header, *examples, source / "LICENSE.txt", validation]
+    for path in inputs:
         if not path.is_file():
             raise ValueError("Missing build/source input: " + str(path))
-    require_elf(inputs[3])
+    require_elf(cli)
     for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_AR", "CMAKE_RANLIB"):
         if not Path(cache[key]).is_file():
             raise ValueError("Tool from CMake cache is unavailable: " + key)
@@ -184,23 +183,25 @@ def main():
                 input="CREATE merged.a\nADDLIB 0.a\nADDLIB 1.a\nADDLIB 2.a\nSAVE\nEND\n")
             run([cache["CMAKE_RANLIB"], work / "merged.a"])
             shutil.copy2(work / "merged.a", out / "lib/libmedia_transcode_beta.a")
-        shutil.copy2(inputs[3], out / "bin" / inputs[3].name)
-        shutil.copy2(inputs[4], out / "include/media_transcode_beta/realtime.h")
-        for path in [*inputs[5:7], example_arguments]:
+        shutil.copy2(cli, out / "bin" / cli.name)
+        shutil.copy2(header, out / "include/media_transcode_beta/realtime.h")
+        for path in examples:
             shutil.copy2(path, out / "examples" / path.name)
-        shutil.copy2(inputs[7], out / "LICENSE.txt")
-        shutil.copy2(inputs[8], out / "VALIDATION.md")
-        progress("Linking SDK composition example")
+        shutil.copy2(source / "LICENSE.txt", out / "LICENSE.txt")
+        shutil.copy2(validation, out / "VALIDATION.md")
         with tempfile.TemporaryDirectory(prefix="mt-example-") as temporary:
-            obj = Path(temporary) / "composition.o"
-            run([cache["CMAKE_C_COMPILER"], "-std=c11", "-Wall", "-Wextra", "-Werror",
-                 "-I" + str(out / "include"), "-c", out / "examples/rkmpp_composition.c", "-o", obj])
-            run([cache["CMAKE_CXX_COMPILER"], obj, out / "lib/libmedia_transcode_beta.a",
-                 *link_flags, rga, "-pthread", "-ldl", "-o", out / "bin/rkmpp_composition"])
-        require_elf(out / "bin/rkmpp_composition")
+            for name in SDK_EXAMPLES:
+                progress(f"Building SDK example {name}")
+                obj = Path(temporary) / (name + ".o")
+                program = out / "bin" / name
+                run([cache["CMAKE_C_COMPILER"], "-std=c11", "-Wall", "-Wextra", "-Werror",
+                     "-I" + str(out / "include"), "-c", out / "examples" / (name + ".c"), "-o", obj])
+                run([cache["CMAKE_CXX_COMPILER"], obj, out / "lib/libmedia_transcode_beta.a",
+                     *link_flags, rga, "-pthread", "-ldl", "-o", program])
+                require_elf(program)
         metadata = {"format": 1, "kind": "rkmpp-sdk", "declared_source_revision": args.source_revision,
                     "build_dir": str(build), "source_dir": str(source), "architecture": "aarch64",
-                    "input_sha256": {str(p): digest(p) for p in [*inputs, example_arguments]},
+                    "input_sha256": {str(p): digest(p) for p in inputs},
                     "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
         record_device_library(metadata)
