@@ -15,3 +15,7 @@
 ## H.264 640×360
 
 ID live229-61884，PID 343957，P=42982，OPEN=600000。运行超过 120 秒，硬件链路 h264_rkmpp → scale_rkrga → h264_rkmpp。快照 16:14:07、16:14:57 均为 640×360，SHA-256 前缀 E989F0A2、EE06D74D。采样 encodedPacketsPopped=11928，errors、droppedBuffers、stalledIntervals、graphPayloadPressureFailures 均为 0。整机口径平均 CPU 2.17%，工作集峰值 28,655,616 字节。停止现场源后主动发 SIGINT，CLI 退出 0。
+
+## HEVC 640×360
+
+ID h264-hevc-360，PID 400148，P=42988，OPEN=30000。摄像机送入已监听的 CLI，观察窗口 148 秒。VLC 两张 640×360 快照前缀 1C9758659E45、F42BE46EAE3B。encodedPacketsPopped=13752，errors、droppedBuffers、stalledIntervals、graphPayloadPressureFailures 均为 0；整机口径平均 CPU 2.37%，峰值工作集 28,786,688 字节。主动 SIGINT 后 CLI 退出 0；同一摄像机服务继续向下一组发送。
