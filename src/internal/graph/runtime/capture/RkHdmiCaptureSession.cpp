@@ -5,6 +5,7 @@
 
 #include <cerrno>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -49,6 +50,19 @@ Result<void> RkHdmiCaptureSession::checkSourceEvents() const
 {
     v4l2_event event{};
     for (;;) {
+        pollfd readiness{m_descriptor, POLLPRI, 0};
+        const int ready = ::poll(&readiness, 1, 0);
+        if (ready < 0) {
+            const int error = errno;
+            if (error == EINTR) continue;
+            return Result<void>::failure(ErrorInfo::ioFailure("poll HDMI source events", error));
+        }
+        if (readiness.revents & (POLLNVAL | POLLHUP)) {
+            return Result<void>::failure(ErrorInfo::hardwareUnavailable("HDMI capture descriptor disconnected"));
+        }
+        // A capture queue may report POLLERR before STREAMON. Only POLLPRI
+        // signals that a subscribed device event can be dequeued.
+        if (!(readiness.revents & POLLPRI)) return Result<void>::success();
         if (::ioctl(m_descriptor, VIDIOC_DQEVENT, &event) < 0) {
             const int error = errno;
             if (error == EINTR) continue;
