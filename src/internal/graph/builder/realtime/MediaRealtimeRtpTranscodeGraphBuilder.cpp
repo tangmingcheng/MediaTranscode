@@ -19,6 +19,7 @@
 #include "internal/graph/builder/segments/MediaScheduledMpegTsOutputSegmentBuilder.h"
 #include "internal/graph/builder/segments/MediaScheduledRtpOutputSegmentBuilder.h"
 #include "internal/graph/builder/segments/MediaVideoBranchSegmentBuilder.h"
+#include "internal/graph/builder/segments/MediaVideoBranchOptionsMapper.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/planner/realtime/MediaFinalGraphResourceLedgerCompiler.h"
 
@@ -192,7 +193,15 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     videoOptions.packetSourceNode = inputs.value().videoPacket.node;
     videoOptions.packetSourcePort = inputs.value().videoPacket.port;
     videoOptions.normalizePacketCopy = videoPacketNormalization;
-    auto video = MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
+    auto video = [&]() {
+        if (plan.inputType != RealtimeInputType::Hdmi)
+            return MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
+        auto branch = makeVideoTranscodeBranchOptions(videoOptions);
+        branch.lineageEdgePolicies = videoOptions.lineageEdgePolicies;
+        branch.sharedDecode = MediaSharedVideoDecodeEndpoints{inputs.value().videoFrame,
+            {inputs.value().videoFrame.node, "source_codec"}};
+        return MediaVideoTranscodeBranchBuilder::build(graph, branch);
+    }();
     if (!video) {
         return ::media::Result<MediaGraph>::failure(video.error());
     }

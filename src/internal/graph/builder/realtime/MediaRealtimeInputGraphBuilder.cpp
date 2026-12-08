@@ -533,6 +533,12 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
             MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
         if (!port) return Input::failure(port.error());
         MediaRealtimeInputGraph input;
+        auto format = addRealtimeInputPorts(graph, source);
+        if (!format) return Input::failure(format.error());
+        auto codec = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "source_codec",
+            MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, true, false);
+        if (!codec) return Input::failure(codec.error());
+        input.videoFormat = {source, "format"};
         input.videoFrame = {source, "video"};
         input.sourceMembers.push_back(source);
         return Input::success(std::move(input));

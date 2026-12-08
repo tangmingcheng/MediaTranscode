@@ -18,6 +18,8 @@ protected:
 private:
     std::unique_ptr<MediaCaptureInput> m_session;
     std::uint32_t m_buffers;
+    MediaBufferRef m_format;
+    MediaBufferRef m_sourceCodec;
     std::chrono::nanoseconds m_framePeriod{};
 };
 
