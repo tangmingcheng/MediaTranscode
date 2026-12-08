@@ -72,6 +72,7 @@ int main(int argc, char** argv)
     config.audio_bitrate_bps = UINT64_C(192000);
     config.preparation_storage_limit_bytes = UINT64_C(2147483648);
     config.output.protocol = MT_BETA_OUTPUT_MPEGTS_RTP;
+    /* 合屏后的画面与选定音频共用一个 MPEG-TS/RTP 输出。 */
     config.output.destination_address = argv[2];
     config.output.destination_port = output_port;
     config.output.codec = MT_BETA_VIDEO_CODEC_H264;

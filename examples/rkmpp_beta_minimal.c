@@ -21,11 +21,11 @@
  * for MT_BETA_OUTPUT_RETIRED. The input and other outputs keep running.
  */
 static mt_beta_status add_video_output(mt_beta_realtime_session* session,
-    mt_beta_video_codec codec, const char* profile, uint16_t port, uint64_t* output_id)
+    const char* destination, mt_beta_video_codec codec, const char* profile, uint16_t port, uint64_t* output_id)
 {
     mt_beta_video_output output = {0};
     output.protocol = MT_BETA_OUTPUT_MPEGTS_RTP;
-    output.destination_address = "192.168.96.122";
+    output.destination_address = destination;
     output.destination_port = port; /* RTP; RTCP uses port + 1. */
     output.codec = codec;
     output.profile = profile; /* H264: baseline/main/high; HEVC: main on this RKMPP. */
@@ -127,7 +127,7 @@ static void list_outputs(mt_beta_realtime_session* session)
     fflush(stdout);
 }
 
-static void run_command(mt_beta_realtime_session* session, char* line)
+static void run_command(mt_beta_realtime_session* session, const char* destination, char* line)
 {
     char* cursor = NULL;
     char* command = strtok_r(line, " \t\r", &cursor);
@@ -151,7 +151,7 @@ static void run_command(mt_beta_realtime_session* session, char* line)
         const mt_beta_video_codec codec = strcmp(argument, "h264") == 0
             ? MT_BETA_VIDEO_CODEC_H264 : MT_BETA_VIDEO_CODEC_HEVC;
         id = 0;
-        status = add_video_output(session, codec, profile_text, port, &id);
+        status = add_video_output(session, destination, codec, profile_text, port, &id);
     } else {
         fprintf(stderr, "commands: list | add <h264|hevc> <rtp-port> <profile> | remove <output-id>\n");
         return;
@@ -164,8 +164,16 @@ static void run_command(mt_beta_realtime_session* session, char* line)
 int main(int argc, char** argv)
 {
     uint32_t residence_ms = 0;
-    if (argc > 2 || (argc == 2 && !parse_residence_argument(argv[1], &residence_ms))) {
-        fprintf(stderr, "usage: %s [--maximum-wire-residence-ms=<ms>]\n", argv[0]);
+    const char* bind_address = "192.168.130.229";
+    const char* destination = "192.168.96.122";
+    int next = 1;
+    if (argc >= 3 && argv[1][0] != '-' && argv[2][0] != '-') {
+        bind_address = argv[1];
+        destination = argv[2];
+        next = 3;
+    }
+    if (argc > next + 1 || (argc == next + 1 && !parse_residence_argument(argv[next], &residence_ms))) {
+        fprintf(stderr, "usage: %s [bind-ip destination-ip] [--maximum-wire-residence-ms=<ms>]\n", argv[0]);
         return 2;
     }
     (void)signal(SIGINT, on_signal);
@@ -173,13 +181,13 @@ int main(int argc, char** argv)
     mt_beta_realtime_config config = {0};
     config.input.kind = MT_BETA_INPUT_RTP_VIDEO;
     config.media_id = "rk-beta-dynamic-c-example";
-    config.input.source.rtp.bind_address = "192.168.130.229";
+    config.input.source.rtp.bind_address = bind_address;
     config.input.source.rtp.port = 61884;
     config.input.source.rtp.codec = MT_BETA_VIDEO_CODEC_H264;
     config.input.source.rtp.payload_type = 96;
     config.input.source.rtp.clock_rate = 90000;
     config.output.protocol = MT_BETA_OUTPUT_MPEGTS_RTP;
-    config.output.destination_address = "192.168.96.122";
+    config.output.destination_address = destination;
     config.output.destination_port = 6200;
     config.output.codec = MT_BETA_VIDEO_CODEC_HEVC;
     config.output.profile = "main";
@@ -249,7 +257,7 @@ int main(int argc, char** argv)
                     if (oversized) fprintf(stderr, "command exceeds input line limit\n");
                     else {
                         line[line_length] = '\0';
-                        run_command(session, line);
+                        run_command(session, destination, line);
                     }
                     line_length = 0;
                     oversized = 0;

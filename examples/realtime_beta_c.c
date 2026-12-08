@@ -147,6 +147,7 @@ int main(int argc, char** argv)
         return 2;
     }
 
+    /* 输入参数来自 RTP 会话，输出参数描述目标码流。 */
     config.input.kind = MT_BETA_INPUT_RTP_VIDEO;
     config.output.protocol = MT_BETA_OUTPUT_MPEGTS_RTP;
     config.media_id = argv[1];
