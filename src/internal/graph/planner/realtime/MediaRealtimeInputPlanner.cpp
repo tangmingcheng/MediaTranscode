@@ -756,7 +756,6 @@ void MediaRealtimeInputPlanner::applyNodePlans(
 {
     if (request.input.type == RealtimeInputType::Hdmi) {
         plan.input.mediaId = request.mediaId;
-        plan.input.requiresPreparedInput = true;
         return;
     }
     fillNodePlan(request,
