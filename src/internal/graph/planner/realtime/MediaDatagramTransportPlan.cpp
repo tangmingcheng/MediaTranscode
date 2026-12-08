@@ -178,7 +178,7 @@ MediaDatagramTransportPlanTemplate::activate(std::uint64_t generation) const
             MediaRealtimeNetworkResourceLedgerPlanner::plan(
                 deployment.latency, deployment.observation,
                 m_encoding.wireTraffic,
-                deployment.localPorts.addressFamily, deployment.resources.protocolLayout,
+                deployment.mtu, deployment.resources.protocolLayout,
                 deployment.resources.rawRtpProducers, deployment.resources.mpegTsProducer);
         if (!resourceLedger) {
             return Result::failure(resourceLedger.error());

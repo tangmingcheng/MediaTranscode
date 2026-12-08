@@ -8,12 +8,15 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaRealtimeDeploymentMtuFact;
+
 struct MediaDatagramSocketBufferPlatformCapability final {
     MediaDatagramSocketBufferAccounting accounting;
     std::uint64_t minimumEffectiveBytes;
     std::uint64_t maximumEffectiveBytes;
     std::uint64_t maximumApiRequestedBytes;
     std::string authority;
+    std::uint64_t requiredEffectiveBytes;
 };
 
 class MediaDatagramSocketBufferPlatformCapabilityProbe final {
@@ -21,7 +24,9 @@ public:
     static ::media::Result<MediaDatagramSocketBufferPlatformCapability>
     scan(
         std::uint64_t minimumRequiredEffectiveBytes,
-        MediaIpAddressFamily addressFamily) noexcept;
+        const MediaRealtimeDeploymentMtuFact& route,
+        std::uint64_t maximumPayloadBytes,
+        std::uint64_t socketDatagrams) noexcept;
 
 private:
     MediaDatagramSocketBufferPlatformCapabilityProbe() = delete;
@@ -30,7 +35,6 @@ private:
 class MediaDatagramSocketBufferPlanner final {
 public:
     static ::media::Result<MediaDatagramSocketBufferPlan> plan(
-        std::uint64_t minimumRequiredEffectiveBytes,
         const MediaDatagramSocketBufferPlatformCapability& capability) noexcept;
 
 private:

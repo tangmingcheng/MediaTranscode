@@ -115,7 +115,7 @@ struct MediaProtocolBatchMaterializationObservation final
                     out << " previous_batch_observed_completed_reservation_id=" << completed.identity
                         << " previous_batch_observed_completed_reservation_first_sequence=" << completed.firstSequence
                         << " previous_batch_observed_completed_reservation_last_sequence=" << completed.lastSequence;
-                    append("previous_batch_observed_completed_reservation_submitted", completed.submittedAt);
+                    append("previous_batch_observed_completed_reservation_resolved", completed.resolvedAt);
                 }
                 if (previous.blockedAttempts) {
                     // reserve() captures head_id under its ledger lock. Retain that
@@ -135,7 +135,7 @@ struct MediaProtocolBatchMaterializationObservation final
                 out << " global_last_completed_reservation_id=" << completed.identity
                     << " global_last_completed_reservation_first_sequence=" << completed.firstSequence
                     << " global_last_completed_reservation_last_sequence=" << completed.lastSequence;
-                append("global_last_completed_reservation_submitted", completed.submittedAt);
+                append("global_last_completed_reservation_resolved", completed.resolvedAt);
             }
             if (!batch.datagrams().empty()) {
                 out << " remaining_front_release_master_ns=" << batch.datagrams().front().canonicalRelease().nanoseconds()

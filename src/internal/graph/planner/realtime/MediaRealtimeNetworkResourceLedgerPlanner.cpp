@@ -165,7 +165,7 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
     const MediaRealtimeDeploymentLatencyBudget& latency,
     const MediaRealtimeDeploymentObservationBudget& observation,
     const MediaWireTrafficEnvelope& wire,
-    MediaIpAddressFamily addressFamily,
+    const MediaRealtimeDeploymentMtuFact& route,
     MediaDatagramProtocolLayout protocolLayout,
     std::span<const MediaRawRtpProducerPlan> rawRtpProducers,
     const std::optional<MediaMpegTsProducerPlan>& mpegTsProducer)
@@ -316,12 +316,15 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
     if (!reservationBytes) return Result::failure(reservationBytes.error());
     if (networkBytes) networkBytes = MediaCheckedArithmetic::add(
         networkBytes.value(), reservationBytes.value(), "network commit reservation storage");
+    auto socketDatagrams = MediaCheckedArithmetic::add(
+        residenceDatagrams.value(), wire.burstDatagrams, "socket residence and burst datagrams");
+    if (!socketDatagrams) return Result::failure(socketDatagrams.error());
     auto capability =
         MediaDatagramSocketBufferPlatformCapabilityProbe::scan(
-            socketPerEndpoint, addressFamily);
+            socketPerEndpoint, route, wire.maximumUdpPayloadBytes, socketDatagrams.value());
     auto socketBuffer = capability
         ? MediaDatagramSocketBufferPlanner::plan(
-              socketPerEndpoint, capability.value())
+              capability.value())
         : ::media::Result<MediaDatagramSocketBufferPlan>::failure(
               capability.error());
     auto socketBytes = socketBuffer
@@ -356,7 +359,7 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
              "evidence-entry+hash-node+bucket-abi"},
             {MediaRealtimeNetworkAccountingGroup::SocketKernelBuffer,
              endpointCount, socketBytes.value(), true,
-             "deployment-socket-budget"},
+             capability.value().authority},
             {MediaRealtimeNetworkAccountingGroup::GlobalSequenceRecords,
              backlogDatagrams, globalRecords.value(), false,
              "global-sequence-fixed-record-allocation-footprint"},

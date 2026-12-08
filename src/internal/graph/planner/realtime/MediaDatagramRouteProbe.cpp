@@ -613,7 +613,7 @@ bool sameIpAddress(
         presentation,
         maximumIpPacketBytes,
         std::move(serviceScopeId),
-        std::move(authority)});
+        std::move(authority), remote.value().numericAddress, remote.value().port});
 }
 
 } // namespace media::ffmpeg::graph

@@ -15,6 +15,8 @@ struct MediaDatagramRouteFact final {
     std::uint64_t maximumIpPacketBytes;
     std::string serviceScopeId;
     std::string authority;
+    std::string remoteNumericAddress;
+    std::uint16_t remotePort;
 };
 
 class MediaDatagramRouteProbe final {

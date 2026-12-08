@@ -39,6 +39,7 @@ public:
     MediaTsDatagramEmissionPlan plan;
     MediaRunningTime origin;
     MediaRunningTime availableAt;
+    bool awaitingVideoIdr = false;
     const char* lastCommittedKind = "origin";
     std::optional<ActiveAccessUnit> activeAccessUnit;
     std::optional<ActiveMaintenanceGroup> activeMaintenanceGroup;
@@ -281,7 +282,7 @@ MediaTsDatagramEmissionSchedule::beginAccessUnit(
     std::size_t totalPayloadBytes,
     MediaRunningTime emitOnMaster,
     MediaRunningTime dispatchOnMaster,
-    MediaRunningTime actualMasterNow)
+    MediaRunningTime actualMasterNow, bool independentIdr)
 {
     using Result = ::media::Result<MediaTsAccessUnitEmissionDecision>;
     if (!m_state || m_state->activeAccessUnit ||
@@ -314,7 +315,23 @@ MediaTsDatagramEmissionSchedule::beginAccessUnit(
             ? std::optional<MediaRunningTime>(
                   m_state->plan.videoInitialServiceWindow())
             : m_state->plan.audioInitialServiceWindow();
+    if (!plannedServiceWindow || plannedServiceWindow->nanoseconds() <= 0)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access unit has no planned service window"));
     if (!remainingWindow) return Result::failure(remainingWindow.error());
+    auto debt = serviceStart.checkedSubtract(emitOnMaster);
+    if (!debt) return Result::failure(debt.error());
+
+    // Maintenance can advance while an encoded AU is held upstream. Only
+    // the observed clock can expire it; projected service debt cannot.
+    if (actualMasterNow > dispatchOnMaster) {
+        if (stream == MediaScheduledStream::Video) m_state->awaitingVideoIdr = true;
+        return Result::success(MediaTsAccessUnitEmissionDecision{
+            MediaTsAccessUnitDisposition::ExpiredBeforePublication, debt.value(), dispatchOnMaster});
+    }
+    if (stream == MediaScheduledStream::Video && m_state->awaitingVideoIdr && !independentIdr)
+        return Result::success(MediaTsAccessUnitEmissionDecision{
+            MediaTsAccessUnitDisposition::MissingVideoReference, debt.value(), dispatchOnMaster});
     if (remainingWindow.value().nanoseconds() <= 0) {
         std::ostringstream message;
         message << "MPEG-TS access unit has no transport service window"
@@ -330,27 +347,14 @@ MediaTsDatagramEmissionSchedule::beginAccessUnit(
                 << " wire_bytes=" << totalWire.value();
         return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
-    if (!plannedServiceWindow) {
-        return Result::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS access unit has no planned service window"));
-    }
-    const MediaRunningTime serviceWindow = (std::min)(
-        remainingWindow.value(), *plannedServiceWindow);
-    (void)serviceWindow;
-    auto debt = serviceStart.checkedSubtract(emitOnMaster);
-    if (!debt || serviceStart > dispatchOnMaster) {
-        return Result::failure(
-            !debt ? debt.error() :
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS access-unit exceeds its transport dispatch deadline"));
-    }
     m_state->activeAccessUnit.emplace(
         MediaTsDatagramEmissionScheduleState::ActiveAccessUnit{
             stream, emitOnMaster, dispatchOnMaster, serviceStart,
             serviceStart,
             totalWire.value(), 0});
+    if (stream == MediaScheduledStream::Video) m_state->awaitingVideoIdr = false;
     return Result::success(MediaTsAccessUnitEmissionDecision{
-        debt.value(), dispatchOnMaster});
+        MediaTsAccessUnitDisposition::Scheduled, debt.value(), dispatchOnMaster});
 }
 
 ::media::Result<MediaTsPreparedDatagramEmission>

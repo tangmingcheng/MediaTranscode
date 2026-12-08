@@ -8,7 +8,7 @@ namespace media::ffmpeg::graph {
     MediaTsPacketCursor& cursor,
     MediaTsPacketCommitToken token)
 {
-    return cursor.commit(std::move(token));
+    return cursor.resolve(std::move(token), true);
 }
 
 } // namespace media::ffmpeg::graph

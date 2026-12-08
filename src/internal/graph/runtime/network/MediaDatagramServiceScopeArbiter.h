@@ -49,10 +49,12 @@ public:
         bool activeSubmission = false;
         bool nonHead = false;
         bool beforeTheoreticalArrival = false;
+        bool deadlineInfeasible = false;
     };
     class Member final : public std::enable_shared_from_this<Member> {
     public:
         ~Member();
+        void withdraw() noexcept;
         ::media::Result<Attempt> tryAcquire(MediaRunningTime now,
             std::uint64_t wireBytes, MediaRunningTime immutableDeadline);
     private:

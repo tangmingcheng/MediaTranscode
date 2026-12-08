@@ -280,7 +280,9 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();
     auto lastProgressAt = startedAt;
-    bool waitingForInputRecovery = false;
+    enum class RecoveryWait { None, Input, Output };
+    auto recoveryWait = RecoveryWait::None;
+    bool initialOutputRequired = true;
     MediaRealtimeProgressTracker progressTracker;
     const auto workerStartupGrace = std::min(
         policy.progressTimeout(),
@@ -394,16 +396,13 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             };
         }
         if (progress.value()) {
-            lastProgressAt = Clock::now();
-            if (waitingForInputRecovery) {
-                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                    MediaGraphDiagnosticPhase::RuntimeNode,
-                    "realtime_recovery state=output_resumed");
-                waitingForInputRecovery = false;
-            }
+            lastProgressAt = now;
         }
 
-        if ((!outputs || outputs->hasOutputs()) && progressTracker.firstOutputDeadlineExpired(
+        const bool consumingWithoutOutputs = outputs && !outputs->hasOutputs();
+        // A subsequent add has its own startup deadline measured from admission.
+        if (consumingWithoutOutputs) initialOutputRequired = false;
+        if (initialOutputRequired && progressTracker.firstOutputDeadlineExpired(
                 elapsed, policy.firstOutputTimeout())) {
             return {
                 ::media::Status::failure(::media::ErrorInfo::notInitialized(
@@ -427,31 +426,24 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             nowNanoseconds >= *report.lastInputReceivedAtNanoseconds &&
             nowNanoseconds - *report.lastInputReceivedAtNanoseconds <
                 inputWindowNanoseconds;
-        const bool consumingWithoutOutputs = outputs && !outputs->hasOutputs();
-        // Source-only operation has no encoded progress. Input read timeouts and
-        // scheduler wakeups must not renew its media-liveness deadline.
-        if (consumingWithoutOutputs && !inputActive && now - startedAt >= policy.progressTimeout()) {
-            return {
-                ::media::Status::failure(::media::ErrorInfo::notInitialized(
-                    "realtime source produced no input media before timeout while no outputs were active")),
-                MediaRealtimeVideoRunEndReason::ProgressTimeout,
-                report
-            };
+        // A live input can resume after silence or an RTCP departure. The
+        // observation window changes diagnostics, never ownership of the graph.
+        auto nextWait = RecoveryWait::None;
+        if (!inputActive && now - startedAt >= policy.progressTimeout() &&
+            (consumingWithoutOutputs || now - lastProgressAt >= policy.progressTimeout())) {
+            nextWait = RecoveryWait::Input;
+        } else if (!consumingWithoutOutputs && now - lastProgressAt >= policy.progressTimeout()) {
+            nextWait = RecoveryWait::Output;
         }
-        if (!consumingWithoutOutputs && now - lastProgressAt >= policy.progressTimeout() && inputActive &&
-            !waitingForInputRecovery) {
+        if (nextWait != recoveryWait) {
+            const char* message = "realtime_recovery state=media_resumed";
+            if (nextWait == RecoveryWait::Input)
+                message = "realtime_recovery state=waiting_for_input";
+            else if (nextWait == RecoveryWait::Output)
+                message = "realtime_recovery state=waiting_for_encoded_progress";
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                MediaGraphDiagnosticPhase::RuntimeNode,
-                "realtime_recovery state=waiting_for_decodable_input input_active=true");
-            waitingForInputRecovery = true;
-        }
-        if (!consumingWithoutOutputs && now - lastProgressAt >= policy.progressTimeout() && !inputActive) {
-            return {
-                ::media::Status::failure(::media::ErrorInfo::notInitialized(
-                    "realtime runtime made no progress before timeout")),
-                MediaRealtimeVideoRunEndReason::ProgressTimeout,
-                report
-            };
+                MediaGraphDiagnosticPhase::RuntimeNode, message);
+            recoveryWait = nextWait;
         }
 
         if (control.waitForStop(policy.pollInterval())) {

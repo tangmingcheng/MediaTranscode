@@ -32,7 +32,6 @@ private:
         std::optional<MediaRtcpSenderReportCommitToken> report,
         bool terminal, std::size_t mediaCount, std::uint64_t payloadOctets,
         std::optional<MediaRtpTimestamp> lastTimestamp, MediaRunningTime lastRelease,
-        MediaRunningTime deadline,
         std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer> protocol) noexcept;
     std::shared_ptr<MediaRtpWireProtocolState> m_state;
     MediaWireCommitPreparation m_storage;
@@ -45,7 +44,6 @@ private:
     std::uint64_t m_payloadOctets;
     std::optional<MediaRtpTimestamp> m_lastTimestamp;
     MediaRunningTime m_lastRelease;
-    MediaRunningTime m_deadline;
     std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer> m_protocol;
     std::size_t m_protocolOffset;
 };

@@ -85,6 +85,17 @@ MediaRtcpSenderReportGenerator::mapTimestamp(
         static_cast<std::size_t>(totalBytes), includeBye));
 }
 
+::media::Status MediaRtcpSenderReportGenerator::writeSenderCounts(
+    std::span<std::uint8_t> output, std::uint64_t packets, std::uint64_t octets) noexcept
+{
+    if (output.size() < SenderReportBytes || output[0] != 0x80 || output[1] != 200)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "RTCP sender counters require a prepared Sender Report"));
+    writeU32(output, 20, static_cast<std::uint32_t>(packets));
+    writeU32(output, 24, static_cast<std::uint32_t>(octets));
+    return ::media::Status::success();
+}
+
 ::media::Status MediaRtcpSenderReportGenerator::writeInto(
     const MediaRtcpSenderReportPlan& plan, std::span<std::uint8_t> output)
 {
@@ -104,8 +115,8 @@ MediaRtcpSenderReportGenerator::mapTimestamp(
     writeU32(output, 8, ntp.seconds);
     writeU32(output, 12, ntp.fraction);
     writeU32(output, 16, parameters.timestamp.rtp().wire());
-    writeU32(output, 20, static_cast<std::uint32_t>(parameters.senderPacketCount));
-    writeU32(output, 24, static_cast<std::uint32_t>(parameters.senderOctetCount));
+    auto counts = writeSenderCounts(output, parameters.senderPacketCount, parameters.senderOctetCount);
+    if (!counts) return counts;
     output[SenderReportBytes] = 0x81;
     output[SenderReportBytes + 1] = 202;
     writeU16(output, SenderReportBytes + 2, static_cast<std::uint16_t>(plan.m_sdesBytes / 4 - 1));

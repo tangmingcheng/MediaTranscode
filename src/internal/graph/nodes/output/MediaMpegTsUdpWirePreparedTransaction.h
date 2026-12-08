@@ -9,12 +9,12 @@ namespace media::ffmpeg::graph {
 struct MediaMpegTsUdpWirePreparedTransaction final {
     MediaMpegTsUdpWirePreparedTransaction(
         std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer> protocolValue,
-        std::size_t offset, MediaRunningTime preparedAt, MediaRunningTime deadlineValue,
+        std::size_t offset, MediaRunningTime preparedAt,
         MediaFixedCapacityStorage<MediaWireGlobalSequenceReservationEntry> entryValues,
         MediaWireCommitPreparation storageValue,
         MediaDatagramCommitTransaction::Prepared<MediaMpegTsUdpWireCommitTransaction> controlValue) noexcept
         : protocol(std::move(protocolValue)), protocolOffset(offset), materializedAt(preparedAt),
-          deadline(deadlineValue), entries(std::move(entryValues)), storage(std::move(storageValue)),
+          entries(std::move(entryValues)), storage(std::move(storageValue)),
           control(std::move(controlValue)) {}
     MediaMpegTsUdpWirePreparedTransaction(MediaMpegTsUdpWirePreparedTransaction&&) noexcept = default;
     MediaMpegTsUdpWirePreparedTransaction& operator=(MediaMpegTsUdpWirePreparedTransaction&&) = delete;
@@ -27,7 +27,6 @@ struct MediaMpegTsUdpWirePreparedTransaction final {
     std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer> protocol;
     std::size_t protocolOffset;
     MediaRunningTime materializedAt;
-    MediaRunningTime deadline;
     MediaFixedCapacityStorage<MediaWireGlobalSequenceReservationEntry> entries;
     MediaWireCommitPreparation storage;
     MediaDatagramCommitTransaction::Prepared<MediaMpegTsUdpWireCommitTransaction> control;

@@ -535,6 +535,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     auto waitForKeyFrame = requiredBoolNodeOption(
         options, "RawRtpInputNode", "rtp.wait_for_keyframe_after_loss");
     if (!waitForKeyFrame) return ::media::Status::failure(waitForKeyFrame.error());
+    auto timeline = requiredNodeOption(options, "RawRtpInputNode", "rtp.packet_timeline");
+    if (!timeline) return ::media::Status::failure(timeline.error());
+    if (timeline.value() == "receiver_video" && streamKind.value() == MediaStreamKind::Video)
+        m_videoTimeline.emplace(clockRate.value());
+    else if (timeline.value() != "clock_binder")
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Raw RTP input packet timeline conflicts with its stream"));
     m_config = MediaRtpDepacketizerConfig{
         streamKind.value(), codec.value(), fmtp.value(),
         static_cast<uint8_t>(payloadType.value()), clockRate.value(), channels.value(),
@@ -861,6 +867,15 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     MediaGraphDiagnosticPhase::RuntimeNode,
                     "rtp_recovery state=complete_keyframe_received");
             }
+            if (m_videoTimeline) {
+                if (!packet.receivedAtNs) return ::media::Status::failure(
+                    ::media::ErrorInfo::invalidArgument("RTP AU lacks its ingress observation"));
+                auto pts = m_videoTimeline->observe(m_protocol->generation(), unit.rtpTimestamp, *packet.receivedAtNs);
+                if (!pts) return ::media::Status::failure(pts.error());
+                unit.packet->pts = pts.value();
+                // The RTP timestamp identifies presentation. Decode order comes from the bitstream.
+                unit.packet->dts = AV_NOPTS_VALUE;
+            }
             const auto actualBytes =
                 static_cast<std::uint64_t>(unit.packet->size);
             auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
@@ -1076,6 +1091,7 @@ void RawRtpInputNode::resetState() noexcept
     if (m_ownerPurge) m_ownerPurge->stop();
     m_syncGroup.reset();
     m_protocol.reset();
+    m_videoTimeline.reset();
     m_plannedReorderDelayNs = 0;
     m_config = {};
     m_accessUnitEnvelope = {};

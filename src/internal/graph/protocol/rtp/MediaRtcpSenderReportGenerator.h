@@ -71,6 +71,8 @@ public:
 
     static ::media::Result<MediaRtcpSenderReportPlan> prepare(
         const MediaRtcpSenderReportParameters& parameters, bool includeBye);
+    static ::media::Status writeSenderCounts(std::span<std::uint8_t> output,
+        std::uint64_t packets, std::uint64_t octets) noexcept;
     static ::media::Status writeInto(const MediaRtcpSenderReportPlan& plan,
         std::span<std::uint8_t> output);
 

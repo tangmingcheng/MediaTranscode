@@ -629,7 +629,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     draft.videoPlan = std::move(pipeline).value();
     draft.videoPlan.sharedSource = sessionPlan.videoPlan.sharedSource;
     draft.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
-        MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::FailBranch};
+        MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
     draft.videoPlan.maximumFrameDuplicationGap = MediaRational{source.frameRate.den, source.frameRate.num};
     auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output.streamLayout);
     if (!parameters) return Result::failure(parameters.error());
@@ -1356,10 +1356,10 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             plan.videoPlan.maximumFrameDuplicationGap = MediaRational{
                 sourceFrameRate.den, sourceFrameRate.num};
             plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
-                MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::FailBranch};
+                MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
             plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
                 MediaVideoNoOutputPolicy::Consume,
-                MediaVideoOutputOverflowPolicy::FailBranch};
+                MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
             auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
             if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
             plan.videoPlan.sharedSource = std::move(sharedSource).value();

@@ -103,7 +103,8 @@ std::span<std::uint8_t> MediaRtpAccessUnitCollection::scratch() noexcept
 {
     if (m_sealed || m_views.empty()) return ::media::Status::failure(
         ::media::ErrorInfo::invalidArgument("RTP collection cannot seal an empty or already sealed AU"));
-    m_views.back().mediaBoundary = finalBoundary;
+    for (std::size_t index = 0; index < m_views.size(); ++index)
+        m_views[index].mediaBoundary = mediaDatagramAccessUnitBoundary(finalBoundary, index, m_views.size());
     m_sealed = true;
     return ::media::Status::success();
 }

@@ -64,7 +64,7 @@ public:
         const MediaRealtimeDeploymentLatencyBudget& latency,
         const MediaRealtimeDeploymentObservationBudget& observation,
         const MediaWireTrafficEnvelope& wire,
-        MediaIpAddressFamily addressFamily,
+        const MediaRealtimeDeploymentMtuFact& route,
         MediaDatagramProtocolLayout protocolLayout,
         std::span<const MediaRawRtpProducerPlan> rawRtpProducers,
         const std::optional<MediaMpegTsProducerPlan>& mpegTsProducer);

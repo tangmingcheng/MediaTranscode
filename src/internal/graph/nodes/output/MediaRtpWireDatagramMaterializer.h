@@ -38,6 +38,7 @@ struct MediaRtpWireDatagramMaterializerConfig final {
     std::uint16_t initialRtpSequence;
     std::uint64_t initialPacketCount;
     std::uint64_t initialOctetCount;
+    bool previouslyParticipated;
     std::size_t maximumDatagramBytes;
     std::size_t maximumOutstandingDatagrams;
     MediaDatagramBatchPlan batchPlan;
@@ -48,6 +49,7 @@ struct MediaRtpWireDatagramMaterializerSnapshot final {
     std::uint16_t nextRtpSequence;
     std::uint64_t packetCount;
     std::uint64_t octetCount;
+    bool participated;
     bool terminalCommitted;
     bool poisoned;
     bool committedPrefixValid;

@@ -373,12 +373,6 @@ MediaTsMuxSession::maintenanceObligations(
     auto preparationNow = m_masterClock->now();
     if (!preparationNow)
         return ::media::Result<std::size_t>::failure(poison(preparationNow.error()).error());
-    std::optional<MediaTsUnpublishedTail> tail;
-    if (m_pendingEmission) {
-        auto observedTail = m_pendingEmission->unpublishedTail(*m_emissionSchedule);
-        if (!observedTail) return ::media::Result<std::size_t>::failure(poison(observedTail.error()).error());
-        tail = observedTail.value();
-    }
     auto accepted = acceptedWorkObservation(preparationNow.value());
     if (!accepted)
         return ::media::Result<std::size_t>::failure(poison(accepted.error()).error());
@@ -392,12 +386,6 @@ MediaTsMuxSession::maintenanceObligations(
         auto total = requiredService.checkedAdd(duration.value());
         if (!total) return ::media::Result<std::size_t>::failure(poison(total.error()).error());
         requiredService = total.value();
-    }
-    if (tail) {
-        auto maintenanceFinish = (std::max)(accepted.value().availableAt, deadline).checkedAdd(requiredService);
-        if (!maintenanceFinish) return ::media::Result<std::size_t>::failure(poison(maintenanceFinish.error()).error());
-        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail, accepted.value(), m_prefixService, maintenanceFinish.value());
-        if (!fits) return ::media::Result<std::size_t>::failure(poison(fits.error()).error());
     }
     if (m_pendingEmission) {
         auto nextPcr = pcrDue
@@ -659,11 +647,9 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     if (!tail) return advanceFailure(tail.error());
     auto accepted = acceptedWorkObservation(masterNow);
     if (!accepted) return advanceFailure(accepted.error());
-    if (tail.value()) {
-        auto fits = MediaTsAcceptedWorkPlanner::validateTail(*tail.value(), accepted.value(), m_prefixService);
-        if (!fits) return advanceFailure(fits.error());
-    }
-    if (!tail.value() || m_protocolBatchBytes > m_emissionPlan.maximumQueuedBytes() ||
+    if (!tail.value() || !m_protocolBatches.capacity() ||
+        (std::min)(tail.value()->payloadBytes, m_prefixService.maximumPayloadBytes()) > m_emissionPlan.maximumQueuedBytes() ||
+        m_protocolBatchBytes > m_emissionPlan.maximumQueuedBytes() ||
         m_protocolBatches.size() > m_protocolBatches.capacity())
         return advanceFailure(invalid("MPEG-TS pending prefix capacity facts are inconsistent"));
     auto decision = MediaTsPrefixPublicationPlanner::planBatch(*tail.value(),
@@ -671,7 +657,11 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
             m_emissionPlan.maximumQueuedBytes() - m_protocolBatchBytes,
             m_protocolBatches.capacity() - m_protocolBatches.size()},
         m_prefixService, obligations.value(), masterNow, accepted.value());
-    if (!decision) return advanceFailure(decision.error());
+    if (!decision) {
+        if (decision.error().code == ::media::ErrorCode::WouldBlock)
+            return ::media::Result<AdvanceResult>::failure(decision.error());
+        return advanceFailure(decision.error());
+    }
     if (const auto* boundary = std::get_if<MediaTsMaintenancePublicationBoundary>(&decision.value())) {
         if (masterNow < boundary->release)
             return ::media::Result<AdvanceResult>::success(AdvanceResult{boundary->release, 0});
@@ -962,12 +952,6 @@ MediaTsMuxSession::writeAccessUnit(
             return ::media::Result<AdvanceResult>::failure(prepared.error());
         return advanceFailure(prepared.error());
     }
-    m_pendingObservation = observation;
-    m_preparationObservation.reset();
-    if (begin && end) m_preparationObservation.emplace(PreparationObservation{prefetched, begin, end, {}, {}});
-    m_pendingEmission.emplace(std::move(prepared).value());
-    m_emissionDiagnostics.recordPendingBytes(
-        m_pendingEmission->pendingBytes());
     auto schedulingNow = m_masterClock->now();
     if (!schedulingNow) return advanceFailure(schedulingNow.error());
     if (schedulingNow.value() < actualMasterNow) {
@@ -975,12 +959,24 @@ MediaTsMuxSession::writeAccessUnit(
             "MPEG-TS master clock regressed while preparing an access unit"));
     }
     auto emissionDecision = m_emissionSchedule->beginAccessUnit(
-        unit.stream, m_pendingEmission->pendingBytes(),
+        unit.stream, prepared.value().pendingBytes(),
         unit.emitOnMaster, unit.dispatchOnMaster,
-        schedulingNow.value());
+        schedulingNow.value(), unit.videoPayload && unit.videoPayload->independentIdr());
     if (!emissionDecision) return advanceFailure(emissionDecision.error());
     m_emissionDiagnostics.recordAccessUnitDecision(
         emissionDecision.value());
+    if (emissionDecision.value().disposition != MediaTsAccessUnitDisposition::Scheduled) {
+        // No publication, continuity reservation, or wire sequence exists for
+        // this AU. The prepared clock and deferred PES cursor cancel by RAII.
+        m_lastAccessUnitEmission = unit.emitOnMaster;
+        return advanced;
+    }
+    m_pendingObservation = observation;
+    m_preparationObservation.reset();
+    if (begin && end) m_preparationObservation.emplace(PreparationObservation{prefetched, begin, end, {}, {}});
+    m_pendingEmission.emplace(std::move(prepared).value());
+    m_emissionDiagnostics.recordPendingBytes(
+        m_pendingEmission->pendingBytes());
     if (m_preparationObservation) m_preparationObservation->activated = mediaAccessUnitObservationNow();
     // Ownership has transferred. Publication and pressure are handled by poll;
     // returning WouldBlock now would make the caller submit this AU twice.

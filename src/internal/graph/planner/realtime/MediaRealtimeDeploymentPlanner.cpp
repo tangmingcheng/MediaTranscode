@@ -864,7 +864,7 @@ MediaRealtimeDeploymentPlanner::complete(
         wire.maximumAtomicDatagrams);
     auto network = MediaRealtimeNetworkResourceLedgerPlanner::plan(
         base.latency, base.observation, wire,
-        base.localPorts.addressFamily, base.protocolLayout, base.rawRtpProducers, base.mpegTsProducer);
+        base.mtu, base.protocolLayout, base.rawRtpProducers, base.mpegTsProducer);
     if (!network) {
         return ::media::Result<MediaRealtimeDeploymentEnvelope>::failure(
             network.error());

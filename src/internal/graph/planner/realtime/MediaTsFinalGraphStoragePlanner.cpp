@@ -87,7 +87,7 @@ namespace media::ffmpeg::graph {
     deployment.resources.mpegTsProducer->seriesStorage.reset();
     auto network = MediaRealtimeNetworkResourceLedgerPlanner::plan(
         deployment.latency, deployment.observation, base.encode().wireTraffic,
-        deployment.localPorts.addressFamily, deployment.resources.protocolLayout,
+        deployment.mtu, deployment.resources.protocolLayout,
         deployment.resources.rawRtpProducers, deployment.resources.mpegTsProducer);
     if (!network) return Result::failure(network.error());
     if (!muxOwner || network.value().maximumBacklogDatagrams > (std::numeric_limits<std::size_t>::max)())
@@ -104,7 +104,7 @@ namespace media::ffmpeg::graph {
     deployment.resources.mpegTsProducer->seriesStorage = series.value();
     network = MediaRealtimeNetworkResourceLedgerPlanner::plan(
         deployment.latency, deployment.observation, base.encode().wireTraffic,
-        deployment.localPorts.addressFamily, deployment.resources.protocolLayout,
+        deployment.mtu, deployment.resources.protocolLayout,
         deployment.resources.rawRtpProducers, deployment.resources.mpegTsProducer);
     if (!network) return Result::failure(network.error());
     auto total = MediaCheckedArithmetic::add(network.value().admittedNetworkBytes,

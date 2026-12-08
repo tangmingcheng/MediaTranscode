@@ -36,7 +36,7 @@ MediaRealtimeDatagramPayloadPlanner::plan(
         route.addressFamily,
         route.authority,
         route.maximumIpPacketBytes,
-        routeMaximumPayloadBytes});
+        routeMaximumPayloadBytes, route.remoteNumericAddress, route.remotePort});
 }
 
 ::media::Result<std::uint64_t>

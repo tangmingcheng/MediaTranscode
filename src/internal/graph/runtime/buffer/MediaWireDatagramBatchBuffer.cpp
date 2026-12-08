@@ -91,7 +91,7 @@ MediaDatagramCommitSlice::MediaDatagramCommitSlice(
       m_firstGlobalSequence(other.m_firstGlobalSequence),
       m_begin(other.m_begin),
       m_count(other.m_count),
-      m_committed(other.m_committed),
+      m_resolved(other.m_resolved),
       m_scheduled(other.m_scheduled)
 {
 }
@@ -106,7 +106,7 @@ MediaDatagramCommitSlice& MediaDatagramCommitSlice::operator=(
     m_firstGlobalSequence = other.m_firstGlobalSequence;
     m_begin = other.m_begin;
     m_count = other.m_count;
-    m_committed = other.m_committed;
+    m_resolved = other.m_resolved;
     m_scheduled = other.m_scheduled;
     return *this;
 }
@@ -142,30 +142,49 @@ bool MediaDatagramCommitSlice::matches(
     return ::media::Status::success();
 }
 
-::media::Status MediaDatagramCommitSlice::commitSubmittedPrefix(
+::media::Status MediaDatagramCommitSlice::prepareSubmit(
+    std::size_t index, std::span<std::uint8_t> bytes) noexcept
+{
+    if (!m_control || !m_scheduled || index != m_resolved || index >= m_count)
+        return ::media::Status::failure(::media::ErrorInfo::internalError(
+            "Wire submit preparation is outside its scheduled slice"));
+    return m_control->prepareSubmit(m_begin + index, bytes);
+}
+
+::media::Status MediaWireDatagramBatchBuffer::prepareNextSubmit(std::size_t index) noexcept
+{
+    if (!m_commitSlice || index >= m_datagrams.size())
+        return ::media::Status::failure(::media::ErrorInfo::internalError(
+            "Wire submit preparation requires a bound datagram"));
+    const auto& layout = m_datagrams[index].m_layout;
+    return m_commitSlice->prepareSubmit(index, m_payload.view().subspan(
+        static_cast<std::size_t>(layout.payloadOffset), static_cast<std::size_t>(layout.payloadSize)));
+}
+
+::media::Status MediaDatagramCommitSlice::resolvePrefix(
     std::size_t count,
-    const MediaDatagramSubmittedService& submitted) noexcept
+    MediaRunningTime resolvedAt, const MediaDatagramSubmittedService* submitted) noexcept
 {
     if (!m_control || !m_scheduled || count == 0 ||
-        count > m_count - m_committed) {
+        count > m_count - m_resolved) {
         abandon();
         return ::media::Status::failure(::media::ErrorInfo::internalError(
             "datagram commit slice submitted prefix is invalid"));
     }
-    auto committed = m_control->commitSubmittedPrefix(
-        m_begin + m_committed, count, submitted);
+    auto committed = m_control->resolvePrefix(
+        m_begin + m_resolved, count, resolvedAt, submitted);
     if (!committed) {
         abandon();
         return committed;
     }
-    m_committed += count;
-    if (m_committed == m_count) m_control.reset();
+    m_resolved += count;
+    if (m_resolved == m_count) m_control.reset();
     return ::media::Status::success();
 }
 
 void MediaDatagramCommitSlice::abandon() noexcept
 {
-    if (m_control && m_committed != m_count) m_control->abandon();
+    if (m_control && m_resolved != m_count) m_control->abandon();
     m_control.reset();
 }
 

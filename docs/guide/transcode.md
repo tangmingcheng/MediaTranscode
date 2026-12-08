@@ -36,7 +36,7 @@ Windows Release 构建提供 `out/build/x64-release/media_transcode_local_video_
 & 'D:/mabs/local64/bin-video/ffmpeg.exe' -hide_banner -nostdin -re -i 'D:/Media/input-h264.mp4' -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61030?rtcpport=61031&pkt_size=1200'
 ```
 
-RKMPP 使用相同 CLI 参数，换成包内可执行文件、现场地址和 Linux SDP 路径，环境见 [SDK 指南](sdk.md)。裸 RTP 停源不是文件 EOF，应读取实际结束原因。手动结束使用 Ctrl+C；标准输入 EOF 不停止媒体会话。
+RKMPP 使用相同 CLI 参数，换成包内可执行文件、现场地址和 Linux SDP 路径，环境见 [SDK 指南](sdk.md)。已开始编码的实时会话在裸 RTP 停源、收到当前发送方 BYE 或暂时无编码进展时继续等待。即使所有动态输出均已移除，输入会话仍保留。恢复编码需要输入提供可解码的媒体和有效时钟。CLI 使用 Ctrl+C 主动停止；标准输入 EOF 不停止会话。首次输出、显式最大时长和实际运行错误仍按各自条件处理。
 
 ## 参数单位与输出
 

@@ -26,13 +26,12 @@ class MediaMasterClock;
 
 class MediaNodeWakeup;
 
-// The timestamp is the sender's physical-submit completion sample passed to
-// commit(), not the time the ledger lock is released or waiters are notified.
+// Completion records when the final datagram was submitted or discarded at expiry.
 struct MediaWireCompletedReservationObservation final {
     std::uint64_t identity;
     std::uint64_t firstSequence;
     std::uint64_t lastSequence;
-    MediaRunningTime submittedAt;
+    MediaRunningTime resolvedAt;
 };
 
 struct MediaWireGlobalSequenceSnapshot final {
@@ -95,16 +94,13 @@ public:
         std::size_t begin,
         std::size_t count,
         MediaRunningTime now) noexcept;
-    ::media::Status markSubmitted(
-        std::size_t begin,
-        std::size_t count,
-        MediaRunningTime now) noexcept;
     ::media::Status canCommit(
         std::size_t begin, std::size_t count) const noexcept;
-    ::media::Status commit(
+    ::media::Status resolve(
         std::size_t begin,
         std::size_t count,
-        const MediaDatagramSubmittedService& submitted) noexcept;
+        MediaRunningTime resolvedAt,
+        const MediaDatagramSubmittedService* submitted) noexcept;
 
 private:
     friend class MediaWireGlobalSequenceState;

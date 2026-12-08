@@ -65,6 +65,33 @@ bool validNal(std::span<const std::uint8_t> nal,
     return ::media::Status::success();
 }
 
+::media::Result<MediaVideoAccessUnitFacts> MediaVideoNalUnitScanner::inspect(
+    std::span<const std::uint8_t> bytes, MediaAnnexBCodec codec, const MediaEncodedPacketLayout& layout)
+{
+    using Result = ::media::Result<MediaVideoAccessUnitFacts>;
+    struct Inspection {
+        MediaAnnexBCodec codec;
+        std::size_t count = 0;
+        bool idr = false;
+        bool otherVcl = false;
+    } inspection{codec};
+    auto status = visit(bytes, codec, layout, &inspection,
+        [](void* context, std::span<const std::uint8_t> nal) {
+            auto& value = *static_cast<Inspection*>(context);
+            ++value.count;
+            const bool avc = value.codec == MediaAnnexBCodec::H264;
+            const auto type = avc ? nal[0] & 0x1fU : (nal[0] >> 1U) & 0x3fU;
+            const bool idr = avc ? type == 5U : type == 19U || type == 20U;
+            const bool vcl = avc
+                ? (type >= 1U && type <= 5U) || type == 19U || type == 20U || type == 21U
+                : type <= 31U;
+            value.idr |= idr;
+            value.otherVcl |= vcl && !idr;
+        });
+    if (!status) return Result::failure(status.error());
+    return Result::success({inspection.count, inspection.idr && !inspection.otherVcl});
+}
+
 ::media::Result<std::vector<std::span<const std::uint8_t>>> MediaVideoNalUnitScanner::scan(
     std::span<const std::uint8_t> bytes, MediaAnnexBCodec codec,
     const MediaEncodedPacketLayout& layout)

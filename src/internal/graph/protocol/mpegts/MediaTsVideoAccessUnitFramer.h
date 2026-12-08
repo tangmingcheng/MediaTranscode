@@ -14,14 +14,16 @@ public:
         const MediaTsVideoElementaryStreamContract& contract, std::span<const std::uint8_t> payload);
     const MediaTsVideoElementaryStreamContract& contract() const noexcept { return m_contract; }
     std::span<const std::uint8_t> bytes() const noexcept { return m_payload; }
+    bool independentIdr() const noexcept { return m_independentIdr; }
     std::size_t annexBBytes() const noexcept { return m_annexBBytes; }
 private:
     MediaTsValidatedVideoPayload(MediaTsVideoElementaryStreamContract contract,
-        std::span<const std::uint8_t> payload, std::size_t annexBBytes)
-        : m_contract(contract), m_payload(payload), m_annexBBytes(annexBBytes) {}
+        std::span<const std::uint8_t> payload, std::size_t annexBBytes, bool independentIdr)
+        : m_contract(contract), m_payload(payload), m_annexBBytes(annexBBytes), m_independentIdr(independentIdr) {}
     MediaTsVideoElementaryStreamContract m_contract;
     std::span<const std::uint8_t> m_payload;
     std::size_t m_annexBBytes;
+    bool m_independentIdr;
 };
 
 struct MediaTsVideoFramingSize final {

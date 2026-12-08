@@ -772,7 +772,7 @@ void MediaTsPacketCursor::poison() noexcept
     }
 }
 
-::media::Status MediaTsPacketCursor::commit(MediaTsPacketCommitToken token)
+::media::Status MediaTsPacketCursor::resolve(MediaTsPacketCommitToken token, bool firstDatagramSubmitted)
 {
     if (!m_state || !m_state->owner) {
         return ::media::Status::failure(
@@ -809,7 +809,7 @@ void MediaTsPacketCursor::poison() noexcept
             invalid("MPEG-TS packet commit stream is absent from its plan"));
     }
     nextContinuity->nextPayload = m_state->pending->nextPayload;
-    if (m_state->pending->clearsDiscontinuity) {
+    if (m_state->pending->clearsDiscontinuity && firstDatagramSubmitted) {
         *pendingDiscontinuity = false;
     }
     if (m_state->continuityReserved) {

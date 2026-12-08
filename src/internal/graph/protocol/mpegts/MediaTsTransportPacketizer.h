@@ -151,7 +151,7 @@ public:
     MediaTsSeriesStoragePreparation& seriesStorage() noexcept;
     const MediaTsSeriesStoragePlan& storagePlan() const noexcept;
     const std::shared_ptr<MediaNetworkMemoryResource>& storageResource() const noexcept;
-    ::media::Status commit(MediaTsPacketCommitToken commitToken);
+    ::media::Status resolve(MediaTsPacketCommitToken token, bool firstDatagramSubmitted);
     void recordSubmittedPcr() noexcept;
     void poison() noexcept;
     bool finished() const noexcept;
