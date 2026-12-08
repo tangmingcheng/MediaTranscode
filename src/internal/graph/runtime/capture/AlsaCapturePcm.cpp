@@ -107,6 +107,16 @@ Result<std::unique_ptr<AlsaCapturePcm>> AlsaCapturePcm::open(const std::string& 
     if (rc < 0) return failure("select monotonic capture clock", rc);
     rc = snd_pcm_sw_params(pcm, software);
     if (rc < 0) return failure("apply monotonic capture clock", rc);
+    rc = snd_pcm_sw_params_current(pcm, software);
+    if (rc < 0) return failure("read applied PCM timestamp configuration", rc);
+    snd_pcm_tstamp_t mode;
+    rc = snd_pcm_sw_params_get_tstamp_mode(software, &mode);
+    if (rc < 0) return failure("read PCM timestamp mode", rc);
+    snd_pcm_tstamp_type_t clock;
+    rc = snd_pcm_sw_params_get_tstamp_type(software, &clock);
+    if (rc < 0) return failure("read PCM timestamp clock", rc);
+    if (mode != SND_PCM_TSTAMP_ENABLE || clock != SND_PCM_TSTAMP_TYPE_MONOTONIC)
+        return Opened::failure(ErrorInfo::unsupported(device + " did not enable monotonic PCM capture timestamps"));
     unsigned channels{};
     rc = snd_pcm_hw_params_get_channels(params, &channels);
     if (rc < 0) return failure("read negotiated channel count", rc);
