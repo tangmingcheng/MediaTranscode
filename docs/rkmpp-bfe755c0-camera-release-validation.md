@@ -23,3 +23,7 @@ ID h264-hevc-360，PID 400148，P=42988，OPEN=30000。摄像机送入已监听�
 ## H.264 1920×1080
 
 ID h264-h264-1080，PID 418526，P=42988，OPEN=30000。VLC 两张 1920×1080 快照前缀 6138A6A3B6B7、88DF505243AA。encodedPacketsPopped=10628，errors、droppedBuffers、stalledIntervals、graphPayloadPressureFailures 均为 0。整机口径平均 CPU 2.15%，峰值工作集 29,376,512 字节。监测满 125 秒，主动 SIGINT 后 CLI 退出 0。
+
+## HEVC 1920×1080
+
+ID h264-hevc-1080，PID 433820，P=42988，OPEN=30000。VLC 两张 1920×1080 快照前缀 63BC01E7CC53、7E2F7DC7A3DC。encodedPacketsPopped=11284，errors、droppedBuffers、stalledIntervals、graphPayloadPressureFailures 均为 0。整机口径平均 CPU 2.22%，峰值工作集 29,741,056 字节。监测 125.2 秒，主动 SIGINT 后 CLI 退出 0。矩阵结束后 stopSendRtp 返回 0。所有行仅验证实际出画与抽样变化，未测逐帧播放连续性。
