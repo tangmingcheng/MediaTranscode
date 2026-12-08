@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace media::ffmpeg::graph {
 
@@ -27,7 +28,7 @@ public:
     int descriptor() const noexcept override { return m_descriptor; }
     const v4l2_pix_format_mplane& layout() const noexcept override { return m_video.layout; }
     const RkHdmiVideoSignal& video() const noexcept { return m_video; }
-    const std::optional<RkHdmiAudioSource>& audio() const noexcept { return m_audio; }
+    std::optional<RkHdmiAudioSource> takeAudio() noexcept { return std::exchange(m_audio, std::nullopt); }
     Result<void> checkSourceEvents() const override;
 
 private:

@@ -12,8 +12,9 @@ namespace {
 
 class RkCaptureInput final : public MediaCaptureInput {
 public:
-    RkCaptureInput(std::unique_ptr<RkHdmiCaptureSession> device, MediaCaptureInputFacts facts)
-        : m_device(std::move(device)), m_facts(facts) {}
+    RkCaptureInput(std::unique_ptr<RkHdmiCaptureSession> device, MediaCaptureInputFacts facts,
+                   std::optional<RkHdmiAudioSource> audio)
+        : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)) {}
 
     const MediaCaptureInputFacts& facts() const noexcept override { return m_facts; }
 
@@ -38,9 +39,22 @@ public:
         return wrapV4l2PackedVideoFrame(std::move(frame.value()));
     }
 
+    Result<void> startAudio() override
+    {
+        if (!m_audio) return Result<void>::failure(ErrorInfo::notInitialized("capture has no audio stream"));
+        return m_audio->pcm->start();
+    }
+
+    Result<FramePtr> readAudio(int maxSamples) override
+    {
+        if (!m_audio) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has no audio stream"));
+        return m_audio->pcm->read(maxSamples);
+    }
+
 private:
     std::unique_ptr<RkHdmiCaptureSession> m_device;
     MediaCaptureInputFacts m_facts;
+    std::optional<RkHdmiAudioSource> m_audio;
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
 };
 
@@ -69,7 +83,7 @@ Result<std::unique_ptr<MediaCaptureInput>> MediaCaptureInput::open(const std::st
     av_reduce(&rate.num, &rate.den, t.pixelclock, columns * rows, limit);
     if (rate.num <= 0 || rate.den <= 0)
         return Opened::failure(ErrorInfo::unsupported("invalid HDMI capture cadence"));
-    const auto& audio = device.value()->audio();
+    auto audio = device.value()->takeAudio();
     std::optional<MediaCaptureAudioFacts> pcm;
     if (audio) {
         const unsigned channels = audio->pcm->channels();
@@ -79,7 +93,7 @@ Result<std::unique_ptr<MediaCaptureInput>> MediaCaptureInput::open(const std::st
     }
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
                                  format.value(), rate, v4l2CaptureTimeBase, pcm};
-    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts));
+    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio)));
 #else
     (void)deviceId;
     return Opened::failure(ErrorInfo::unsupported("no HDMI capture adapter is available on this platform"));
