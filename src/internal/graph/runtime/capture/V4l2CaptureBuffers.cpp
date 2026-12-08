@@ -4,6 +4,8 @@
 #include <array>
 #include <cerrno>
 #include <new>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 
@@ -22,7 +24,10 @@ V4l2CaptureBuffers::~V4l2CaptureBuffers()
     }
     m_session.reset();
     for (const auto& slot : m_slots) {
-        for (const Plane& plane : slot) ::munmap(plane.address, plane.length);
+        for (const Plane& plane : slot) {
+            if (plane.dmaFd >= 0) ::close(plane.dmaFd);
+            ::munmap(plane.address, plane.length);
+        }
     }
 }
 
@@ -54,6 +59,28 @@ Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::prepare(
     } catch (const std::bad_alloc&) {
         return Prepared::failure(ErrorInfo::allocationFailed("cannot allocate V4L2 capture buffer descriptors"));
     }
+}
+
+Result<void> V4l2CaptureBuffers::exportDmaBuffers()
+{
+    if (m_streaming) return Result<void>::failure(ErrorInfo::invalidArgument("export buffers before STREAMON"));
+    for (std::uint32_t i = 0; i < m_slots.size(); ++i) {
+        auto& slot = m_slots[i];
+        for (std::uint32_t p = 0; p < slot.size(); ++p) {
+            if (slot[p].dmaFd >= 0) continue;
+            v4l2_exportbuffer request{};
+            request.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+            request.index = i;
+            request.plane = p;
+            request.flags = O_CLOEXEC | O_RDONLY;
+            if (::ioctl(m_session->descriptor(), VIDIOC_EXPBUF, &request) < 0) {
+                const int error = errno;
+                return Result<void>::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_EXPBUF", error));
+            }
+            slot[p].dmaFd = request.fd;
+        }
+    }
+    return Result<void>::success();
 }
 
 int V4l2CaptureBuffers::queueSlot(std::uint32_t index) noexcept

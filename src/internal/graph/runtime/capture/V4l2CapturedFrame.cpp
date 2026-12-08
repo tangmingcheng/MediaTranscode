@@ -12,6 +12,11 @@ const v4l2_pix_format_mplane& V4l2CapturedFrame::layout() const noexcept
     return m_owner->m_session->layout();
 }
 
+int V4l2CapturedFrame::dmaBufDescriptor(std::size_t plane) const
+{
+    return m_owner->m_slots[m_index].at(plane).dmaFd;
+}
+
 V4l2CapturedFrame::~V4l2CapturedFrame()
 {
     if (!m_owner) return;

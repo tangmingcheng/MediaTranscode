@@ -25,6 +25,8 @@ public:
         return {m_planes.data(), m_planeCount};
     }
     const v4l2_pix_format_mplane& layout() const noexcept;
+    // Borrowed file descriptor remains valid through this frame lease.
+    int dmaBufDescriptor(std::size_t plane) const;
     timeval timestamp() const noexcept { return m_timestamp; }
     std::uint32_t flags() const noexcept { return m_flags; }
     std::uint32_t sequence() const noexcept { return m_sequence; }
@@ -52,6 +54,7 @@ public:
     // Consumes the prepared pool; on any partial startup failure it is destroyed.
     static Result<std::shared_ptr<V4l2CaptureBuffers>> start(std::unique_ptr<V4l2CaptureBuffers> prepared);
     Result<std::unique_ptr<V4l2CapturedFrame>> dequeue();
+    Result<void> exportDmaBuffers();
     std::size_t count() const noexcept { return m_slots.size(); }
 
 private:
@@ -59,6 +62,7 @@ private:
     struct Plane {
         void* address;
         std::size_t length;
+        int dmaFd = -1;
     };
 
     explicit V4l2CaptureBuffers(std::unique_ptr<V4l2CaptureDevice> session);
