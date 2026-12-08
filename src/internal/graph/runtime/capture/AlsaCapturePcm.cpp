@@ -14,8 +14,8 @@ namespace {
 class OpenPcm final : public AlsaCapturePcm {
 public:
     using Handle = std::unique_ptr<snd_pcm_t, decltype(&snd_pcm_close)>;
-    OpenPcm(Handle pcm, unsigned channels, int rate, int period)
-        : m_pcm(std::move(pcm)), m_channels(channels), m_rate(rate), m_period(period) {}
+    OpenPcm(Handle pcm, MediaCaptureAudioFacts facts)
+        : m_pcm(std::move(pcm)), m_facts(facts) {}
     Result<void> start() override
     {
         const int rc = snd_pcm_start(m_pcm.get());
@@ -38,10 +38,10 @@ public:
             return Block::failure(ErrorInfo::ioFailure("invalid PCM hardware position or timestamp"));
         FramePtr frame(av_frame_alloc());
         if (!frame) return Block::failure(ErrorInfo::allocationFailed("allocate PCM capture frame"));
-        frame->format = AV_SAMPLE_FMT_S16;
-        frame->sample_rate = m_rate;
-        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, std::min(maxSamples, m_period)));
-        av_channel_layout_default(&frame->ch_layout, m_channels);
+        frame->format = m_facts.format;
+        frame->sample_rate = m_facts.sampleRate;
+        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, std::min(maxSamples, m_facts.periodSamples)));
+        av_channel_layout_default(&frame->ch_layout, m_facts.channels);
         const int allocated = av_frame_get_buffer(frame.get(), 0);
         if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
         const auto samples = snd_pcm_readi(m_pcm.get(), frame->data[0], frame->nb_samples);
@@ -49,10 +49,10 @@ public:
         if (samples < 0) return Block::failure(ErrorInfo::ioFailure("read capture PCM: " + std::string(snd_strerror(samples)), -samples));
         // Anchor the first unread sample to the device clock. Within one uninterrupted
         // PCM run, readi consumes consecutive samples even when hardware observations jitter.
-        frame->time_base = {1, m_rate};
+        frame->time_base = {1, m_facts.sampleRate};
         if (!m_nextPts) {
             const auto hardwarePts = av_rescale(stamp.tv_sec * INT64_C(1000000000) + stamp.tv_nsec,
-                                                m_rate, 1000000000);
+                                                m_facts.sampleRate, 1000000000);
             m_nextPts = hardwarePts - static_cast<int64_t>(available);
         }
         if (*m_nextPts > INT64_MAX - samples)
@@ -63,13 +63,10 @@ public:
         return Block::success(std::move(frame));
     }
 
-    int periodSamples() const noexcept override { return m_period; }
-    unsigned channels() const noexcept override { return m_channels; }
+    const MediaCaptureAudioFacts& facts() const noexcept override { return m_facts; }
 private:
     Handle m_pcm;
-    unsigned m_channels;
-    int m_rate;
-    int m_period;
+    MediaCaptureAudioFacts m_facts;
     std::optional<int64_t> m_nextPts;
 };
 }
@@ -117,7 +114,14 @@ Result<std::unique_ptr<AlsaCapturePcm>> AlsaCapturePcm::open(const std::string& 
     if (rc < 0) return failure("read negotiated PCM period size", rc);
     if (!period || period > std::numeric_limits<int>::max())
         return Opened::failure(ErrorInfo::unsupported("PCM period exceeds supported frame size"));
-    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), channels, sourceRate, static_cast<int>(period)));
+    snd_pcm_uframes_t buffer{};
+    rc = snd_pcm_hw_params_get_buffer_size(params, &buffer);
+    if (rc < 0) return failure("read negotiated PCM buffer size", rc);
+    if (buffer < period || !channels || channels > std::numeric_limits<int>::max())
+        return Opened::failure(ErrorInfo::unsupported("invalid negotiated PCM capture geometry"));
+    MediaCaptureAudioFacts facts{sourceRate, static_cast<int>(channels), AV_SAMPLE_FMT_S16,
+                                static_cast<int>(period), buffer};
+    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), facts));
 #else
     return Opened::failure(ErrorInfo::unsupported("ALSA capture support is unavailable for " + device));
 #endif

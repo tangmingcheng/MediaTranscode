@@ -3,6 +3,7 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "media_transcode/Result.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -13,6 +14,7 @@ struct MediaCaptureAudioFacts {
     int channels;
     AVSampleFormat format;
     int periodSamples;
+    std::uint64_t bufferSamples;
 
     void describe(AVCodecParameters& parameters) const noexcept
     {
