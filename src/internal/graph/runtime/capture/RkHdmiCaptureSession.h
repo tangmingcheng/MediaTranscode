@@ -1,6 +1,7 @@
 #pragma once
 
 #ifdef __linux__
+#include "internal/graph/runtime/capture/AlsaCapturePcm.h"
 #include "internal/graph/runtime/capture/RkHdmiVideoProbe.h"
 
 #include "internal/graph/runtime/capture/V4l2CaptureDevice.h"
@@ -13,7 +14,7 @@ namespace media::ffmpeg::graph {
 
 struct RkHdmiAudioSource {
     int sampleRate;
-    std::string pcmDevice;
+    std::unique_ptr<AlsaCapturePcm> pcm;
 };
 
 class RkHdmiCaptureSession final : public V4l2CaptureDevice {

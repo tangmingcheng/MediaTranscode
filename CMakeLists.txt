@@ -98,6 +98,14 @@ target_include_directories(${TARGET_CORE}
 )
 
 target_compile_features(${TARGET_CORE} PUBLIC cxx_std_20)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(ALSA QUIET)
+    if(ALSA_FOUND)
+        set_source_files_properties(src/internal/graph/runtime/capture/AlsaCapturePcm.cpp
+            PROPERTIES COMPILE_DEFINITIONS MT_HAVE_ALSA_CAPTURE=1)
+        target_link_libraries(${TARGET_CORE} PRIVATE ALSA::ALSA)
+    endif()
+endif()
 if(NOT WIN32 AND MEDIA_RGA_INCLUDE_DIR AND MEDIA_RGA_LIBRARY)
     target_compile_definitions(${TARGET_CORE} PRIVATE MT_HAVE_RGA_CANVAS=1)
     target_include_directories(${TARGET_CORE} PRIVATE ${MEDIA_RGA_INCLUDE_DIR})

@@ -44,7 +44,9 @@ Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const s
     if (audio.value()) {
         auto pcm = resolveRkHdmiCapturePcm();
         if (!pcm) return Prepared::failure(pcm.error());
-        session->m_audio = RkHdmiAudioSource{*audio.value(), std::move(pcm.value())};
+        auto opened = AlsaCapturePcm::open(pcm.value());
+        if (!opened) return Prepared::failure(opened.error());
+        session->m_audio = RkHdmiAudioSource{*audio.value(), std::move(opened.value())};
     }
     auto status = session->checkSourceEvents();
     if (!status) return Prepared::failure(status.error());
