@@ -18,9 +18,11 @@ namespace media::ffmpeg::graph {
                 "hardware transfer frame credit lacks planner direction"));
         }
         const auto direction = node.options.value("transfer.direction");
-        if (direction == "none") {
+        const bool frameInput = node.options.has("decoder.pipeline.ffmpeg") &&
+            node.options.value("decoder.pipeline.ffmpeg").empty();
+        if (direction == "none" && !frameInput) {
             prefix = "decoder.pipeline.output";
-        } else if (direction == "download") {
+        } else if (direction == "download" || direction == "none") {
             if (!node.options.has("pipeline.filter_active")) {
                 return Result::failure(::media::ErrorInfo::notInitialized(
                     "hardware transfer frame credit lacks filter topology fact"));
