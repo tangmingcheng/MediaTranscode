@@ -233,7 +233,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
 
     const bool resizeRequested = options.targetWidth > 0 || options.targetHeight > 0;
     const bool canCopyPackets =
-        options.allowPacketCopy &&
+        options.allowPacketCopy && !inputInfo.suppliedFrameFormat &&
         !resizeRequested &&
         !options.filterRequired &&
         plan.inputCodecName == plan.outputCodecName;
