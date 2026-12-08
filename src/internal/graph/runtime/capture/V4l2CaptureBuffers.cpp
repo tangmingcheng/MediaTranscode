@@ -56,7 +56,7 @@ Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::prepare(
     }
 }
 
-Result<void> V4l2CaptureBuffers::queueSlot(std::uint32_t index)
+int V4l2CaptureBuffers::queueSlot(std::uint32_t index) noexcept
 {
     std::array<v4l2_plane, VIDEO_MAX_PLANES> planes{};
     v4l2_buffer buffer{};
@@ -70,23 +70,23 @@ Result<void> V4l2CaptureBuffers::queueSlot(std::uint32_t index)
     }
     if (::ioctl(m_session->descriptor(), VIDIOC_QBUF, &buffer) < 0) {
         const int error = errno;
-        return Result<void>::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_QBUF", error));
+        return error;
     }
-    return Result<void>::success();
+    return 0;
 }
 
-Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::start(
+Result<std::shared_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::start(
     std::unique_ptr<V4l2CaptureBuffers> prepared)
 {
-    using Started = Result<std::unique_ptr<V4l2CaptureBuffers>>;
+    using Started = Result<std::shared_ptr<V4l2CaptureBuffers>>;
     if (!prepared || prepared->m_streaming) {
         return Started::failure(ErrorInfo::invalidArgument("V4L2 startup requires a prepared, idle pool"));
     }
     auto source = prepared->m_session->checkSourceEvents();
     if (!source) return Started::failure(source.error());
     for (std::uint32_t i = 0; i < prepared->count(); ++i) {
-        auto queued = prepared->queueSlot(i);
-        if (!queued) return Started::failure(queued.error());
+        const int error = prepared->queueSlot(i);
+        if (error) return Started::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_QBUF", error));
     }
     auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     if (::ioctl(prepared->m_session->descriptor(), VIDIOC_STREAMON, &type) < 0) {

@@ -3,6 +3,9 @@
 #ifdef __linux__
 #include "internal/graph/runtime/capture/V4l2CaptureDevice.h"
 
+#include <array>
+#include <atomic>
+#include <span>
 #include <memory>
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +13,34 @@
 
 namespace media::ffmpeg::graph {
 
-class V4l2CaptureBuffers final {
+class V4l2CaptureBuffers;
+
+class V4l2CapturedFrame final {
+public:
+    V4l2CapturedFrame(const V4l2CapturedFrame&) = delete;
+    V4l2CapturedFrame& operator=(const V4l2CapturedFrame&) = delete;
+    ~V4l2CapturedFrame();
+
+    std::span<const std::span<const std::byte>> planes() const noexcept {
+        return {m_planes.data(), m_planeCount};
+    }
+    timeval timestamp() const noexcept { return m_timestamp; }
+    std::uint32_t flags() const noexcept { return m_flags; }
+    std::uint32_t sequence() const noexcept { return m_sequence; }
+
+private:
+    friend class V4l2CaptureBuffers;
+    V4l2CapturedFrame() = default;
+    std::shared_ptr<V4l2CaptureBuffers> m_owner;
+    std::uint32_t m_index{};
+    timeval m_timestamp{};
+    std::uint32_t m_flags{};
+    std::uint32_t m_sequence{};
+    std::array<std::span<const std::byte>, VIDEO_MAX_PLANES> m_planes{};
+    std::size_t m_planeCount{};
+};
+
+class V4l2CaptureBuffers final : public std::enable_shared_from_this<V4l2CaptureBuffers> {
 public:
     static Result<std::unique_ptr<V4l2CaptureBuffers>> prepare(
         std::unique_ptr<V4l2CaptureDevice> session, std::uint32_t requestedCount);
@@ -19,19 +49,22 @@ public:
     ~V4l2CaptureBuffers();
 
     // Consumes the prepared pool; on any partial startup failure it is destroyed.
-    static Result<std::unique_ptr<V4l2CaptureBuffers>> start(std::unique_ptr<V4l2CaptureBuffers> prepared);
+    static Result<std::shared_ptr<V4l2CaptureBuffers>> start(std::unique_ptr<V4l2CaptureBuffers> prepared);
+    Result<std::unique_ptr<V4l2CapturedFrame>> dequeue();
     std::size_t count() const noexcept { return m_slots.size(); }
 
 private:
+    friend class V4l2CapturedFrame;
     struct Plane {
         void* address;
         std::size_t length;
     };
 
     explicit V4l2CaptureBuffers(std::unique_ptr<V4l2CaptureDevice> session);
-    Result<void> queueSlot(std::uint32_t index);
+    int queueSlot(std::uint32_t index) noexcept;
     Result<void> mapSlot(std::uint32_t index);
 
+    std::atomic<int> m_returnError{};
     bool m_streaming = false;
     std::unique_ptr<V4l2CaptureDevice> m_session;
     std::vector<std::vector<Plane>> m_slots;
