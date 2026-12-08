@@ -753,6 +753,11 @@ void MediaRealtimeInputPlanner::applyNodePlans(
     const MediaRealtimeRawInputPlan* raw,
     MediaRealtimeRtpTranscodePlanningDraft& plan)
 {
+    if (request.input.type == RealtimeInputType::Hdmi) {
+        plan.input.mediaId = request.mediaId;
+        plan.input.requiresPreparedInput = true;
+        return;
+    }
     fillNodePlan(request,
                  raw ? std::string_view{raw->videoUrl} : std::string_view{request.input.url},
                  raw ? std::string_view{raw->videoSdp} : std::string_view{},
@@ -777,6 +782,22 @@ void MediaRealtimeInputPlanner::applyNodePlans(
 {
     if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
+    if (request.input.type == RealtimeInputType::Hdmi) {
+        using Scan = ::media::Result<MediaPreparedRealtimeInputScan>;
+        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
+        if (!device) return Scan::failure(device.error());
+        const auto& facts = *device.value().captureFacts();
+        MediaPreparedRealtimeInputScan scan;
+        scan.streams.video.streamIndex = 0;
+        scan.streams.video.codecName = "rawvideo";
+        scan.streams.video.width = facts.width;
+        scan.streams.video.height = facts.height;
+        scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};
+        scan.streams.hasAudio = facts.audioSampleRate.has_value();
+        if (scan.streams.hasAudio) scan.streams.audio.sampleRate = *facts.audioSampleRate;
+        scan.prepared = std::move(device.value());
+        return Scan::success(std::move(scan));
+    }
     if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
         if (io && !io->openMpegTs) {
             return ::media::Result<MediaPreparedRealtimeInputScan>::failure(

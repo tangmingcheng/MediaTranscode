@@ -156,6 +156,8 @@ preparedDemuxTimestampFacts(
             *video.frameRate.numerator, *video.frameRate.denominator};
     }
     plannerOptions.diagnosticLogEnabled = options.parameters.execution.diagnosticLogEnabled;
+    if (options.input.type == RealtimeInputType::Hdmi)
+        return ::media::Result<MediaPipelinePlannerOptions>::success(std::move(plannerOptions));
     plannerOptions.rtspTransport = options.input.rtspTransport;
     plannerOptions.openTimeoutMs = *options.input.openTimeoutMs;
     plannerOptions.readTimeoutMs = *options.input.readTimeoutMs;
@@ -862,7 +864,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
 
         auto plannedVideo = MediaPipelinePlanner::planVideoTranscodeKnownInput(
             realtimeInput.video,
-            options.input.url,
+            options.input.type == RealtimeInputType::Hdmi ? options.input.captureDeviceId : options.input.url,
             std::move(pipelineOptions));
         if (!plannedVideo) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideo.error());
@@ -1056,6 +1058,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::Generic;
     } else if (MediaRealtimeRequestClassifier::mpegTsUdpInput(options)) {
         plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::MpegTs;
+    } else if (options.input.type == RealtimeInputType::Hdmi) {
+        if (!preparedResource || !preparedResource->captureFacts() || !plan.queues.frame ||
+            plan.queues.frame > std::numeric_limits<int>::max())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ErrorInfo::invalidArgument("HDMI requires a prepared device and a bounded frame queue"));
+        plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::Capture;
+        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(plan.queues.frame)};
     } else if (preparedResource) {
         const auto preparedKind = preparedResource->kind();
         if (!preparedKind || *preparedKind != MediaPreparedRealtimeInputKind::RawRtp) {
@@ -1427,8 +1436,12 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
     if (auto status = validateRealtimeRequestNoIo(request); !status) {
         return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     }
-    const MediaPreparationControl control{std::chrono::steady_clock::now() +
-        std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
+    const auto deadline = request.input.type == RealtimeInputType::Hdmi
+        ? std::chrono::steady_clock::time_point::max()
+        : std::chrono::steady_clock::now() + std::chrono::milliseconds(*request.input.openTimeoutMs);
+    const MediaPreparationControl control{deadline, cancellation};
+    if (auto status = control.check("realtime input preparation"); !status)
+        return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     if (request.input.type && *request.input.type == RealtimeInputType::RtpPort) {
         const auto preflightDeadline = control.deadline;
         auto capturing = MediaRtpSourcePreflight::begin(

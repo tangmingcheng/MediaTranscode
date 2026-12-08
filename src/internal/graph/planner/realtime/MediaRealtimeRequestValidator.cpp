@@ -17,7 +17,7 @@ namespace {
             ::media::ErrorInfo::invalidArgument(
                 "Realtime input type, output stream layout, and output transport must be explicit"));
     }
-    const bool supportedInput =
+    const bool supportedInput = request.input.type == RealtimeInputType::Hdmi ||
         MediaRealtimeRequestClassifier::realtimeUrlInput(request) ||
         MediaRealtimeRequestClassifier::rawRtpInput(request) ||
         MediaRealtimeRequestClassifier::mpegTsUdpInput(request);
@@ -89,6 +89,8 @@ bool audioTranscodeControlSpecified(
 ::media::Status validateInputRouteControls(
     const MediaRealtimeRtpTranscodeRequest& request)
 {
+    if (request.input.type == RealtimeInputType::Hdmi && request.input.captureDeviceId.empty())
+        return ::media::Status::failure(ErrorInfo::invalidArgument("HDMI capture requires a device identifier"));
     const bool videoRtpSpecified = rtpControlSpecified(request.input.videoRtp);
     const bool audioRtpSpecified = rtpControlSpecified(request.input.audioRtp);
 
@@ -244,8 +246,9 @@ bool audioTranscodeControlSpecified(
             return ::media::Status::failure(depacketizer.error());
         }
     }
-    if (!request.input.openTimeoutMs || !request.input.readTimeoutMs ||
-        !request.input.analyzeDurationUs || !request.input.probeSizeBytes) {
+    if (request.input.type != RealtimeInputType::Hdmi &&
+        (!request.input.openTimeoutMs || !request.input.readTimeoutMs ||
+        !request.input.analyzeDurationUs || !request.input.probeSizeBytes)) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "Realtime RTP input requires explicit timeouts and probe limits"));
