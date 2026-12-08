@@ -7,6 +7,11 @@
 
 namespace media::ffmpeg::graph {
 
+const v4l2_pix_format_mplane& V4l2CapturedFrame::layout() const noexcept
+{
+    return m_owner->m_session->layout();
+}
+
 V4l2CapturedFrame::~V4l2CapturedFrame()
 {
     if (!m_owner) return;

@@ -24,6 +24,7 @@ public:
     std::span<const std::span<const std::byte>> planes() const noexcept {
         return {m_planes.data(), m_planeCount};
     }
+    const v4l2_pix_format_mplane& layout() const noexcept;
     timeval timestamp() const noexcept { return m_timestamp; }
     std::uint32_t flags() const noexcept { return m_flags; }
     std::uint32_t sequence() const noexcept { return m_sequence; }
