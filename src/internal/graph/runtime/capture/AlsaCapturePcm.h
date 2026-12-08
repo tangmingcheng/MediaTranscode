@@ -9,7 +9,8 @@ namespace media::ffmpeg::graph {
 
 class AlsaCapturePcm {
 public:
-    static Result<std::unique_ptr<AlsaCapturePcm>> open(const std::string& device);
+    static Result<std::unique_ptr<AlsaCapturePcm>> open(const std::string& device, int sourceRate);
+    virtual unsigned channels() const noexcept = 0;
     virtual ~AlsaCapturePcm() = default;
 };
 

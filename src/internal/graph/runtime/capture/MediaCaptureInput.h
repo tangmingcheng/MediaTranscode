@@ -8,13 +8,19 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaCaptureAudioFacts {
+    int sampleRate;
+    int channels;
+    AVSampleFormat format;
+};
+
 struct MediaCaptureInputFacts {
     int width;
     int height;
     AVPixelFormat pixelFormat;
     AVRational frameRate;
     AVRational timestampTimeBase;
-    std::optional<int> audioSampleRate;
+    std::optional<MediaCaptureAudioFacts> audio;
 };
 
 class MediaCaptureInput {

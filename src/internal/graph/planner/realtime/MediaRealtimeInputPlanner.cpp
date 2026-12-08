@@ -794,8 +794,12 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         scan.streams.video.width = facts.width;
         scan.streams.video.height = facts.height;
         scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};
-        scan.streams.hasAudio = facts.audioSampleRate.has_value();
-        if (scan.streams.hasAudio) scan.streams.audio.sampleRate = *facts.audioSampleRate;
+        scan.streams.hasAudio = facts.audio.has_value();
+        if (facts.audio) {
+            scan.streams.audio.sampleRate = facts.audio->sampleRate;
+            scan.streams.audio.channels = facts.audio->channels;
+            scan.streams.audio.sampleFormat = av_get_sample_fmt_name(facts.audio->format);
+        }
         scan.prepared = std::move(device.value());
         return Scan::success(std::move(scan));
     }

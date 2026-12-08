@@ -70,9 +70,15 @@ Result<std::unique_ptr<MediaCaptureInput>> MediaCaptureInput::open(const std::st
     if (rate.num <= 0 || rate.den <= 0)
         return Opened::failure(ErrorInfo::unsupported("invalid HDMI capture cadence"));
     const auto& audio = device.value()->audio();
+    std::optional<MediaCaptureAudioFacts> pcm;
+    if (audio) {
+        const unsigned channels = audio->pcm->channels();
+        if (!channels || channels > limit)
+            return Opened::failure(ErrorInfo::unsupported("invalid negotiated PCM channel count"));
+        pcm = MediaCaptureAudioFacts{audio->sampleRate, static_cast<int>(channels), AV_SAMPLE_FMT_S16};
+    }
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
-                                 format.value(), rate, v4l2CaptureTimeBase,
-                                 audio ? std::optional(audio->sampleRate) : std::nullopt};
+                                 format.value(), rate, v4l2CaptureTimeBase, pcm};
     return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts));
 #else
     (void)deviceId;
