@@ -29,7 +29,7 @@ try {
         if (index == selected) result.push_back(selectedAudio.selectedResampler);
         else {
             auto verified = MediaAudioResamplerCapabilityProvider::verify(
-                *input->selectedDecoder, *selectedAudio.resolvedOutput);
+                MediaAudioFrameGeometry::fromDecoder(*input->selectedDecoder), *selectedAudio.resolvedOutput);
             if (!verified) return Result::failure(verified.error());
             result.push_back(std::move(verified).value());
         }

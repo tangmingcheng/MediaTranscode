@@ -810,7 +810,8 @@ void MediaRealtimeInputPlanner::applyNodePlans(
             scan.streams.audio.channelLayout = descriptor.audio.channelLayout;
             scan.streams.audio.sampleRate = facts.audio->sampleRate;
             scan.streams.audio.channels = facts.audio->channels;
-            scan.streams.audio.maximumAccessUnitSamples = facts.audio->periodSamples;
+            scan.streams.audio.suppliedFrames = MediaAudioFrameGeometry{descriptor.audio.sampleFormat,
+                descriptor.audio.channelLayout, facts.audio->sampleRate, facts.audio->channels, facts.audio->periodSamples};
             scan.streams.audio.sampleFormat = av_get_sample_fmt_name(facts.audio->format);
         }
         scan.prepared = std::move(device.value());

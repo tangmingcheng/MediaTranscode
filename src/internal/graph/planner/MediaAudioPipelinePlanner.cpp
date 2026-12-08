@@ -145,8 +145,14 @@ MediaResolvedAudioSource resolvedSource(const MediaInputAudioStreamInfo& input)
     if (!output) return ::media::Result<MediaAudioPipelinePlan>::failure(output.error());
 
     std::optional<MediaSelectedAudioResampler> resampler;
-    if (output.value().branchMode() == MediaBranchMode::TranscodeFrame && inputInfo.selectedDecoder) {
-        auto verified = MediaAudioResamplerCapabilityProvider::verify(*inputInfo.selectedDecoder, output.value());
+    auto geometry = inputInfo.suppliedFrames;
+    if (inputInfo.selectedDecoder) {
+        if (geometry) return ::media::Result<MediaAudioPipelinePlan>::failure(
+            ::media::ErrorInfo::invalidArgument("audio input declares both supplied and decoded frames"));
+        geometry = MediaAudioFrameGeometry::fromDecoder(*inputInfo.selectedDecoder);
+    }
+    if (output.value().branchMode() == MediaBranchMode::TranscodeFrame && geometry) {
+        auto verified = MediaAudioResamplerCapabilityProvider::verify(*geometry, output.value());
         if (!verified) return ::media::Result<MediaAudioPipelinePlan>::failure(verified.error());
         resampler = std::move(verified).value();
     }
@@ -177,11 +183,13 @@ MediaResolvedAudioSource resolvedSource(const MediaInputAudioStreamInfo& input)
     if (inputInfo.streamIndex < 0 || inputInfo.codecName.empty())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Audio source planning requires the actual input identity"));
-    const bool needsResampler = output.branchMode() == MediaBranchMode::TranscodeFrame && inputInfo.selectedDecoder;
+    const auto geometry = inputInfo.selectedDecoder
+        ? std::optional(MediaAudioFrameGeometry::fromDecoder(*inputInfo.selectedDecoder)) : inputInfo.suppliedFrames;
+    const bool needsResampler = output.branchMode() == MediaBranchMode::TranscodeFrame && geometry;
     if (preparedResampler.has_value() != needsResampler ||
-        (preparedResampler && (preparedResampler->inputSampleRate != inputInfo.selectedDecoder->outputSampleRate ||
+        (preparedResampler && (preparedResampler->inputSampleRate != geometry->sampleRate ||
             preparedResampler->outputSampleRate != output.sampleRate() ||
-            preparedResampler->maximumInputBlockSamples != inputInfo.selectedDecoder->maximumOutputBlockInputSamples ||
+            preparedResampler->maximumInputBlockSamples != geometry->maximumBlockSamples ||
             preparedResampler->maximumOutputBlockSamples <= 0)))
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Audio source binding differs from its prepared resampler facts"));
@@ -194,7 +202,8 @@ MediaResolvedAudioSource resolvedSource(const MediaInputAudioStreamInfo& input)
     plan.resolvedOutput = output;
     if (plan.branchMode == MediaBranchMode::CopyPacket)
         plan.maximumAccessUnitSamples = inputInfo.maximumAccessUnitSamples;
-    if (plan.branchMode == MediaBranchMode::TranscodeFrame && inputInfo.selectedDecoder) {
+    if (needsResampler) {
+        plan.suppliedFrames = inputInfo.suppliedFrames;
         plan.selectedDecoder = inputInfo.selectedDecoder;
         plan.selectedResampler = preparedResampler;
     }

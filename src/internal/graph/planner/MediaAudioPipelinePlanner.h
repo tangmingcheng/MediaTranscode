@@ -48,6 +48,7 @@ struct MediaAudioPipelinePlan {
     std::optional<MediaSelectedAudioDecoder> selectedDecoder;
     std::optional<MediaSelectedAudioResampler> selectedResampler;
     std::optional<MediaPreparedAudioEncoderEmissionEnvelope> preparedEmission;
+    std::optional<MediaAudioFrameGeometry> suppliedFrames;
 };
 
 struct MediaInputAudioStreamInfo {
@@ -61,6 +62,7 @@ struct MediaInputAudioStreamInfo {
     int64_t bitrateBitsPerSecond = 0;
     std::optional<int> maximumAccessUnitSamples;
     std::optional<MediaSelectedAudioDecoder> selectedDecoder;
+    std::optional<MediaAudioFrameGeometry> suppliedFrames;
 };
 
 class MediaAudioPipelinePlanner final {

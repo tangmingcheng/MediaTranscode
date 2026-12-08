@@ -5,6 +5,20 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaAudioFrameGeometry final {
+    std::string sampleFormat;
+    std::string channelLayout;
+    int sampleRate;
+    int channels;
+    std::int64_t maximumBlockSamples;
+
+    static MediaAudioFrameGeometry fromDecoder(const MediaSelectedAudioDecoder& decoder)
+    {
+        return {decoder.outputSampleFormat, decoder.outputChannelLayout, decoder.outputSampleRate,
+                decoder.outputChannels, decoder.maximumOutputBlockInputSamples};
+    }
+};
+
 struct MediaSelectedAudioResampler final {
     int inputSampleRate;
     int outputSampleRate;
@@ -15,7 +29,7 @@ struct MediaSelectedAudioResampler final {
 class MediaAudioResamplerCapabilityProvider final {
 public:
     static ::media::Result<MediaSelectedAudioResampler> verify(
-        const MediaSelectedAudioDecoder& decoder,
+        const MediaAudioFrameGeometry& geometry,
         const MediaResolvedAudioOutputPlan& output);
 
 private:
