@@ -376,6 +376,15 @@ bool MediaChannel::closed() const
     return !m_queue || (m_queue->closed() && !m_terminal && m_authorizedCapacity == 0);
 }
 
+bool MediaChannel::drained() const
+{
+    // A producer may enqueue its final buffer and close between two reader
+    // calls. Observe closure and the complete readable tail under one lock.
+    std::lock_guard lock(m_mutationMutex);
+    return !m_queue || (m_queue->closed() && m_queue->size() == 0 &&
+        !m_terminal && m_authorizedCapacity == 0);
+}
+
 bool MediaChannel::aborted() const
 {
     return m_queue && m_queue->aborted();

@@ -171,7 +171,7 @@ MediaMpegTsRtpSdpPublisherNode::onProcess(
             return failTerminal(::media::ErrorInfo::cancelled(
                 "MP2T SDP publisher plan input was aborted"));
         }
-        if (channel && channel->closed()) {
+        if (channel && channel->drained()) {
             return m_lastPublishedGeneration
                 ? processFinished()
                 : failTerminal(::media::ErrorInfo::notInitialized(

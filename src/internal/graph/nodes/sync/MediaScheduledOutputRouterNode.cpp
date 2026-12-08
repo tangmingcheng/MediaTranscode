@@ -88,7 +88,7 @@ MediaScheduledOutputRouterNode::onProcess(
                 nodeId(), "scheduled");
             // Upstream may publish its terminal and close after our empty pop.
             // Once closed, no new writer can publish. Drain any queued item first.
-            if (scheduled && scheduled->closed() && scheduled->size() == 0) {
+            if (scheduled && scheduled->drained()) {
                 if (m_interrupted) {
                     return ::media::Result<
                         MediaNodeProcessResult>::failure(

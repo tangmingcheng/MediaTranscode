@@ -45,7 +45,7 @@ std::string inputMessage(
                 " required input aborted before a buffer was available: ",
                 inputName)));
     }
-    if (channel->closed()) {
+    if (channel->drained()) {
         return ::media::Result<std::optional<MediaBufferRef>>::failure(
             ::media::ErrorInfo::cancelled(inputMessage(
                 consumer,

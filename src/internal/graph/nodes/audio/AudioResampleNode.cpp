@@ -411,7 +411,7 @@ void AudioResampleNode::observeTerminalStage(
                 MediaNodeProcessResult::progress());
         }
         MediaChannel* frameChannel = context.findInputChannel(nodeId(), "frame");
-        if (frameChannel && frameChannel->closed()) {
+        if (frameChannel && frameChannel->drained()) {
             if (m_swr) {
                 m_drainingClosedInput = true;
                 m_drainingEof = true;
@@ -494,7 +494,7 @@ void AudioResampleNode::observeTerminalStage(
     }
     if (!codecInput.value()) {
         MediaChannel* codecChannel = context.findInputChannel(nodeId(), "codec");
-        if (codecChannel && codecChannel->closed()) {
+        if (codecChannel && codecChannel->drained()) {
             return ::media::Status::failure(::media::ErrorInfo::notInitialized(
                 "AudioResampleNode codec metadata closed before binding"));
         }

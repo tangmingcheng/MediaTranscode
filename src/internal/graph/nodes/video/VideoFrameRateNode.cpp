@@ -181,7 +181,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     }
     if (!input.value()) {
         MediaChannel* frameInput = context.findInputChannel(nodeId(), "frame");
-        if (frameInput && frameInput->closed()) {
+        if (frameInput && frameInput->drained()) {
             state.terminals.markClosed("frame");
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }

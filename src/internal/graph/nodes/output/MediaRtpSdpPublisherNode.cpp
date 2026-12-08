@@ -341,9 +341,9 @@ MediaNodeKind MediaRtpSdpPublisherNode::staticKind() noexcept
         return failTerminal(::media::ErrorInfo::cancelled(
             "RTP SDP publisher input was aborted"));
     }
-    const bool allClosed = videoChannel && videoChannel->closed() &&
+    const bool allClosed = videoChannel && videoChannel->drained() &&
         (m_videoOnly ||
-         (audioChannel && audioChannel->closed()));
+         (audioChannel && audioChannel->drained()));
     if (allClosed) {
         if (m_video || m_audio || !m_published) {
             return failTerminal(::media::ErrorInfo::notInitialized(

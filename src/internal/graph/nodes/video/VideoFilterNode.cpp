@@ -285,7 +285,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
     }
     if (!frameInput.value()) {
         MediaChannel* frameChannel = context.findInputChannel(nodeId(), "frame");
-        if (frameChannel && frameChannel->closed()) {
+        if (frameChannel && frameChannel->drained()) {
             m_lineageState->terminals.markClosed("frame");
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
         }

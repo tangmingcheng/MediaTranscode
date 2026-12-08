@@ -58,6 +58,7 @@ public:
     void clear();
 
     bool closed() const;
+    bool drained() const;
     bool aborted() const;
     std::size_t size() const;
     std::size_t capacity() const;

@@ -40,7 +40,7 @@ void PacketMergeNode::abort(MediaGraphExecutionContext& context) noexcept
     if (!input) return ::media::Result<MediaNodeProcessResult>::failure(input.error());
     if (!input.value()) {
         for (MediaChannel* channel : context.inputChannels(nodeId())) {
-            if (channel && channel->closed()) m_terminals->markClosed(std::to_string(channel->id().value));
+            if (channel && channel->drained()) m_terminals->markClosed(std::to_string(channel->id().value));
         }
         if (!m_terminals->finished()) return processWaiting();
         return m_terminalBuffer ? processFinished(pushToAllOutputs(context, m_terminalBuffer)) : processFinished();

@@ -88,7 +88,7 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
     if (!input) return processProgress(::media::Status::failure(input.error()));
     if (!input.value()) {
         const auto* channel = context.findInputChannel(nodeId(), "packet");
-        return channel && channel->closed() ? processFinished()
+        return channel && channel->drained() ? processFinished()
             : ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
     }
     const auto& source = *input.value();
