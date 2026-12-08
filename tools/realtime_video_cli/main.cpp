@@ -240,7 +240,7 @@ int runRealtimeVideoCli(int argc, char** argv)
 
     const bool helpRequested = hasArg(argc, argv, "--help") || hasArg(argc, argv, "-h");
     if (argc < 5 || helpRequested) {
-        std::cout << "Usage: media_transcode_realtime_video_cli --media-id ID --input-type url|rtp|mpegts-udp --output-layout separate|mpegts --output-transport udp|rtp --egress-capacity-bps BPS [--maximum-wire-residence-ms MS] [--max-duration SECONDS] [options]\n";
+        std::cout << "Usage: media_transcode_realtime_video_cli --media-id ID --input-type url|rtp|mpegts-udp|hdmi --output-layout separate|mpegts --output-transport udp|rtp --egress-capacity-bps BPS [--maximum-wire-residence-ms MS] [--max-duration SECONDS] [options]\n";
         std::cout << "Realtime video encoding: --rc cbr requires positive --bitrate; --rc vbr requires positive --min-bitrate, --bitrate, and --max-bitrate; --gop is always a required positive frame count.\n";
         std::cout << "RTP input: --input-latency-ms MS declares the per-source reorder wait budget (positive, no default). Single RTP without it retains finite-probe mode; URL/MPEG-TS inputs reject it.\n";
         std::cout << "Composition: repeat --inputs \"<existing input options>\" for each of 2-4 sources, --grid fixed --audio-source INDEX (zero-based), --preparation-storage-limit-bytes BYTES (positive shared preparation reservation limit, no default). Input options belong inside each --inputs value; each source requires positive --input-latency-ms (shared by its audio and video).\n";

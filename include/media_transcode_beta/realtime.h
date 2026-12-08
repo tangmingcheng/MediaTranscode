@@ -102,7 +102,8 @@ typedef enum mt_beta_selected_filter {
 typedef enum mt_beta_realtime_input_kind {
     MT_BETA_INPUT_RTP_VIDEO = 1,
     MT_BETA_INPUT_URL = 2,
-    MT_BETA_INPUT_MPEGTS_UDP = 3
+    MT_BETA_INPUT_MPEGTS_UDP = 3,
+    MT_BETA_INPUT_HDMI = 4
 } mt_beta_realtime_input_kind;
 
 typedef enum mt_beta_video_output_protocol {
@@ -140,11 +141,16 @@ typedef struct mt_beta_mpegts_udp_video_input {
     uint32_t maximum_pcr_gap_ms;
 } mt_beta_mpegts_udp_video_input;
 
+typedef struct mt_beta_hdmi_input {
+    const char* device_id;
+} mt_beta_hdmi_input;
+
 typedef struct mt_beta_realtime_input {
     mt_beta_realtime_input_kind kind;
     union {
         mt_beta_rtp_video_input rtp;
         mt_beta_url_video_input url;
+        mt_beta_hdmi_input hdmi;
         mt_beta_mpegts_udp_video_input mpegts_udp;
     } source;
 } mt_beta_realtime_input;

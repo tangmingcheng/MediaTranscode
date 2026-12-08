@@ -38,6 +38,7 @@ struct MediaRealtimeInputConfig {
     MediaRealtimeRtpInputMetadata audioRtp;
     MediaRealtimeMpegTsInputClockPolicy mpegTsClock;
     std::optional<int> inputLatencyMs;
+    std::string captureDeviceId;
 };
 
 struct MediaRealtimeOutputConfig {

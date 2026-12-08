@@ -20,6 +20,7 @@ inline std::vector<std::string> realtimeInputValueArgs()
 inline RealtimeInputType requiredRealtimeInputType(int argc, char** argv)
 {
     const std::string value = requiredArg(argc, argv, "--input-type");
+    if (value == "hdmi") return RealtimeInputType::Hdmi;
     if (value == "url") {
         return RealtimeInputType::Url;
     }
@@ -39,6 +40,14 @@ inline void parseRealtimeInputOptions(
     MediaRealtimeInputConfig& input)
 {
     input.type = inputType;
+    if (inputType == RealtimeInputType::Hdmi) {
+        input.captureDeviceId = requiredArg(argc, argv, "--input");
+        for (const auto& option : realtimeInputValueArgs()) {
+            if (option != "--input-type" && option != "--input" && hasArg(argc, argv, option.c_str()))
+                throw std::invalid_argument("HDMI capture does not take network input option " + option);
+        }
+        return;
+    }
     input.openTimeoutMs = requiredIntArg(argc, argv, "--open-timeout-ms");
     input.readTimeoutMs = requiredIntArg(argc, argv, "--read-timeout-ms");
     input.analyzeDurationUs = requiredIntArg(argc, argv, "--analyze-duration-us");

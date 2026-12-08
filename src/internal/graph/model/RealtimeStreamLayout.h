@@ -8,7 +8,8 @@ enum class RealtimeInputType {
     RtpPort = 2,
     MpegTsUdp = 3,
     ExternalMpegTsPacket = 4,
-    ExternalRtpPacket = 5
+    ExternalRtpPacket = 5,
+    Hdmi = 6
 };
 
 enum class RealtimeInputStreamLayout {

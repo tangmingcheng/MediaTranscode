@@ -254,6 +254,14 @@ MediaRealtimeBetaRequestMapper::map(const mt_beta_realtime_config& config)
         request.input.videoRtp = std::move(video).value();
         break;
     }
+    case MT_BETA_INPUT_HDMI: {
+        const auto device = config.input.source.hdmi.device_id;
+        if (auto status = requireText(device, "HDMI capture device"); !status)
+            return Result::failure(status.error());
+        request.input.type = InputType::Hdmi;
+        request.input.captureDeviceId = device;
+        break;
+    }
     case MT_BETA_INPUT_URL: {
         const auto& input = config.input.source.url;
         if (auto status = requireText(input.url, "input URL"); !status)
