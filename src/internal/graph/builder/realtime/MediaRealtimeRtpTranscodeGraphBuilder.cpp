@@ -546,6 +546,13 @@ MediaRealtimeRtpTranscodeGraphBuilder::initialOutputTopology(const MediaGraph& g
     };
     topology.sharedNodeIds = dependencies(topology.sourceFanout);
     topology.encodingNodeIds = dependencies(packetFanout);
+    for (const auto id : topology.encodingNodeIds) {
+        const auto* node = graph.findNode(id);
+        if (node && node->kind == MediaNodeKind::CodecResolver &&
+            node->options.value("codec_resolver.mode") == "frame_input") {
+            topology.sharedNodeIds.push_back(id);
+        }
+    }
     std::erase_if(topology.encodingNodeIds, [&](MediaNodeId node) {
         return std::find(topology.sharedNodeIds.begin(), topology.sharedNodeIds.end(), node) != topology.sharedNodeIds.end();
     });

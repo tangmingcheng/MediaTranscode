@@ -433,7 +433,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     }
     if (options.sharedDecode) {
         if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
-                graph, owner, nodes.codecResolver, "codec_resolver.mode", "output_branch"); !status)
+                graph, owner, nodes.codecResolver, "codec_resolver.mode", existingDistributor ? "output_branch" : "frame_input"); !status)
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     }
     if (nodes.packetStartGate.isValid()) {

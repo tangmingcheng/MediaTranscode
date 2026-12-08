@@ -175,7 +175,7 @@ MediaBufferRef CodecResolverNode::timestampSource() const
     }
 
     const auto mode = nodeOption(context, "codec_resolver.mode");
-    if (!mode.empty() && mode != "source_decode" && mode != "output_branch") {
+    if (!mode.empty() && mode != "source_decode" && mode != "output_branch" && mode != "frame_input") {
         return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Unknown codec resolver assembly mode")));
     }
@@ -221,9 +221,9 @@ MediaBufferRef CodecResolverNode::timestampSource() const
         m_inputSnapshot = *input.value();
     }
 
-    auto decoderStatus = prepareDecoder(context, *stream);
-    if (!decoderStatus) {
-        return processProgress(decoderStatus);
+    if (mode != "frame_input") {
+        auto decoderStatus = prepareDecoder(context, *stream);
+        if (!decoderStatus) return processProgress(decoderStatus);
     }
 
     if (mode == "source_decode") {
@@ -252,6 +252,10 @@ MediaBufferRef CodecResolverNode::timestampSource() const
     if (auto timestamp = timestampSource()) {
         auto timingPublished = emitOutput(context, "timestamp_source", std::move(timestamp));
         if (!timingPublished) return processProgress(timingPublished);
+    }
+    if (mode == "frame_input") {
+        m_emitted = true;
+        return processFinished();
     }
     auto decoderPublished = emitOutput(context, "decoder", m_preparedDecoder);
     if (!decoderPublished) return processProgress(decoderPublished);
