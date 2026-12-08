@@ -74,12 +74,18 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
             if (frame.error().code == ErrorCode::WouldBlock) continue;
             return Step::failure(frame.error());
         }
+        const auto timeBase = frame.value()->time_base;
+        if (timeBase.num <= 0 || timeBase.den <= 0 || frame.value()->pts == AV_NOPTS_VALUE)
+            return Step::failure(ErrorInfo::invalidArgument("capture frame lacks its presentation timestamp or time base"));
+        MediaTimeDescriptor time;
+        time.timeBase = {timeBase.num, timeBase.den};
         auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame.value(), kind);
         if (!footprint) return Step::failure(footprint.error());
         if (auto status = reservation.value().shrinkToActual(footprint.value()); !status)
             return Step::failure(status.error());
         auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
         if (!payload) return Step::failure(payload.error());
+        payload.value()->setTimeDescriptor(time);
         if (auto status = reservation.value().attachTo(*payload.value()); !status)
             return Step::failure(status.error());
         m_audioFirst = !audio;

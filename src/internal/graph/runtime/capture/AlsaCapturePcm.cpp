@@ -59,6 +59,7 @@ public:
             return Block::failure(ErrorInfo::ioFailure("PCM capture timeline overflow"));
         frame->pts = *m_nextPts;
         frame->nb_samples = static_cast<int>(samples);
+        frame->duration = samples;
         *m_nextPts += samples;
         return Block::success(std::move(frame));
     }
