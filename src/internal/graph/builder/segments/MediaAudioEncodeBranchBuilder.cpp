@@ -173,10 +173,11 @@ MediaAudioEncodeBranchNodes addAudioEncodeNodes(MediaGraph& graph,
                                                  const std::string& prefix,
                                                  bool normalizePackets,
                                                  MediaAudioLineageExecutionMode lineageMode,
-                                                 bool sourceOnly, bool outputOnly)
+                                                 bool sourceOnly, bool outputOnly, bool frameInput)
 {
     const bool synchronized = lineageMode == MediaAudioLineageExecutionMode::SynchronizedReleasedAudio;
     auto declaration = outputOnly ? MediaAudioBranchConnectionsPlanner::outputEncoder(synchronized)
+        : frameInput ? MediaAudioBranchConnectionsPlanner::frameSource(synchronized, false)
         : MediaAudioBranchConnectionsPlanner::source(normalizePackets, synchronized, false);
     using Role = MediaAudioBranchRole;
     declaration.present[static_cast<std::size_t>(Role::Encode)] = !sourceOnly;
@@ -218,6 +219,8 @@ MediaAudioEncodeBranchNodes addAudioEncodeNodes(MediaGraph& graph,
         if (auto status = MediaGraphBuildSupport::addInputPortChecked(graph, owner, nodes.decode, "packet", MediaStreamKind::Audio, MediaEdgeKind::InputPacket, MediaPayloadKind::Packet, true, true); !status) return status;
         if (auto status = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, nodes.decode, "frame", MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status) return status;
 
+    }
+    if (nodes.resample.isValid()) {
         if (nodes.startupTrim.isValid()) {
             if (auto status = MediaGraphBuildSupport::addInputPortChecked(graph, owner, nodes.startupTrim, "frame", MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status) return status;
             if (auto status = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, nodes.startupTrim, "frame", MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status) return status;
@@ -268,11 +271,11 @@ MediaAudioEncodeBranchNodes addAudioEncodeNodes(MediaGraph& graph,
 {
     using Role = MediaAudioBranchRole;
     std::array<MediaEndpoint, static_cast<std::size_t>(Role::Count)> endpoints{{
-        options.source ? MediaEndpoint{options.source->formatSourceNode, options.source->formatSourcePort} : MediaEndpoint{},
+        options.source && !options.source->frameSource.valid() ? MediaEndpoint{options.source->formatSourceNode, options.source->formatSourcePort} : MediaEndpoint{},
         options.source ? MediaEndpoint{options.source->packetSourceNode, options.source->packetSourcePort} : MediaEndpoint{},
         outputCodec, {nodes.packetNormalize, ""}, {nodes.codecResolver, ""}, {nodes.decode, ""},
         {nodes.startupTrim, ""}, {nodes.driftController, ""}, {nodes.resample, ""},
-        {nodes.encode, ""}, {nodes.canonicalizer, ""}}};
+        {nodes.encode, ""}, {nodes.canonicalizer, ""}, options.source ? options.source->frameSource : MediaEndpoint{}}};
     MediaAudioBranchShape shape{{}, options.source &&
         options.source->correctionMode == MediaAudioCorrectionExecutionMode::ExternalCorrectionRequired};
     for (std::size_t i = 0; i < endpoints.size(); ++i) shape.present[i] = endpoints[i].node.isValid();
@@ -312,7 +315,10 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildAudioSegment(
         return ::media::Result<MediaEncodedBranchEndpoints>::failure(
             ::media::ErrorInfo::invalidArgument("MediaAudioEncodeBranchBuilder requires explicit packet normalization policy"));
     }
-    if (!outputOnly) if (auto status = MediaGraphBuildSupport::requirePacketOutputEndpoint(
+    const bool frameInput = options.source && options.source->frameSource.valid();
+    if (frameInput && (sourceOnly || *options.source->normalizePackets || options.source->packetSourceNode.isValid()))
+        return ::media::Result<MediaEncodedBranchEndpoints>::failure(::media::ErrorInfo::invalidArgument("PCM input requires a frame endpoint and a complete encoding branch"));
+    if (!outputOnly && !frameInput) if (auto status = MediaGraphBuildSupport::requirePacketOutputEndpoint(
             graph, owner,
             MediaEndpoint{options.source->packetSourceNode, options.source->packetSourcePort},
             MediaStreamKind::Audio, MediaEdgeKind::InputPacket,
@@ -336,9 +342,9 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildAudioSegment(
 
     const MediaAudioEncodeBranchNodes nodes = addAudioEncodeNodes(
         graph, options.prefix, options.source && *options.source->normalizePackets,
-        *options.lineageMode, sourceOnly, outputOnly);
+        *options.lineageMode, sourceOnly, outputOnly, frameInput);
     if (!sourceOnly) outputCodec = {nodes.codecResolver, "encoder"};
-    if (sourceOnly || outputOnly) {
+    if (sourceOnly || outputOnly || frameInput) {
         if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.codecResolver,
                 "codec_resolver.mode", sourceOnly ? "source_decode" : "output_branch"); !status)
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
@@ -379,7 +385,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildAudioSegment(
                 "audio_canonicalizer.sync_group",
                 options.syncGroup->value()); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     }
-    auto applied = options.source
+    auto applied = options.source && !frameInput
         ? MediaAudioPlanOptionApplier::applySelectedPlan(
               graph, nodes, options.source->plan, nodes.packetNormalize.isValid())
         : MediaAudioPlanOptionApplier::applyOutputPlan(graph, nodes, *options.outputPlan);

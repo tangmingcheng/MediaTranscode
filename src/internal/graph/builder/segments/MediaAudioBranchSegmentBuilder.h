@@ -26,6 +26,7 @@ struct MediaAudioBranchSegmentOptions {
     MediaNodeId formatSourceNode = MediaNodeId::invalid();
     std::string formatSourcePort = "format";
 
+    MediaEndpoint frameSource;
     MediaNodeId packetSourceNode = MediaNodeId::invalid();
     std::string packetSourcePort = "audio";
 

@@ -41,6 +41,7 @@ MediaAudioBranchShape MediaAudioBranchConnectionsPlanner::frameSource(bool synch
 {
     using Role = MediaAudioBranchRole;
     auto shape = source(false, synchronized, externalCorrection);
+    shape.present[static_cast<std::size_t>(Role::Format)] = false;
     shape.present[static_cast<std::size_t>(Role::Packet)] = false;
     shape.present[static_cast<std::size_t>(Role::Decode)] = false;
     shape.present[static_cast<std::size_t>(Role::InputFrame)] = true;
@@ -78,9 +79,7 @@ template<bool Updating> ::media::Status compileConnections(
         else add(Role::Packet, "", Role::Decode, "packet", MediaPayloadKind::Packet,
             packet, ".packet -> decode.packet", MediaStreamKind::Audio);
     }
-    if (shape.has(Role::InputFrame))
-        add(Role::Format, "", Role::CodecResolver, "format", MediaPayloadKind::FormatContext,
-            policies.metadata, ".format -> codec_resolver.format", MediaStreamKind::Metadata);
+
     if (shape.has(Role::Resample)) {
         const auto source = shape.has(Role::InputFrame) ? Role::InputFrame : Role::Decode;
         const auto port = source == Role::InputFrame ? "" : "frame";

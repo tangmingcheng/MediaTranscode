@@ -227,6 +227,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
             edgePolicies.startupAudioRelease;
         audioOptions.formatSourceNode = inputs.value().audioFormat.node;
         audioOptions.formatSourcePort = "format";
+        audioOptions.frameSource = inputs.value().audioFrame;
         audioOptions.packetSourceNode = inputs.value().audioPacket.node;
         audioOptions.packetSourcePort = inputs.value().audioPacket.port;
         audioOptions.normalizeInputPackets = false;
