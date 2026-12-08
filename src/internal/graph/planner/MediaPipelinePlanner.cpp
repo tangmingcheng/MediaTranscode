@@ -276,6 +276,8 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             const auto* codec = avcodec_find_encoder_by_name(encoder.ffmpegName.c_str());
             if (!encoder.available || !codec || !ffmpegCodecSupportsPixelFormat(codec, format)) continue;
             auto& domain = *encoder.inputFrame;
+            domain.deviceKind = MediaHardwareDeviceKind::None;
+            domain.deviceName.clear();
             domain.frameKind = MediaHardwareFrameKind::Software;
             domain.transferDirection = MediaHardwareTransferDirection::None;
             domain.pixelFormat = name;

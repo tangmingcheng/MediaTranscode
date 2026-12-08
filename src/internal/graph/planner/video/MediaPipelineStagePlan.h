@@ -38,6 +38,7 @@ enum class MediaPipelineStageRole {
 
 struct MediaPipelineStagePlan {
     MediaPipelineStageRole role = MediaPipelineStageRole::Decoder;
+    MediaHardwareDeviceKind encoderBackend = MediaHardwareDeviceKind::Unknown;
     std::string componentName;
     std::string codecName;
     std::string ffmpegName;
@@ -64,6 +65,7 @@ struct MediaPipelineStagePlan {
     }
     MediaHardwareDeviceKind deviceKind() const noexcept
     {
+        if (role == MediaPipelineStageRole::Encoder) return encoderBackend;
         const auto* contract = frameContract();
         return contract ? contract->deviceKind : MediaHardwareDeviceKind::Unknown;
     }
