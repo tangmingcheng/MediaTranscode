@@ -80,8 +80,10 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     auto audio = device.value()->takeAudio();
     std::optional<MediaCaptureAudioFacts> pcm;
     if (audio) pcm = audio->pcm->facts();
+    // HDMI RX rotates curr_buf and next_buf before completing the current frame.
+    constexpr std::uint32_t receiverDmaSlots = 2;
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
-                                 format.value(), rate, v4l2CaptureTimeBase, pcm};
+                                 format.value(), rate, v4l2CaptureTimeBase, receiverDmaSlots, pcm};
     return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio)));
 }
 
