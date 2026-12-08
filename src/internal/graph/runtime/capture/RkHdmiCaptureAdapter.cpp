@@ -21,8 +21,6 @@ public:
         if (!m_device) return Result<void>::failure(ErrorInfo::invalidArgument("capture session already consumed"));
         auto buffers = V4l2CaptureBuffers::prepare(std::move(m_device), count);
         if (!buffers) return Result<void>::failure(buffers.error());
-        if (buffers.value()->count() < count)
-            return Result<void>::failure(ErrorInfo::allocationFailed("driver supplied fewer capture buffers than planned"));
         auto started = V4l2CaptureBuffers::start(std::move(buffers.value()));
         if (!started) return Result<void>::failure(started.error());
         m_pool = std::move(started.value());

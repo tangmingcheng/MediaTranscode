@@ -46,7 +46,10 @@ Result<std::unique_ptr<V4l2CaptureBuffers>> V4l2CaptureBuffers::prepare(
         const int error = errno;
         return Prepared::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_REQBUFS", error));
     }
-    if (!request.count) return Prepared::failure(ErrorInfo::allocationFailed("V4L2 receiver allocated no buffers"));
+    if (request.count != requestedCount)
+        return Prepared::failure(ErrorInfo::allocationFailed(
+            "V4L2 allocated " + std::to_string(request.count) +
+            " capture buffers, planned " + std::to_string(requestedCount)));
 
     try {
         auto buffers = std::unique_ptr<V4l2CaptureBuffers>(new V4l2CaptureBuffers(std::move(session)));

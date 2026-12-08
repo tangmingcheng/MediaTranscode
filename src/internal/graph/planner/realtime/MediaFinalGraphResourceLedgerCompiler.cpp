@@ -42,6 +42,7 @@ bool productionRealtimeNode(MediaNodeKind kind) noexcept
     case MediaNodeKind::FileInput:
     case MediaNodeKind::FileOutput:
     case MediaNodeKind::RealtimeInput:
+    case MediaNodeKind::CaptureInput:
     case MediaNodeKind::RawRtpInput:
     case MediaNodeKind::RtpControlOutput:
     case MediaNodeKind::Demux:
@@ -650,6 +651,16 @@ compileLedger(
                 acquiringCapacity, descriptorCapacity, filterRetainedInputs});
             if (!nodeRetention) return Result::failure(nodeRetention.error());
             auto retainedRefs = nodeRetention.value();
+            if (node.kind == MediaNodeKind::CaptureInput) {
+                auto slots = optionUnsigned(node, "capture.buffer_count");
+                if (!slots) return Result::failure(slots.error());
+                if (!slots.value()) return Result::failure(::media::ErrorInfo::invalidArgument(
+                    "capture node retention requires a planned video buffer count"));
+                auto retained = Arithmetic::add(retainedRefs, slots.value(), "capture buffer leases");
+                if (!retained) return Result::failure(retained.error());
+                retainedRefs = retained.value();
+                ledger.outOfScopeAuthorities.push_back("capture-device-ring-storage-owned-by-driver");
+            }
             if (node.kind == MediaNodeKind::AvStartupCoordinator) {
                 auto payload = MediaStartupBatchPayloadPlanner::plan(node);
                 if (!payload) return Result::failure(payload.error());
