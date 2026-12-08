@@ -79,7 +79,8 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
             ? node.kind == MediaNodeKind::RawRtpInput &&
                 node.options.has("rtp.stream_kind") &&
                 node.options.value("rtp.stream_kind") == *rawRtpStream
-            : node.kind == MediaNodeKind::RealtimeInput;
+            : node.kind == (expectedKind == MediaPreparedRealtimeInputKind::Capture
+                ? MediaNodeKind::CaptureInput : MediaNodeKind::RealtimeInput);
         if (!matches) continue;
         if (target.isValid()) {
             return ::media::Result<MediaNodeId>::failure(

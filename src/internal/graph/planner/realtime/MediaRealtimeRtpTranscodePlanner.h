@@ -32,6 +32,10 @@ namespace media::ffmpeg::graph {
 
 struct MediaRealtimeInputStreamInfo;
 struct MediaDetectedRtpVideoSignaling;
+struct MediaCaptureInputPlan final {
+    std::uint32_t videoBufferCount;
+};
+
 struct MediaRealtimeRtpTranscodePlanCore {
     RealtimeInputType inputType;
     RealtimeInputStreamLayout inputLayout;
@@ -44,6 +48,7 @@ struct MediaRealtimeRtpTranscodePlanCore {
     std::optional<MediaPreparedRealtimeInputKind> requiredPreparedInputKind;
     bool videoInputStartRequiresKeyFrame = false;
     MediaRealtimeRtpInputNodePlan input;
+    std::optional<MediaCaptureInputPlan> capture;
 };
 
 struct MediaRealtimeVideoSessionFacts final : MediaRealtimeRtpTranscodePlanCore {

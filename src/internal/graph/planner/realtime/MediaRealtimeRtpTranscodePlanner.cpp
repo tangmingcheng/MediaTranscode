@@ -1540,6 +1540,11 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
                 "raw RTP prepared ownership differs from planner product"));
         }
         break;
+    case RealtimeInputType::Hdmi:
+        if (plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Capture ||
+            !plan.capture || !plan.capture->videoBufferCount)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("HDMI input requires a prepared capture plan"));
+        break;
     case RealtimeInputType::Url:
         if (!plan.requiredPreparedInputKind ||
             *plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Generic) {

@@ -5,6 +5,7 @@
 #include "internal/graph/builder/realtime/MediaRealtimeOptionApplier.h"
 #include "internal/graph/builder/segments/MediaPacketSelectSegmentBuilder.h"
 #include "internal/graph/builder/segments/MediaRealtimeAvSyncInputSegmentBuilder.h"
+#include <limits>
 #include <string_view>
 #include <tuple>
 
@@ -517,6 +518,25 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
 ::media::Result<MediaRealtimeInputGraph> MediaRealtimeInputGraphBuilder::append(
     MediaGraph& graph, const std::string& prefix, const MediaRealtimeRtpTranscodePlan& plan)
 {
+    if (plan.inputType == RealtimeInputType::Hdmi) {
+        using Input = ::media::Result<MediaRealtimeInputGraph>;
+        if (plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Capture ||
+            !plan.capture || !plan.capture->videoBufferCount ||
+            plan.capture->videoBufferCount > std::numeric_limits<int>::max())
+            return Input::failure(::media::ErrorInfo::invalidArgument("HDMI graph requires a prepared capture and a valid buffer count"));
+        const auto source = graph.addNode(MediaNodeKind::CaptureInput, prefix + ".capture", "Capture input");
+        if (!source.isValid()) return Input::failure(::media::ErrorInfo::internalError("cannot add capture input node"));
+        auto count = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+            "capture.buffer_count", std::to_string(plan.capture->videoBufferCount));
+        if (!count) return Input::failure(count.error());
+        auto port = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "video",
+            MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
+        if (!port) return Input::failure(port.error());
+        MediaRealtimeInputGraph input;
+        input.videoFrame = {source, "video"};
+        input.sourceMembers.push_back(source);
+        return Input::success(std::move(input));
+    }
     return appendInput(graph, prefix, plan.inputType, plan.input, plan.videoPlan.sourceStreamIndex,
         plan.videoPlan.branchMode, std::get_if<MediaRealtimeVideoRuntimePlan>(&plan.runtime),
         std::get_if<MediaRealtimeAvSyncRuntimePlan>(&plan.runtime), nullptr, std::nullopt);
