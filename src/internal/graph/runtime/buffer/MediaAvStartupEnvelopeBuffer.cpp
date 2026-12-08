@@ -50,6 +50,18 @@ namespace media::ffmpeg::graph {
                 ::media::ErrorInfo::invalidArgument(
                     "A/V startup audio envelope requires a sample span"));
         }
+        if (media->payloadKind() == MediaPayloadKind::Frame) {
+            const auto* buffer = dynamic_cast<const FFmpegFrameBuffer*>(media.get());
+            const auto* frame = buffer ? buffer->frame() : nullptr;
+            if (!frame || media->streamKind() != MediaStreamKind::Audio ||
+                frame->sample_rate <= 0 || frame->nb_samples <= 0 ||
+                unit.audio->sampleRate != static_cast<std::uint32_t>(frame->sample_rate) ||
+                unit.audio->sampleCount != static_cast<std::uint32_t>(frame->nb_samples)) {
+                return ::media::Result<MediaBufferRef>::failure(
+                    ::media::ErrorInfo::invalidArgument(
+                        "A/V startup PCM span differs from its captured samples"));
+            }
+        }
         if (auto status = validateMediaAvAudioSampleSpanDuration(
                 *unit.audio, *duration); !status) {
             return ::media::Result<MediaBufferRef>::failure(status.error());
