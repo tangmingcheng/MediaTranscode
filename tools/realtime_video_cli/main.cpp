@@ -260,7 +260,12 @@ int runRealtimeVideoCli(int argc, char** argv)
                   << " grid=fixed audio_source=" << options.composition->audioSource;
     } else {
         std::cout << "[CLI] input_type=" << static_cast<int>(*options.input.type)
-                  << " input=" << redactUrlUserInfo(options.input.url.empty() ? options.input.videoRtp.url : options.input.url);
+                  << " input=";
+        if (!options.input.captureDeviceId.empty()) {
+            std::cout << options.input.captureDeviceId;
+        } else {
+            std::cout << redactUrlUserInfo(options.input.url.empty() ? options.input.videoRtp.url : options.input.url);
+        }
     }
     std::cout << " audio="
               << (options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo
