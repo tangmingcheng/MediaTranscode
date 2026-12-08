@@ -89,7 +89,7 @@ Result<std::unique_ptr<MediaCaptureInput>> MediaCaptureInput::open(const std::st
         const unsigned channels = audio->pcm->channels();
         if (!channels || channels > limit)
             return Opened::failure(ErrorInfo::unsupported("invalid negotiated PCM channel count"));
-        pcm = MediaCaptureAudioFacts{audio->sampleRate, static_cast<int>(channels), AV_SAMPLE_FMT_S16};
+        pcm = MediaCaptureAudioFacts{audio->sampleRate, static_cast<int>(channels), AV_SAMPLE_FMT_S16, audio->pcm->periodSamples()};
     }
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
                                  format.value(), rate, v4l2CaptureTimeBase, pcm};

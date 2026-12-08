@@ -14,7 +14,8 @@ namespace {
 class OpenPcm final : public AlsaCapturePcm {
 public:
     using Handle = std::unique_ptr<snd_pcm_t, decltype(&snd_pcm_close)>;
-    OpenPcm(Handle pcm, unsigned channels, int rate) : m_pcm(std::move(pcm)), m_channels(channels), m_rate(rate) {}
+    OpenPcm(Handle pcm, unsigned channels, int rate, int period)
+        : m_pcm(std::move(pcm)), m_channels(channels), m_rate(rate), m_period(period) {}
     Result<void> start() override
     {
         const int rc = snd_pcm_start(m_pcm.get());
@@ -39,7 +40,7 @@ public:
         if (!frame) return Block::failure(ErrorInfo::allocationFailed("allocate PCM capture frame"));
         frame->format = AV_SAMPLE_FMT_S16;
         frame->sample_rate = m_rate;
-        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, maxSamples));
+        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, std::min(maxSamples, m_period)));
         av_channel_layout_default(&frame->ch_layout, m_channels);
         const int allocated = av_frame_get_buffer(frame.get(), 0);
         if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
@@ -62,11 +63,13 @@ public:
         return Block::success(std::move(frame));
     }
 
+    int periodSamples() const noexcept override { return m_period; }
     unsigned channels() const noexcept override { return m_channels; }
 private:
     Handle m_pcm;
     unsigned m_channels;
     int m_rate;
+    int m_period;
     std::optional<int64_t> m_nextPts;
 };
 }
@@ -109,7 +112,12 @@ Result<std::unique_ptr<AlsaCapturePcm>> AlsaCapturePcm::open(const std::string& 
     unsigned channels{};
     rc = snd_pcm_hw_params_get_channels(params, &channels);
     if (rc < 0) return failure("read negotiated channel count", rc);
-    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), channels, sourceRate));
+    snd_pcm_uframes_t period{};
+    rc = snd_pcm_hw_params_get_period_size(params, &period, nullptr);
+    if (rc < 0) return failure("read negotiated PCM period size", rc);
+    if (!period || period > std::numeric_limits<int>::max())
+        return Opened::failure(ErrorInfo::unsupported("PCM period exceeds supported frame size"));
+    return Opened::success(std::make_unique<OpenPcm>(std::move(handle), channels, sourceRate, static_cast<int>(period)));
 #else
     return Opened::failure(ErrorInfo::unsupported("ALSA capture support is unavailable for " + device));
 #endif
