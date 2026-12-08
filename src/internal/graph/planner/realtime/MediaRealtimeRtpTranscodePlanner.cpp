@@ -1,3 +1,6 @@
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 #include "internal/graph/builder/codec/CodecResolverDecoderContextBuilder.h"
 #include "internal/graph/builder/codec/MediaVideoDecoderPlanOptionCodec.h"
 #include "internal/graph/planner/capability/MediaDecoderOpaqueRetentionAdapter.h"
@@ -336,7 +339,7 @@ MediaRealtimeTsInputPolicy::MediaRealtimeTsInputPolicy(
 ::media::Result<std::vector<MediaRealtimeVideoSurfaceFootprintFact>>
 preparedVideoSurfaceFacts(
     const MediaPipelinePlan& plan,
-    MediaRational sourceFrameRate,
+    const MediaInputVideoStreamInfo& source,
     MediaRational outputFrameRate)
 {
     using Result = ::media::Result<
@@ -372,11 +375,13 @@ preparedVideoSurfaceFacts(
         return ::media::Status::success();
     };
 
-    if (auto status = append(
-            plan.selected.decoder.outputFrame,
-            sourceFrameRate,
-            "selected-decoder-output-frame-contract");
-        !status) {
+    if (source.suppliedFrameFormat) {
+        const auto* format = av_get_pix_fmt_name(*source.suppliedFrameFormat);
+        if (!format || source.width <= 0 || source.height <= 0)
+            return Result::failure(ErrorInfo::invalidArgument("capture surface lacks prepared format or geometry"));
+        facts.push_back({source.width, source.height, format, source.frameRate, "prepared-capture-frame-contract"});
+    } else if (auto status = append(plan.selected.decoder.outputFrame, source.frameRate,
+                   "selected-decoder-output-frame-contract"); !status) {
         return Result::failure(status.error());
     }
     if (plan.filterActive) {
@@ -609,7 +614,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     const auto cadence = open->frameRate;
     auto emission = MediaPreparedEmissionResolver::resolve(pipeline.value(), cadence, nullptr);
     if (!emission) return Result::failure(emission.error());
-    auto surfaces = preparedVideoSurfaceFacts(pipeline.value(), source.frameRate, cadence);
+    auto surfaces = preparedVideoSurfaceFacts(pipeline.value(), source, cadence);
     if (!surfaces) return Result::failure(surfaces.error());
     auto deploymentBase = MediaRealtimeDeploymentPlanner::planBase(request, emission.value());
     if (!deploymentBase) return Result::failure(deploymentBase.error());
@@ -930,12 +935,11 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ::media::ErrorInfo::unsupported("Synchronized decoder has no verified opaque retention contract"));
     }
 
-    MediaRational sourceFrameRate;
-    if (rawInput) {
-        sourceFrameRate = rawInput->video.frameRate;
-    } else if (preparedInput) {
-        sourceFrameRate = preparedInput->video.frameRate;
-    }
+    if (!rawInput && !preparedInput)
+        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ErrorInfo::notInitialized("video resource planning requires prepared source facts"));
+    const auto& sourceVideo = rawInput ? rawInput->video : preparedInput->video;
+    const auto sourceFrameRate = sourceVideo.frameRate;
     MediaRational outputFrameRate = sourceFrameRate;
     if (videoParameters.frameRate.complete() &&
         videoParameters.frameRate.numerator &&
@@ -947,7 +951,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     auto emission = MediaPreparedEmissionResolver::resolve(
         videoPlan, outputFrameRate, audioPlan ? &*audioPlan : nullptr);
     auto videoSurfaces = preparedVideoSurfaceFacts(
-        videoPlan, sourceFrameRate, outputFrameRate);
+        videoPlan, sourceVideo, outputFrameRate);
     if (!videoSurfaces) {
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             videoSurfaces.error());
