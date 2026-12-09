@@ -32,36 +32,45 @@ public:
         const int rc = snd_pcm_htimestamp(m_pcm.get(), &available, &stamp);
         if (rc == -EAGAIN) return Block::failure(ErrorInfo::wouldBlock("PCM timestamp not ready"));
         if (rc < 0) return Block::failure(ErrorInfo::ioFailure("query capture timestamp: " + std::string(snd_strerror(rc)), -rc));
-        if (!available) return Block::failure(ErrorInfo::wouldBlock("PCM samples not ready"));
+        const int blockSamples = std::min(maxSamples, m_facts.periodSamples);
+        if (m_partial && m_partial->nb_samples != blockSamples)
+            return Block::failure(ErrorInfo::invalidArgument("PCM block geometry changed during a partial read"));
+        const int remaining = blockSamples - m_filled;
+        if (available < static_cast<snd_pcm_uframes_t>(remaining))
+            return Block::failure(ErrorInfo::wouldBlock("PCM block not ready"));
         if (stamp.tv_sec < 0 || stamp.tv_nsec < 0 || stamp.tv_nsec >= 1000000000 ||
             stamp.tv_sec > (INT64_MAX - stamp.tv_nsec) / 1000000000 || available > INT64_MAX)
             return Block::failure(ErrorInfo::ioFailure("invalid PCM hardware position or timestamp"));
-        FramePtr frame(av_frame_alloc());
-        if (!frame) return Block::failure(ErrorInfo::allocationFailed("allocate PCM capture frame"));
-        frame->format = m_facts.format;
-        frame->sample_rate = m_facts.sampleRate;
-        frame->nb_samples = static_cast<int>(std::min<snd_pcm_uframes_t>(available, std::min(maxSamples, m_facts.periodSamples)));
-        av_channel_layout_default(&frame->ch_layout, m_facts.channels);
-        const int allocated = av_frame_get_buffer(frame.get(), 0);
-        if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
-        const auto samples = snd_pcm_readi(m_pcm.get(), frame->data[0], frame->nb_samples);
+        if (!m_partial) {
+            FramePtr frame(av_frame_alloc());
+            if (!frame) return Block::failure(ErrorInfo::allocationFailed("allocate PCM capture frame"));
+            frame->format = m_facts.format;
+            frame->sample_rate = m_facts.sampleRate;
+            frame->nb_samples = blockSamples;
+            frame->time_base = {1, m_facts.sampleRate};
+            av_channel_layout_default(&frame->ch_layout, m_facts.channels);
+            const int allocated = av_frame_get_buffer(frame.get(), 0);
+            if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
+            m_partial = std::move(frame);
+        }
+        const auto offset = snd_pcm_frames_to_bytes(m_pcm.get(), m_filled);
+        const auto samples = snd_pcm_readi(m_pcm.get(), m_partial->data[0] + offset, remaining);
         if (samples == -EAGAIN || samples == 0) return Block::failure(ErrorInfo::wouldBlock("PCM samples not ready"));
         if (samples < 0) return Block::failure(ErrorInfo::ioFailure("read capture PCM: " + std::string(snd_strerror(samples)), -samples));
-        // Anchor the first unread sample to the device clock. Within one uninterrupted
-        // PCM run, readi consumes consecutive samples even when hardware observations jitter.
-        frame->time_base = {1, m_facts.sampleRate};
         if (!m_nextPts) {
             const auto hardwarePts = av_rescale(stamp.tv_sec * INT64_C(1000000000) + stamp.tv_nsec,
                                                 m_facts.sampleRate, 1000000000);
             m_nextPts = hardwarePts - static_cast<int64_t>(available);
         }
-        if (*m_nextPts > INT64_MAX - samples)
+        m_filled += static_cast<int>(samples);
+        if (m_filled < blockSamples) return Block::failure(ErrorInfo::wouldBlock("PCM block partially read"));
+        if (*m_nextPts > INT64_MAX - blockSamples)
             return Block::failure(ErrorInfo::ioFailure("PCM capture timeline overflow"));
-        frame->pts = *m_nextPts;
-        frame->nb_samples = static_cast<int>(samples);
-        frame->duration = samples;
-        *m_nextPts += samples;
-        return Block::success(std::move(frame));
+        m_partial->pts = *m_nextPts;
+        m_partial->duration = blockSamples;
+        *m_nextPts += blockSamples;
+        m_filled = 0;
+        return Block::success(std::move(m_partial));
     }
 
     const MediaCaptureAudioFacts& facts() const noexcept override { return m_facts; }
@@ -69,6 +78,8 @@ private:
     Handle m_pcm;
     MediaCaptureAudioFacts m_facts;
     std::optional<int64_t> m_nextPts;
+    FramePtr m_partial;
+    int m_filled = 0;
 };
 }
 #endif
