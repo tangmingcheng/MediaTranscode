@@ -83,7 +83,9 @@ MediaRealtimeAvSyncPlanningFactsResolver::resolve(
     const bool validTranscode = transcodeBounds &&
         audio.branchMode == MediaBranchMode::TranscodeFrame &&
         transcodeBounds->decoderDelaySamples >= 0 &&
-        transcodeBounds->decodeQueueSamples > 0 &&
+        (audio.suppliedFrames
+            ? !audio.selectedDecoder && transcodeBounds->decodeQueueSamples == 0 && transcodeBounds->decoderDelaySamples == 0
+            : audio.selectedDecoder && transcodeBounds->decodeQueueSamples > 0) &&
         transcodeBounds->resampleQueueSamples > 0 &&
         transcodeBounds->encodeQueueSamples > 0 &&
         transcodeBounds->schedulerQueueSamples > 0 &&
