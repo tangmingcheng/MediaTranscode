@@ -109,3 +109,5 @@ fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PI
 1f1d211e 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1900529 通过同步时钟选项装配，在创建视频转码分支时报 InvalidArgument: shared decode branch requires video-only frame and source codec endpoints，退出 1。分支拒绝带同步容量的原始帧输入，尚未出流。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-1f1d211e-summary.txt。
 
 57ad10b2 在 229 满核增量编译通过，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1907341 通过同步释放帧端口校验，随后报 InvalidArgument: Synchronized video branch requires planner lineage propagation contracts，退出 1。该校验要求原始帧分支提供不存在的解码器传播契约。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-57ad10b2-summary.txt。
+
+84dd2786 在 229 满核编译通过，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1913592 已完成可执行图构建，运行时编译报 Unsupported: Source-clock shape has an unsupported planner mode。输出 1 依次进入 failed 和 retired，CLI 退出 1。时钟拓扑校验缺少采集模式。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-84dd2786-summary.txt。

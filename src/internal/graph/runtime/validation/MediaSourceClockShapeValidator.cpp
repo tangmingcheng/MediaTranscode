@@ -98,6 +98,32 @@ namespace {
                 "RTP clock binders must cover each planned member exactly once"));
         return validateRtpInputLiveness(shape, binding);
     }
+    case MediaAvSyncSourceClockMode::CaptureMonotonic: {
+        if (!binding.plan.captureClock || binding.plan.members != MediaTranscodeStreamSet::AudioVideo)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Capture clock requires the prepared video and PCM clock contract"));
+        auto cardinality = shape.requireExact({
+            {MediaNodeKind::CaptureInput, 1, "capture input"},
+            {MediaNodeKind::SourceClockStateFanout, 1, "source clock fanout"},
+            {MediaNodeKind::RawRtpInput, 0, "raw RTP input"},
+            {MediaNodeKind::RtpClockGroup, 0, "RTP clock group"},
+            {MediaNodeKind::RtpClockSnapshotFanout, 0, "RTP clock snapshot fanout"},
+            {MediaNodeKind::RtpSourceClockStateAdapter, 0, "RTP source-clock adapter"},
+            {MediaNodeKind::RtpPacketClockBinder, 0, "RTP packet clock binder"},
+            {MediaNodeKind::MpegTsDemux, 0, "MPEG-TS demux"},
+            {MediaNodeKind::DemuxPacketClockBinder, 0, "demux packet clock binder"}},
+            "capture source-clock shape");
+        if (!cardinality) return cardinality;
+        const auto capture = shape.nodes(MediaNodeKind::CaptureInput).front()->id;
+        const auto fanout = shape.nodes(MediaNodeKind::SourceClockStateFanout).front()->id;
+        const auto* source = graph.findOutputPort(capture, "clock");
+        const auto* target = graph.findInputPort(fanout, "clock");
+        if (!source || !target || !MediaGraphShapeQuery::singleEdge(graph, source->id, target->id) ||
+            MediaGraphShapeQuery::incomingEdgeCount(graph, target->id) != 1)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Capture clock fanout requires one clock edge from the prepared input"));
+        return ::media::Status::success();
+    }
     case MediaAvSyncSourceClockMode::MpegTsPcr:
         return shape.requireExact({
             {MediaNodeKind::RtpControlOutput, 0, "RTP control output"},
