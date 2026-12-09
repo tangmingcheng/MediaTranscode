@@ -66,6 +66,7 @@ struct MediaRealtimeVideoSurfaceFootprintFact final {
     std::string pixelFormat;
     MediaRational productionRate;
     std::string authority;
+    std::optional<std::uint64_t> suppliedFrameBytes{};
 };
 
 struct MediaRealtimeGraphResidence final {

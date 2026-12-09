@@ -377,9 +377,10 @@ preparedVideoSurfaceFacts(
 
     if (source.suppliedFrameFormat) {
         const auto* format = av_get_pix_fmt_name(*source.suppliedFrameFormat);
-        if (!format || source.width <= 0 || source.height <= 0)
+        if (!format || source.width <= 0 || source.height <= 0 || !source.suppliedFrameBytes)
             return Result::failure(ErrorInfo::invalidArgument("capture surface lacks prepared format or geometry"));
-        facts.push_back({source.width, source.height, format, source.frameRate, "prepared-capture-frame-contract"});
+        facts.push_back({source.width, source.height, format, source.frameRate,
+                         "prepared-capture-frame-contract", source.suppliedFrameBytes});
     } else if (auto status = append(plan.selected.decoder.outputFrame, source.frameRate,
                    "selected-decoder-output-frame-contract"); !status) {
         return Result::failure(status.error());

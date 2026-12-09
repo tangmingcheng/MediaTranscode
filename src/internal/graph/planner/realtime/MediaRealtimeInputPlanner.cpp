@@ -791,6 +791,7 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         scan.streams.video.streamIndex = 0;
         scan.streams.video.codecName = "rawvideo";
         scan.streams.video.suppliedFrameFormat = facts.pixelFormat;
+        scan.streams.video.suppliedFrameBytes = facts.videoImageBytes;
         scan.streams.video.width = facts.width;
         scan.streams.video.height = facts.height;
         scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};

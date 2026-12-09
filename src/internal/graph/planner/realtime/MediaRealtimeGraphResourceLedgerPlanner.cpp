@@ -95,8 +95,11 @@ MediaRealtimeGraphResourceLedgerPlanner::plan(
         if (!bytes || !units) {
             return Result::failure(!bytes ? bytes.error() : units.error());
         }
+        if (surface.suppliedFrameBytes && *surface.suppliedFrameBytes < bytes.value()) {
+            return Result::failure(::media::ErrorInfo::invalidArgument("supplied video buffer is smaller than its pixel geometry"));
+        }
         maximumSurfaceUnitBytes = (std::max)(
-            maximumSurfaceUnitBytes, bytes.value());
+            maximumSurfaceUnitBytes, surface.suppliedFrameBytes.value_or(bytes.value()));
         maximumSurfaceUnits = (std::max)(
             maximumSurfaceUnits, units.value());
     }

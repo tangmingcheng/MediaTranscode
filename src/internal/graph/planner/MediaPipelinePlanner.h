@@ -79,6 +79,7 @@ struct MediaInputVideoStreamInfo {
     MediaRational sampleAspectRatio;
     // Present when the input provides host AVFrames directly (no decoder stage).
     std::optional<AVPixelFormat> suppliedFrameFormat;
+    std::optional<std::uint64_t> suppliedFrameBytes;
 };
 
 enum class MediaVideoNoOutputPolicy { Consume };

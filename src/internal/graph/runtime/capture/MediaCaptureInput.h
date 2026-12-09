@@ -33,6 +33,7 @@ struct MediaCaptureInputFacts {
     AVRational frameRate;
     AVRational timestampTimeBase;
     std::uint32_t deviceResidentVideoBuffers;
+    std::uint32_t videoImageBytes;
     std::optional<MediaCaptureAudioFacts> audio;
 };
 
