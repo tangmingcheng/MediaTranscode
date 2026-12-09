@@ -58,6 +58,8 @@ public:
         if (m_previousSequence)
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeNode,
                 "HDMI capture dequeued=" + std::to_string(m_dequeued) +
+                " pool_slots=" + std::to_string(m_pool->count()) +
+                " peak_leased_slots=" + std::to_string(m_pool->peakLeasedSlots()) +
                 " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
                 " last_sequence=" + std::to_string(*m_previousSequence) +
                 " first_pts_us=" + std::to_string(m_firstPts) + " last_pts_us=" + std::to_string(m_lastPts));

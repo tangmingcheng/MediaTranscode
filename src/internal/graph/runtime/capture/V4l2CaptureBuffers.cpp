@@ -101,6 +101,7 @@ int V4l2CaptureBuffers::stopStreaming() noexcept
 void V4l2CaptureBuffers::returnSlot(std::uint32_t index) noexcept
 {
     std::lock_guard lock(m_queueMutex);
+    m_leasedSlots.fetch_sub(1, std::memory_order_relaxed);
     if (m_stopRequested) return;
     if (const int error = queueSlot(index)) {
         int previous = 0;

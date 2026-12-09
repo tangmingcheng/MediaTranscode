@@ -57,6 +57,7 @@ public:
     Result<std::unique_ptr<V4l2CapturedFrame>> dequeue();
     int stopStreaming() noexcept;
     Result<void> exportDmaBuffers();
+    std::uint32_t peakLeasedSlots() const noexcept { return m_peakLeasedSlots; }
     std::size_t count() const noexcept { return m_slots.size(); }
 
 private:
@@ -74,6 +75,8 @@ private:
     void returnSlot(std::uint32_t index) noexcept;
     std::mutex m_queueMutex;
     std::atomic<int> m_returnError{};
+    std::atomic<std::uint32_t> m_leasedSlots{};
+    std::uint32_t m_peakLeasedSlots{};
     bool m_streaming = false;
     bool m_stopRequested = false;
     std::unique_ptr<V4l2CaptureDevice> m_session;

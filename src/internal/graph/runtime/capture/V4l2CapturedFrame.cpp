@@ -51,6 +51,8 @@ Result<std::unique_ptr<V4l2CapturedFrame>> V4l2CaptureBuffers::dequeue()
     if (buffer.index >= m_slots.size()) return Frame::failure(ErrorInfo::ioFailure("invalid V4L2 slot index"));
     frame->m_owner = shared_from_this();
     frame->m_index = buffer.index;
+    const auto leased = m_leasedSlots.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (leased > m_peakLeasedSlots) m_peakLeasedSlots = leased;
     const auto& slot = m_slots[buffer.index];
     if ((buffer.flags & V4L2_BUF_FLAG_ERROR) || buffer.length != slot.size()) {
         return Frame::failure(ErrorInfo::ioFailure("V4L2 returned a damaged frame or invalid plane count"));
