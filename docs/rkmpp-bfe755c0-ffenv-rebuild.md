@@ -21,3 +21,7 @@ PID（源/CLI）2689749/2689520。源与 CLI 返回 0。两张 640×360 快照�
 ## H.264 1920×1080
 
 PID（源/CLI）2701297/2701094。源与 CLI 返回 0。两张 1920×1080 快照哈希前缀 2EA82D9E47DE、19F533CD8E40。encodedPacketsPopped=14372，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径平均进程 CPU 3.36%。
+
+## HEVC 1920×1080
+
+PID（源/CLI）2713032/2712963。源与 CLI 返回 0。两张 1920×1080 快照哈希前缀 7F4A456F2242、8E355116C451。encodedPacketsPopped=14368，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径平均进程 CPU 3.15%。四组最高进程工作集依次为 30961664、30937088、31760384、31735808 字节。每组进程 maps 中抽查的 libavcodec、libavfilter、libavutil、librga、librockchip_mpp 均从指定前缀加载。结束时旧历史源码快照目录已不在，后续增量编译须先恢复相同版本源码。
