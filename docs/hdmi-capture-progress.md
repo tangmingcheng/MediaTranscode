@@ -103,3 +103,5 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 43d5fda1 在 229 满核编译通过，沿用上节 HDMI → H.264 1080p60 CBR 8 Mbps + AAC CBR 128 kbps → MPEG-TS/UDP 回环命令。PID 1875570 完成编码规划，在构图时报 InvalidArgument: Synchronized input source endpoint does not match its planned type，退出 1。同步源端口校验要求支持多连接，采集时钟事件端口未声明此能力。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-43d5fda1-summary.txt。
 
 b0901295 在 229 满核重编通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1880937 通过同步源端口校验，在配置启动节点时报 InvalidArgument: Canonical input rejects a decoded presentation assembly，退出 1。采集视频使用原始帧时序，该节点此前仅支持压缩视频时序。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已清理，板端摘要 hdmi-b0901295-summary.txt。
+
+fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1895952 通过原始帧启动节点配置，但在构图时返回 Unsupported: A/V sync source clock mode cannot be encoded，退出 1。节点选项编解码器遗漏 CaptureMonotonic。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-fc1d0e59-summary.txt。

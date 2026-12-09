@@ -12,6 +12,8 @@ MediaAvSyncSourceClockModeNodeOptionCodec::encode(
             "rtp_sender_reports");
     case MediaAvSyncSourceClockMode::MpegTsPcr:
         return ::media::Result<std::string>::success("mpegts_pcr");
+    case MediaAvSyncSourceClockMode::CaptureMonotonic:
+        return ::media::Result<std::string>::success("capture_monotonic");
     case MediaAvSyncSourceClockMode::DemuxTimestamps:
         return ::media::Result<std::string>::success(
             "demux_timestamps");
@@ -32,6 +34,10 @@ MediaAvSyncSourceClockModeNodeOptionCodec::decode(
     if (text == "mpegts_pcr") {
         return ::media::Result<MediaAvSyncSourceClockMode>::success(
             MediaAvSyncSourceClockMode::MpegTsPcr);
+    }
+    if (text == "capture_monotonic") {
+        return ::media::Result<MediaAvSyncSourceClockMode>::success(
+            MediaAvSyncSourceClockMode::CaptureMonotonic);
     }
     if (text == "demux_timestamps") {
         return ::media::Result<MediaAvSyncSourceClockMode>::success(
