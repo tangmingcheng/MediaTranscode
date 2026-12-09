@@ -322,12 +322,13 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
                     "Synchronized realtime output requires a production adapter"));
         }
     } else if (videoRuntime) {
-        if (!videoOptions.plan.encodedOutputFanout) return ::media::Result<MediaGraph>::failure(
-            ::media::ErrorInfo::notInitialized("Initial video output lacks an encoding group fanout plan"));
-        auto encoded = MediaRealtimeVideoEncodingGroupBuilder::appendFanout(graph,
-            "realtime.video", video.value(), *videoOptions.plan.encodedOutputFanout,
-            videoRuntime->edgePolicies.synchronizedPacket);
-        if (!encoded) return ::media::Result<MediaGraph>::failure(encoded.error());
+        auto encoded = std::move(video);
+        if (videoOptions.plan.encodedOutputFanout) {
+            encoded = MediaRealtimeVideoEncodingGroupBuilder::appendFanout(graph,
+                "realtime.video", encoded.value(), *videoOptions.plan.encodedOutputFanout,
+                videoRuntime->edgePolicies.synchronizedPacket);
+            if (!encoded) return ::media::Result<MediaGraph>::failure(encoded.error());
+        }
         if (auto status = appendVideoProtocolOutput(
                 graph, "realtime.video_only", encoded.value(), *videoRuntime); !status) {
             return ::media::Result<MediaGraph>::failure(status.error());

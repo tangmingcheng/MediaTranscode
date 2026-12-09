@@ -785,8 +785,8 @@ const MediaEdge* exactEdge(
     const auto encoders = shape.nodes(MediaNodeKind::VideoEncode);
     const auto distributors = shape.nodes(MediaNodeKind::EncodedVideoOutputFanout);
     if (resources.size() != 1 || muxers.size() != 1 ||
-        encoders.size() != 1 || distributors.size() != 1)
-        return invalid("RTSP publication requires one resource, muxer, encoder and packet distributor");
+        encoders.size() != 1 || !distributors.empty())
+        return invalid("RTSP publication requires one resource, muxer and directly connected encoder");
     const auto& resource = *resources.front();
     const auto& mux = *muxers.front();
     const auto resourceKind = parseMediaOutputResourceKindOption(
@@ -808,9 +808,7 @@ const MediaEdge* exactEdge(
                    runtime.edgePolicies.metadata) ||
         !exactCodecEdge(graph, *mux.findInputPort("codec"), MediaNodeKind::VideoEncode,
                         MediaStreamKind::Video, runtime.edgePolicies.metadata) ||
-        !exactEdge(graph, *encoders.front(), "packet", *distributors.front(), "packet",
-                   runtime.edgePolicies.synchronizedPacket) ||
-        !exactEdge(graph, *distributors.front(), "packet", mux, "packet", runtime.edgePolicies.videoMux))
+        !exactEdge(graph, *encoders.front(), "packet", mux, "packet", runtime.edgePolicies.videoMux))
         return invalid("RTSP encoder-to-mux edges differ from publication plan");
     return ::media::Status::success();
 }

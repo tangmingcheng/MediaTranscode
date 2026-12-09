@@ -1431,14 +1431,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             // interval must not become a batch of historical output frames.
             plan.videoPlan.maximumFrameDuplicationGap = MediaRational{
                 sourceFrameRate.den, sourceFrameRate.num};
-            plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
-                MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
-                MediaVideoNoOutputPolicy::Consume,
-                MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
-            if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
-            plan.videoPlan.sharedSource = std::move(sharedSource).value();
+            if (!publish) {
+                plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
+                    MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+                plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
+                    MediaVideoNoOutputPolicy::Consume,
+                    MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+                auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
+                if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
+                plan.videoPlan.sharedSource = std::move(sharedSource).value();
+            }
         }
         auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
             plan, std::move(output), options, sourceTimeBase,
