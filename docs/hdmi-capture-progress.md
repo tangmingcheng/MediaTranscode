@@ -115,3 +115,5 @@ fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PI
 686a4a9b 在 229 满核编译通过，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1918832 通过单调采集时钟拓扑校验，生产图编译时报 InvalidArgument: A/V common core shape requires exactly 1 video decoder node(s), found 0，退出 1。采集设备已交付原始视频和 PCM，共享拓扑仍按压缩输入统计音视频解码器。未到两秒采样点，视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-686a4a9b-summary.txt。
 
 86c5500e 在 229 满核编译通过。相同回环命令通过原始输入解码节点数量校验，PID 1923402 随后在运行时编译时报 InvalidArgument: A/V registration roles conflict with processing ownership，退出 1。视频启动准备节点被分给输出域，注册契约要求归属源域。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-86c5500e-summary.txt。
+
+58b29574 在 229 满核编译通过，相同 HDMI 音视频 → MPEG-TS/UDP 回环命令完成生产图编译并进入运行时节点注册。PID 1928506 注册至调度发送节点后在代次参与者封存时报 InvalidArgument: Generation participant can seal exactly once with its complete child set，退出 1。代次 planner 对原始视频和 PCM 仍声明视频与音频解码器子项，而实际拓扑无解码器。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-58b29574-summary.txt。

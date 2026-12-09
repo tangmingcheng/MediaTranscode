@@ -22,7 +22,8 @@ template<class Visitor> void visitProcessingChildren(
         visit(MediaDemuxAudioClockBinderGenerationIdentity);
     }
     visit("startup_generation_state");
-    visit("video_decode");
+    const bool hasInputDecoder = sourceClockMode != MediaAvSyncSourceClockMode::CaptureMonotonic;
+    if (hasInputDecoder) visit("video_decode");
     visit("video_preparation");
     visit("hardware_transfer");
     if (videoReadiness == MediaVideoStartupReadiness::IntervalCoverage)
@@ -32,7 +33,7 @@ template<class Visitor> void visitProcessingChildren(
     if (videoFilterActive) visit("video_filter");
     if (domain == ProcessingDomain::SharedSourceOutput) visit("video_encode");
     if (audioBranchMode == MediaBranchMode::TranscodeFrame) {
-        visit(MediaAudioDecodeLineageIdentity);
+        if (hasInputDecoder) visit(MediaAudioDecodeLineageIdentity);
         visit(MediaAudioStartupTrimLineageIdentity);
         visit(MediaAudioResampleLineageIdentity);
         if (domain == ProcessingDomain::SharedSourceOutput) {
