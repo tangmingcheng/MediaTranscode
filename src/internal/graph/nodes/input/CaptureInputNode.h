@@ -23,6 +23,7 @@ private:
     std::optional<int> m_audioBlock;
     std::optional<std::uint64_t> m_generation;
     bool m_clockPublished = false;
+    bool m_audioStarted = false;
     bool m_audioFirst = false;
     MediaBufferRef m_format;
     MediaBufferRef m_sourceCodec;

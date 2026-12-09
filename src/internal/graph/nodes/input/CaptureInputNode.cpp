@@ -62,7 +62,7 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
         return Status::failure(ErrorInfo::invalidArgument("planned audio block exceeds prepared PCM contract"));
     const auto audioPeriod = std::chrono::nanoseconds(av_rescale(1000000000, *m_audioBlock, facts.audio->sampleRate));
     m_framePeriod = std::min(m_framePeriod, audioPeriod);
-    return m_session->startAudio();
+    return Status::success();
 }
 
 Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionContext& context)
@@ -77,8 +77,8 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (published) m_clockPublished = true;
         return processProgress(published);
     }
-    bool audio = m_audioBlock && m_audioFirst;
-    const int tracks = m_audioBlock ? 2 : 1;
+    bool audio = m_audioStarted && m_audioFirst;
+    const int tracks = m_audioStarted ? 2 : 1;
     for (int index = 0; index < tracks; ++index, audio = !audio) {
         const auto kind = audio ? MediaStreamKind::Audio : MediaStreamKind::Video;
         auto reservation = context.reservePayload(nodeId(), kind, MediaPayloadKind::Frame);
@@ -94,6 +94,12 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (timeBase.num <= 0 || timeBase.den <= 0 || av_cmp_q(timeBase, expected) != 0 ||
             frame.value()->pts == AV_NOPTS_VALUE || frame.value()->duration <= 0)
             return Step::failure(ErrorInfo::invalidArgument("capture frame differs from its planned timeline"));
+        // STREAMON can precede the first locked picture by several frame periods.
+        // Arm PCM at that first picture so the startup store only retains overlapping media.
+        if (m_audioBlock && !m_audioStarted) {
+            if (auto started = m_session->startAudio(); !started) return Step::failure(started.error());
+            m_audioStarted = true;
+        }
         MediaTimeDescriptor time;
         time.timeBase = {timeBase.num, timeBase.den};
         time.realtimeClockDriven = true;

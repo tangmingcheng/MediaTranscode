@@ -125,3 +125,5 @@ d1c01874 在 229 满核编译完成 65/65，沿用上节 HDMI 音视频 → MPEG
 7fcf794f 在 229 满核编译完成 65/65。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令首次进入 ThreadedRunning。PID 1961261 随后在 CaptureInputNode 报 NotInitialized: FFmpegNodeRuntime emitOutput failed: no output channel，退出 1。同步分支使用设备时钟，没有视频时间戳归一化节点订阅 source_codec，采集节点仍尝试发送该元数据。发送端未证明媒体交付；视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已清理，板端摘要 hdmi-7fcf794f-summary.txt。
 
 7f994ca3 在 229 满核编译通过。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令进入 ThreadedRunning，PID 1967521 的视频和音频均到达启动协调器。第 96 个 PCM 块到达时音频已占满 95 块 / 97280 字节，未形成同步释放，CLI 退出 1。该记录没有双轨时间窗口，不能据此确定积压原因。未到两秒采样点，视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已删除；板端摘要 hdmi-7f994ca3-summary.txt。
+
+ef175b90 在 229 满核编译通过。相同回环命令 PID 1972741 在 PCM 第 96 块退出 1。首个视频 PTS 1992678624498000 ns，首个音频 PTS 1992678518390023 ns，音频提前 106.108 ms。已缓冲 25 个独立视频帧，覆盖约 450 ms，未满足 500 ms 预卷；音频已达 95 块上限。将 PCM 启动移至首个有效视频帧，保留采集时钟和原预卷容量。未到两秒采样点，视频设备已释放，两路 PCM 均 closed，临时日志已删除，板端摘要 hdmi-ef175b90-summary.txt。
