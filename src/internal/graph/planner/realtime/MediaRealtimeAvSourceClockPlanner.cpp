@@ -253,7 +253,7 @@ template<bool Checking, class Synchronization, class Timing> ::media::Status com
         (hasAudio && (!audio.resolvedOutput ||
         (audioCopy && (!audio.maximumAccessUnitSamples || *audio.maximumAccessUnitSamples <= 0 ||
                         audio.selectedDecoder || audio.selectedResampler)) ||
-        (!audioCopy && (audio.branchMode != MediaBranchMode::TranscodeFrame || !audio.selectedDecoder)))))
+        (!audioCopy && (audio.branchMode != MediaBranchMode::TranscodeFrame || audio.selectedDecoder.has_value() == audio.suppliedFrames.has_value())))))
         return ::media::Status::failure(
             ::media::ErrorInfo::notInitialized("Source clock requires resolved audio source timing"));
     MediaRealtimeAvSourceTimingFacts facts;
@@ -338,6 +338,19 @@ template<bool Checking, class Synchronization, class Timing> ::media::Status com
             selectedProgram->videoPacketDuration;
         facts.inputAudioPacketDuration =
             selectedProgram->audioPacketDuration;
+    } else if (*synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic) {
+        if (!hasAudio || audioCopy || !audio.suppliedFrames || !synchronization.captureClock ||
+            request.inputType != RealtimeInputType::Hdmi || isolatedAudioInput)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "capture clock requires one device with prepared raw video and PCM"));
+        const auto& frames = *audio.suppliedFrames;
+        if (frames.sampleRate <= 0 || frames.maximumBlockSamples <= 0 ||
+            frames.maximumBlockSamples > std::numeric_limits<std::uint32_t>::max() ||
+            synchronization.captureClock->audioTimeBase != MediaRational{1, frames.sampleRate})
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "capture sample clock differs from the negotiated PCM frame geometry"));
+        facts.inputAudioSampleRate = frames.sampleRate;
+        facts.inputAudioSamplesPerAccessUnit = static_cast<std::uint32_t>(frames.maximumBlockSamples);
     } else if (*synchronization.sourceClockMode ==
                MediaAvSyncSourceClockMode::DemuxTimestamps) {
         const int inputSampleRate = audioCopy
