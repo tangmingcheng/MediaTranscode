@@ -554,7 +554,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
                 "capture.initial_generation", std::to_string(sync->assembly.initialGeneration));
             if (!generation) return Input::failure(generation.error());
             auto clock = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "clock",
-                MediaStreamKind::Metadata, MediaEdgeKind::Event, MediaPayloadKind::GraphEvent, true, false);
+                MediaStreamKind::Metadata, MediaEdgeKind::Event, MediaPayloadKind::GraphEvent, true, true);
             if (!clock) return Input::failure(clock.error());
             MediaRealtimeAvSyncInputSegmentOptions options;
             options.prefix = prefix + ".av_sync";
