@@ -177,3 +177,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 沿用 6436acf9 分辨率切换项的完整 MPEG-TS/UDP 回环 CLI 命令。源端执行 `xrandr --output HDMI-1 --off`。229 用 `v4l2-ctl -d /dev/video11 --query-dv-timings` 确认 No locks available 后开流，PID 2119921 在预检自行返回 1，错误为 HardwareUnavailable: HDMI VIDIOC_QUERY_DV_TIMINGS: receiver cannot lock to the input signal (native=37)。fuser /dev/video11 返回 1。
 
 源端执行 `xrandr --output HDMI-1 --mode 1920x1080 --rate 60 --pos 0x0` 恢复，板端重新探测到 1920×1080、148500000 Hz、60.00 fps。相同标识和 CLI 参数重开，PID 2124541，第 6 秒 CPU 70.8%、RSS 26664 KiB；发送 596 个数据报、6166588 字节、deadline_misses=0。SIGINT 后退出码 0、caller_stop，队列 0、峰值 33，workerErrors=0。此轮未读取 PMT，无法确认恢复后的轨道数。视频设备空闲，两项 PCM 状态均为 closed，内存目录临时日志随会话退出删除。
+
+### e892ff10 复用协议调度计划后的 TS/UDP 发布端回归
+
+沿用 6436acf9 分辨率切换项的完整 CLI 命令，无源端切换。PID 2153083 运行 8 秒，CPU 102%、RSS 165364 KiB。发送 1084 个数据报、8099416 字节，deadline_misses=0。SIGINT 后退出码 0、caller_stop，队列峰值 214、最终 0、workerErrors=0；停止时发送器仍记录 stage=failed。视频设备无持有者，两个 PCM 状态均为 closed，内存目录临时日志已清理。额外查询 `v4l2-ctl -d /dev/video11 --get-ctrl=audio_present` 返回 unknown control，未检查 PMT，本轮不作音轨及双轨 RTSP 验收证据。
