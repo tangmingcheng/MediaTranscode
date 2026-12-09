@@ -1135,13 +1135,15 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         // The rate converter retains the previous input AVFrame across process calls.
         // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
         const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
-        const auto bufferCount = static_cast<std::uint64_t>(plan.queues.frame) +
-                                 receiverSlots + cadenceHistorySlots + envelope->maximumPayloadsPerInputCompletion +
-                                 (plan.resourceLedger->inputRetention ? plan.resourceLedger->inputRetention->video.maximumUnits : 0);
+        const bool copyVideoToGraph = plan.resourceLedger->inputRetention &&
+            plan.resourceLedger->inputRetention->video.maximumUnits > 0;
+        const auto downstreamLeases = copyVideoToGraph ? 0ULL :
+            static_cast<std::uint64_t>(plan.queues.frame) + cadenceHistorySlots;
+        const auto bufferCount = downstreamLeases + receiverSlots + envelope->maximumPayloadsPerInputCompletion;
         if (bufferCount > std::numeric_limits<int>::max())
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 ErrorInfo::invalidArgument("capture device and downstream buffer count exceeds graph capacity"));
-        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(bufferCount), audioBlockSamples};
+        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(bufferCount), copyVideoToGraph, audioBlockSamples};
     } else if (preparedResource) {
         const auto preparedKind = preparedResource->kind();
         if (!preparedKind || *preparedKind != MediaPreparedRealtimeInputKind::RawRtp) {

@@ -117,3 +117,5 @@ fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PI
 86c5500e 在 229 满核编译通过。相同回环命令通过原始输入解码节点数量校验，PID 1923402 随后在运行时编译时报 InvalidArgument: A/V registration roles conflict with processing ownership，退出 1。视频启动准备节点被分给输出域，注册契约要求归属源域。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-86c5500e-summary.txt。
 
 58b29574 在 229 满核编译通过，相同 HDMI 音视频 → MPEG-TS/UDP 回环命令完成生产图编译并进入运行时节点注册。PID 1928506 注册至调度发送节点后在代次参与者封存时报 InvalidArgument: Generation participant can seal exactly once with its complete child set，退出 1。代次 planner 对原始视频和 PCM 仍声明视频与音频解码器子项，而实际拓扑无解码器。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-58b29574-summary.txt。
+
+e4c29243 在 229 满核编译通过，相同回环命令完成节点注册。PID 1933603 启动采集时返回 AllocationFailed: V4L2 allocated 20 capture buffers, planned 42，退出 1。队列峰值为零，视频设备已释放，两路 PCM 均 closed，临时日志已清理，板端摘要 hdmi-e4c29243-summary.txt。参考 GStreamer V4L2 缓冲池在驱动槽紧张时深拷贝并归还槽位的做法，planner 对需要启动保留的输入选择图内存承载视频帧，驱动池只承担接收器和当前读取。CPU 和图内存开销待实测。

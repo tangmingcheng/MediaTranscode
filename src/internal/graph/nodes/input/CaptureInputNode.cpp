@@ -7,10 +7,10 @@
 namespace media::ffmpeg::graph {
 
 CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session,
-                                   std::uint32_t buffers, std::optional<int> audioBlock,
+                                   std::uint32_t buffers, bool copyVideoToGraph, std::optional<int> audioBlock,
                                    std::optional<std::uint64_t> initialGeneration)
     : FFmpegNodeRuntime(id, MediaNodeKind::CaptureInput, "CaptureInputNode"),
-      m_session(std::move(session)), m_buffers(buffers), m_audioBlock(audioBlock),
+      m_session(std::move(session)), m_buffers(buffers), m_copyVideoToGraph(copyVideoToGraph), m_audioBlock(audioBlock),
       m_pendingClockGeneration(initialGeneration)
 {
 }
@@ -95,6 +95,19 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         time.timeBase = {timeBase.num, timeBase.den};
         time.realtimeClockDriven = true;
         if (!audio) time.frameRate = {facts.frameRate.num, facts.frameRate.den};
+        if (!audio && m_copyVideoToGraph) {
+            const auto& source = *frame.value();
+            FramePtr owned(av_frame_alloc());
+            if (!owned) return Step::failure(ErrorInfo::allocationFailed("capture retention frame"));
+            owned->format = source.format;
+            owned->width = source.width;
+            owned->height = source.height;
+            int result = av_frame_get_buffer(owned.get(), 0);
+            if (result >= 0) result = av_frame_copy(owned.get(), &source);
+            if (result >= 0) result = av_frame_copy_props(owned.get(), &source);
+            if (result < 0) return Step::failure(ErrorInfo::ffmpegFailure("copy capture frame for retention", result));
+            frame.value() = std::move(owned);
+        }
         auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame.value(), kind);
         if (!footprint) return Step::failure(footprint.error());
         if (auto status = reservation.value().shrinkToActual(footprint.value()); !status)

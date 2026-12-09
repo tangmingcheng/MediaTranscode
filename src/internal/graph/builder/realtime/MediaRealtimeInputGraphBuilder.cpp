@@ -529,6 +529,9 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         auto count = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
             "capture.buffer_count", std::to_string(plan.capture->videoBufferCount));
         if (!count) return Input::failure(count.error());
+        auto ownership = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+            "capture.copy_video_to_graph", plan.capture->copyVideoToGraph ? "1" : "0");
+        if (!ownership) return Input::failure(ownership.error());
         auto port = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "video",
             MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
         if (!port) return Input::failure(port.error());

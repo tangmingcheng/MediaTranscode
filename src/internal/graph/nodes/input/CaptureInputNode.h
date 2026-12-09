@@ -7,7 +7,7 @@ namespace media::ffmpeg::graph {
 
 class CaptureInputNode final : public FFmpegNodeRuntime {
 public:
-    CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session, std::uint32_t buffers, std::optional<int> audioBlock,
+    CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session, std::uint32_t buffers, bool copyVideoToGraph, std::optional<int> audioBlock,
                      std::optional<std::uint64_t> initialGeneration);
     ::media::Status start(MediaGraphExecutionContext& context) override;
     ::media::Status stop(MediaGraphExecutionContext& context) override;
@@ -19,6 +19,7 @@ protected:
 private:
     std::unique_ptr<MediaCaptureInput> m_session;
     std::uint32_t m_buffers;
+    bool m_copyVideoToGraph;
     std::optional<int> m_audioBlock;
     std::optional<std::uint64_t> m_pendingClockGeneration;
     bool m_audioFirst = false;

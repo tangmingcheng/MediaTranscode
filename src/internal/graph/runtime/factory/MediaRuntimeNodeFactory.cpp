@@ -343,8 +343,10 @@ template <typename Node>
             if (!value) return Created::failure(value.error());
             generation = static_cast<std::uint64_t>(value.value());
         }
+        auto copy = requiredBoolNodeOption(&node.options, "CaptureInputNode", "capture.copy_video_to_graph");
+        if (!copy) return Created::failure(copy.error());
         return Created::success(std::make_unique<CaptureInputNode>(
-            node.id, std::move(session.value()), count.value(), audioBlock, generation));
+            node.id, std::move(session.value()), count.value(), copy.value(), audioBlock, generation));
     }
     case MediaNodeKind::RealtimeInput:
         if (!binding || binding->nodeId != node.id || !binding->prepared.valid()) {
