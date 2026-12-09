@@ -425,7 +425,9 @@ try {
                    << " sequence=" << unit.sequence
                    << " buffered_units=" << store.size() << " capacity_units=" << capacity
                    << " buffered_bytes=" << bufferedBytes << " incoming_bytes=" << unit.payloadBytes
-                   << " capacity_bytes=" << byteCapacity;
+                   << " capacity_bytes=" << byteCapacity
+                   << describeMediaAvStartupExpiry(m_config, m_video->presentationSnapshot(),
+                       m_audio ? m_audio->presentationSnapshot() : MediaAvStartupPresentationSnapshot{});
             if (detail) reason = std::move(detail).str();
         } catch (const std::bad_alloc&) {
             // Preserve the capacity failure when optional diagnostics cannot be allocated.

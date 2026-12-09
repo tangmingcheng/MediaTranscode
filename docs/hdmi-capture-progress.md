@@ -123,3 +123,5 @@ e4c29243 在 229 满核编译通过，相同回环命令完成节点注册。PID
 d1c01874 在 229 满核编译完成 65/65，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1949340 启动时返回 InvalidArgument: A/V bound release extractor requires bounded FIFO blocking ordered outputs，退出 1。释放节点到原始帧处理分支的首条边尚未使用规划好的原子释放策略。无 VLC 和漂移数据。临时日志已清理，视频设备 fuser 返回 1，两路 PCM 均 closed，板端摘要 hdmi-d1c01874-summary.txt。
 
 7fcf794f 在 229 满核编译完成 65/65。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令首次进入 ThreadedRunning。PID 1961261 随后在 CaptureInputNode 报 NotInitialized: FFmpegNodeRuntime emitOutput failed: no output channel，退出 1。同步分支使用设备时钟，没有视频时间戳归一化节点订阅 source_codec，采集节点仍尝试发送该元数据。发送端未证明媒体交付；视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已清理，板端摘要 hdmi-7fcf794f-summary.txt。
+
+7f994ca3 在 229 满核编译通过。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令进入 ThreadedRunning，PID 1967521 的视频和音频均到达启动协调器。第 96 个 PCM 块到达时音频已占满 95 块 / 97280 字节，未形成同步释放，CLI 退出 1。该记录没有双轨时间窗口，不能据此确定积压原因。未到两秒采样点，视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已删除；板端摘要 hdmi-7f994ca3-summary.txt。
