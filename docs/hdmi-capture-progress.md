@@ -195,3 +195,15 @@ PID 2167432 在第 5、20、40 秒 CPU 为 97.6%、102%、103%，RSS 分别为 1
 ### 4bb20b94 取消修复后的板内复测
 
 相同 TS/UDP CLI 命令，audio_present=1，PID 2192916，第 8 秒 CPU 103%、RSS 153592 KiB。发送 1084 个数据报、8028352 字节，超期 0。SIGINT 后发送器 stage=finished，CLI 返回 0、caller_stop；最终队列 0、峰值 213，workerErrors=0。视频和 PCM 已释放，内存临时日志已清理。该次观测未复现停止误报；未运行 Windows 同规格回归。
+
+### 02f070d7 Windows 1080p60 网络源 TS/UDP 回归失败
+
+VS2026 x64 Release 全量构建通过。指定的连续源经 ffprobe 确认为 120 秒 H.264 1280×720p30、AAC 44100 Hz 双声道。用 FFmpeg 在发送端实时缩放并转换到 1080p60。实际命令如下。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=hdmi-local udp://@127.0.0.1:45386
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+```
+
+初试未探测到 TS 包，报 failed to probe MPEG-TS input (native=-5)。改在宿主回环运行 FFmpeg PID 11216 和 CLI 后，预检读取 H.264，起初出现 non-existing PPS 0 referenced，随后成功打开 CUDA 解码和 h264_nvenc 编码链。最终错误为 NotInitialized: A/V startup requires a prepared input retention product，CLI 返回 1，未进入生产 DAG，无 VLC 画面、运行期间资源或 A/V 漂移结果。启动策略读取 ledger.inputRetention，当前总 planner 对 HDMI 和裸 RTP 提交了该产品，此次 MPEG-TS 输入未提供。未新建测试脚本、录制、截图或抓包；清理并核对了本轮 FFmpeg 和 VLC PID。
