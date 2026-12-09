@@ -109,7 +109,8 @@ typedef enum mt_beta_realtime_input_kind {
 typedef enum mt_beta_video_output_protocol {
     MT_BETA_OUTPUT_ELEMENTARY_RTP = 1,
     MT_BETA_OUTPUT_MPEGTS_UDP = 2,
-    MT_BETA_OUTPUT_MPEGTS_RTP = 3
+    MT_BETA_OUTPUT_MPEGTS_RTP = 3,
+    MT_BETA_OUTPUT_RTSP_PUBLISH = 4
 } mt_beta_video_output_protocol;
 
 typedef enum mt_beta_output_state {
@@ -167,6 +168,7 @@ typedef struct mt_beta_vbr {
 
 typedef struct mt_beta_video_output {
     mt_beta_video_output_protocol protocol;
+    /* For RTSP publication supply the complete rtsp:// URL and set destination_port to zero. */
     const char* destination_address;
     uint16_t destination_port;
     mt_beta_video_codec codec;

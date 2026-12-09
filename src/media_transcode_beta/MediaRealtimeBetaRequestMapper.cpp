@@ -177,20 +177,22 @@ MediaRealtimeBetaRequestMapper::mapOutput(const mt_beta_video_output& output)
     const auto validPositive = [](std::uint32_t value) {
         return value > 0 && value <= static_cast<std::uint32_t>(std::numeric_limits<int>::max());
     };
-    if (!output.destination_port || !isVideoCodec(output.codec) ||
+    if (!isVideoCodec(output.codec) ||
         !validPositive(output.width) || !validPositive(output.height) ||
         !validPositive(output.frame_rate_num) || !validPositive(output.frame_rate_den) ||
         !validPositive(output.gop_frames)) {
         return Result::failure(::media::ErrorInfo::invalidArgument("video output facts are invalid"));
     }
-    auto destination = parseNumericAddress(output.destination_address);
-    if (!destination) return Result::failure(destination.error());
     auto rate = copyRateControl(output);
     if (!rate) return Result::failure(rate.error());
     ffmpeg::graph::MediaRealtimeVideoOutputRequest request;
     using Layout = ffmpeg::graph::RealtimeOutputStreamLayout;
     using Transport = ffmpeg::graph::MediaOutputTransportKind;
     switch (output.protocol) {
+    case MT_BETA_OUTPUT_RTSP_PUBLISH:
+        request.output.streamLayout = Layout::SeparateStreams;
+        request.output.transport = Transport::RtspPublish;
+        break;
     case MT_BETA_OUTPUT_ELEMENTARY_RTP:
         request.output.streamLayout = Layout::SeparateStreams;
         request.output.transport = Transport::RtpAvp;
@@ -206,16 +208,29 @@ MediaRealtimeBetaRequestMapper::mapOutput(const mt_beta_video_output& output)
     default:
         return Result::failure(::media::ErrorInfo::invalidArgument("output protocol is unsupported"));
     }
-    const auto host = endpointHost(destination.value());
-    if (request.output.transport == Transport::RtpAvp) {
-        if (output.destination_port % 2U != 0U) {
+    if (request.output.transport == Transport::RtspPublish) {
+        if (output.destination_port != 0) {
             return Result::failure(::media::ErrorInfo::invalidArgument(
-                "RTP output requires an even RTP port and its following RTCP port"));
+                "RTSP output uses the port in its destination URL"));
         }
-        request.output.host = host;
-        request.output.basePort = output.destination_port;
+        request.output.url = output.destination_address;
     } else {
-        request.output.url = "udp://" + host + ":" + std::to_string(output.destination_port);
+        if (!output.destination_port) {
+            return Result::failure(::media::ErrorInfo::invalidArgument("output destination port is required"));
+        }
+        auto destination = parseNumericAddress(output.destination_address);
+        if (!destination) return Result::failure(destination.error());
+        const auto host = endpointHost(destination.value());
+        if (request.output.transport == Transport::RtpAvp) {
+            if (output.destination_port % 2U != 0U) {
+                return Result::failure(::media::ErrorInfo::invalidArgument(
+                    "RTP output requires an even RTP port and its following RTCP port"));
+            }
+            request.output.host = host;
+            request.output.basePort = output.destination_port;
+        } else {
+            request.output.url = "udp://" + host + ":" + std::to_string(output.destination_port);
+        }
     }
     auto& video = request.video;
     video.codecName = codecName(output.codec);

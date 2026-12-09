@@ -48,6 +48,9 @@ inline MediaOutputTransportKind requiredRealtimeOutputTransport(int argc, char**
     if (value == "rtp") {
         return MediaOutputTransportKind::RtpAvp;
     }
+    if (value == "rtsp") {
+        return MediaOutputTransportKind::RtspPublish;
+    }
     throw std::invalid_argument("unsupported --output-transport: " + value);
 }
 
