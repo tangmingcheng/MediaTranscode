@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/realtime/MediaRealtimeOutputPublisher.h"
+#include "internal/graph/nodes/mux/FileMuxNode.h"
 #include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/runtime/MediaGraphRuntime.h"
 #include "internal/graph/runtime/diagnostics/MediaVideoOutputReadyCollector.h"
@@ -11,16 +12,22 @@ namespace media::ffmpeg::graph {
 class MediaRealtimeFixedOutputLifecycle final {
 public:
     MediaRealtimeFixedOutputLifecycle(std::uint64_t id, std::string path,
-        MediaRealtimeVideoRunControl& control, const MediaRealtimeVideoRunObserver& observer)
+        MediaRealtimeVideoRunControl& control, const MediaRealtimeVideoRunObserver& observer, bool rtspPublication)
         : m_snapshot{id, MediaRealtimeOutputState::Preparing,
             MediaRealtimeOutputFailureStage::Preparation, {}, std::move(path), std::nullopt},
-          m_control(control), m_observer(observer) {}
+          m_control(control), m_observer(observer), m_rtspPublication(rtspPublication) {}
 
     void bindIdentity(std::uint64_t id) noexcept { m_snapshot.outputId = id; }
     bool running() const noexcept { return m_snapshot.state == MediaRealtimeOutputState::Running; }
 
     ::media::Status start(MediaGraphRuntime& runtime, std::chrono::milliseconds timeout)
     {
+        if (m_rtspPublication) {
+            m_publicationDeadline = std::chrono::steady_clock::now() + timeout;
+            m_snapshot.state = MediaRealtimeOutputState::WaitingForRandomAccess;
+            m_snapshot.stage = MediaRealtimeOutputFailureStage::Publication;
+            return publish();
+        }
         auto authority = runtime.protocolOutputAuthority();
         if (!authority) return missingAuthority();
         auto now = authority->now();
@@ -39,6 +46,25 @@ public:
     ::media::Status poll(MediaGraphRuntime& runtime)
     {
         if (m_snapshot.state == MediaRealtimeOutputState::Running) return ::media::Status::success();
+        if (m_rtspPublication) {
+            if (!m_publicationDeadline) return ::media::Status::failure(
+                ::media::ErrorInfo::notInitialized("RTSP publication deadline is absent"));
+            const auto deadlineNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                m_publicationDeadline->time_since_epoch()).count();
+            for (const auto* node : runtime.scheduler().orderedRuntimeNodes(runtime.context())) {
+                const auto* mux = dynamic_cast<const FileMuxNode*>(node);
+                const auto submitted = mux ? mux->firstVideoKeyWriteNs() : 0;
+                if (submitted > 0 && submitted < deadlineNs) {
+                    m_snapshot.state = MediaRealtimeOutputState::Running;
+                    m_snapshot.stage = MediaRealtimeOutputFailureStage::Runtime;
+                    return publish();
+                }
+            }
+            if (std::chrono::steady_clock::now() >= *m_publicationDeadline)
+                return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                    "RTSP publication did not write a video key packet before the startup deadline"));
+            return ::media::Status::success();
+        }
         if (!m_startedAt || !m_deadline) return ::media::Status::failure(
             ::media::ErrorInfo::notInitialized("fixed output lifecycle has not started"));
         auto authority = runtime.protocolOutputAuthority();
@@ -109,6 +135,8 @@ private:
     MediaRealtimeOutputSnapshot m_snapshot;
     MediaRealtimeVideoRunControl& m_control;
     const MediaRealtimeVideoRunObserver& m_observer;
+    bool m_rtspPublication;
+    std::optional<std::chrono::steady_clock::time_point> m_publicationDeadline;
     std::optional<MediaRunningTime> m_startedAt;
     std::optional<MediaRunningTime> m_deadline;
 };

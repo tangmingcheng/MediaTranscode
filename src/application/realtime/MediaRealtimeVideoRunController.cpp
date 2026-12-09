@@ -661,6 +661,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             continuousDrainPlan = drain.value();
         }
 
+        bool rtspPublication = false;
         std::optional<MediaRealtimeVideoSessionFacts> sessionFacts;
         std::optional<MediaRealtimeInitialOutputProducts> initialProducts;
         MediaRealtimeVideoPreparedReport prepared;
@@ -706,8 +707,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                     std::move(serviceScope).value(),
                     video->startup.maximumWait, video->scheduling.initialGeneration});
             }
+            rtspPublication = preflight.plan.outputTransport == MediaOutputTransportKind::RtspPublish;
             prepared = preparedReport(preflight.plan);
-            if (prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
+            if (!rtspPublication && prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
                 auto initialOutput = control.registerInitialOutput(prepared.outputDescription.path);
                 if (!initialOutput) return returnFailure(initialOutput.error(), MediaRealtimeVideoRunStage::Preflight);
                 prepared.outputId = initialOutput.value();
@@ -744,8 +746,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
         MediaRealtimeExecutableGraph executable = std::move(*preparedExecutable);
 
-        if (request.composition || prepared.streamSet == MediaTranscodeStreamSet::AudioVideo) {
-            fixedOutput.emplace(0, prepared.outputDescription.path, control, observer);
+        if (rtspPublication || request.composition || prepared.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+            fixedOutput.emplace(0, prepared.outputDescription.path, control, observer, rtspPublication);
             auto id = control.registerInitialOutput(prepared.outputDescription.path);
             if (!id) return returnFailure(id.error(), MediaRealtimeVideoRunStage::PreparedNotification);
             prepared.outputId = id.value();
@@ -795,7 +797,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
         }
         std::unique_ptr<MediaRealtimeOutputRunController> outputs;
-        if (!request.composition && prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
+        if (!fixedOutput && prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
             if (!sessionFacts || !initialProducts) return returnFailure(
                 ::media::ErrorInfo::notInitialized("video-only session has no typed video session facts"),
                 MediaRealtimeVideoRunStage::RuntimeNodeRegistration);

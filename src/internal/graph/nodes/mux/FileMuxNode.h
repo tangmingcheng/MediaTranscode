@@ -5,6 +5,7 @@
 #include "internal/graph/nodes/mux/MediaMuxSessionFactory.h"
 #include "internal/graph/runtime/lifecycle/MediaInputTerminalTracker.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@ public:
         std::shared_ptr<MediaProtocolOutputRuntimeAuthority> outputAuthority);
     FileMuxNode(MediaNodeId nodeId,
                 std::unique_ptr<MediaMuxSessionFactory> sessionFactory);
+    std::int64_t firstVideoKeyWriteNs() const noexcept { return m_firstVideoKeyWriteNs.load(); }
     static MediaNodeKind staticKind() noexcept;
     static constexpr std::string_view generationPurgeIdentity() noexcept
     {
@@ -47,6 +49,7 @@ protected:
     ::media::Status stop(MediaGraphExecutionContext& context) override;
 
 private:
+    std::atomic<std::int64_t> m_firstVideoKeyWriteNs{0};
     enum class Phase : std::uint8_t {
         AcquiringBindings,
         Streaming,

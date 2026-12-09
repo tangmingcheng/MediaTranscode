@@ -4,6 +4,8 @@
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/sync/MediaProtocolOutputGenerationState.h"
 
+#include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <string>
@@ -159,6 +161,13 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
             return processWaiting();
         }
         return terminalResult();
+    }
+    if (m_phase == Phase::Streaming && buffer->streamKind() == MediaStreamKind::Video &&
+        m_firstVideoKeyWriteNs.load(std::memory_order_relaxed) == 0) {
+        const auto* packet = FFmpegPacketView::packet(buffer);
+        if (packet && (packet->flags & AV_PKT_FLAG_KEY))
+            m_firstVideoKeyWriteNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
     }
     if (m_phase == Phase::AcquiringBindings &&
         allBindingChannelsSatisfied() && m_session->bindingsReady()) {
