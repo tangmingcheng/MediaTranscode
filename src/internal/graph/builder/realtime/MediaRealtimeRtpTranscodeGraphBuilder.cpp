@@ -51,7 +51,9 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
         output.resourceEdge = runtime.edgePolicies.metadata;
         auto segment = MediaOutputSegmentBuilder::buildFileMuxOutput(graph, output);
         if (!segment) return ::media::Status::failure(segment.error());
-        return MediaOutputSegmentBuilder::connectTrack(graph, segment.value().mux, video,
+        auto track = video;
+        track.codec.port = "codec_parameters";
+        return MediaOutputSegmentBuilder::connectTrack(graph, segment.value().mux, track,
             output.prefix + ".video", runtime.edgePolicies.metadata, runtime.edgePolicies.videoMux);
     }
     MediaRealtimeVideoSchedulerSegmentOptions options;
