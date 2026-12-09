@@ -23,6 +23,7 @@ private:
     MediaBufferRef m_format;
     MediaBufferRef m_sourceCodec;
     std::chrono::nanoseconds m_framePeriod{};
+    std::chrono::steady_clock::time_point m_pollDeadline;
 };
 
 } // namespace media::ffmpeg::graph

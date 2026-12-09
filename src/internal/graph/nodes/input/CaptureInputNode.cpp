@@ -19,6 +19,7 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     if (rate.num <= 0 || rate.den <= 0)
         return Status::failure(ErrorInfo::invalidArgument("capture requires a known frame period"));
     m_framePeriod = std::chrono::nanoseconds(av_rescale(1000000000, rate.den, rate.num));
+    m_pollDeadline = std::chrono::steady_clock::now();
     if (auto base = FFmpegNodeRuntime::start(context); !base) return base;
     const auto& facts = m_session->facts();
     InputFormatContextPtr format(avformat_alloc_context());
@@ -91,8 +92,14 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         m_audioFirst = !audio;
         return processProgress(emitOutput(context, audio ? "audio" : "video", payload.value()));
     }
-    return Step::success(MediaNodeProcessResult::waitingUntilInputOrDeadline(
-        std::chrono::steady_clock::now() + m_framePeriod));
+    const auto now = std::chrono::steady_clock::now();
+    if (m_framePeriod.count() <= 0)
+        return Step::failure(ErrorInfo::invalidArgument("capture poll period must be representable"));
+    if (m_pollDeadline <= now) {
+        const auto elapsedPeriods = (now - m_pollDeadline) / m_framePeriod;
+        m_pollDeadline += m_framePeriod * (elapsedPeriods + 1);
+    }
+    return Step::success(MediaNodeProcessResult::waitingUntilInputOrDeadline(m_pollDeadline));
 }
 
 ::media::Status CaptureInputNode::stop(MediaGraphExecutionContext& context)
