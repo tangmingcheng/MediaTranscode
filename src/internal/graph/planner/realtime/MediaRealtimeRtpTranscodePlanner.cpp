@@ -1104,12 +1104,17 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                     ErrorInfo::invalidArgument("capture audio requires a negotiated positive block limit"));
             audioBlockSamples = audio->periodSamples;
         }
+        const auto& envelope = plan.resourceLedger->preparedInputPayload;
+        if (!envelope || envelope->source != MediaPreparedInputPayloadSource::CaptureFrame ||
+            envelope->maximumPayloadsPerInputCompletion > std::numeric_limits<int>::max())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ErrorInfo::invalidArgument("capture pool requires a bounded input completion"));
         const auto receiverSlots = preparedResource->captureFacts()->deviceResidentVideoBuffers;
         // The rate converter retains the previous input AVFrame across process calls.
         // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
         const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
         const auto bufferCount = static_cast<std::uint64_t>(plan.queues.frame) +
-                                 receiverSlots + cadenceHistorySlots;
+                                 receiverSlots + cadenceHistorySlots + envelope->maximumPayloadsPerInputCompletion;
         if (bufferCount > std::numeric_limits<int>::max())
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 ErrorInfo::invalidArgument("capture device and downstream buffer count exceeds graph capacity"));
