@@ -211,3 +211,7 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ### 64bb3876 Windows TS/UDP 进入 DAG 后启动窗口耗尽
 
 相同 02f070d7 项的 VLC、FFmpeg 和 realtime CLI 命令，VLC PID 3680、源 PID 35544。满核全量构建成功，两次真实调用均通过先前缺失 inputRetention 的预检并进入 DAG，退出码 1。复测原因为 atomic_startup: startup buffer capacity exceeded，视频第 39 个包到达时 38/38 个槽已占用，已有 455947 字节、待加入 6107 字节、字节上限 236390400，视频关键帧数 0。启动策略允许等待关键帧 5 秒、总采集窗口 10 秒，但原容量只覆盖 preroll 和起始偏差。首次最终队列 0、峰值 32、workerErrors=1、编码包 0、峰值工作集 178524160 字节、73 次载荷申请均已归还。没有 VLC 播放或漂移证据。按 PID 清理并确认源、VLC 退出，未录制媒体。
+
+### 94c0baf5 Windows MPEG-TS/UDP 音视频启动与停源
+
+2026-12-09 使用上列 02f070d7 项的三条命令。源、CLI、VLC 的 PID 分别为 18876、34468、3212。输入输出均为 H.264 1920×1080 60 fps 和双声道 AAC 44.1 kHz，输出设置 CBR 8000/128 kbps。首批释放视频 34 个、音频 23 个。VLC 两次采样的已显示帧从 1080 增至 2132，已播放音频块从 816 增至 1571，丢失视频帧数两次均为 5。CLI 平均占用整机 CPU 1.05%，峰值工作集 227155968 字节；载荷峰值 13928225 字节，92370 次申请均已归还，droppedBuffers=0。源结束后 CLI 自行返回 1，原因是 MPEG-TS av_read_frame lost its input source (native=-5)。未取得持续 A/V 漂移或口型同步观测，整项验收仍待完成。未录制媒体，已按上述 PID 核对三个进程均已退出。
