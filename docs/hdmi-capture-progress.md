@@ -191,3 +191,7 @@ PID 2167432 在第 5、20、40 秒 CPU 为 97.6%、102%、103%，RSS 分别为 1
 ### 25a50925 TS/UDP 主动停止诊断
 
 沿用 6436acf9 的板内双轨 TS/UDP 命令，两次 audio_present=1，各运行 8 秒后发送 SIGINT，均返回 0、caller_stop、workerErrors=0、deadline_misses=0。PID 2182399 记录 stage=finished，CPU 102%、RSS 146972 KiB、队列峰值 211；PID 2186438 记录 stage=failed，CPU 103%、RSS 153360 KiB、队列峰值 212。第二次保留的原因为 Cancelled: scheduled datagram sender reservation wait was interrupted。说明这次诊断源于停止请求打断定时等待。视频设备与 PCM 均释放，临时日志已清理。
+
+### 4bb20b94 取消修复后的板内复测
+
+相同 TS/UDP CLI 命令，audio_present=1，PID 2192916，第 8 秒 CPU 103%、RSS 153592 KiB。发送 1084 个数据报、8028352 字节，超期 0。SIGINT 后发送器 stage=finished，CLI 返回 0、caller_stop；最终队列 0、峰值 213，workerErrors=0。视频和 PCM 已释放，内存临时日志已清理。该次观测未复现停止误报；未运行 Windows 同规格回归。
