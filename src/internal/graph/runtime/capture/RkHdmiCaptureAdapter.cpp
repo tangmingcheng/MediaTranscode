@@ -12,8 +12,8 @@ namespace {
 class RkCaptureInput final : public MediaCaptureInput {
 public:
     RkCaptureInput(std::unique_ptr<RkHdmiCaptureSession> device, MediaCaptureInputFacts facts,
-                   std::optional<RkHdmiAudioSource> audio, std::int64_t videoDuration)
-        : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)), m_videoDuration(videoDuration) {}
+                   std::optional<RkHdmiAudioSource> audio, std::int64_t videoDuration, std::int64_t activeScanUs)
+        : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)), m_videoDuration(videoDuration), m_activeScanUs(activeScanUs) {}
 
     ~RkCaptureInput() override
     {
@@ -39,9 +39,14 @@ public:
         auto frame = m_pool->dequeue();
         if (!frame) return Result<FramePtr>::failure(frame.error());
         const auto sequence = frame.value()->sequence();
+        if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
+            return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
         auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
         if (!wrapped) return wrapped;
+        // Keep the raw driver stamp for capture diagnostics. Media PTS denotes
+        // the first active pixel, in the same monotonic domain as PCM sample 0.
         m_lastPts = wrapped.value()->pts;
+        wrapped.value()->pts -= m_activeScanUs;
         if (!m_previousSequence) m_firstPts = m_lastPts;
         if (m_previousSequence && sequence != static_cast<std::uint32_t>(*m_previousSequence + 1U))
             ++m_sequenceBreaks;
@@ -84,6 +89,7 @@ private:
     MediaCaptureInputFacts m_facts;
     std::optional<RkHdmiAudioSource> m_audio;
     std::int64_t m_videoDuration;
+    std::int64_t m_activeScanUs;
     std::optional<std::uint32_t> m_previousSequence;
     std::int64_t m_firstPts{};
     std::int64_t m_lastPts{};
@@ -108,7 +114,7 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     const std::uint64_t columns = std::uint64_t(t.width) + t.hfrontporch + t.hsync + t.hbackporch;
     const std::uint64_t rows = std::uint64_t(t.height) + t.vfrontporch + t.vsync + t.vbackporch;
     constexpr auto limit = std::numeric_limits<int>::max();
-    if (!columns || !rows || t.width > limit || t.height > limit ||
+    if (!t.width || !t.height || !t.pixelclock || t.width > limit || t.height > limit ||
         t.pixelclock > INT64_MAX || columns > INT64_MAX / rows)
         return Opened::failure(ErrorInfo::unsupported("capture timing exceeds representable range"));
     AVRational rate{};
@@ -118,6 +124,12 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     const auto videoDuration = av_rescale_q(1, av_inv_q(rate), v4l2CaptureTimeBase);
     if (videoDuration <= 0)
         return Opened::failure(ErrorInfo::unsupported("HDMI frame period exceeds capture timestamp precision"));
+    // Horizontal blanking elapses between active lines. Vertical blanking
+    // follows the last active pixel and is not part of the active scan.
+    const auto activePixelIntervals = (t.height - 1) * columns + t.width - 1;
+    const auto activeScanUs = av_rescale(activePixelIntervals, AV_TIME_BASE, t.pixelclock);
+    if (activeScanUs < 0 || activeScanUs > videoDuration)
+        return Opened::failure(ErrorInfo::unsupported("HDMI active scan exceeds representable frame duration"));
     auto audio = device.value()->takeAudio();
     std::optional<MediaCaptureAudioFacts> pcm;
     if (audio) pcm = audio->pcm->facts();
@@ -126,7 +138,7 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
                                  format.value(), rate, v4l2CaptureTimeBase, receiverDmaSlots,
                                  signal.layout.plane_fmt[0].sizeimage, pcm};
-    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio), videoDuration));
+    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio), videoDuration, activeScanUs));
 }
 
 } // namespace media::ffmpeg::graph
