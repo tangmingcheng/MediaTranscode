@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
 #include "internal/graph/planner/realtime/MediaTsProtocolSeriesBounds.h"
 
 #include "internal/graph/model/MediaMuxSessionKind.h"
@@ -63,6 +64,14 @@ struct MediaProjectMpegTsRuntimeOutputPlan final {
     std::variant<MediaMpegTsUdpOutputPlan,
                  MediaMpegTsRtpOutputPlan> transport;
 };
+
+struct MediaScheduledRtspPublicationPlan final {
+    MediaRtspPublicationPlan publication;
+    MediaRunningTime muxPreparationLead;
+};
+
+using MediaRealtimeAvProtocolOutput = std::variant<MediaSeparateRtpOutputRuntimePlan,
+    MediaProjectMpegTsRuntimeOutputPlan, MediaScheduledRtspPublicationPlan>;
 
 ::media::Result<MediaProjectMpegTsRuntimeOutputPlan>
 cloneMediaProjectMpegTsRuntimeOutputPlan(

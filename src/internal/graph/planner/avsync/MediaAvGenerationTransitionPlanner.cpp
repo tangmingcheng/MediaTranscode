@@ -144,7 +144,7 @@ MediaAvGenerationTransitionPlanner::planSourceContribution(
 }
 
 MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
-    const std::variant<MediaSeparateRtpOutputRuntimePlan, MediaProjectMpegTsRuntimeOutputPlan>& output,
+    const MediaRealtimeAvProtocolOutput& output,
     MediaAvSyncSourceClockMode sourceClockMode,
     MediaBranchMode audioBranchMode,
     bool videoFilterActive,
@@ -156,6 +156,8 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     transition.participants.push_back({
         MediaAvGenerationParticipant::Scheduler,
         {"scheduler_generation_state"}});
+    if (std::holds_alternative<MediaScheduledRtspPublicationPlan>(output))
+        return transition;
     transition.participants.push_back({
         MediaAvGenerationParticipant::DatagramTransportPlan,
         {"datagram_transport_plan_generation_state"}});

@@ -26,8 +26,7 @@ struct MediaRealtimeAvOutputRuntimePlan final {
     MediaRunningTime activationOutputLead;
     MediaAvSyncOutputAdapterKind outputAdapter;
     MediaEncodedAccessUnitSchedulingPlan scheduling;
-    std::variant<MediaSeparateRtpOutputRuntimePlan,
-                 MediaProjectMpegTsRuntimeOutputPlan> protocolOutput;
+    MediaRealtimeAvProtocolOutput protocolOutput;
     MediaDatagramTransportPlanTemplate datagramTransport;
     std::optional<MediaAudioEncoderFifoRetentionPlan> encoderFifoRetention;
 };

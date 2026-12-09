@@ -317,7 +317,9 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             datagramTransport.error());
     }
     return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::success({
-        adapter, activationOutputLead.value(), scheduling.value(), std::move(*protocolOutput),
+        adapter, activationOutputLead.value(), scheduling.value(), std::visit([](auto&& selected) -> MediaRealtimeAvProtocolOutput {
+            return std::move(selected);
+        }, std::move(*protocolOutput)),
         std::move(datagramTransport).value()});
 }
 

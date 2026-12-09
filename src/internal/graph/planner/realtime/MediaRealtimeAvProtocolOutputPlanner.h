@@ -33,8 +33,7 @@ struct MediaRealtimeAvProtocolOutputPlan final {
     MediaAvSyncOutputAdapterKind adapter;
     MediaRunningTime activationOutputLead;
     MediaEncodedAccessUnitSchedulingPlan scheduling;
-    std::variant<MediaSeparateRtpOutputRuntimePlan,
-                 MediaProjectMpegTsRuntimeOutputPlan> protocolOutput;
+    MediaRealtimeAvProtocolOutput protocolOutput;
     MediaDatagramTransportPlanTemplate datagramTransport;
 };
 

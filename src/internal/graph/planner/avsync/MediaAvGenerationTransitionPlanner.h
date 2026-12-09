@@ -22,7 +22,7 @@ public:
         MediaRunningTime acknowledgementTimeout, bool selectedAudio);
 
     static MediaAvGenerationTransitionPlan plan(
-        const std::variant<MediaSeparateRtpOutputRuntimePlan, MediaProjectMpegTsRuntimeOutputPlan>& output,
+        const MediaRealtimeAvProtocolOutput& output,
         MediaAvSyncSourceClockMode sourceClockMode,
         MediaBranchMode audioBranchMode,
         bool videoFilterActive,

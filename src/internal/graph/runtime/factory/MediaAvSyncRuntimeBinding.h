@@ -35,7 +35,8 @@ enum class MediaSynchronizedAudioExecutionProduct : std::uint8_t {
 using MediaAvSyncRuntimeOutputProduct = std::variant<
     MediaAvSyncComponentCoreRuntimeProduct,
     MediaSeparateRtpOutputRuntimePlan,
-    MediaProjectMpegTsRuntimeOutputPlan>;
+    MediaProjectMpegTsRuntimeOutputPlan,
+    MediaScheduledRtspPublicationPlan>;
 
 struct MediaAvSharedSourceOutputDomainBinding final {
     MediaAvGenerationTransitionPlan transition;

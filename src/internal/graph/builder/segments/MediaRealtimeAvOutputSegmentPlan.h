@@ -21,8 +21,7 @@ struct MediaRealtimeAvOutputSegmentPlan final {
     const MediaEdgePolicy& canonicalAudioInputPolicy;
     MediaAvSyncOutputAdapterKind outputAdapter;
     const MediaEncodedAccessUnitSchedulingPlan& scheduling;
-    const std::variant<MediaSeparateRtpOutputRuntimePlan,
-                       MediaProjectMpegTsRuntimeOutputPlan>& protocolOutput;
+    const MediaRealtimeAvProtocolOutput& protocolOutput;
     const MediaDatagramTransportPlanTemplate& datagramTransport;
 };
 
