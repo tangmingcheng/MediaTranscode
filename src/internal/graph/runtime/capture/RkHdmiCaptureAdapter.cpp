@@ -39,12 +39,15 @@ public:
         auto frame = m_pool->dequeue();
         if (!frame) return Result<FramePtr>::failure(frame.error());
         const auto sequence = frame.value()->sequence();
+        auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
+        if (!wrapped) return wrapped;
+        m_lastPts = wrapped.value()->pts;
+        if (!m_previousSequence) m_firstPts = m_lastPts;
         if (m_previousSequence && sequence != static_cast<std::uint32_t>(*m_previousSequence + 1U))
             ++m_sequenceBreaks;
         m_previousSequence = sequence;
         ++m_dequeued;
-        auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
-        if (wrapped) wrapped.value()->duration = m_videoDuration;
+        wrapped.value()->duration = m_videoDuration;
         return wrapped;
     }
 
@@ -56,7 +59,8 @@ public:
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeNode,
                 "HDMI capture dequeued=" + std::to_string(m_dequeued) +
                 " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
-                " last_sequence=" + std::to_string(*m_previousSequence));
+                " last_sequence=" + std::to_string(*m_previousSequence) +
+                " first_pts_us=" + std::to_string(m_firstPts) + " last_pts_us=" + std::to_string(m_lastPts));
         if (error) return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_STREAMOFF", error));
         return Result<void>::success();
     }
@@ -79,6 +83,8 @@ private:
     std::optional<RkHdmiAudioSource> m_audio;
     std::int64_t m_videoDuration;
     std::optional<std::uint32_t> m_previousSequence;
+    std::int64_t m_firstPts{};
+    std::int64_t m_lastPts{};
     std::uint64_t m_dequeued{};
     std::uint64_t m_sequenceBreaks{};
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
