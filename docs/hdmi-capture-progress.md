@@ -215,3 +215,7 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ### 94c0baf5 Windows MPEG-TS/UDP 音视频启动与停源
 
 2026-12-09 使用上列 02f070d7 项的三条命令。源、CLI、VLC 的 PID 分别为 18876、34468、3212。输入输出均为 H.264 1920×1080 60 fps 和双声道 AAC 44.1 kHz，输出设置 CBR 8000/128 kbps。首批释放视频 34 个、音频 23 个。VLC 两次采样的已显示帧从 1080 增至 2132，已播放音频块从 816 增至 1571，丢失视频帧数两次均为 5。CLI 平均占用整机 CPU 1.05%，峰值工作集 227155968 字节；载荷峰值 13928225 字节，92370 次申请均已归还，droppedBuffers=0。源结束后 CLI 自行返回 1，原因是 MPEG-TS av_read_frame lost its input source (native=-5)。未取得持续 A/V 漂移或口型同步观测，整项验收仍待完成。未录制媒体，已按上述 PID 核对三个进程均已退出。
+
+### 229 正式工程目录重新部署
+
+2026-12-09 按正式目录要求重新部署并重编。源码取自 HDMI 分支提交 5dfa6cc4 的完整 git archive，工程位于 /home/tang/MediaTranscode，旧现场同盘改名为 /home/tang/MediaTranscode.before-5dfa6cc4。使用 GCC 12.4.0、Ninja Release、8 核并行，构建目录为 /home/tang/MediaTranscode/out/build/rk-release，目标产物为该目录中的 media_transcode_realtime_video_cli。CMake 确认 FFmpeg 运行时及 pkg-config 来自 /home/tang/ffmpeg-rkmpp-bfe755c0，libavformat 版本 62.12.102。
