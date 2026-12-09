@@ -187,3 +187,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 沿用 6436acf9 分辨率切换项的完整 CLI 命令，目的地为 127.0.0.1:62148；不切换源模式。板端 sysfs audio_present=1、audio_rate=44100。接收器先绑定端口，从 PAT/PMT 识别 H.264 PID 257 和 AAC PID 258，按 PES 头读取 33 位 PTS，每约 1 秒计算两轨最新 PTS 之差（音频减视频，按 90 kHz 换算）。45.17 秒内收到 6385 个数据报，解析到视频 2654 个、音频 1904 个带 PTS 的 PES 起点。44 次采样范围 -22.689 至 +16.422 ms，首末为 +9.100、-11.900 ms。该差值含两轨包到达顺序及帧周期的影响，不能直接换算成源时钟漂移率或播放器音画误差。
 
 PID 2167432 在第 5、20、40 秒 CPU 为 97.6%、102%、103%，RSS 分别为 164880、159020、171172 KiB。发送器提交 6393 个数据报、43338324 字节，发送超期 0。SIGINT 后 cli_rc=0、caller_stop，队列最终 0、峰值 214、workerErrors=0；发送器退出阶段仍标记 failed。接收截止早于发送器退出，两侧计数不可直接推断丢包。视频设备空闲，两项 PCM closed，内存临时日志随文件关闭删除，未保存媒体。
+
+### 25a50925 TS/UDP 主动停止诊断
+
+沿用 6436acf9 的板内双轨 TS/UDP 命令，两次 audio_present=1，各运行 8 秒后发送 SIGINT，均返回 0、caller_stop、workerErrors=0、deadline_misses=0。PID 2182399 记录 stage=finished，CPU 102%、RSS 146972 KiB、队列峰值 211；PID 2186438 记录 stage=failed，CPU 103%、RSS 153360 KiB、队列峰值 212。第二次保留的原因为 Cancelled: scheduled datagram sender reservation wait was interrupted。说明这次诊断源于停止请求打断定时等待。视频设备与 PCM 均释放，临时日志已清理。

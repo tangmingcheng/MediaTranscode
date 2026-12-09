@@ -367,6 +367,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         if (capture.pending && waited) capture.pending->outcome = waited.value();
         if (!waited) return ::media::Result<bool>::failure(waited.error());
         if (waited.value() == MediaNodeWakeup::WaitOutcome::Interrupted) {
+            if (token.stop_requested()) return ::media::Result<bool>::success(false);
             return ::media::Result<bool>::failure(::media::ErrorInfo::cancelled(
                 "scheduled datagram sender reservation wait was interrupted"));
         }
