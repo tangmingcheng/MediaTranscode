@@ -8,14 +8,25 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+namespace {
+bool sameLibraryConfiguration() noexcept
+{
+    const std::string_view configuration(avutil_configuration());
+    return configuration == avcodec_configuration() && configuration == avfilter_configuration();
+}
+}
+
+bool MediaRkmppDependencyIdentity::matchesNativeAacRetention() noexcept
+{
+    const std::string_view revision(av_version_info());
+    return (revision == "92aec19" || revision == "ab1e61a") && sameLibraryConfiguration();
+}
+
 bool MediaRkmppDependencyIdentity::matchesRuntime() noexcept
 {
     // This audited revision preserves last_pkt close ownership and adds the
     // MPP picture-associated opaque contract. Deployment also checks MPP hashes.
-    if (std::string_view(av_version_info()) != "92aec19") return false;
-    const std::string_view configuration(avutil_configuration());
-    return configuration == avcodec_configuration() &&
-           configuration == avfilter_configuration();
+    return std::string_view(av_version_info()) == "92aec19" && sameLibraryConfiguration();
 }
 
 } // namespace media::ffmpeg::graph

@@ -12,7 +12,7 @@ namespace media::ffmpeg::graph {
     using Result = ::media::Result<std::optional<MediaAudioEncoderLeasePlan>>;
     if (output.encoderName() != "aac" ||
         !(MediaWindowsFfmpegDependencyIdentity::matchesRuntime() ||
-          MediaRkmppDependencyIdentity::matchesRuntime()))
+          MediaRkmppDependencyIdentity::matchesNativeAacRetention()))
         return Result::success(std::nullopt);
 
     const auto padding = output.initialPaddingSamples();

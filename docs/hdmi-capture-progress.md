@@ -127,3 +127,5 @@ d1c01874 在 229 满核编译完成 65/65，沿用上节 HDMI 音视频 → MPEG
 7f994ca3 在 229 满核编译通过。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令进入 ThreadedRunning，PID 1967521 的视频和音频均到达启动协调器。第 96 个 PCM 块到达时音频已占满 95 块 / 97280 字节，未形成同步释放，CLI 退出 1。该记录没有双轨时间窗口，不能据此确定积压原因。未到两秒采样点，视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已删除；板端摘要 hdmi-7f994ca3-summary.txt。
 
 ef175b90 在 229 满核编译通过。相同回环命令 PID 1972741 在 PCM 第 96 块退出 1。首个视频 PTS 1992678624498000 ns，首个音频 PTS 1992678518390023 ns，音频提前 106.108 ms。已缓冲 25 个独立视频帧，覆盖约 450 ms，未满足 500 ms 预卷；音频已达 95 块上限。将 PCM 启动移至首个有效视频帧，保留采集时钟和原预卷容量。未到两秒采样点，视频设备已释放，两路 PCM 均 closed，临时日志已删除，板端摘要 hdmi-ef175b90-summary.txt。
+
+ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同步释放 28 帧视频和 91 块 PCM，提交数据报 0；复测 PID 1983558 释放 30 帧视频和 87 块 PCM。两次均退出 1，复测定位到 AudioEncodeNode，输出编码包队列峰值 0，报 Audio canonical lineage lease capacity exhausted。运行库为 ab1e61a，旧版 92aec19 不在板端 Git 历史，已直接检查当前版本源码：libavcodec/aacenc.c 840、849、1123、1191–1192，帧长和初始填充各 1024 样本；audio_frame_queue.c 31、53–65、91–94 按样本数保留和消费，encode.c 502–519 实现单帧暂存。针对原生 AAC 复用已有保留预算计算。两次均在两秒采样前退出，设备已释放，临时日志已删除。板端摘要 hdmi-ecf6805c-summary.txt 和 hdmi-ecf6805c-node-summary.txt。

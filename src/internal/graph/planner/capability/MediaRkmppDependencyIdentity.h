@@ -9,6 +9,7 @@ namespace media::ffmpeg::graph {
 class MediaRkmppDependencyIdentity final {
 public:
     static bool matchesRuntime() noexcept;
+    static bool matchesNativeAacRetention() noexcept;
     static constexpr std::string_view sourceRevision =
         "ffmpeg-rockchip/92aec19cedcfc55cd5ef0a8b2fff1ca998bcb696";
 };
