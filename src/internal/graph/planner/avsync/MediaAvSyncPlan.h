@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/model/MediaAvSyncCaptureClockPlan.h"
 
 #include "internal/graph/model/MediaTranscodeStreamSet.h"
 #include "internal/graph/model/MediaVideoStartupReadiness.h"
@@ -210,11 +211,6 @@ enum class MediaAvSyncDomainRole : std::uint8_t {
     SharedSourceOutput = 1,
     SourceContribution = 2,
     ContinuousOutput = 3
-};
-
-struct MediaAvSyncCaptureClockPlan {
-    MediaRational videoTimeBase;
-    MediaRational audioTimeBase;
 };
 
 struct MediaAvSyncFixedFields {

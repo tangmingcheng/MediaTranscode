@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/model/MediaAvSyncCaptureClockPlan.h"
 
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/protocol/rtp/MediaRtpClockGroupPolicy.h"
@@ -72,7 +73,7 @@ struct MediaDemuxTimestampInputClockAssemblyPlan final {
 using MediaAvSyncInputClockPlan =
     std::variant<MediaRtpInputClockAssemblyPlan,
                  MediaMpegTsInputClockAssemblyPlan,
-                 MediaDemuxTimestampInputClockAssemblyPlan>;
+                 MediaDemuxTimestampInputClockAssemblyPlan, MediaAvSyncCaptureClockPlan>;
 
 struct MediaRtpTimestampDeltaDurationPlan final {
     int clockRate;
@@ -115,7 +116,11 @@ struct MediaDecodedVideoAssemblyTiming final {
     friend bool operator==(const MediaDecodedVideoAssemblyTiming&,
                            const MediaDecodedVideoAssemblyTiming&) = default;
 };
+struct MediaCaptureVideoAssemblyTiming final {
+    bool operator==(const MediaCaptureVideoAssemblyTiming&) const = default;
+};
 using MediaVideoInputAssemblyTiming = std::variant<
+    MediaCaptureVideoAssemblyTiming,
     MediaCanonicalVideoAssemblyTiming, MediaDecodedVideoAssemblyTiming>;
 
 // Fixed declarations have no acquiring quantities and cannot become runtime

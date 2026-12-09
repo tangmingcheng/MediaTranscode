@@ -316,6 +316,19 @@ namespace {
         return invalidInput("source clock mode");
     }
     switch (*synchronization.sourceClockMode) {
+    case MediaAvSyncSourceClockMode::CaptureMonotonic: {
+        const auto* clock = std::get_if<MediaAvSyncCaptureClockPlan>(&assembly.inputClock);
+        const auto* pcm = assembly.audio
+            ? std::get_if<MediaPlannedAudioSamplesDurationPlan>(&assembly.audio->duration) : nullptr;
+        if (request.inputType != RealtimeInputType::Hdmi || request.isolatedAudioInput ||
+            !clock || !synchronization.captureClock || *clock != *synchronization.captureClock ||
+            !std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing) ||
+            !request.audio.suppliedFrames || !pcm || pcm->sampleRate != request.audio.suppliedFrames->sampleRate ||
+            pcm->samplesPerAccessUnit != request.audio.suppliedFrames->maximumBlockSamples ||
+            facts.inputAudioSampleRate != pcm->sampleRate || facts.inputAudioSamplesPerAccessUnit != pcm->samplesPerAccessUnit)
+            return invalidInput("capture frame clock assembly");
+        return ::media::Status::success();
+    }
     case MediaAvSyncSourceClockMode::RtpSenderReports:
         return validateRtpInput(request, synchronization, facts, assembly);
     case MediaAvSyncSourceClockMode::MpegTsPcr:

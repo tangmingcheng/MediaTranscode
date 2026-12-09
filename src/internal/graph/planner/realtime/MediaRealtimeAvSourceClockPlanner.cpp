@@ -162,6 +162,13 @@ template<bool Checking, class Synchronization, class Product> ::media::Status co
         audioDuration.emplace<MediaPlannedAudioSamplesDurationPlan>(
             *facts.inputAudioSampleRate,
             *facts.inputAudioSamplesPerAccessUnit);
+    } else if (*synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic) {
+        if (!synchronization.captureClock || !facts.inputAudioSampleRate || !facts.inputAudioSamplesPerAccessUnit)
+            return ::media::Status::failure(::media::ErrorInfo::notInitialized("missing capture assembly timing"));
+        inputClock = *synchronization.captureClock;
+        videoTiming = MediaCaptureVideoAssemblyTiming{};
+        audioDuration.emplace<MediaPlannedAudioSamplesDurationPlan>(
+            *facts.inputAudioSampleRate, *facts.inputAudioSamplesPerAccessUnit);
     } else {
         return ::media::Status::failure(
             ::media::ErrorInfo::unsupported(
