@@ -3,6 +3,7 @@
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
+#include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
 #include "internal/graph/runtime/buffer/MediaAvStartupEnvelopeBuffer.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
@@ -181,7 +182,12 @@ MediaCanonicalInputNode::canonicalize(
         "Canonical input rejects unknown planned decode order"));
     std::uint32_t configuredSampleCount = 0;
     std::optional<DurationMode> configuredDurationMode;
-    if (configuredStream == MediaScheduledStream::Video) {
+    if (durationSource.value() == "capture_frame") {
+        if (configuredOrder != MediaDecodeOrderMode::PresentationOrderNoReorder)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Capture frames require presentation order"));
+        configuredDurationMode = DurationMode::CaptureFrame;
+    } else if (configuredStream == MediaScheduledStream::Video) {
         if (durationSource.value() == "mapped_source_timing") {
             configuredDurationMode = DurationMode::MappedSourceTiming;
         } else if (durationSource.value() == "raw_packet_time_base") {
@@ -298,10 +304,14 @@ MediaCanonicalInputNode::canonicalize(
             MediaRunningTime::fromNanoseconds(
                 *packet->sourceTiming()->durationNs));
     }
-    if (!packet || !packet->packet() || packet->packet()->duration <= 0) {
+    const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(buffer.get());
+    const auto ticks = *m_durationMode == DurationMode::CaptureFrame
+        ? (frame && frame->frame() ? frame->frame()->duration : 0)
+        : (packet && packet->packet() ? packet->packet()->duration : 0);
+    if (ticks <= 0) {
         return ::media::Result<MediaRunningTime>::failure(
             ::media::ErrorInfo::invalidArgument(
-                "Canonical packet duration requires positive runtime evidence"));
+                "Canonical media duration requires positive runtime evidence"));
     }
     const MediaTimeDescriptor& time = buffer->timeDescriptor();
     if (!time.hasKnownTimeBase()) {
@@ -311,7 +321,7 @@ MediaCanonicalInputNode::canonicalize(
     }
     const AVRational timeBase{time.timeBase.num, time.timeBase.den};
     const auto nanoseconds = av_rescale_q_rnd(
-        packet->packet()->duration, timeBase, AVRational{1, 1'000'000'000},
+        ticks, timeBase, AVRational{1, 1'000'000'000},
         static_cast<AVRounding>(AV_ROUND_NEAR_INF | AV_ROUND_PASS_MINMAX));
     if (nanoseconds <= 0) {
         return ::media::Result<MediaRunningTime>::failure(
@@ -344,6 +354,14 @@ MediaCanonicalInputNode::audioSampleCountFor(
         return ::media::Result<std::uint32_t>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "Canonical audio sample projection requires its planned sample rate"));
+    }
+    if (*m_durationMode == DurationMode::CaptureFrame) {
+        const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(buffer.get());
+        if (!frame || !frame->frame() || frame->frame()->sample_rate != m_audioSampleRate ||
+            frame->frame()->nb_samples <= 0)
+            return ::media::Result<std::uint32_t>::failure(::media::ErrorInfo::invalidArgument(
+                "Capture PCM frame disagrees with the prepared audio format"));
+        return ::media::Result<std::uint32_t>::success(static_cast<std::uint32_t>(frame->frame()->nb_samples));
     }
     std::int64_t samples = 0;
     if (*m_durationMode == DurationMode::MappedSourceTiming) {

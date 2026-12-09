@@ -40,6 +40,7 @@ protected:
 private:
     enum class DurationMode {
         MappedSourceTiming,
+        CaptureFrame,
         RawPacketTimeBase,
         PlannedAudioSamples
     };
