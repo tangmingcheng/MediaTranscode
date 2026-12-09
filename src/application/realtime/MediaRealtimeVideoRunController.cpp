@@ -153,6 +153,9 @@ MediaRealtimeVideoOutputDescription outputDescriptionFromPlan(
                 SessionDescriptionProtocol,
             output.sdp.path
         };
+    } else if constexpr (std::is_same_v<Output, MediaRtspPublicationPlan>) {
+        // RTSP clients obtain the session description from the publishing server.
+        return {};
     } else {
         return outputDescription(output);
     }
