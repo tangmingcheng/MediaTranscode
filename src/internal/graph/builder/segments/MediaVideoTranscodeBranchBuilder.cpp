@@ -458,7 +458,8 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     if (auto status = MediaVideoPlanOptionApplier::applySelectedPlan(graph, nodes, options.plan); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = addTranscodePorts(graph, options, nodes, options.plan.outputFanout.has_value()); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     auto bindings = connectTranscodePorts(graph, options, nodes, outputCodec,
-        options.sharedDecode ? options.sharedDecode->frame : MediaEndpoint{nodes.videoDecode, "frame"}, sourceFramePolicy(options), {});
+        options.sharedDecode ? options.sharedDecode->frame : MediaEndpoint{nodes.videoDecode, "frame"},
+        options.sharedDecode && options.canonicalLineageCapacity ? options.edgePolicies.startupVideoRelease : sourceFramePolicy(options), {});
     if (!bindings) return ::media::Result<MediaEncodedBranchEndpoints>::failure(bindings.error());
     MediaProcessingNodeOwnership processing;
     for (const auto id : {nodes.packetStartGate,

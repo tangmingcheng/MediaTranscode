@@ -87,7 +87,8 @@ template<bool Updating> ::media::Status compileConnections(
             policies.metadata, ".codec_resolver.encoder -> resample.codec", MediaStreamKind::Audio);
         if (shape.has(Role::Trim)) {
             add(source, port, Role::Trim, "frame", MediaPayloadKind::Frame,
-                policies.audioFrame, source == Role::InputFrame ? ".frame -> startup_trim.frame" : ".decode.frame -> startup_trim.frame", MediaStreamKind::Audio);
+                source == Role::InputFrame ? policies.startupAudioRelease : policies.audioFrame,
+                source == Role::InputFrame ? ".frame -> startup_trim.frame" : ".decode.frame -> startup_trim.frame", MediaStreamKind::Audio);
             add(Role::Trim, "frame", Role::Drift, "audio", MediaPayloadKind::Frame,
                 policies.audioFrame, ".startup_trim.frame -> drift_controller.audio", MediaStreamKind::Audio);
             add(Role::Drift, "audio", Role::Resample, "frame", MediaPayloadKind::Frame,
