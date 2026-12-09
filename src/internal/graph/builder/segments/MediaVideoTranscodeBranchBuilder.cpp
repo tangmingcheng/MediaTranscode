@@ -196,13 +196,13 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
                 ::media::ErrorInfo::invalidArgument(
                     "Synchronized video preparation requires a complete planned atomic output policy"));
         }
-        if (decoderLineage == MediaVideoLineagePropagation::Unknown ||
+        if ((!options.sharedDecode && decoderLineage == MediaVideoLineagePropagation::Unknown) ||
             (encoderLineage && *encoderLineage == MediaVideoLineagePropagation::Unknown)) {
             return ::media::Result<void>::failure(
                 ::media::ErrorInfo::invalidArgument(
                     "Synchronized video branch requires planner lineage propagation contracts"));
         }
-        if (decoderLineage == MediaVideoLineagePropagation::CodecCopyOpaque ||
+        if ((!options.sharedDecode && decoderLineage == MediaVideoLineagePropagation::CodecCopyOpaque) ||
             (encoderLineage && *encoderLineage == MediaVideoLineagePropagation::CodecCopyOpaque)) {
             if (auto status = requireMediaFfmpegCopyOpaqueCapability(); !status) {
                 return ::media::Result<void>::failure(
@@ -281,7 +281,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
             return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
                 "Source-AU decoding requires its planned COPY_OPAQUE lineage"));
         for (const auto id : {nodes.codecResolver, nodes.videoDecode}) {
-            if (!id.isValid()) continue;
+            if (!nodes.videoDecode.isValid() || !id.isValid()) continue;
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id,
                     "video.lineage.decoder_product", std::string(productName)); !status) return status;
         }
@@ -318,7 +318,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
             decoderLineage ==
                 MediaVideoLineagePropagation::CodecCopyOpaque
             ? "1" : "0";
-        if (nodes.codecResolver.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.codecResolver, "video.lineage.decoder_copy_opaque", decoderCopyOpaque); !status) return ::media::Result<void>::failure(status.error());
+        if (nodes.videoDecode.isValid() && nodes.codecResolver.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.codecResolver, "video.lineage.decoder_copy_opaque", decoderCopyOpaque); !status) return ::media::Result<void>::failure(status.error());
         if (nodes.videoDecode.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.videoDecode, "video.lineage.decoder_copy_opaque", decoderCopyOpaque); !status) return ::media::Result<void>::failure(status.error());
         if (encoderLineage) {
             if (auto status = configureEncoderLineage(graph, nodes, *options.canonicalLineageCapacity,
