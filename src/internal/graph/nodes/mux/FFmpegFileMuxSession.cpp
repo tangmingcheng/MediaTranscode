@@ -5,6 +5,7 @@
 #include "internal/graph/runtime/buffer/FFmpegFormatContextBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
+#include "internal/graph/sync/MediaScheduledAccessUnit.h"
 
 extern "C" {
 #include <libavcodec/codec_par.h>
@@ -162,7 +163,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession cannot write after finish")));
     }
-    if (!FFmpegPacketView::isPacket(buffer)) {
+    if (!FFmpegPacketView::isPacket(buffer) && !dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get())) {
         return preserve(::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession requires packet input")));
@@ -396,7 +397,8 @@ void FFmpegFileMuxSession::abort() noexcept
 
 ::media::Status FFmpegFileMuxSession::writePacketNow(const MediaBufferRef& buffer)
 {
-    const AVPacket* source = FFmpegPacketView::packet(buffer);
+    const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
+    const AVPacket* source = FFmpegPacketView::packet(scheduled ? scheduled->media() : buffer);
     if (!m_outputContext || !source) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
@@ -411,7 +413,7 @@ void FFmpegFileMuxSession::abort() noexcept
                 "FFmpegFileMuxSession packet stream is not registered"));
     }
     AVStream* muxStream = m_outputContext->streams[targetIndex];
-    const AVRational sourceTimeBase = packetTimeBase(buffer);
+    const AVRational sourceTimeBase = scheduled ? AVRational{1, 1000000000} : packetTimeBase(buffer);
     const AVRational muxTimeBase = muxStream ? muxStream->time_base : AVRational{0, 1};
     if (!known(sourceTimeBase) || !known(muxTimeBase)) {
         return ::media::Status::failure(
@@ -425,6 +427,11 @@ void FFmpegFileMuxSession::abort() noexcept
     }
     const int refRet = av_packet_ref(packet.get(), source);
     if (refRet < 0) return FFmpegGraphError::statusFromCode(refRet, "av_packet_ref");
+    if (scheduled) {
+        packet->pts = scheduled->presentationOnMaster().nanoseconds();
+        packet->dts = scheduled->dispatchOnMaster().nanoseconds();
+        packet->duration = scheduled->canonicalDuration().nanoseconds();
+    }
     av_packet_rescale_ts(packet.get(), sourceTimeBase, muxTimeBase);
     packet->stream_index = targetIndex;
     const int writeRet = av_interleaved_write_frame(m_outputContext, packet.get());
