@@ -93,3 +93,5 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 229 接收器 audio_present=1。沿用文首完整 H.264 1080p60 CBR 8 Mbps、AAC CBR 128 kbps 的 CLI，仅将目的地改为 `--output udp://127.0.0.1:62148`。PID 1755956，预检选中 h264_rkmpp，随后报告 `InvalidArgument: realtime transport timing requires an authoritative wire latency budget`，返回 1。未取得输出或运行期指标；进程在 1 秒采样前结束。视频设备无占用，PCM closed，临时日志已删除，摘要 hdmi-av-736211a4-summary.txt 留在板端。回环目的地与早前局域网部署不同，尚未验证原目的地下的完整预检和采集槽分配。
 
 回环预算数值复测（984e2c72）。使用上一项相同 CLI，接收器 audio_present=1，PID 1770389 在 2 秒采样前退出 1。实际 target_residence_ns 和 maximum_residence_ns 均为 15916054，maximum_release_jitter_ns 为 23464671。释放抖动预算由最大数据报的序列化时间推导，已超过自动估算的突发驻留上限。未发送媒体，未启动 VLC。视频设备与 PCM 已释放，临时日志已删除，板端摘要 hdmi-wire-984e2c72-summary.txt。
+
+修正自动驻留预算后（515b30fe），同一 1080p60 H.264 CBR 8 Mbps、AAC CBR 128 kbps 回环命令复测，audio_present=1。PID 1778522 完成传输时序预检，随后同步 planner 报 Unsupported: Realtime A/V input clock is not supported，退出 1。未运行到两秒采样点，未启动 VLC。设备已释放，临时日志已删除，板端摘要 hdmi-wire-515b30fe-summary.txt。共享发送预算的 Windows 回归与带音频发布均未完成。
