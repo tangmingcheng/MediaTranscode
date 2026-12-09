@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
 #include "internal/graph/model/MediaAvSyncCaptureClockPlan.h"
 
 #include "internal/graph/model/MediaTranscodeStreamSet.h"
@@ -230,6 +231,7 @@ struct MediaAvSyncFixedFields {
     std::optional<MediaAvSyncRtpInputPlan> rtpInput;
     std::optional<MediaAvSyncMpegTsInputPlan> mpegTsInput;
     std::optional<MediaAvSyncDemuxTimestampInputPlan> demuxTimestampInput;
+    std::optional<MediaRtspPublicationPlan> rtspPublication;
     std::optional<MediaAvSyncRtpOutputPlan> rtpOutput;
     std::optional<MediaAvSyncProjectMpegTsOutputPlan> projectMpegTsOutput;
     MediaAvSyncMetricsPolicy metrics;

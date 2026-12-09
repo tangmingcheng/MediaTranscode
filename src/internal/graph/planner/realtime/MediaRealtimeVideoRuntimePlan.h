@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
 
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
@@ -42,10 +43,6 @@ struct MediaRealtimeVideoSchedulingPlan final {
     MediaRunningTime transportLead;
     MediaRunningTime protocolPreparationLead;
     std::uint64_t initialGeneration;
-};
-
-struct MediaRtspPublicationPlan final {
-    std::string url;
 };
 
 using MediaRealtimeVideoOutputAdapterPlan = std::variant<

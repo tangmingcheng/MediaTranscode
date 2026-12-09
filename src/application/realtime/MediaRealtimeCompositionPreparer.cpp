@@ -251,7 +251,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
         *encoder.encodedPacketLayout, *audio.value().resolvedOutput};
     auto outputSync = MediaAvOutputSynchronizationPlanner::plan({request.mediaId,
         request.output.streamLayout, request.output.transport, video.frameRate,
-        audio.value().resolvedOutput->sampleRate(), deployment.value(),
+        audio.value().resolvedOutput->sampleRate(), std::cref(deployment.value()),
         *request.output.streamLayout == RealtimeOutputStreamLayout::MuxedTransportStream ? &mpegTs : nullptr});
     if (!outputSync) return PreparedResult::failure(outputSync.error());
     if (!outputSync.value().startup.outputLeadNs)

@@ -133,14 +133,22 @@ void planRtpOutput(MediaAvSyncPlan& plan,
     plan.controlGenerationPolicy = MediaControlGenerationPolicy::RequiredExact;
     plan.startup.requireVideoKeyFrame = true;
     MediaAvSynchronizationPolicyPlanner::apply(plan);
-    if (request.layout == RealtimeOutputStreamLayout::SeparateStreams) {
+    const auto* datagram = std::get_if<std::reference_wrapper<const MediaRealtimeDeploymentEnvelope>>(&request.timing);
+    if (const auto* publication = std::get_if<MediaAvRtspSynchronizationFacts>(&request.timing)) {
+        if (request.layout != RealtimeOutputStreamLayout::SeparateStreams ||
+            request.transport != MediaOutputTransportKind::RtspPublish || request.mpegTsFacts)
+            return ::media::Result<MediaAvSyncPlan>::failure(
+                ::media::ErrorInfo::invalidArgument("RTSP synchronization requires session-described tracks"));
+        plan.rtspPublication = publication->publication;
+        plan.startup.outputLeadNs = publication->outputLead;
+    } else if (request.layout == RealtimeOutputStreamLayout::SeparateStreams) {
         if (request.transport != MediaOutputTransportKind::RtpAvp ||
             request.mpegTsFacts) {
             return ::media::Result<MediaAvSyncPlan>::failure(
                 ::media::ErrorInfo::invalidArgument(
                     "Separate RTP output rejects MPEG-TS output facts"));
         }
-        plan.startup.outputLeadNs = request.deployment.encode().transportTiming.senderTransportLead;
+        plan.startup.outputLeadNs = datagram->get().encode().transportTiming.senderTransportLead;
         planRtpOutput(plan, request, request.audioSampleRate);
     } else if (request.layout == RealtimeOutputStreamLayout::MuxedTransportStream) {
         if (!request.mpegTsFacts) {
@@ -149,7 +157,7 @@ void planRtpOutput(MediaAvSyncPlan& plan,
                     "Project MPEG-TS output requires resolved H.264/AAC pipeline facts"));
         }
         auto outputMux = planTsOutput(
-            request, request.deployment, *request.mpegTsFacts);
+            request, datagram->get(), *request.mpegTsFacts);
         if (!outputMux) {
             return ::media::Result<MediaAvSyncPlan>::failure(outputMux.error());
         }

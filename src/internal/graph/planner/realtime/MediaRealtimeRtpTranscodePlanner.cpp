@@ -966,18 +966,24 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     std::optional<MediaRealtimeDeploymentBasePlan> datagram;
     std::optional<MediaRealtimeGraphResidence> residence;
     if (publish) {
-        if (audioPlan) return PlanResult::failure(ErrorInfo::unsupported(
-            "RTSP A/V publication requires a synchronized mux input plan"));
         auto cadence = MediaRunningTime::checkedFromTicks(1, sourceFrameRate.den, sourceFrameRate.num);
         if (!cadence) return PlanResult::failure(cadence.error());
-        const auto& encoded = emission.value().video;
-        auto burst = MediaCheckedArithmetic::ceilScale(encoded.maximumBurstPayloadBytes,
-            1'000'000'000ULL, encoded.sustainedPayloadBytesPerSecond, "RTSP encoded burst duration");
-        if (!burst) return PlanResult::failure(burst.error());
-        if (!burst.value() || burst.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        const auto burstDuration = [](const auto& encoded) {
+            return MediaCheckedArithmetic::ceilScale(encoded.maximumBurstPayloadBytes,
+                1'000'000'000ULL, encoded.sustainedPayloadBytesPerSecond, "RTSP encoded burst duration");
+        };
+        auto videoBurst = burstDuration(emission.value().video);
+        if (!videoBurst) return PlanResult::failure(videoBurst.error());
+        auto burst = videoBurst.value();
+        if (emission.value().audio) {
+            auto audioBurst = burstDuration(*emission.value().audio);
+            if (!audioBurst) return PlanResult::failure(audioBurst.error());
+            burst = std::max(burst, audioBurst.value());
+        }
+        if (!burst || burst > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
             return PlanResult::failure(ErrorInfo::invalidArgument("RTSP burst duration is outside the graph clock range"));
         const auto packetResidence = options.deployment.maximumWireResidence.value_or(
-            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst.value())));
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst)));
         residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), packetResidence};
     } else {
         auto base = MediaRealtimeDeploymentPlanner::planBase(options, emission.value());
@@ -1373,10 +1379,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ? std::get_if<MediaTsAudioVideoSelectedProgramPlan>(
                   selectedTsProgram)
             : nullptr;
+        const MediaAvOutputTimingFacts outputTiming = publish
+            ? MediaAvOutputTimingFacts{MediaAvRtspSynchronizationFacts{{options.output.url}, residence->packetResidence}}
+            : MediaAvOutputTimingFacts{std::cref(*plan.deployment)};
         auto outputSynchronization = MediaAvOutputSynchronizationPlanner::plan(
             {options.mediaId, options.output.streamLayout, options.output.transport,
              options.parameters.video.frameRate, plannedAudio.resolvedOutput->sampleRate(),
-             *plan.deployment, resolvedTsFacts ? &*resolvedTsFacts : nullptr});
+             outputTiming, resolvedTsFacts ? &*resolvedTsFacts : nullptr});
         if (!outputSynchronization) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             outputSynchronization.error());
         std::optional<MediaAvSyncCaptureClockPlan> captureClock;
@@ -1404,7 +1413,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 componentBounds.error());
         }
         plan.avSyncComponentBounds = std::move(componentBounds).value();
-        if (MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
+        if (!publish && MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
             if (auto status = MediaRealtimeScheduledPacketizationPlanner::planAudioVideo(
                     plan.videoPlan.selected, plannedAudio, output, avSync.value()); !status) {
                 return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(

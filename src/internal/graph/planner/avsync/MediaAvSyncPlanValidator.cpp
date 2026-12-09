@@ -503,6 +503,11 @@ template<class Plan> ::media::Status validateDemuxInput(const Plan& plan)
 
 ::media::Status validateOutput(const MediaAvSyncPlanView& plan)
 {
+    if (plan.rtspPublication) {
+        if (plan.rtspPublication->url.empty() || plan.rtpOutput || plan.projectMpegTsOutput)
+            return invalid("RTSP publication requires one output authority and a URL");
+        return ::media::Status::success();
+    }
     if (plan.rtpOutput.has_value() == plan.projectMpegTsOutput.has_value()) {
         return invalid("exactly one output authority");
     }
@@ -551,7 +556,7 @@ template<class Plan> ::media::Status validateDemuxInput(const Plan& plan)
     if (!plan.sourceLifecycle || plan.sourceLifecycle->mode != lifecycle)
         return invalid("domain source lifecycle");
     if (*plan.domainRole == MediaAvSyncDomainRole::SourceContribution &&
-        (plan.rtpOutput || plan.projectMpegTsOutput))
+        (plan.rtpOutput || plan.projectMpegTsOutput || plan.rtspPublication))
         return invalid("source domain contains output authority");
     if (auto status = validateShared(plan, finalized); !status) return status;
     if (auto status = MediaAvSyncPlanValidator::validateSourceClock(plan); !status) return status;
