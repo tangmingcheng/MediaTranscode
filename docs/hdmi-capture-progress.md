@@ -135,3 +135,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 实际运行命令为 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:62148 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128`。板内接收器在 4 秒内收到 570 个 UDP 数据报，PMT 标识 PID 257 为 H.264、258 为 AAC，分别收到 18469 和 173 个 TS 包。
 
 运行到 136 秒时队列为 42、峰值 217，丢弃缓冲和工作线程错误均为 0。平均进程 CPU 折合单核 110.3%，RSS 为 152780 KiB。向 PID 1996298 发送 SIGINT 后 CLI 返回 1，报告 `MPEG-TS mux session cannot finish with an outstanding sender receipt`。随后设备无进程占用，PCM 已关闭。此结果仅验证板内音视频出包，停止流程仍有错误，本次未测 VLC 播放及持续 A/V 漂移。
+
+### 81edc686 板内主动停止复测
+
+沿用上节完整 CLI 命令和环回地址。首次只启用 ffenv，加载系统 libstdc++ 时缺少 GLIBCXX_3.4.30、GLIBCXX_3.4.29、CXXABI_1.3.13，进程未进入采集。按项目环境启用 mtenv on 和 ffenv on 后，PID 2027854 运行 10 秒，执行 `kill -INT 2027854`，wait 返回 0，CLI 报告 end_reason=caller_stop。停止前 CPU 105%、RSS 146748 KiB、队列 43、峰值 210、丢弃 0；停止后队列和 workerErrors 均为 0。fuser /dev/video11 返回 1，两项 PCM 状态均为 closed。临时日志随远程 shell 退出删除。本次仅复测主动停止。
