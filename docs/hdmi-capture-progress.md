@@ -121,3 +121,5 @@ fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PI
 e4c29243 在 229 满核编译通过，相同回环命令完成节点注册。PID 1933603 启动采集时返回 AllocationFailed: V4L2 allocated 20 capture buffers, planned 42，退出 1。队列峰值为零，视频设备已释放，两路 PCM 均 closed，临时日志已清理，板端摘要 hdmi-e4c29243-summary.txt。参考 GStreamer V4L2 缓冲池在驱动槽紧张时深拷贝并归还槽位的做法，planner 对需要启动保留的输入选择图内存承载视频帧，驱动池只承担接收器和当前读取。CPU 和图内存开销待实测。
 
 d1c01874 在 229 满核编译完成 65/65，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1949340 启动时返回 InvalidArgument: A/V bound release extractor requires bounded FIFO blocking ordered outputs，退出 1。释放节点到原始帧处理分支的首条边尚未使用规划好的原子释放策略。无 VLC 和漂移数据。临时日志已清理，视频设备 fuser 返回 1，两路 PCM 均 closed，板端摘要 hdmi-d1c01874-summary.txt。
+
+7fcf794f 在 229 满核编译完成 65/65。相同 HDMI 音视频 → MPEG-TS/UDP 回环命令首次进入 ThreadedRunning。PID 1961261 随后在 CaptureInputNode 报 NotInitialized: FFmpegNodeRuntime emitOutput failed: no output channel，退出 1。同步分支使用设备时钟，没有视频时间戳归一化节点订阅 source_codec，采集节点仍尝试发送该元数据。发送端未证明媒体交付；视频设备 fuser 返回 1，两路 PCM 均 closed，临时日志已清理，板端摘要 hdmi-7fcf794f-summary.txt。

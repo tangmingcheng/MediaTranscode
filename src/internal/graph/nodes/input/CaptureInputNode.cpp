@@ -50,10 +50,12 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     }
     auto formatBuffer = FFmpegBufferFactory::wrapInputFormatContext(std::move(format));
     if (!formatBuffer) return Status::failure(formatBuffer.error());
-    auto codecBuffer = FFmpegBufferFactory::wrapCodecContext(std::move(codec), std::nullopt);
-    if (!codecBuffer) return Status::failure(codecBuffer.error());
     m_format = std::move(formatBuffer.value());
-    m_sourceCodec = std::move(codecBuffer.value());
+    if (context.findOutputChannel(nodeId(), "source_codec")) {
+        auto codecBuffer = FFmpegBufferFactory::wrapCodecContext(std::move(codec), std::nullopt);
+        if (!codecBuffer) return Status::failure(codecBuffer.error());
+        m_sourceCodec = std::move(codecBuffer.value());
+    }
     auto started = m_session->startVideo(m_buffers);
     if (!started || !m_audioBlock) return started;
     if (!facts.audio || *m_audioBlock <= 0 || *m_audioBlock > facts.audio->periodSamples)

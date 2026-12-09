@@ -539,7 +539,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         auto format = addRealtimeInputPorts(graph, source);
         if (!format) return Input::failure(format.error());
         auto codec = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "source_codec",
-            MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, true, false);
+            MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, false, false);
         if (!codec) return Input::failure(codec.error());
         if (plan.capture->audioBlockSamples) {
             auto limit = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
