@@ -163,7 +163,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession cannot write after finish")));
     }
-    if (!FFmpegPacketView::isPacket(buffer) && !dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get())) {
+    if (!FFmpegPacketView::muxPacket(buffer)) {
         return preserve(::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession requires packet input")));
@@ -380,7 +380,7 @@ void FFmpegFileMuxSession::abort() noexcept
 ::media::Status FFmpegFileMuxSession::writePacketNow(const MediaBufferRef& buffer)
 {
     const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
-    const AVPacket* source = FFmpegPacketView::packet(scheduled ? scheduled->media() : buffer);
+    const AVPacket* source = FFmpegPacketView::muxPacket(buffer);
     if (!m_outputContext || !source) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(

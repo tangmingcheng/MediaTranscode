@@ -164,7 +164,7 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
     }
     if (m_phase == Phase::Streaming && buffer->streamKind() == MediaStreamKind::Video &&
         m_firstVideoKeyWriteNs.load(std::memory_order_relaxed) == 0) {
-        const auto* packet = FFmpegPacketView::packet(buffer);
+        const auto* packet = FFmpegPacketView::muxPacket(buffer);
         if (packet && (packet->flags & AV_PKT_FLAG_KEY))
             m_firstVideoKeyWriteNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count());
