@@ -26,7 +26,7 @@ enum class MediaRealtimeResourceAccountingGroup : std::uint8_t {
     EncodedAudioPacket = 3,
     MuxDescriptor = 4,
     RetainLatestMetadata = 5,
-    PreparedInputPacket = 6,
+    PreparedInputPayload = 6,
     PreparedInputReservedStorage = 7,
     PreparedInputStartupRetention = 8
 };

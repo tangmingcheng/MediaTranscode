@@ -980,7 +980,26 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     std::optional<MediaPreparedInputPayloadEnvelope> preparedInputPayload;
     std::uint64_t preparedInputReservedStorageBytes = 0;
     std::string preparedInputReservedStorageAuthority;
-    if (preparedResource && preparedResource->genericPlan()) {
+    if (preparedResource && preparedResource->captureFacts()) {
+        const auto& capture = *preparedResource->captureFacts();
+        MediaPreparedInputPayloadEnvelope payload{
+            MediaPreparedInputPayloadSource::CaptureFrame, 1,
+            "capture-read-returns-one-owned-frame",
+            {{MediaStreamKind::Video, capture.videoImageBytes, "negotiated-capture-image-bytes"}}};
+        if (options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+            if (!capture.audio)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::notInitialized("capture A/V requires negotiated PCM geometry"));
+            const auto& pcm = *capture.audio;
+            const int bytes = av_samples_get_buffer_size(nullptr, pcm.channels, pcm.periodSamples, pcm.format, 0);
+            if (bytes <= 0)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::invalidArgument("capture PCM period has no representable buffer size"));
+            payload.streams.push_back({MediaStreamKind::Audio, static_cast<std::uint64_t>(bytes),
+                                       "negotiated-pcm-period-buffer-bytes"});
+        }
+        preparedInputPayload.emplace(std::move(payload));
+    } else if (preparedResource && preparedResource->genericPlan()) {
         const auto& generic = *preparedResource->genericPlan();
         preparedInputPayload.emplace(MediaPreparedInputPayloadEnvelope{
             MediaPreparedInputPayloadSource::GenericDemuxPacket,

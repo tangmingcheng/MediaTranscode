@@ -320,7 +320,7 @@ MediaRealtimeGraphResourceLedgerPlanner::admitPreparedInput(
 
     try {
         ledger.entries.push_back({
-            MediaRealtimeResourceAccountingGroup::PreparedInputPacket,
+            MediaRealtimeResourceAccountingGroup::PreparedInputPayload,
             MediaRealtimeQueueRetentionSemantics::BoundedFifo,
             payloadCreditObjects,
             payloadCreditBytes,
