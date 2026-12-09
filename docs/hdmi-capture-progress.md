@@ -87,3 +87,7 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 ### 静音 PCM 的接收器存在状态
 
 桌面 HDMI 输出模式为 auto，默认 PulseAudio sink 为 all-outputs。播放前 hdmi0 与 hdmi1 均为 SUSPENDED，板端 audio_present=0。首次尝试在切换桌面用户后显式打开 /dev/stdin，因权限不足退出 1。随后使用 `runuser -u firefly -- env XDG_RUNTIME_DIR=/run/user/1000 bash -o pipefail -c 'head -c 3528000 /dev/zero | pacat --playback --raw --format=s16le --rate=44100 --channels=2'`，20 秒全零双声道 PCM 播放完毕后退出 0。板端每秒读取 /sys/class/video4linux/video11/device/hdmirx/hdmirx 下的 audio_present 与 audio_rate，11:54:45 为 0、44100，11:54:46 起为 1、44100，至 11:55:16 仍为 1。本项验证静音样本也可触发接收器音频存在状态；未启动转码或 VLC，未生成临时媒体。
+
+### HDMI 带音频启动资源预检（736211a4）
+
+229 接收器 audio_present=1。沿用文首完整 H.264 1080p60 CBR 8 Mbps、AAC CBR 128 kbps 的 CLI，仅将目的地改为 `--output udp://127.0.0.1:62148`。PID 1755956，预检选中 h264_rkmpp，随后报告 `InvalidArgument: realtime transport timing requires an authoritative wire latency budget`，返回 1。未取得输出或运行期指标；进程在 1 秒采样前结束。视频设备无占用，PCM closed，临时日志已删除，摘要 hdmi-av-736211a4-summary.txt 留在板端。回环目的地与早前局域网部署不同，尚未验证原目的地下的完整预检和采集槽分配。
