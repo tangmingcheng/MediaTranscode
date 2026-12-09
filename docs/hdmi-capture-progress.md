@@ -71,3 +71,9 @@
 ### RTSP 依赖修订的单进程复测（726a357c）
 
 板端按 ab1e61a 源码及已有配置满核编译并链接 libavformat。执行 `LD_PRELOAD=/home/tang/hdmi-cli-9f5ec6ee/hdmi-fmt-W5TSUQ.so ./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。PID 1697094 的 maps 显示修订库已加载，avcodec、avutil 来自 ffenv 的 ab1e61a 目录。分支进入 running，第 3 秒 CPU 62.0%，RSS 24472 KiB。按发布端源端口执行 `ss -K state established "( src 127.0.0.1 and sport = :8554 and dst 127.0.0.1 and dport = :59406 )"`，输出列出目标连接；未复查连接是否消失或捕获 TCP RST。12 秒内 CLI 未报告失败，SIGINT 后返回 0，原因为 caller_stop。队列峰值 15，结束为 0，编码包 935，工作集峰值 26046464 字节。断连验收未通过，尚不能区分故障注入是否生效与错误是否继续被吞掉。测试库、临时构建目录和日志均已清理，视频设备无占用，PCM closed，板端摘要 hdmi-patched-fault-result.txt。
+
+### 已确认的发布连接关闭（板端已部署 ab1e61a）
+
+启动独立转发器 `systemd-socket-activate -l 127.0.0.1:18554 /lib/systemd/systemd-socket-proxyd 127.0.0.1:8554`。执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:18554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。使用 ffenv on 的现有库。CLI PID 1704539 进入 running 后，ss 确认其 47422 端口与转发器 PID 1704519 的 18554 端口已建立连接。执行 `kill -TERM 1704519` 后，转发器退出 143，1 秒后该端口的已建立连接为 0。CLI 自行退出 1，输出分支 failed，诊断为 `av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe`，native=-32。对比写头阶段的 400，可区分建立失败与运行中断连。前述 ss -K 场景未证实连接消失。
+
+第 3 秒 CLI 单核口径 CPU 63.0%，RSS 24528 KiB，队列峰值 12，结束为 0，编码包入队出队各 176，缓冲申请归还各 889。此故障测试显式关闭音频，未启动 VLC。退出后视频设备无占用，PCM closed，18554 无监听，临时目录已清理，板端摘要 hdmi-proxy-close-summary.txt。
