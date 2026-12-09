@@ -47,3 +47,9 @@
 - **剩余验收**。四种输出均需覆盖有音频和接收器确认无音频的输入，并核对持续 A/V 漂移、失锁、格式变化、重开流及 Windows 共享链路回归。
 
 板端诊断记录位于 `/home/tang/hdmi-cli-9f5ec6ee`。每次测试后按本轮 PID 和文件清单清理临时进程、抓包、录制和截图。
+
+### 桌面播放动态画面经 HDMI 和 RTSP 到 VLC
+
+源机以桌面用户运行 `mpv --no-config --fullscreen /home/tang/Video_weapon_skin_shuishanhunyu.mp4`，一次播放结束，返回 0。板端执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。本机以 `D:\VideoLAN\VLC\vlc.exe --rtsp-tcp rtsp://192.168.130.229:8554/hdmi` 拉流，三张 VLC 原生截图显示游戏角色动作变化。此轮显式关闭音频。
+
+约 121 秒后调用方停止，CLI 返回 0。编码包入队、出队均为 7193，队列峰值 15，结束时为 0，丢弃缓冲 0。八核整机口径进程平均 CPU 8.34%，峰值工作集 25583616 字节。板端诊断摘要为 hdmi-dynamic-f63-summary.txt。
