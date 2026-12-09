@@ -308,6 +308,21 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
                 output.value().outputMembers.begin(), output.value().outputMembers.end());
             if (output.value().rtpSdpPublisher.isValid())
                 registration->rtpSdpPublisher = output.value().rtpSdpPublisher;
+        } else if (avRuntime->outputAdapter == MediaAvSyncOutputAdapterKind::RtspPublication) {
+            const auto& publication = avRuntime->synchronization.rtspPublication;
+            if (!publication)
+                return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::notInitialized(
+                    "RTSP output requires the planned publication URL"));
+            MediaEncodedBranchEndpoints publishedVideo;
+            publishedVideo.codec = {video.value().codec.node, "codec_parameters"};
+            publishedVideo.packet = scheduled.value().video;
+            MediaEncodedBranchEndpoints publishedAudio;
+            publishedAudio.codec = {audio->codec.node, "codec_parameters"};
+            publishedAudio.packet = scheduled.value().audio;
+            auto status = MediaOutputSegmentBuilder::buildRtspPublication(
+                graph, "realtime.av_sync", publication->url, publishedVideo, &publishedAudio,
+                avRuntime->outputEdgePolicies);
+            if (!status) return ::media::Result<MediaGraph>::failure(status.error());
         } else {
             return ::media::Result<MediaGraph>::failure(
                 ::media::ErrorInfo::unsupported(
