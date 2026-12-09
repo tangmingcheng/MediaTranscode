@@ -1,5 +1,4 @@
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
-#include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/sync/MediaCanonicalLineage.h"
 #include "internal/graph/diagnostics/MediaAccessUnitProcessingTrace.h"
 
@@ -45,13 +44,7 @@ try {
         ? MediaScheduledStream::Video : MediaScheduledStream::Audio;
     const auto expectedStream = stream == MediaScheduledStream::Video
         ? MediaStreamKind::Video : MediaStreamKind::Audio;
-    const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(media.get());
-    const bool capture = frame && frame->captureTiming() &&
-        frame->captureTiming()->generation == lineage->generation &&
-        frame->captureTiming()->presentationNs == lineage->presentation.nanoseconds() &&
-        std::holds_alternative<MediaSourceAccessUnitIdentity>(lineage->identity) &&
-        lineage->decodeOrder == MediaDecodeOrderMode::PresentationOrderNoReorder;
-    if ((!capture && !FFmpegPacketView::isPacket(media)) ||
+    if (!FFmpegPacketView::isPacket(media) ||
         media->streamKind() != expectedStream ||
         (media->streamKind() != MediaStreamKind::Video &&
          media->streamKind() != MediaStreamKind::Audio)) {

@@ -21,16 +21,6 @@ public:
     ::media::Status stop(MediaGraphExecutionContext& context) override;
     void abort(MediaGraphExecutionContext& context) noexcept override;
 
-    static ::media::Result<std::shared_ptr<MediaCanonicalAccessUnitBuffer>>
-    canonicalize(const MediaLineageAllocationScope& allocation, MediaBufferRef encodedAccessUnit,
-                 const MediaPacketSourceTiming& protocolTiming,
-                 MediaRunningTime duration,
-                 MediaScheduledStream stream,
-                 MediaDecodeOrderMode decodeOrder,
-                 std::string_view sourceIdentity,
-                 MediaSourceAccessUnitSequence sourceSequence,
-                 std::optional<MediaCanonicalAudioSampleInterval> audioInterval);
-
 protected:
     ::media::Result<MediaOutputCommitReservation>
     reserveOutputCommit(const MediaBufferRef& buffer) const override;
