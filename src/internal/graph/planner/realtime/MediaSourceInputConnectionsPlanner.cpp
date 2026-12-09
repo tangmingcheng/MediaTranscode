@@ -44,11 +44,12 @@ template<bool Updating> ::media::Status compileConnections(
     using Phase = MediaSourceInputConnectionPhase;
     const bool audio = members == MediaTranscodeStreamSet::AudioVideo;
     const bool decoded = readiness == MediaVideoStartupReadiness::DecodedPresentationSpan;
-    if ((!audio && members != MediaTranscodeStreamSet::VideoOnly) ||
+    const bool capture = clock == MediaAvSyncSourceClockMode::CaptureMonotonic;
+    if ((capture && (!audio || decoded)) || (!audio && members != MediaTranscodeStreamSet::VideoOnly) ||
         (!decoded && readiness != MediaVideoStartupReadiness::IntervalCoverage) ||
         (clock != MediaAvSyncSourceClockMode::RtpSenderReports &&
          clock != MediaAvSyncSourceClockMode::MpegTsPcr &&
-         clock != MediaAvSyncSourceClockMode::DemuxTimestamps))
+         clock != MediaAvSyncSourceClockMode::DemuxTimestamps && !capture))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Source input connections require member, readiness and clock facts"));
     const auto add = [&](Role from, std::string_view output, Role to, std::string_view input,
         MediaPayloadKind payload, MediaStreamKind stream, const MediaEdgePolicy& policy,
@@ -69,16 +70,20 @@ template<bool Updating> ::media::Status compileConnections(
         MediaStreamKind::Metadata, policies.metadata, "source clock -> video generation gate");
     if (audio) add(Role::SourceClock, "audio", Role::AudioGate, "clock", MediaPayloadKind::GraphEvent,
         MediaStreamKind::Metadata, policies.metadata, "source clock -> audio generation gate");
-    add(Role::ProtocolVideo, "", Role::VideoGate, "packet", MediaPayloadKind::Packet,
-        MediaStreamKind::Video, demux ? policies.atomicVideoPacket : policies.synchronizedPacket,
+    const auto gatePort = capture ? "frame" : "packet";
+    const auto payload = capture ? MediaPayloadKind::Frame : MediaPayloadKind::Packet;
+    const auto& videoPolicy = capture ? policies.synchronizedVideoFrame : policies.synchronizedPacket;
+    const auto& audioPolicy = capture ? policies.audioFrame : policies.synchronizedPacket;
+    add(Role::ProtocolVideo, "", Role::VideoGate, gatePort, payload,
+        MediaStreamKind::Video, demux ? policies.atomicVideoPacket : videoPolicy,
         "protocol video -> generation gate");
-    if (audio) add(Role::ProtocolAudio, "", Role::AudioGate, "packet", MediaPayloadKind::Packet,
-        MediaStreamKind::Audio, demux ? policies.atomicAudioPacket : policies.synchronizedPacket,
+    if (audio) add(Role::ProtocolAudio, "", Role::AudioGate, gatePort, payload,
+        MediaStreamKind::Audio, demux ? policies.atomicAudioPacket : audioPolicy,
         "protocol audio -> generation gate");
-    if (!decoded) add(Role::VideoGate, "packet", Role::VideoStartup, "in", MediaPayloadKind::Packet,
-        MediaStreamKind::Video, policies.synchronizedPacket, "generation-bound video -> canonical input");
-    if (audio) add(Role::AudioGate, "packet", Role::AudioStartup, "in", MediaPayloadKind::Packet,
-        MediaStreamKind::Audio, policies.synchronizedPacket, "generation-bound audio -> canonical input");
+    if (!decoded) add(Role::VideoGate, gatePort, Role::VideoStartup, "in", payload,
+        MediaStreamKind::Video, videoPolicy, "generation-bound video -> canonical input");
+    if (audio) add(Role::AudioGate, gatePort, Role::AudioStartup, "in", payload,
+        MediaStreamKind::Audio, audioPolicy, "generation-bound audio -> canonical input");
     add(Role::SourceClock, "startup", Role::StartupClock, "clock", MediaPayloadKind::GraphEvent,
         MediaStreamKind::Metadata, policies.metadata, "source clock -> startup clock");
     add(Role::StartupClock, "tick", Role::Coordinator, "clock", MediaPayloadKind::GraphEvent,

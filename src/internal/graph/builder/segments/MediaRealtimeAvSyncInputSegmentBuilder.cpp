@@ -87,7 +87,7 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
     int videoStreamIndex,
     int audioStreamIndex,
     MediaEdgeKind videoEdgeKind,
-    MediaEdgeKind audioEdgeKind, bool decodedVideo)
+    MediaEdgeKind audioEdgeKind, bool decodedVideo, bool captureFrames)
 {
     if (auto status = Support::addInput(
             graph, nodes.sourceClock, "clock", MediaStreamKind::Metadata,
@@ -105,17 +105,18 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
              std::pair{std::optional<MediaNodeId>(nodes.videoGenerationGate), MediaStreamKind::Video},
              std::pair{nodes.audioGenerationGate, MediaStreamKind::Audio}}) {
         if (!node) continue;
+        const auto port = captureFrames ? "frame" : "packet";
+        const auto edge = captureFrames ? MediaEdgeKind::RawFrame : MediaEdgeKind::InputPacket;
+        const auto payload = captureFrames ? MediaPayloadKind::Frame : MediaPayloadKind::Packet;
         if (auto status = Support::addInput(
-                graph, *node, "packet", stream, MediaEdgeKind::InputPacket,
-                MediaPayloadKind::Packet); !status) return status;
+                graph, *node, port, stream, edge, payload); !status) return status;
         if (auto status = Support::addInput(
                 graph, *node, "clock", MediaStreamKind::Metadata,
                 MediaEdgeKind::Event, MediaPayloadKind::GraphEvent); !status) {
             return status;
         }
         if (auto status = MediaGraphBuildSupport::addOutputPortWithFormatDescriptorChecked(
-                graph, Owner, *node, "packet", stream, MediaEdgeKind::InputPacket,
-                MediaPayloadKind::Packet, true, false,
+                graph, Owner, *node, port, stream, edge, payload, true, false,
                 MediaGraphBuildSupport::streamIndexDescriptor(stream,
                     stream == MediaStreamKind::Video ? videoStreamIndex : audioStreamIndex)); !status) return status;
     }
@@ -125,8 +126,8 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
         if (!node) continue;
         if (auto status = Support::addInput(
                 graph, *node, decodedVideo && stream == MediaStreamKind::Video ? "frame" : "in", stream,
-                decodedVideo && stream == MediaStreamKind::Video ? MediaEdgeKind::RawFrame : MediaEdgeKind::InputPacket,
-                decodedVideo && stream == MediaStreamKind::Video ? MediaPayloadKind::Frame : MediaPayloadKind::Packet); !status) return status;
+                (captureFrames || (decodedVideo && stream == MediaStreamKind::Video)) ? MediaEdgeKind::RawFrame : MediaEdgeKind::InputPacket,
+                (captureFrames || (decodedVideo && stream == MediaStreamKind::Video)) ? MediaPayloadKind::Frame : MediaPayloadKind::Packet); !status) return status;
         if (auto status = Support::addOutput(
                 graph, *node, "out", MediaStreamKind::Metadata,
                 MediaEdgeKind::Event, MediaPayloadKind::GraphEvent); !status) {
@@ -397,7 +398,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
             options.releasedVideoStreamIndex,
             options.releasedAudioStreamIndex,
             options.releasedVideoEdgeKind,
-            options.releasedAudioEdgeKind, decodedVideo); !status) {
+            options.releasedAudioEdgeKind, decodedVideo, captureFrames); !status) {
         return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(
             status.error());
     }
