@@ -29,6 +29,7 @@ public:
         const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
         MediaAvSynchronizationDomain domain,
         const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
+        std::optional<MediaAvSyncCaptureClockPlan> captureClock,
         MediaAvSyncStartupFixedPolicy startup,
         MediaBranchMode audioBranchMode,
         std::optional<int> resolvedOutputAudioSampleRate);
@@ -43,6 +44,7 @@ public:
         const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
         MediaAvSynchronizationDomain domain,
         const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
+        std::optional<MediaAvSyncCaptureClockPlan> captureClock,
         MediaAvSyncCapacityFacts capacity,
         const MediaRealtimeDeploymentEnvelope& deployment,
         MediaBranchMode audioBranchMode,

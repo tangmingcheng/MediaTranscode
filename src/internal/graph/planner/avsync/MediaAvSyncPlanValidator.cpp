@@ -295,7 +295,7 @@ bool validRtpOutputStream(const MediaAvSyncRtpOutputStreamPlan& stream)
 
 template<class Plan> ::media::Status validateRtpInput(const Plan& plan)
 {
-    if (!plan.rtpInput || plan.mpegTsInput || plan.demuxTimestampInput ||
+    if (!plan.rtpInput || plan.mpegTsInput || plan.demuxTimestampInput || plan.captureClock ||
         *plan.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports ||
         *plan.controlGenerationPolicy !=
             MediaControlGenerationPolicy::OptionalExactWhenPresent) {
@@ -339,7 +339,7 @@ template<class Plan> ::media::Status validateRtpInput(const Plan& plan)
 
 template<class Plan> ::media::Status validateTsInput(const Plan& plan)
 {
-    if (plan.rtpInput || !plan.mpegTsInput || plan.demuxTimestampInput ||
+    if (plan.rtpInput || !plan.mpegTsInput || plan.demuxTimestampInput || plan.captureClock ||
         *plan.sourceClockMode != MediaAvSyncSourceClockMode::MpegTsPcr ||
         *plan.controlGenerationPolicy !=
             MediaControlGenerationPolicy::OptionalExactWhenPresent) {
@@ -521,7 +521,7 @@ template<class Plan> ::media::Status validateDemuxInput(const Plan& plan)
         return invalid("planned domain members");
     if (*plan.domainRole == MediaAvSyncDomainRole::ContinuousOutput) {
         if (plan.sourceClockMode || plan.sourceLifecycle || plan.rtpInput ||
-            plan.mpegTsInput || plan.demuxTimestampInput ||
+            plan.mpegTsInput || plan.demuxTimestampInput || plan.captureClock ||
             plan.audioServo != MediaAvSyncAudioServoPolicy{}) {
             return invalid("continuous output contains source clock or correction authority");
         }
@@ -569,7 +569,16 @@ template<class Plan> ::media::Status validateSourceClockFacts(const Plan& plan)
         !positive(plan.recovery.reacquisitionTimeoutNs) ||
         !positive(plan.recovery.hardDiscontinuityThresholdNs))
         return invalid("source clock prerequisites");
+    if (plan.captureClock.has_value() != (*plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic))
+        return invalid("capture clock ownership");
     switch (*plan.sourceClockMode) {
+    case MediaAvSyncSourceClockMode::CaptureMonotonic:
+        if (plan.rtpInput || plan.mpegTsInput || plan.demuxTimestampInput ||
+            plan.controlGenerationPolicy != MediaControlGenerationPolicy::RequiredExact ||
+            plan.captureClock->videoTimeBase.num <= 0 || plan.captureClock->videoTimeBase.den <= 0 ||
+            plan.captureClock->audioTimeBase.num <= 0 || plan.captureClock->audioTimeBase.den <= 0)
+            return invalid("monotonic capture clock facts");
+        return ::media::Status::success();
     case MediaAvSyncSourceClockMode::RtpSenderReports:
         return validateRtpInput(plan);
     case MediaAvSyncSourceClockMode::MpegTsPcr:

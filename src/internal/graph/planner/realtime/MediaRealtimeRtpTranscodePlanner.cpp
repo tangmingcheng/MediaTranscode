@@ -1347,9 +1347,17 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
              *plan.deployment, resolvedTsFacts ? &*resolvedTsFacts : nullptr});
         if (!outputSynchronization) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             outputSynchronization.error());
+        std::optional<MediaAvSyncCaptureClockPlan> captureClock;
+        if (preparedResource && preparedResource->captureFacts()) {
+            const auto& capture = *preparedResource->captureFacts();
+            if (!capture.audio) return PlanResult::failure(ErrorInfo::notInitialized("missing capture PCM clock"));
+            const auto audioBase = capture.audio->timestampTimeBase();
+            captureClock = MediaAvSyncCaptureClockPlan{
+                {capture.timestampTimeBase.num, capture.timestampTimeBase.den}, {audioBase.num, audioBase.den}};
+        }
         auto avSync = MediaAvSyncPlanner::plan(
             options, selectedAudioVideoProgram, outputSynchronization.value(),
-            demuxFacts ? &*demuxFacts : nullptr,
+            demuxFacts ? &*demuxFacts : nullptr, captureClock,
             std::cref(*plan.resourceLedger),
             *plan.deployment,
             plannedAudio.branchMode,

@@ -212,7 +212,13 @@ enum class MediaAvSyncDomainRole : std::uint8_t {
     ContinuousOutput = 3
 };
 
+struct MediaAvSyncCaptureClockPlan {
+    MediaRational videoTimeBase;
+    MediaRational audioTimeBase;
+};
+
 struct MediaAvSyncFixedFields {
+    std::optional<MediaAvSyncCaptureClockPlan> captureClock;
     std::optional<MediaTranscodeStreamSet> members;
     std::optional<MediaAvSyncDomainRole> domainRole;
     std::optional<MediaAvSourceLifecyclePlan> sourceLifecycle;

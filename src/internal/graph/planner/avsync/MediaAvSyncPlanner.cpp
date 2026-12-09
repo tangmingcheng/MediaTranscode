@@ -205,6 +205,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
     MediaAvSynchronizationDomain domain,
     const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
+    std::optional<MediaAvSyncCaptureClockPlan> captureClock,
     MediaAvSyncStartupFixedPolicy startup,
     MediaBranchMode audioBranchMode,
     std::optional<int> resolvedOutputAudioSampleRate)
@@ -239,7 +240,19 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
         plan.audioServo.outputSampleRate = resolvedOutputAudioSampleRate;
     }
 
-    if (MediaRealtimeRequestClassifier::rawRtpInput(request)) {
+    if (captureClock.has_value() != (request.input.type == RealtimeInputType::Hdmi))
+        return ::media::Result<MediaAvSyncFixedPlan>::failure(
+            ::media::ErrorInfo::invalidArgument("capture clock facts must match the input type"));
+    if (captureClock) {
+        if (selectedTsProgram || preparedDemuxFacts || sourceContribution)
+            return ::media::Result<MediaAvSyncFixedPlan>::failure(
+                ::media::ErrorInfo::invalidArgument("capture requires a shared source/output clock domain"));
+        plan.sourceClockMode = MediaAvSyncSourceClockMode::CaptureMonotonic;
+        plan.controlGenerationPolicy = MediaControlGenerationPolicy::RequiredExact;
+        plan.captureClock = captureClock;
+        plan.startup.videoIdentity = request.mediaId + ".capture.video";
+        plan.startup.audioIdentity = request.mediaId + ".capture.audio";
+    } else if (MediaRealtimeRequestClassifier::rawRtpInput(request)) {
         auto rtpInput = planRtpInput(request, lifecycleMode);
         if (!rtpInput) {
             return ::media::Result<MediaAvSyncFixedPlan>::failure(rtpInput.error());
@@ -315,6 +328,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
     MediaAvSynchronizationDomain domain,
     const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
+    std::optional<MediaAvSyncCaptureClockPlan> captureClock,
     MediaAvSyncCapacityFacts capacity,
     const MediaRealtimeDeploymentEnvelope& deployment,
     MediaBranchMode audioBranchMode,
@@ -339,7 +353,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
         }, capacity);
     if (!startup) return Result::failure(startup.error());
     const auto quantities = static_cast<const MediaAvSyncStartupCapacity&>(startup.value());
-    auto fixed = prepareFixed(request, selectedTsProgram, std::move(domain), preparedDemuxFacts,
+    auto fixed = prepareFixed(request, selectedTsProgram, std::move(domain), preparedDemuxFacts, captureClock,
         std::move(static_cast<MediaAvSyncStartupFixedPolicy&>(startup.value())),
         audioBranchMode, resolvedOutputAudioSampleRate);
     if (!fixed) return Result::failure(fixed.error());
