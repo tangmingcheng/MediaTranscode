@@ -14,6 +14,11 @@ public:
                    std::optional<RkHdmiAudioSource> audio)
         : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)) {}
 
+    ~RkCaptureInput() override
+    {
+        if (m_pool) m_pool->stopStreaming();
+    }
+
     const MediaCaptureInputFacts& facts() const noexcept override { return m_facts; }
 
     Result<void> startVideo(std::uint32_t count) override

@@ -18,10 +18,7 @@ V4l2CaptureBuffers::V4l2CaptureBuffers(std::unique_ptr<V4l2CaptureDevice> sessio
 
 V4l2CaptureBuffers::~V4l2CaptureBuffers()
 {
-    if (m_streaming) {
-        auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-        while (::ioctl(m_session->descriptor(), VIDIOC_STREAMOFF, &type) < 0 && errno == EINTR) {}
-    }
+    stopStreaming();
     m_session.reset();
     for (const auto& slot : m_slots) {
         for (const Plane& plane : slot) {
@@ -84,6 +81,25 @@ Result<void> V4l2CaptureBuffers::exportDmaBuffers()
         }
     }
     return Result<void>::success();
+}
+
+void V4l2CaptureBuffers::stopStreaming() noexcept
+{
+    std::lock_guard lock(m_queueMutex);
+    if (!m_streaming) return;
+    auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    while (::ioctl(m_session->descriptor(), VIDIOC_STREAMOFF, &type) < 0 && errno == EINTR) {}
+    m_streaming = false;
+}
+
+void V4l2CaptureBuffers::returnSlot(std::uint32_t index) noexcept
+{
+    std::lock_guard lock(m_queueMutex);
+    if (!m_streaming) return;
+    if (const int error = queueSlot(index)) {
+        int previous = 0;
+        m_returnError.compare_exchange_strong(previous, error);
+    }
 }
 
 int V4l2CaptureBuffers::queueSlot(std::uint32_t index) noexcept

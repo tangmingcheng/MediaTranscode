@@ -7,6 +7,7 @@
 #include <atomic>
 #include <span>
 #include <memory>
+#include <mutex>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -54,6 +55,7 @@ public:
     // Consumes the prepared pool; on any partial startup failure it is destroyed.
     static Result<std::shared_ptr<V4l2CaptureBuffers>> start(std::unique_ptr<V4l2CaptureBuffers> prepared);
     Result<std::unique_ptr<V4l2CapturedFrame>> dequeue();
+    void stopStreaming() noexcept;
     Result<void> exportDmaBuffers();
     std::size_t count() const noexcept { return m_slots.size(); }
 
@@ -69,6 +71,8 @@ private:
     int queueSlot(std::uint32_t index) noexcept;
     Result<void> mapSlot(std::uint32_t index);
 
+    void returnSlot(std::uint32_t index) noexcept;
+    std::mutex m_queueMutex;
     std::atomic<int> m_returnError{};
     bool m_streaming = false;
     std::unique_ptr<V4l2CaptureDevice> m_session;

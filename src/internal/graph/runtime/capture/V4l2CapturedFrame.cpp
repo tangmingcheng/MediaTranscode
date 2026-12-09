@@ -19,12 +19,7 @@ int V4l2CapturedFrame::dmaBufDescriptor(std::size_t plane) const
 
 V4l2CapturedFrame::~V4l2CapturedFrame()
 {
-    if (!m_owner) return;
-    const int error = m_owner->queueSlot(m_index);
-    if (error) {
-        int previous = 0;
-        m_owner->m_returnError.compare_exchange_strong(previous, error);
-    }
+    if (m_owner) m_owner->returnSlot(m_index);
 }
 
 Result<std::unique_ptr<V4l2CapturedFrame>> V4l2CaptureBuffers::dequeue()
