@@ -143,3 +143,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 ### bf5b6e7d RTSP 单视频发布端回归
 
 执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。第 8 秒 PID 2052506 的控制连接为 ESTAB，CPU 62%、RSS 26332 KiB。SIGINT 后退出 0，caller_stop。采集 485 帧，V4L2 序列跳变 0，6 个采集缓冲最多同时持有 4 个；最终队列 0，峰值 12，workerErrors=0。fuser /dev/video11 返回 1。测试日志随 shell 退出清除。本次为发布端回归，显式关闭音轨，未启动 VLC。
+
+### b0176117 HDMI 音视频裸 RTP 启动失败
+
+运行上一节 CLI，输出改为 `--output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62152 --sdp ./hdmi-av-rtp.DgzNoT.sdp`，音频改为 `--audio-codec aac --audio-rc cbr --audio-bitrate 128`。注册节点时报 Generation participant can seal exactly once with its complete child set，CLI 自行退出 1，未发布 SDP，未进入 CPU、内存和漂移采样阶段。设备空闲，PCM 已关闭，临时文件已清理。生产图为每条 RTP 轨构建一个 materializer，工厂按轨注册对应的 generation purge target；原计划还要求两个在生产图中没有节点的 output_generation_state。

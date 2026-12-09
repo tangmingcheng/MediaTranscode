@@ -165,10 +165,10 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     if (std::holds_alternative<MediaSeparateRtpOutputRuntimePlan>(output)) {
         transition.participants.push_back({
             MediaAvGenerationParticipant::RtpVideoOutput,
-            {"rtp_video_output_generation_state", "rtp_video_materializer_generation_state"}});
+            {"rtp_video_materializer_generation_state"}});
         transition.participants.push_back({
             MediaAvGenerationParticipant::RtpAudioOutput,
-            {"rtp_audio_output_generation_state", "rtp_audio_materializer_generation_state"}});
+            {"rtp_audio_materializer_generation_state"}});
     } else {
         transition.participants.push_back({
             MediaAvGenerationParticipant::ProjectMpegTsOutput,
