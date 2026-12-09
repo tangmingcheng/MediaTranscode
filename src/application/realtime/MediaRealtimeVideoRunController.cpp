@@ -189,7 +189,6 @@ MediaRealtimeVideoOutputDescription outputDescription(
 }
 
 MediaRealtimeVideoPreparedReport preparedReport(
-    const MediaRealtimeRtpTranscodeRequest& request,
     const MediaRealtimeRtpTranscodePlan& plan)
 {
     const auto& selected = plan.videoPlan.selected;
@@ -198,7 +197,8 @@ MediaRealtimeVideoPreparedReport preparedReport(
     report.inputLayout = plan.inputLayout;
     report.outputLayout = plan.outputLayout;
     report.outputTransport = plan.outputTransport;
-    report.streamSet = *request.parameters.execution.streamSet;
+    report.streamSet = std::holds_alternative<MediaRealtimeVideoRuntimePlan>(plan.runtime)
+        ? MediaTranscodeStreamSet::VideoOnly : MediaTranscodeStreamSet::AudioVideo;
     report.selectedChain = selected.label;
     report.selectedScore = selected.score;
     report.decoderName = selected.decoder.ffmpegName;
@@ -702,8 +702,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                     std::move(serviceScope).value(),
                     video->startup.maximumWait, video->scheduling.initialGeneration});
             }
-            prepared = preparedReport(request, preflight.plan);
-            if (request.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly) {
+            prepared = preparedReport(preflight.plan);
+            if (prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
                 auto initialOutput = control.registerInitialOutput(prepared.outputDescription.path);
                 if (!initialOutput) return returnFailure(initialOutput.error(), MediaRealtimeVideoRunStage::Preflight);
                 prepared.outputId = initialOutput.value();
@@ -740,7 +740,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
         MediaRealtimeExecutableGraph executable = std::move(*preparedExecutable);
 
-        if (request.composition || request.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+        if (request.composition || prepared.streamSet == MediaTranscodeStreamSet::AudioVideo) {
             fixedOutput.emplace(0, prepared.outputDescription.path, control, observer);
             auto id = control.registerInitialOutput(prepared.outputDescription.path);
             if (!id) return returnFailure(id.error(), MediaRealtimeVideoRunStage::PreparedNotification);
@@ -791,11 +791,13 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
         }
         std::unique_ptr<MediaRealtimeOutputRunController> outputs;
-        if (!request.composition && request.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly) {
+        if (!request.composition && prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
             if (!sessionFacts || !initialProducts) return returnFailure(
                 ::media::ErrorInfo::notInitialized("video-only session has no typed video session facts"),
                 MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
-            auto created = MediaRealtimeOutputRunController::create(request, std::move(*sessionFacts),
+            auto effectiveRequest = request;
+            effectiveRequest.parameters.execution.streamSet = prepared.streamSet;
+            auto created = MediaRealtimeOutputRunController::create(effectiveRequest, std::move(*sessionFacts),
                 *initialProducts, runtime, control, observer, policy, prepared.outputId);
             if (!created) return returnFailure(created.error(), MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
             outputs = std::move(created).value();
