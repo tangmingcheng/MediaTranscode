@@ -190,12 +190,12 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
                  .requireVideoKeyFrame;
     }
     videoOptions.formatSourceNode = inputs.value().videoFormat.node;
-    videoOptions.formatSourcePort = "format";
+    videoOptions.formatSourcePort = inputs.value().videoFormat.port;
     videoOptions.packetSourceNode = inputs.value().videoPacket.node;
     videoOptions.packetSourcePort = inputs.value().videoPacket.port;
     videoOptions.normalizePacketCopy = videoPacketNormalization;
     auto video = [&]() {
-        if (!inputs.value().videoFrame.node.isValid())
+        if (!inputs.value().videoFrame.valid())
             return MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
         auto branch = makeVideoTranscodeBranchOptions(videoOptions);
         branch.lineageEdgePolicies = videoOptions.lineageEdgePolicies;
@@ -227,7 +227,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
         audioOptions.edgePolicies.audioPacket =
             edgePolicies.startupAudioRelease;
         audioOptions.formatSourceNode = inputs.value().audioFormat.node;
-        audioOptions.formatSourcePort = "format";
+        audioOptions.formatSourcePort = inputs.value().audioFormat.port;
         audioOptions.frameSource = inputs.value().audioFrame;
         audioOptions.packetSourceNode = inputs.value().audioPacket.node;
         audioOptions.packetSourcePort = inputs.value().audioPacket.port;
