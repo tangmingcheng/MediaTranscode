@@ -53,3 +53,7 @@
 源机以桌面用户运行 `mpv --no-config --fullscreen /home/tang/Video_weapon_skin_shuishanhunyu.mp4`，一次播放结束，返回 0。板端执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。本机以 `D:\VideoLAN\VLC\vlc.exe --rtsp-tcp rtsp://192.168.130.229:8554/hdmi` 拉流，三张 VLC 原生截图显示游戏角色动作变化。此轮显式关闭音频。
 
 约 121 秒后调用方停止，CLI 返回 0。编码包入队、出队均为 7193，队列峰值 15，结束时为 0，丢弃缓冲 0。八核整机口径进程平均 CPU 8.34%，峰值工作集 25583616 字节。板端诊断摘要为 hdmi-dynamic-f63-summary.txt。
+
+### 项目 CLI 遇到 RTSP 服务器拒绝发布
+
+板端执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi-in-de9b4b58 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。PID 1634411 在下一次一秒采样前自行退出，退出码 1。CLI 报告 `avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request`，原生错误码 -808465656。编码包 0，队列峰值 6，结束时为 0，图缓冲申请和归还各 3 次。进程生存时间不足以取得 CPU 或内存趋势。退出后 /dev/video11 无占用，两处采集 PCM 状态均为 closed。板端临时目录已删除，摘要 hdmi-rtsp-refusal-summary.txt 留在 229。本轮覆盖发布建立阶段，未启动 VLC。
