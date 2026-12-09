@@ -105,3 +105,5 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 b0901295 在 229 满核重编通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1880937 通过同步源端口校验，在配置启动节点时报 InvalidArgument: Canonical input rejects a decoded presentation assembly，退出 1。采集视频使用原始帧时序，该节点此前仅支持压缩视频时序。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已清理，板端摘要 hdmi-b0901295-summary.txt。
 
 fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1895952 通过原始帧启动节点配置，但在构图时返回 Unsupported: A/V sync source clock mode cannot be encoded，退出 1。节点选项编解码器遗漏 CaptureMonotonic。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-fc1d0e59-summary.txt。
+
+1f1d211e 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PID 1900529 通过同步时钟选项装配，在创建视频转码分支时报 InvalidArgument: shared decode branch requires video-only frame and source codec endpoints，退出 1。分支拒绝带同步容量的原始帧输入，尚未出流。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-1f1d211e-summary.txt。

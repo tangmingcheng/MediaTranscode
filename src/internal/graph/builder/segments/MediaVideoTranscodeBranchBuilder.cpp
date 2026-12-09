@@ -350,11 +350,21 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                 options.plan.sourceStreamIndex); !status) {
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
         }
-    } else if (options.inputStartRequiresKeyFrame || options.canonicalLineageCapacity ||
-               !options.sharedDecode->frame.node.isValid() ||
-               !options.sharedDecode->codec.node.isValid()) {
-        return ::media::Result<MediaEncodedBranchEndpoints>::failure(
-            ::media::ErrorInfo::invalidArgument("shared decode branch requires video-only frame and source codec endpoints"));
+    } else {
+        const auto& input = *options.sharedDecode;
+        const auto* frame = graph.findOutputPort(input.frame.node, input.frame.port);
+        const auto* codec = graph.findOutputPort(input.codec.node, input.codec.port);
+        if (options.inputStartRequiresKeyFrame || !frame || !codec ||
+            frame->streamKind != MediaStreamKind::Video || frame->edgeKind != MediaEdgeKind::RawFrame ||
+            frame->payloadKind != MediaPayloadKind::Frame || codec->streamKind != MediaStreamKind::Video ||
+            codec->edgeKind != MediaEdgeKind::Metadata || codec->payloadKind != MediaPayloadKind::CodecContext)
+            return ::media::Result<MediaEncodedBranchEndpoints>::failure(
+                ::media::ErrorInfo::invalidArgument("Video frame input requires raw frames and source codec metadata"));
+        const auto* producer = graph.findNode(input.frame.node);
+        if (options.canonicalLineageCapacity &&
+            (!producer || producer->kind != MediaNodeKind::AvBoundReleaseExtractor))
+            return ::media::Result<MediaEncodedBranchEndpoints>::failure(
+                ::media::ErrorInfo::invalidArgument("Synchronized frame input requires its generation-bound startup release"));
     }
     if (auto status = validateVideoLineage(options, options.plan.selected.decoderLineagePropagation,
             options.plan.selected.encoderLineagePropagation); !status)
