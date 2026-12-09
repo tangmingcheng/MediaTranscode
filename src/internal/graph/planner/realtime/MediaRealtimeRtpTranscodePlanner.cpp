@@ -1107,7 +1107,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         const auto receiverSlots = preparedResource->captureFacts()->deviceResidentVideoBuffers;
         // The rate converter retains the previous input AVFrame across process calls.
         // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
-        const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.complete() ? 1U : 0U;
+        const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
         const auto bufferCount = static_cast<std::uint64_t>(plan.queues.frame) +
                                  receiverSlots + cadenceHistorySlots;
         if (bufferCount > std::numeric_limits<int>::max())
