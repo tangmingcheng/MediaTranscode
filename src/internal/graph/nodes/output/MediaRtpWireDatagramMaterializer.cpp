@@ -112,8 +112,10 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         ::media::ErrorInfo::invalidArgument("RTP state already has an unpublished preparation"));
     if (protocolBatch && protocolBatch->generation() != m_state->generation)
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP protocol preparation generation differs"));
-    auto reportDecision = m_state->projectedSenderReportSchedule.prepare(
-        datagrams.timing(0).canonicalRelease, m_state->generation);
+    auto reportDecision = protocolBatch
+        ? m_state->projectedSenderReportSchedule.prepare(
+              datagrams.timing(0).canonicalRelease, m_state->generation)
+        : ::media::Result<std::optional<MediaRtcpSenderReportScheduleDecision>>::success(std::nullopt);
     if (!reportDecision) {
         auto error = reportDecision.error();
         error.message += " batch_release_ns=" + std::to_string(datagrams.timing(0).canonicalRelease.nanoseconds()) +
@@ -464,11 +466,31 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     MediaRunningTime canonicalRelease,
     MediaRunningTime materializedAt)
 {
+    return prepareReport(reportInstant, canonicalRelease, materializedAt, true);
+}
+
+MediaRunningTime MediaRtpWireDatagramMaterializer::nextReportDeadline() const noexcept
+{
+    std::lock_guard lock(m_state->mutex);
+    return m_state->projectedSenderReportSchedule.nextDeadline();
+}
+
+::media::Result<std::optional<MediaRtpWirePreparedTransaction>>
+MediaRtpWireDatagramMaterializer::preparePeriodicReport(MediaRunningTime now)
+{
+    return prepareReport(now, now, now, false);
+}
+
+::media::Result<std::optional<MediaRtpWirePreparedTransaction>>
+MediaRtpWireDatagramMaterializer::prepareReport(
+    MediaRunningTime reportInstant, MediaRunningTime canonicalRelease,
+    MediaRunningTime materializedAt, bool terminal)
+{
     using Result =
         ::media::Result<std::optional<MediaRtpWirePreparedTransaction>>;
     std::unique_lock protocolLock(m_state->mutex);
     if (m_state->preparationActive)
-        return Result::failure(::media::ErrorInfo::invalidArgument("RTP terminal report cannot overtake an active preparation"));
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTCP report cannot overtake an active preparation"));
     // BYE follows every projected media reservation, including media whose
     // release instant is still in the future. Preserve that temporal order
     // as well as the global wire sequence before deriving its deadline.
@@ -480,14 +502,21 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     if (!canonicalDeadline) return Result::failure(canonicalDeadline.error());
     if (m_state->poisoned || m_state->reservationAbandoned || m_state->projectedTerminal) {
         return Result::failure(::media::ErrorInfo::internalError(
-            "RTP terminal report state is already terminal or poisoned"));
+            "RTCP report state is already terminal or poisoned"));
     }
     // RFC 3550 6.3.7 requires earlier RTP or RTCP participation by this SSRC.
-    if (!m_state->participated) {
+    if (terminal && !m_state->participated) {
         if (!m_state->outstandingDatagrams) return Result::success(std::nullopt);
         m_state->awaitingParticipation = true;
         return Result::failure(::media::ErrorInfo::wouldBlock(
-            "RTP terminal report awaits the first confirmed submission or an empty queue"));
+            "RTCP report awaits the first confirmed submission or an empty queue"));
+    }
+    std::optional<MediaRtcpSenderReportCommitToken> token;
+    if (!terminal) {
+        auto decision = m_state->projectedSenderReportSchedule.prepare(reportInstant, m_state->generation);
+        if (!decision) return Result::failure(decision.error());
+        if (!decision.value()) return Result::success(std::nullopt);
+        token = decision.value()->commitToken;
     }
     auto report = MediaRtcpWireDatagramComposer::prepare(
         m_state->identity.ssrc(),
@@ -496,28 +525,28 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
         m_state->ntpEpoch,
         m_state->clockMapper,
         m_state->projectedPacketCount,
-        m_state->projectedOctetCount, true);
+        m_state->projectedOctetCount, terminal);
     if (!report) return Result::failure(report.error());
     if (report.value().bytes() > m_state->maximumDatagramBytes) {
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "RTCP terminal report exceeds the planned datagram bound"));
+            "RTCP report exceeds the planned datagram bound"));
     }
     if (!m_state->canAdmitReservation(1U)) {
         if (m_state->blockedReservationDatagrams &&
             *m_state->blockedReservationDatagrams != 1U) {
             m_state->poisoned = true;
             return Result::failure(::media::ErrorInfo::internalError(
-                "RTP terminal materializer changed an armed reservation demand"));
+                "RTCP report materializer changed an armed reservation demand"));
         }
         m_state->blockedReservationDatagrams = 1U;
         return Result::failure(::media::ErrorInfo::wouldBlock(
-            "RTP terminal reservation exceeds planner backlog capacity"));
+            "RTCP report reservation exceeds planner backlog capacity"));
     }
     if (m_state->blockedReservationDatagrams &&
         *m_state->blockedReservationDatagrams != 1U) {
         m_state->poisoned = true;
         return Result::failure(::media::ErrorInfo::internalError(
-            "RTP terminal materializer resumed with a different reservation demand"));
+            "RTCP report materializer resumed with a different reservation demand"));
     }
     m_state->blockedReservationDatagrams.reset();
     const std::array<MediaWireGlobalSequenceReservationEntry, 1>
@@ -539,13 +568,13 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     auto actions = std::move(actionStorage).value();
     try {
         actions.push_back(MediaRtpWireCommitAction{
-            MediaRtpWireCommitActionKind::TerminalReport,
-            std::nullopt,
+            terminal ? MediaRtpWireCommitActionKind::TerminalReport : MediaRtpWireCommitActionKind::SenderReport,
+            token,
             0,
             std::nullopt});
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed(
-            "RTP terminal commit action"));
+            "RTCP report commit action"));
     }
     if (m_state->reservations.size() == m_state->reservations.capacity()) {
         return Result::failure(::media::ErrorInfo::internalError(
@@ -558,8 +587,8 @@ MediaRtpWireDatagramMaterializer::prepareTerminalReport(
     m_state->preparationActive = true;
     return Result::success(MediaRtpWirePreparedTransaction(
         m_state, std::move(storage).value(), globalEntries,
-        std::move(actions), std::move(prepared).value(), std::nullopt,
-        true, 0, 0, std::nullopt, canonicalRelease, nullptr));
+        std::move(actions), std::move(prepared).value(), token,
+        terminal, 0, 0, std::nullopt, canonicalRelease, nullptr));
 }
 
 ::media::Result<MediaRtpWireDatagramMaterializerSnapshot>

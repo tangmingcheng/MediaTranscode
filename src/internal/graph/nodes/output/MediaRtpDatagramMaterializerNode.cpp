@@ -329,6 +329,29 @@ std::string_view MediaRtpDatagramMaterializerNode::generationPurgeIdentity() con
 MediaRtpDatagramMaterializerNode::processAccessUnit(
     MediaGraphExecutionContext& context)
 {
+    auto& session = *m_generationSession->data;
+    if (session.wireMaterializer && !session.pendingAccessUnit) {
+        auto now = m_dependencies.authority->now();
+        if (!now) return processProgress(::media::Status::failure(now.error()));
+        if (session.pendingPreparation || now.value() >= session.wireMaterializer->nextReportDeadline()) {
+            auto permit = m_dependencies.authority->reserveCommit(session.activationFacts->generation);
+            if (!permit) return permit.error().code == ::media::ErrorCode::Cancelled
+                ? processWaiting() : processProgress(::media::Status::failure(permit.error()));
+            if (!session.pendingPreparation) {
+                auto report = session.wireMaterializer->preparePeriodicReport(now.value());
+                if (!report) return processProgress(::media::Status::failure(report.error()));
+                if (report.value()) session.pendingPreparation.emplace(std::move(*report.value()));
+            }
+            if (session.pendingPreparation) {
+                auto completedAt = m_dependencies.authority->now();
+                if (!completedAt) return processProgress(::media::Status::failure(completedAt.error()));
+                auto wire = session.wireMaterializer->complete(*session.pendingPreparation, completedAt.value());
+                if (!wire) return processProgress(::media::Status::failure(wire.error()));
+                session.pendingPreparation.reset();
+                return processProgress(session.pendingWireOutputs.stage(std::move(wire).value()));
+            }
+        }
+    }
     if (!m_generationSession->data->pendingAccessUnit && m_generationSession->data->stagedConfigurationAccessUnit) {
         m_generationSession->data->pendingAccessUnit = std::move(m_generationSession->data->stagedConfigurationAccessUnit);
     }
@@ -338,7 +361,12 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
             return ::media::Result<MediaNodeProcessResult>::failure(
                 popped.error());
         }
-        if (!popped.value()) return processWaiting();
+        if (!popped.value()) {
+            if (!session.wireMaterializer) return processWaiting();
+            return ::media::Result<MediaNodeProcessResult>::success({
+                MediaNodeProcessState::Waiting, m_dependencies.authority->deadlineWait(
+                    session.wireMaterializer->nextReportDeadline(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+        }
         m_generationSession->data->pendingAccessUnit = std::move(*popped.value());
     }
     auto discarded = discardPurgedScheduled(m_generationSession->data->pendingAccessUnit);

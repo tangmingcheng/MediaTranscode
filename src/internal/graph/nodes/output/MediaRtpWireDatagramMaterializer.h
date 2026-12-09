@@ -72,6 +72,10 @@ public:
     ::media::Result<MediaWireDatagramBatchCollection> complete(
         MediaRtpWirePreparedTransaction& pending, MediaRunningTime now);
 
+    MediaRunningTime nextReportDeadline() const noexcept;
+    ::media::Result<std::optional<MediaRtpWirePreparedTransaction>>
+    preparePeriodicReport(MediaRunningTime now);
+
     // An empty successful result means no RTP/RTCP participation: no BYE
     // is permitted (RFC 3550 section 6.3.7).
     ::media::Result<std::optional<MediaRtpWirePreparedTransaction>>
@@ -91,6 +95,9 @@ public:
     std::size_t maximumBatchDatagrams() const noexcept;
 
 private:
+    ::media::Result<std::optional<MediaRtpWirePreparedTransaction>>
+    prepareReport(MediaRunningTime reportInstant, MediaRunningTime canonicalRelease,
+                  MediaRunningTime materializedAt, bool terminal);
     explicit MediaRtpWireDatagramMaterializer(
         std::shared_ptr<MediaRtpWireProtocolState> state) noexcept;
     std::shared_ptr<MediaRtpWireProtocolState> m_state;
