@@ -21,7 +21,7 @@
 - **视频诊断**。将上例最后一行替换为 `--no-audio` 后，VLC 已显示真实桌面和变化的画面。驱动检测到音频，因此该试验只覆盖显式关闭音频的模式。实测出队帧率有波动，接收画面出现过损坏，尚未通过验收。
 - **音视频**。上例可复现启动错误 `A/V startup requires a prepared input retention product`。板端适配器已验证单调时间戳，启动资源规划可区分帧与包。仍需从设备事实生成同步启动预算，将原始帧接入共同时间线和释放节点，并实测 VLC 声画同步。
 - **RTSP**。已用 FFmpeg 向板端 MediaMTX 发布并用本机 VLC 拉流。板端发布地址为 `rtsp://127.0.0.1:8554/hdmi`，VLC 拉流地址为 `rtsp://192.168.130.229:8554/hdmi`。独立故障测试中，拒绝发布发生在写头阶段，已发布后断连发生在写包阶段。项目 CLI 的通用 RTSP 输出尚待接入。
-- **设备占用与释放**。在提交 754c0784 上，使用 record -D hw:CARD=rockchiphdmiin,DEV=0 -t raw -f S16_LE -r 44100 -c 2 > /dev/null 占用 PCM 后运行上述音视频命令，CLI 在预检报告 open HDMI capture PCM hw:3,0: Device or resource busy (native=16) 并以状态 1 退出。视频设备随后无持有者，清理录音进程后 PCM 为 closed。另用纯视频诊断命令主动停止并重开两次，均以状态 0 退出，设备占用与图载荷计数均归零。
+- **设备占用与释放**。在提交 754c0784 上，使用 `arecord -D hw:CARD=rockchiphdmiin,DEV=0 -t raw -f S16_LE -r 44100 -c 2 > /dev/null` 占用 PCM 后运行上述音视频命令，CLI 在预检报告 open HDMI capture PCM hw:3,0: Device or resource busy (native=16) 并以状态 1 退出。视频设备随后无持有者，清理录音进程后 PCM 为 closed。另用纯视频诊断命令主动停止并重开两次，均以状态 0 退出，设备占用与图载荷计数均归零。
 - **剩余验收**。四种输出均需覆盖有音频和接收器确认无音频的输入，并核对持续 A/V 漂移、失锁、格式变化、重开流及 Windows 共享链路回归。
 
 板端诊断记录位于 `/home/tang/hdmi-cli-9f5ec6ee`。每次测试后按本轮 PID 和文件清单清理临时进程、抓包、录制和截图。
