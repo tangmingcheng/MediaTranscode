@@ -11,8 +11,8 @@ namespace {
 class RkCaptureInput final : public MediaCaptureInput {
 public:
     RkCaptureInput(std::unique_ptr<RkHdmiCaptureSession> device, MediaCaptureInputFacts facts,
-                   std::optional<RkHdmiAudioSource> audio)
-        : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)) {}
+                   std::optional<RkHdmiAudioSource> audio, std::int64_t videoDuration)
+        : m_device(std::move(device)), m_facts(facts), m_audio(std::move(audio)), m_videoDuration(videoDuration) {}
 
     ~RkCaptureInput() override
     {
@@ -37,7 +37,9 @@ public:
         if (!m_pool) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has not started"));
         auto frame = m_pool->dequeue();
         if (!frame) return Result<FramePtr>::failure(frame.error());
-        return wrapV4l2PackedVideoFrame(std::move(frame.value()));
+        auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
+        if (wrapped) wrapped.value()->duration = m_videoDuration;
+        return wrapped;
     }
 
     Result<void> stop() override
@@ -64,6 +66,7 @@ private:
     std::unique_ptr<RkHdmiCaptureSession> m_device;
     MediaCaptureInputFacts m_facts;
     std::optional<RkHdmiAudioSource> m_audio;
+    std::int64_t m_videoDuration;
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
 };
 
@@ -90,6 +93,9 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     av_reduce(&rate.num, &rate.den, t.pixelclock, columns * rows, limit);
     if (rate.num <= 0 || rate.den <= 0)
         return Opened::failure(ErrorInfo::unsupported("invalid HDMI capture cadence"));
+    const auto videoDuration = av_rescale_q(1, av_inv_q(rate), v4l2CaptureTimeBase);
+    if (videoDuration <= 0)
+        return Opened::failure(ErrorInfo::unsupported("HDMI frame period exceeds capture timestamp precision"));
     auto audio = device.value()->takeAudio();
     std::optional<MediaCaptureAudioFacts> pcm;
     if (audio) pcm = audio->pcm->facts();
@@ -98,7 +104,7 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     MediaCaptureInputFacts facts{static_cast<int>(t.width), static_cast<int>(t.height),
                                  format.value(), rate, v4l2CaptureTimeBase, receiverDmaSlots,
                                  signal.layout.plane_fmt[0].sizeimage, pcm};
-    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio)));
+    return Opened::success(std::make_unique<RkCaptureInput>(std::move(device.value()), facts, std::move(audio), videoDuration));
 }
 
 } // namespace media::ffmpeg::graph
