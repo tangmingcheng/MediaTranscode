@@ -13,3 +13,7 @@ D:/VideoLAN/VLC/vlc.exe --intf qt --no-one-instance --no-qt-minimal-view --embed
 ## H.264 640×360
 
 PID（源/CLI）2677870/2677777。源和 CLI 返回 0。两张 640×360 快照哈希前缀 2210A6CBD2E1、95462F63F253。encodedPacketsPopped=14368，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径进程平均 CPU 3.34%。
+
+## HEVC 640×360
+
+PID（源/CLI）2689749/2689520。源与 CLI 返回 0。两张 640×360 快照哈希前缀 DBBC09407C01、EF61DB5C0631。encodedPacketsPopped=14368，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径平均进程 CPU 3.28%。
