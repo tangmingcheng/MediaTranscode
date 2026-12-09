@@ -657,11 +657,20 @@ template <typename Emission>
             wire.burstWireBytes, NanosecondsPerSecond, baseline.value(),
             "automatic prepared wire burst residence");
         if (!drain) return Result::failure(drain.error());
-        if (drain.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        // A burst can arrive immediately after a non-preemptible packet starts.
+        // Budget both serialized intervals at the same planned service rate.
+        auto inFlight = MediaCheckedArithmetic::ceilScale(
+            wire.maximumWireDatagramBytes, NanosecondsPerSecond, baseline.value(),
+            "automatic maximum datagram serialization");
+        if (!inFlight) return Result::failure(inFlight.error());
+        auto residence = MediaCheckedArithmetic::add(drain.value(), inFlight.value(),
+            "automatic wire residence including in-flight datagram");
+        if (!residence) return Result::failure(residence.error());
+        if (residence.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "automatic wire residence exceeds running-time range"));
         configuredResidence = MediaRunningTime::fromNanoseconds(
-            static_cast<std::int64_t>(drain.value()));
+            static_cast<std::int64_t>(residence.value()));
     }
     const auto maximumResidence = *configuredResidence;
     auto requiredPacingRate =
