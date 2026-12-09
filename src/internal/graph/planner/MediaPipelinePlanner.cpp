@@ -266,13 +266,17 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
     if (inputInfo.suppliedFrameFormat) {
         const auto format = *inputInfo.suppliedFrameFormat;
         const auto* name = av_get_pix_fmt_name(format);
-        if (!name || (options.targetWidth > 0 && options.targetWidth != inputInfo.width) ||
-            (options.targetHeight > 0 && options.targetHeight != inputInfo.height)) {
+        const MediaSize sourceSize{inputInfo.width, inputInfo.height};
+        const MediaSize outputSize = resizeRequested
+            ? MediaSize{options.targetWidth, options.targetHeight} : sourceSize;
+        const bool scale = sourceSize != outputSize;
+        if (!name || !sourceSize.isValid() || !outputSize.isValid())
+            return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::invalidArgument(
+                "supplied video frames require known geometry and pixel format"));
+        if (scale && !MediaHardwareCapabilityProbe::filterExists("scale"))
             return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::unsupported(
-                "direct frame encoding requires a known pixel format and matching source geometry"));
-        }
-        for (auto& encoder : MediaVideoOutputPlanner::planCandidates(plan.outputCodecName,
-                 {inputInfo.width, inputInfo.height})) {
+                "host frame resizing requires the FFmpeg scale filter"));
+        for (auto& encoder : MediaVideoOutputPlanner::planCandidates(plan.outputCodecName, outputSize)) {
             const auto* codec = avcodec_find_encoder_by_name(encoder.ffmpegName.c_str());
             if (!encoder.available || !codec || !ffmpegCodecSupportsPixelFormat(codec, format)) continue;
             auto& domain = *encoder.inputFrame;
@@ -292,6 +296,23 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             chain.score = encoder.priority;
             chain.filterImplementation = MediaVideoFilterImplementation::None;
             chain.transferDirection = MediaHardwareTransferDirection::None;
+            if (scale) {
+                chain.filterActive = true;
+                chain.filterImplementation = MediaVideoFilterImplementation::Generic;
+                chain.filter.role = MediaPipelineStageRole::Filter;
+                chain.filter.available = true;
+                chain.filter.ffmpegName = "scale";
+                chain.filter.filterName = "scale=w=" + std::to_string(outputSize.width) +
+                                          ":h=" + std::to_string(outputSize.height);
+                chain.filter.inputFrame = domain;
+                chain.filter.inputFrame->size = sourceSize;
+                chain.filter.outputFrame = domain;
+                auto execution = MediaVideoFilterExecutionPlanner::forNegotiatedOutput(
+                    chain.filter.filterName, MediaVideoFrameLineageProduct::CanonicalInterval);
+                if (!execution) return ::media::Result<MediaPipelinePlan>::failure(execution.error());
+                chain.filterExecution = std::move(execution).value();
+                chain.label = "scale+" + chain.label;
+            }
             chain.encoder = std::move(encoder);
             candidates.push_back(std::move(chain));
         }
