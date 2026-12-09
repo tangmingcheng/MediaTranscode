@@ -15,6 +15,7 @@ extern "C" {
 #include "internal/graph/planner/realtime/MediaPreparedRtpIngressPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpInputStoragePlanner.h"
 #include "internal/graph/planner/realtime/MediaRtpSourcePreflight.h"
+#include "internal/graph/planner/realtime/MediaCaptureStartupRetentionPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpStartupPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncStartupPolicyPlanner.h"
 
@@ -1051,6 +1052,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         }
         resourceLedger = std::move(admitted);
     }
+    if (preparedResource && preparedResource->captureFacts() &&
+        options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+        auto retention = planCaptureStartupRetention(*preparedResource->captureFacts(),
+            *resourceLedger.value().preparedInputPayload);
+        if (!retention) return PlanResult::failure(retention.error());
+        auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
+            std::move(resourceLedger).value(), std::move(retention).value());
+        if (!admitted) return PlanResult::failure(admitted.error());
+        resourceLedger = std::move(admitted);
+    }
     if (rawInput && options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
         if (!preparedResource || !preparedAudioResource) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
@@ -1125,7 +1136,8 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
         const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
         const auto bufferCount = static_cast<std::uint64_t>(plan.queues.frame) +
-                                 receiverSlots + cadenceHistorySlots + envelope->maximumPayloadsPerInputCompletion;
+                                 receiverSlots + cadenceHistorySlots + envelope->maximumPayloadsPerInputCompletion +
+                                 (plan.resourceLedger->inputRetention ? plan.resourceLedger->inputRetention->video.maximumUnits : 0);
         if (bufferCount > std::numeric_limits<int>::max())
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 ErrorInfo::invalidArgument("capture device and downstream buffer count exceeds graph capacity"));
