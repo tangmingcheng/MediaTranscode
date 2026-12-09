@@ -1,14 +1,17 @@
 #include "internal/graph/nodes/input/CaptureInputNode.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
+#include "internal/graph/runtime/buffer/MediaSourceClockStateBuffer.h"
 #include <algorithm>
 
 namespace media::ffmpeg::graph {
 
 CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureInput> session,
-                                   std::uint32_t buffers, std::optional<int> audioBlock)
+                                   std::uint32_t buffers, std::optional<int> audioBlock,
+                                   std::optional<std::uint64_t> initialGeneration)
     : FFmpegNodeRuntime(id, MediaNodeKind::CaptureInput, "CaptureInputNode"),
-      m_session(std::move(session)), m_buffers(buffers), m_audioBlock(audioBlock)
+      m_session(std::move(session)), m_buffers(buffers), m_audioBlock(audioBlock),
+      m_pendingClockGeneration(initialGeneration)
 {
 }
 
@@ -64,6 +67,13 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
     using Step = Result<MediaNodeProcessResult>;
     if (m_format) return processProgress(emitOutput(context, "format", std::exchange(m_format, {})));
     if (m_sourceCodec) return processProgress(emitOutput(context, "source_codec", std::exchange(m_sourceCodec, {})));
+    if (m_pendingClockGeneration) {
+        auto clock = makeMediaBufferRef<MediaSourceClockStateBuffer>(
+            MediaSourceClockReadiness::Locked, *m_pendingClockGeneration, false, std::nullopt);
+        auto published = emitOutput(context, "clock", clock);
+        if (published) m_pendingClockGeneration.reset();
+        return processProgress(published);
+    }
     bool audio = m_audioBlock && m_audioFirst;
     const int tracks = m_audioBlock ? 2 : 1;
     for (int index = 0; index < tracks; ++index, audio = !audio) {

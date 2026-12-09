@@ -337,7 +337,14 @@ template <typename Node>
             if (!limit) return Created::failure(limit.error());
             audioBlock = limit.value();
         }
-        return Created::success(std::make_unique<CaptureInputNode>(node.id, std::move(session.value()), count.value(), audioBlock));
+        std::optional<std::uint64_t> generation;
+        if (node.options.has("capture.initial_generation")) {
+            auto value = requiredPositiveInt64NodeOption(&node.options, "CaptureInputNode", "capture.initial_generation");
+            if (!value) return Created::failure(value.error());
+            generation = static_cast<std::uint64_t>(value.value());
+        }
+        return Created::success(std::make_unique<CaptureInputNode>(
+            node.id, std::move(session.value()), count.value(), audioBlock, generation));
     }
     case MediaNodeKind::RealtimeInput:
         if (!binding || binding->nodeId != node.id || !binding->prepared.valid()) {

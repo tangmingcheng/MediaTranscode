@@ -548,6 +548,14 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
             input.audioFrame = {source, "audio"};
             input.audioFormat = {source, "format"};
         }
+        if (const auto* sync = std::get_if<MediaRealtimeAvSyncRuntimePlan>(&plan.runtime)) {
+            auto generation = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+                "capture.initial_generation", std::to_string(sync->assembly.initialGeneration));
+            if (!generation) return Input::failure(generation.error());
+            auto clock = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "clock",
+                MediaStreamKind::Metadata, MediaEdgeKind::Event, MediaPayloadKind::GraphEvent, true, false);
+            if (!clock) return Input::failure(clock.error());
+        }
         input.videoFormat = {source, "format"};
         input.videoFrame = {source, "video"};
         input.videoSourceCodec = {source, "source_codec"};
