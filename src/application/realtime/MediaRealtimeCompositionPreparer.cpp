@@ -276,7 +276,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     const MediaRealtimeAvOutputRuntimeRequest outputRequest{outputGroupKey,
         *audio.value().resolvedOutput, outputLedger.value(), std::nullopt, timing.value(),
         audio.value().resolvedOutput->codecFrameSamples(),
-        *request.output.streamLayout, *request.output.transport, cadence, deployment.value(), emission.value()};
+        *request.output.streamLayout, *request.output.transport, cadence, &deployment.value(), emission.value()};
     MediaAvSyncPlan outputSynchronization = std::move(outputSync).value();
     auto output = MediaRealtimeAvOutputRuntimePlanner::plan(outputRequest,
         std::move(outputSynchronization), outputDraft);

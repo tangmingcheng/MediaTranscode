@@ -22,7 +22,7 @@ struct MediaRealtimeAvOutputRuntimeRequest final {
     RealtimeOutputStreamLayout layout;
     MediaOutputTransportKind transport;
     MediaRational videoFrameRate;
-    const MediaRealtimeDeploymentEnvelope& deployment;
+    const MediaRealtimeDeploymentEnvelope* datagramDeployment;
     const MediaPreparedRealtimeEmissionSet& emission;
 };
 

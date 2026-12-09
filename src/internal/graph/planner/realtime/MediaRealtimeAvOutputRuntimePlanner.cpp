@@ -58,7 +58,7 @@ namespace media::ffmpeg::graph {
          synchronization.startup.outputLeadNs, request.videoFrameRate,
          request.timing.outputSampleRate, request.timing.protocolBatchSamples,
          edges.value().synchronizedPacket.bufferPolicy.memoryBudget.maxBytes,
-         request.deployment, request.emission}, output);
+         request.datagramDeployment, request.emission}, output);
     if (!protocol) return Result::failure(protocol.error());
     auto selected = std::move(protocol).value();
     return Result::success({request.audio, request.groupKey, std::move(synchronization),

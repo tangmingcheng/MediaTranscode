@@ -104,6 +104,13 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             ::media::ErrorInfo::notInitialized(
                 "A/V protocol output requires its group identity and prepared audio emission"));
     }
+    if (!request.datagramDeployment) {
+        return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::failure(
+            request.transport == MediaOutputTransportKind::RtspPublish
+                ? ::media::ErrorInfo::unsupported("RTSP mux requires a scheduled publication runtime product")
+                : ::media::ErrorInfo::notInitialized("A/V datagram output requires its deployment envelope"));
+    }
+    const auto& deployment = *request.datagramDeployment;
     MediaAvSyncOutputAdapterKind adapter;
     std::optional<std::variant<MediaSeparateRtpOutputRuntimePlan,
                                MediaProjectMpegTsRuntimeOutputPlan>> protocolOutput;
@@ -122,7 +129,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             output.videoOutput,
             request.rtp->videoOutput,
             *request.outputLead,
-            request.deployment,
+            deployment,
             request.emission.video.sustainedPayloadBytesPerSecond,
             request.emission.video.authority);
         auto audio = scheduledRtpOutput(
@@ -130,7 +137,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             output.audioOutput,
             request.rtp->audioOutput,
             *request.outputLead,
-            request.deployment,
+            deployment,
             request.emission.audio->sustainedPayloadBytesPerSecond,
             request.emission.audio->authority);
         if (!video || !audio) {
@@ -228,7 +235,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
                 cname.size(), endpoint.addressFamily());
             auto reporting = sessionBandwidth && address && compoundWire
                 ? MediaRtcpReportingPolicyPlanner::plan(
-                      request.deployment, address.value(),
+                      deployment, address.value(),
                       sessionBandwidth.value(),
                       request.emission.video.authority + "+" +
                           request.emission.audio->authority,
@@ -269,7 +276,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
         auto emission = MediaTsDatagramEmissionPlan::create(
             accepted.value().muxPlan(), videoCadence.value(),
             audioCadence.value(), maximumQueuedBytes,
-            request.deployment.encode().latency.targetResidence);
+            deployment.encode().latency.targetResidence);
         if (!emission) {
             return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::failure(
                 emission.error());
@@ -293,7 +300,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
     }
 
     auto scheduling = MediaEncodedAccessUnitSchedulingPlan::derive(
-        *protocolOutput, request.deployment.encode().latency.targetResidence);
+        *protocolOutput, deployment.encode().latency.targetResidence);
     if (!scheduling)
         return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::failure(scheduling.error());
     auto activationOutputLead = scheduling.value().activationLead(*protocolOutput);
@@ -302,7 +309,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
     auto datagramTransport = std::visit(
         [&](const auto& selectedOutput) {
             return MediaRealtimeDatagramTransportPlanner::plan(
-                request.groupKey.value(), request.deployment, selectedOutput, request.emission);
+                request.groupKey.value(), deployment, selectedOutput, request.emission);
         },
         *protocolOutput);
     if (!datagramTransport) {

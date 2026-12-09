@@ -25,7 +25,7 @@ struct MediaRealtimeAvProtocolOutputRequest final {
     std::optional<int> audioSampleRate;
     std::optional<std::int64_t> audioBatchSamples;
     std::uint64_t maximumQueuedPacketBytes;
-    const MediaRealtimeDeploymentEnvelope& deployment;
+    const MediaRealtimeDeploymentEnvelope* datagramDeployment;
     const MediaPreparedRealtimeEmissionSet& emission;
 };
 
