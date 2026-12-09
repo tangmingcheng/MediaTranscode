@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/capture/RkHdmiCaptureAdapter.h"
 
 #ifdef __linux__
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
 #include "internal/graph/runtime/capture/V4l2VideoFrameAdapter.h"
 #include <limits>
@@ -37,6 +38,11 @@ public:
         if (!m_pool) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has not started"));
         auto frame = m_pool->dequeue();
         if (!frame) return Result<FramePtr>::failure(frame.error());
+        const auto sequence = frame.value()->sequence();
+        if (m_previousSequence && sequence != static_cast<std::uint32_t>(*m_previousSequence + 1U))
+            ++m_sequenceBreaks;
+        m_previousSequence = sequence;
+        ++m_dequeued;
         auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
         if (wrapped) wrapped.value()->duration = m_videoDuration;
         return wrapped;
@@ -46,6 +52,11 @@ public:
     {
         m_audio.reset();
         const int error = m_pool ? m_pool->stopStreaming() : 0;
+        if (m_previousSequence)
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeNode,
+                "HDMI capture dequeued=" + std::to_string(m_dequeued) +
+                " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
+                " last_sequence=" + std::to_string(*m_previousSequence));
         if (error) return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_STREAMOFF", error));
         return Result<void>::success();
     }
@@ -67,6 +78,9 @@ private:
     MediaCaptureInputFacts m_facts;
     std::optional<RkHdmiAudioSource> m_audio;
     std::int64_t m_videoDuration;
+    std::optional<std::uint32_t> m_previousSequence;
+    std::uint64_t m_dequeued{};
+    std::uint64_t m_sequenceBreaks{};
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
 };
 
