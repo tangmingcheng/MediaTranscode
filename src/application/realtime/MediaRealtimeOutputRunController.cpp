@@ -574,7 +574,10 @@ public:
             return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Publication,
                 ::media::ErrorInfo::cancelled("source hardware frame context changed before output publication"));
         const auto& video = std::get<MediaRealtimeVideoRuntimePlan>(prepared.plan.runtime);
-        auto service = MediaDatagramServiceScopePlanner::plan(video.datagramTransport);
+        if (!video.datagramTransport) return reject(task.id, task.request.output.sdpPath,
+            MediaRealtimeOutputFailureStage::Planning, ::media::ErrorInfo::unsupported(
+                "Datagram output admission requires a planned transport"));
+        auto service = MediaDatagramServiceScopePlanner::plan(*video.datagramTransport);
         if (!service || service.value() != initial.serviceScope) return reject(
             task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning,
             service ? ::media::ErrorInfo::unsupported("Output changes its prepared interface service contract")
@@ -623,7 +626,7 @@ public:
         }
         auto storage = ledger->reserveFixedStorage(prepared.output.fixedStorageBytes);
         if (!storage) return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning, storage.error());
-        auto lease = reserveProtocol(video.datagramTransport.encode().wireTraffic.peakWireBytesPerSecond,
+        auto lease = reserveProtocol(video.datagramTransport->encode().wireTraffic.peakWireBytesPerSecond,
             std::move(storage).value(), &prepared.output.encodedRetentionGrowth);
         if (!lease) return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning, lease.error());
         auto allocatedSegment = registry.allocateSegmentId();

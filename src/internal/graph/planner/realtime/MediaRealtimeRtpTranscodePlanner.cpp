@@ -662,7 +662,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         draft, std::move(output), request, sessionPlan.sourceTimeBase,
         cadence, emission.value());
     if (!runtime) return Result::failure(runtime.error());
-    auto serviceScope = MediaDatagramServiceScopePlanner::plan(runtime.value().datagramTransport);
+    if (!runtime.value().datagramTransport) return Result::failure(::media::ErrorInfo::unsupported(
+        "Dynamic datagram output admission requires a datagram transport plan"));
+    auto serviceScope = MediaDatagramServiceScopePlanner::plan(*runtime.value().datagramTransport);
     if (!serviceScope) return Result::failure(serviceScope.error());
     if (serviceScope.value() != sessionPlan.serviceScope) return Result::failure(
         ::media::ErrorInfo::unsupported("Output changes its prepared interface service contract"));

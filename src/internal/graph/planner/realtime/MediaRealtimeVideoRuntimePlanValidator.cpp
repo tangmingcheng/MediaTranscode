@@ -74,16 +74,17 @@ namespace media::ffmpeg::graph {
         !runtime.sessionKey.valid()) {
         return invalid("scheduling policy");
     }
-    auto activatedTransport = runtime.datagramTransport.activate(
+    if (!runtime.datagramTransport) return invalid("missing datagram deployment");
+    auto activatedTransport = runtime.datagramTransport->activate(
         runtime.scheduling.initialGeneration);
     if (!activatedTransport) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Invalid VideoOnly runtime product: Datagram transport activation: " +
             activatedTransport.error().message));
     }
-    if (runtime.datagramTransport.sessionKey() != runtime.sessionKey.value() ||
-        runtime.datagramTransport.serviceScopeId().empty() ||
-        runtime.datagramTransport.remoteEndpoints().empty() ||
+    if (runtime.datagramTransport->sessionKey() != runtime.sessionKey.value() ||
+        runtime.datagramTransport->serviceScopeId().empty() ||
+        runtime.datagramTransport->remoteEndpoints().empty() ||
         activatedTransport.value().shaping.sessionKey() !=
             runtime.sessionKey.value() ||
         activatedTransport.value().shaping.generation() !=
@@ -92,7 +93,7 @@ namespace media::ffmpeg::graph {
     }
     if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&runtime.outputAdapter)) {
         auto service = MediaTsPrefixServicePlan::create(*ts, activatedTransport.value().shaping,
-            runtime.datagramTransport.remoteEndpoints());
+            runtime.datagramTransport->remoteEndpoints());
         if (!service) return ::media::Status::failure(service.error());
     }
     auto expectedEdgesResult = MediaRealtimeEdgePolicyPlanner::

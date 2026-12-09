@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <variant>
+#include <optional>
 
 namespace media::ffmpeg::graph {
 
@@ -59,7 +60,7 @@ struct MediaRealtimeVideoRuntimePlan final {
     MediaProtocolOutputSessionKey sessionKey;
     bool packetCopyNormalizationRequired;
     MediaRealtimeVideoOutputAdapterPlan outputAdapter;
-    MediaDatagramTransportPlanTemplate datagramTransport;
+    std::optional<MediaDatagramTransportPlanTemplate> datagramTransport;
     MediaGraphQueueParameters queues;
     MediaRealtimeEdgePolicySet edgePolicies;
     MediaVideoLineageEdgePolicySet lineageEdgePolicies;

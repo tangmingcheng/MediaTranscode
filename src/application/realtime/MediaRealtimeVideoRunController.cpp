@@ -692,9 +692,10 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             }
             MediaRealtimeTranscodePreflight preflight =
                 std::move(preflightResult).value();
-            if (const auto* video = std::get_if<MediaRealtimeVideoRuntimePlan>(&preflight.plan.runtime)) {
-                const auto& encode = video->datagramTransport.encode();
-                auto serviceScope = MediaDatagramServiceScopePlanner::plan(video->datagramTransport);
+            if (const auto* video = std::get_if<MediaRealtimeVideoRuntimePlan>(&preflight.plan.runtime);
+                video && video->datagramTransport) {
+                const auto& encode = video->datagramTransport->encode();
+                auto serviceScope = MediaDatagramServiceScopePlanner::plan(*video->datagramTransport);
                 if (!serviceScope) return returnFailure(serviceScope.error(), MediaRealtimeVideoRunStage::Preflight);
                 sessionFacts.emplace(MediaRealtimeVideoSessionFacts{
                     static_cast<const MediaRealtimeRtpTranscodePlanCore&>(preflight.plan),

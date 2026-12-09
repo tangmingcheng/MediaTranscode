@@ -502,7 +502,7 @@ const MediaEdge* exactEdge(
         "VideoOnly scheduled RTP output");
     if (!cardinality) return cardinality;
     if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-            graph, runtime.datagramTransport, runtime.sessionKey,
+            graph, *runtime.datagramTransport, runtime.sessionKey,
             MediaTranscodeStreamSet::VideoOnly,
             MediaNodeKind::RtpDatagramMaterializer, 1,
             runtime.edgePolicies); !datagram) {
@@ -597,7 +597,7 @@ const MediaEdge* exactEdge(
         "VideoOnly Project MPEG-TS output");
     if (!cardinality) return cardinality;
     if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-            graph, runtime.datagramTransport, runtime.sessionKey,
+            graph, *runtime.datagramTransport, runtime.sessionKey,
             MediaTranscodeStreamSet::VideoOnly,
             MediaNodeKind::MpegTsDatagramMaterializer, 1,
             runtime.edgePolicies); !datagram) {
@@ -807,6 +807,7 @@ const MediaEdge* exactEdge(
             }
         }
     }
+    if (!runtime.datagramTransport) return invalid("missing datagram transport");
     if (!scheduler) return invalid("missing video scheduler");
     if (auto valid = validateScheduler(graph, *scheduler, runtime); !valid) {
         return valid;

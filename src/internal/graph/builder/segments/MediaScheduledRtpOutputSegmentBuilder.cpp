@@ -219,7 +219,7 @@ MediaScheduledRtpOutputSegmentBuilder::buildVideoOnly(
     const auto* output =
         std::get_if<MediaVideoOnlySeparateRtpOutputRuntimePlan>(
             &plan.outputAdapter);
-    if (!output || options.prefix.empty() || !plan.sessionKey.valid()) {
+    if (!output || !plan.datagramTransport || options.prefix.empty() || !plan.sessionKey.valid()) {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "VideoOnly RTP output requires its complete runtime product"));
     }
@@ -256,7 +256,7 @@ MediaScheduledRtpOutputSegmentBuilder::buildVideoOnly(
     auto execution = MediaDatagramOutputExecutionSegmentBuilder::build(
         graph, {options.prefix, options.activation, plan.sessionKey,
                 MediaTranscodeStreamSet::VideoOnly,
-                &plan.datagramTransport, &plan.edgePolicies});
+                &*plan.datagramTransport, &plan.edgePolicies});
     if (!execution) return Result::failure(execution.error());
     auto senderPlan = MediaRtpDatagramMaterializerNodePlanCodec::apply(
         graph, video, plan.sessionKey, MediaTranscodeStreamSet::VideoOnly,
