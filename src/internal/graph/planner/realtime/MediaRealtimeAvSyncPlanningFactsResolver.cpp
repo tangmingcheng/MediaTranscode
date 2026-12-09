@@ -15,13 +15,18 @@ MediaRealtimeAvSyncPlanningFactsResolver::resolveOutput(
 {
     MediaRealtimeAvOutputTimingFacts facts;
     facts.outputSampleRate = audio.sampleRate();
-    if (synchronization.rtpOutput.has_value() ==
-        synchronization.projectMpegTsOutput.has_value()) {
+    if (synchronization.rtspPublication) {
+        if (synchronization.rtpOutput || synchronization.projectMpegTsOutput)
+            return ::media::Result<MediaRealtimeAvOutputTimingFacts>::failure(
+                ::media::ErrorInfo::invalidArgument("RTSP mux timing conflicts with datagram output timing"));
+        if (audio.codecFrameSamples() <= 0)
+            return ::media::Result<MediaRealtimeAvOutputTimingFacts>::failure(
+                ::media::ErrorInfo::notInitialized("RTSP mux requires the encoded audio access unit duration"));
+        facts.protocolBatchSamples = audio.codecFrameSamples();
+    } else if (synchronization.rtpOutput.has_value() == synchronization.projectMpegTsOutput.has_value()) {
         return ::media::Result<MediaRealtimeAvOutputTimingFacts>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "synchronized output requires exactly one protocol authority"));
-    }
-    if (synchronization.rtpOutput) {
+            ::media::ErrorInfo::invalidArgument("synchronized output requires exactly one protocol authority"));
+    } else if (synchronization.rtpOutput) {
         if (!plannedOutput.videoOutput.scheduledPacketization ||
             !plannedOutput.audioOutput.scheduledPacketization ||
             !plannedOutput.audioOutput.scheduledPacketization
