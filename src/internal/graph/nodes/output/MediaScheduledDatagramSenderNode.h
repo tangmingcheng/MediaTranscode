@@ -76,7 +76,7 @@ private:
     ::media::Status validatePorts(MediaGraphExecutionContext& context) const;
     ::media::Status bindPlan(const MediaDatagramTransportPlanBuffer& plan);
     ::media::Result<MediaNodeProcessResult> progressPendingBatch();
-    ::media::Status waitUntil(MediaRunningTime deadline, MediaDatagramTimerPhase phase);
+    ::media::Result<bool> waitUntil(MediaRunningTime deadline, MediaDatagramTimerPhase phase);
     ::media::Result<bool> beginSubmitGroup();
     ::media::Result<MediaNodeProcessResult> discardExpiredDatagram();
     ::media::Status preflightBatchTelemetry(

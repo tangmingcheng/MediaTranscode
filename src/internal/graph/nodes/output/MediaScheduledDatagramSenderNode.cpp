@@ -316,7 +316,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     return ::media::Status::success();
 }
 
-::media::Status MediaScheduledDatagramSenderNode::waitUntil(
+::media::Result<bool> MediaScheduledDatagramSenderNode::waitUntil(
     MediaRunningTime deadline, MediaDatagramTimerPhase phase)
 {
     const bool scope = phase == MediaDatagramTimerPhase::SharedScope;
@@ -343,16 +343,16 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         scope ? m_batchObservation.scopeWaits : m_batchObservation.waits};
     while (true) {
         const auto sequence = m_wakeup.sequence();
-        if (token.stop_requested()) return ::media::Status::success();
+        if (token.stop_requested()) return ::media::Result<bool>::success(false);
         auto now = m_clock->now();
         const auto sampledSteady = observe ? std::optional<std::int64_t>(mediaSteadyClockNowNs()) : std::nullopt;
         capture.complete(now ? std::optional<std::int64_t>(now.value().nanoseconds()) : std::nullopt,
             sampledSteady);
-        if (!now) return ::media::Status::failure(now.error());
+        if (!now) return ::media::Result<bool>::failure(now.error());
         if (!started) started = now.value();
         if (now.value() >= deadline) {
             completed = now.value();
-            return ::media::Status::success();
+            return ::media::Result<bool>::success(true);
         }
         const auto remaining = deadline.nanoseconds() - now.value().nanoseconds();
         if (observe) {
@@ -365,9 +365,9 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             sequence, MediaNodeDeadlineWakePolicy::InputOrDeadline,
             std::chrono::nanoseconds(remaining), capture.pending ? &capture.pending->wait : nullptr);
         if (capture.pending && waited) capture.pending->outcome = waited.value();
-        if (!waited) return ::media::Status::failure(waited.error());
+        if (!waited) return ::media::Result<bool>::failure(waited.error());
         if (waited.value() == MediaNodeWakeup::WaitOutcome::Interrupted) {
-            return ::media::Status::failure(::media::ErrorInfo::cancelled(
+            return ::media::Result<bool>::failure(::media::ErrorInfo::cancelled(
                 "scheduled datagram sender reservation wait was interrupted"));
         }
     }
@@ -792,7 +792,7 @@ MediaScheduledDatagramSenderNode::discardExpiredDatagram()
 {
     auto waited = waitUntil(m_groupDeadline, MediaDatagramTimerPhase::LocalReservation);
     if (!waited) return failTerminal(waited.error());
-    if (m_generationPurge->pending()) return processWaiting();
+    if (!waited.value() || m_generationPurge->pending()) return processWaiting();
     auto publication = m_clock->reserveCommit(*m_generation);
     if (!publication) {
         if (publication.error().code == ::media::ErrorCode::WouldBlock ||
@@ -870,7 +870,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             if (m_state == SubmitState::DiscardExpired) return discardExpiredDatagram();
             auto waited = waitUntil(m_groupNotBefore, MediaDatagramTimerPhase::LocalReservation);
             if (!waited) return failTerminal(waited.error());
-            if (m_generationPurge->pending()) return processWaiting();
+            if (!waited.value() || m_generationPurge->pending()) return processWaiting();
             m_state = SubmitState::TrySubmit;
         }
 
@@ -947,7 +947,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     // timer wait. Every wake still rechecks time and arbitration.
                     auto waited = waitUntil(*acquired.value().notBefore, MediaDatagramTimerPhase::SharedScope);
                     if (!waited) return failTerminal(waited.error());
-                    if (m_generationPurge->pending()) return processWaiting();
+                    if (!waited.value() || m_generationPurge->pending()) return processWaiting();
                     sameInvocationRetry = true;
                     continue;
                 }
