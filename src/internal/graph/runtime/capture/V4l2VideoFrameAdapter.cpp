@@ -65,6 +65,8 @@ Result<FramePtr> wrapV4l2PackedVideoFrame(std::unique_ptr<V4l2CapturedFrame> cap
     frame->width = static_cast<int>(layout.width);
     frame->height = static_cast<int>(layout.height);
     frame->format = format;
+    // Every complete packed raw picture is independently presentable.
+    frame->flags |= AV_FRAME_FLAG_KEY;
     frame->time_base = v4l2CaptureTimeBase;
     frame->pts = static_cast<std::int64_t>(stamp.tv_sec) * AV_TIME_BASE + stamp.tv_usec;
     return Wrapped::success(std::move(frame));
