@@ -96,9 +96,9 @@ preparedDemuxTimestampFacts(
 ::media::Result<MediaVideoTranscodeParameters> resolveRealtimeVideoParameters(
     const MediaRealtimeVideoTranscodeParameters& requested,
     const MediaInputVideoStreamInfo& inputInfo,
-    std::optional<RealtimeOutputStreamLayout> outputLayout)
+    const MediaRealtimeOutputConfig& output)
 {
-    auto parameters = MediaRealtimeVideoParametersPlanner::plan(requested, outputLayout);
+    auto parameters = MediaRealtimeVideoParametersPlanner::plan(requested, output);
     if (!parameters) return parameters;
     auto planned = std::move(parameters).value();
     if (!planned.gop || *planned.gop <= 0) {
@@ -149,7 +149,7 @@ preparedDemuxTimestampFacts(
             rateControl.error());
     }
     plannerOptions.encoderRateControl = std::move(rateControl).value();
-    auto encoderParameters = MediaRealtimeVideoParametersPlanner::plan(video, options.output.streamLayout);
+    auto encoderParameters = MediaRealtimeVideoParametersPlanner::plan(video, options.output);
     if (!encoderParameters)
         return ::media::Result<MediaPipelinePlannerOptions>::failure(encoderParameters.error());
     plannerOptions.encoderOpenRequest = std::move(encoderParameters).value();
@@ -639,7 +639,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     draft.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
         MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
     draft.videoPlan.maximumFrameDuplicationGap = MediaRational{source.frameRate.den, source.frameRate.num};
-    auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output.streamLayout);
+    auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output);
     if (!parameters) return Result::failure(parameters.error());
     draft.videoParameters = std::move(parameters).value();
     draft.queues = ledger.value().queues;
@@ -840,7 +840,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             audioPlan.emplace(std::move(plannedAudio).value());
         }
 
-        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, rawInput->video, options.output.streamLayout);
+        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, rawInput->video, options.output);
         if (!plannedVideoParameters) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideoParameters.error());
         }
@@ -884,7 +884,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideo.error());
         }
         videoPlan = std::move(plannedVideo).value();
-        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, realtimeInput.video, options.output.streamLayout);
+        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, realtimeInput.video, options.output);
         if (!plannedVideoParameters) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideoParameters.error());
         }

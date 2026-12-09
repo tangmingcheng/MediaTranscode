@@ -27,7 +27,8 @@ namespace {
     }
     const bool supportedOutput =
         (MediaRealtimeRequestClassifier::separateStreamsOutput(request) &&
-         MediaRealtimeRequestClassifier::rtpAvpOutput(request)) ||
+         (MediaRealtimeRequestClassifier::rtpAvpOutput(request) ||
+          request.output.transport == MediaOutputTransportKind::RtspPublish)) ||
         (MediaRealtimeRequestClassifier::muxedTransportOutput(request) &&
          (MediaRealtimeRequestClassifier::udpOutput(request) ||
           MediaRealtimeRequestClassifier::rtpAvpOutput(request)));

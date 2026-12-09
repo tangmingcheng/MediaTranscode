@@ -191,7 +191,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     if (auto status = MediaRealtimeCompositionPreparationState::validateInputs(captures, control); !status)
         return PreparedResult::failure(status.error());
     auto videoParameters = MediaRealtimeVideoParametersPlanner::plan(
-        request.parameters.video, request.output.streamLayout);
+        request.parameters.video, request.output);
     if (!videoParameters) return PreparedResult::failure(videoParameters.error());
     auto video = std::move(videoParameters).value();
     const MediaRational cadence{*video.frameRate.numerator, *video.frameRate.denominator};

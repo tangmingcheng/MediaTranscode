@@ -7,6 +7,6 @@ class MediaRealtimeVideoParametersPlanner final {
 public:
     static ::media::Result<MediaVideoTranscodeParameters> plan(
         const MediaRealtimeVideoTranscodeParameters& requested,
-        std::optional<RealtimeOutputStreamLayout> outputLayout);
+        const MediaRealtimeOutputConfig& output);
 };
 } // namespace media::ffmpeg::graph
