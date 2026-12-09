@@ -147,3 +147,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 ### b0176117 HDMI 音视频裸 RTP 启动失败
 
 运行上一节 CLI，输出改为 `--output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62152 --sdp ./hdmi-av-rtp.DgzNoT.sdp`，音频改为 `--audio-codec aac --audio-rc cbr --audio-bitrate 128`。注册节点时报 Generation participant can seal exactly once with its complete child set，CLI 自行退出 1，未发布 SDP，未进入 CPU、内存和漂移采样阶段。设备空闲，PCM 已关闭，临时文件已清理。生产图为每条 RTP 轨构建一个 materializer，工厂按轨注册对应的 generation purge target；原计划还要求两个在生产图中没有节点的 output_generation_state。
+
+### 51268b2d HDMI 双轨裸 RTP 板内复测
+
+相同 CLI 参数，临时 SDP 为 ./hdmi-av-rtp.xKmsZA.sdp。注册成功，SDP 声明 H264/90000 PT96（62152/62153）及 MP4A-LATM/44100/2 PT97（62154/62155）。第 10 秒 PID 2066917，CPU 98.4%、RSS 153316 KiB。发出 SIGINT，本轮结束时 CLI 返回 1，报告 scheduled datagram submit violated physical service spacing。发送器累计提交 1012 个数据报、9579122 字节，60 个数据报超期未发，最后队列 0、峰值 220、workerErrors=2。本轮不能区分主动停止与该发送错误的因果关系，未用 VLC 验证，未测 A/V 漂移。视频设备空闲、PCM closed，临时 SDP 和日志已清理。
