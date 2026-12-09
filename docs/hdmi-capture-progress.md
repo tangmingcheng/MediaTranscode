@@ -161,3 +161,9 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62156 --sdp "$sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128`，sdp 位于本轮 /dev/shm 临时目录。首次仅用 --output rtp://127.0.0.1:62156 指定目的地，PID 2084666 预检报 Realtime RTP output host and base port must be explicit，退出 1。
 
 重试 PID 2086692，12.37 秒主动停止，CLI 返回 0、caller_stop；采样 CPU 106%、RSS 159628 KiB。板内接收器绑定 127.0.0.1:62156，在内存中解析 1627 个 PT33 RTP 包；PMT PID 256，H.264 PID 257 有 62007 个 TS 包，AAC PID 258 有 484 个。发送方提交 1667 个数据报、11873628 字节，deadline_misses=0。两端统计窗口和流量范围不同，未计算丢包率。最终队列 0、峰值 212、workerErrors=0；停止时发送器诊断仍标记 stage=failed。视频设备无持有者，临时 SDP 和日志已清理。此项为板内传输诊断，未测 VLC 显示、听感和持续音画漂移。
+
+### 6436acf9 HDMI 分辨率切换、释放与同标识重开
+
+板上两次执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:62148 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128`。首次 PID 2095106，第 4 秒 CPU 97.7%、RSS 171300 KiB、队列 47、峰值 210、workerErrors=0。桌面以 firefly 用户在 DISPLAY=:0 上执行 `xrandr --output HDMI-1 --mode 1600x900 --rate 60`，查询确认 1600×900。CLI 自行退出 1，采集节点和输出事件均报告 HardwareUnavailable: HDMI source changed; reopen capture with the newly detected timing，fuser /dev/video11 返回 1，两个 PCM 状态均为 closed。
+
+桌面执行 `xrandr --output HDMI-1 --mode 1920x1080 --rate 60`，查询确认恢复。使用原设备标识和参数重开，PID 2100615，第 6 秒 CPU 103%、RSS 153864 KiB、队列 41、峰值 211、workerErrors=0。发送 797 个数据报、6172228 字节，超期 0。SIGINT 后返回 0、caller_stop，视频及 PCM 已释放。停止时发送器仍打印 stage=failed。本轮临时日志已清理，无本地录制。此项覆盖主动切换时序和恢复，物理拔线另验。
