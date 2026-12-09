@@ -207,3 +207,7 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 初试未探测到 TS 包，报 failed to probe MPEG-TS input (native=-5)。改在宿主回环运行 FFmpeg PID 11216 和 CLI 后，预检读取 H.264，起初出现 non-existing PPS 0 referenced，随后成功打开 CUDA 解码和 h264_nvenc 编码链。最终错误为 NotInitialized: A/V startup requires a prepared input retention product，CLI 返回 1，未进入生产 DAG，无 VLC 画面、运行期间资源或 A/V 漂移结果。启动策略读取 ledger.inputRetention，当前总 planner 对 HDMI 和裸 RTP 提交了该产品，此次 MPEG-TS 输入未提供。未新建测试脚本、录制、截图或抓包；清理并核对了本轮 FFmpeg 和 VLC PID。
+
+### 64bb3876 Windows TS/UDP 进入 DAG 后启动窗口耗尽
+
+相同 02f070d7 项的 VLC、FFmpeg 和 realtime CLI 命令，VLC PID 3680、源 PID 35544。满核全量构建成功，两次真实调用均通过先前缺失 inputRetention 的预检并进入 DAG，退出码 1。复测原因为 atomic_startup: startup buffer capacity exceeded，视频第 39 个包到达时 38/38 个槽已占用，已有 455947 字节、待加入 6107 字节、字节上限 236390400，视频关键帧数 0。启动策略允许等待关键帧 5 秒、总采集窗口 10 秒，但原容量只覆盖 preroll 和起始偏差。首次最终队列 0、峰值 32、workerErrors=1、编码包 0、峰值工作集 178524160 字节、73 次载荷申请均已归还。没有 VLC 播放或漂移证据。按 PID 清理并确认源、VLC 退出，未录制媒体。

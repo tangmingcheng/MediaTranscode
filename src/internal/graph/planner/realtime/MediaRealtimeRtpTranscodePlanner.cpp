@@ -1285,11 +1285,10 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             const auto& payload = *admitted.value().preparedInputPayload;
             auto startup = MediaAvSyncStartupPolicyPlanner::planInputPreflight(options);
             if (!startup) return PlanResult::failure(startup.error());
-            if (!startup.value().maximumWaitNs || !startup.value().prerollNs ||
-                !startup.value().maximumInitialSkewNs)
+            if (!startup.value().maximumWaitNs)
                 return PlanResult::failure(ErrorInfo::notInitialized("MPEG-TS startup lacks its acquisition window"));
-            auto coverage = startup.value().prerollNs->checkedAdd(*startup.value().maximumInitialSkewNs);
-            if (!coverage) return PlanResult::failure(coverage.error());
+            // Compressed input can join between keyframes. Both tracks retain
+            // candidates until the acquisition policy selects a common start.
             const auto stream = [&](MediaStreamKind kind, const MediaTsPacketDurationEvidence& evidence,
                                     std::size_t ingressCapacity) -> ::media::Result<MediaPreparedInputRetentionStream> {
                 auto rate = evidence.packetRate();
@@ -1297,7 +1296,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 const auto* bound = payload.find(kind);
                 if (!bound) return ::media::Result<MediaPreparedInputRetentionStream>::failure(
                     ErrorInfo::notInitialized("MPEG-TS startup lacks the selected PES payload bound"));
-                return MediaPreparedInputRetentionPlanner::planStream(coverage.value(), rate.value(),
+                return MediaPreparedInputRetentionPlanner::planStream(*startup.value().maximumWaitNs, rate.value(),
                     ingressCapacity, *bound, "selected-PES-duration-and-ingress-capacity");
             };
             auto video = stream(MediaStreamKind::Video, av->videoPacketDuration, bounds.videoPacketCapacity);
