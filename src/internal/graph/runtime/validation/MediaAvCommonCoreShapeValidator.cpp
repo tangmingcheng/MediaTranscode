@@ -204,6 +204,8 @@ const GroupOptionContract* findContract(
     const bool canonicalSource = !outputDomain && binding.plan.startup.videoReadiness ==
         MediaVideoStartupReadiness::IntervalCoverage;
     const std::size_t sourceCount = outputDomain ? 0u : 1u;
+    const std::size_t decoderCount = binding.plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
+        ? 0u : sourceCount;
     const std::size_t outputCount = sourceDomain ? 0u : 1u;
     bool filterActive = false;
     if (sourceDomain) {
@@ -244,7 +246,7 @@ const GroupOptionContract* findContract(
         {MediaNodeKind::ScheduledOutputRouter, outputCount,
          "scheduled output router"},
         {MediaNodeKind::CodecResolver, 1, "video codec resolver"},
-        {MediaNodeKind::VideoDecode, sourceCount, "video decoder"},
+        {MediaNodeKind::VideoDecode, decoderCount, "video decoder"},
         {MediaNodeKind::HardwareTransfer, sourceCount, "hardware transfer"},
         {MediaNodeKind::VideoPreparation, sourceCount, "video preparation publication"},
         {MediaNodeKind::VideoFrameRate, canonicalSource ? sourceCount : 0u, "video frame-rate controller"},
@@ -255,7 +257,7 @@ const GroupOptionContract* findContract(
          "audio packet-copy source config"},
         {MediaNodeKind::AudioCodecResolver, audioTranscode ? 1u : 0u,
          "audio codec resolver"},
-        {MediaNodeKind::AudioDecode, audioTranscode ? sourceCount : 0u, "audio decoder"},
+        {MediaNodeKind::AudioDecode, audioTranscode ? decoderCount : 0u, "audio decoder"},
         {MediaNodeKind::AudioStartupTrim, audioTranscode ? sourceCount : 0u, "audio startup trim"},
         {MediaNodeKind::AudioResample, audioTranscode ? sourceCount : 0u, "audio resampler"},
         {MediaNodeKind::AudioEncode, audioTranscode ? outputCount : 0u, "audio encoder"},
