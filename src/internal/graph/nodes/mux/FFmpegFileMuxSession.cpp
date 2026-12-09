@@ -12,10 +12,23 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
+#include <string>
 #include <utility>
 
 namespace media::ffmpeg::graph {
 namespace {
+
+::media::Status muxFailure(const AVOutputFormat& format, int code,
+                           const char* operation, const char* phase)
+{
+    std::string detail(operation);
+    detail += " (";
+    detail += format.name;
+    detail += ", ";
+    detail += phase;
+    detail += ')';
+    return FFmpegGraphError::statusFromCode(code, std::move(detail));
+}
 
 AVRational toAVRational(MediaRational value) noexcept
 {
@@ -364,7 +377,7 @@ void FFmpegFileMuxSession::abort() noexcept
     }
     const int ret = avformat_write_header(m_outputContext, nullptr);
     return ret < 0
-        ? preserve(FFmpegGraphError::statusFromCode(ret, "avformat_write_header"))
+        ? preserve(muxFailure(*m_outputContext->oformat, ret, "avformat_write_header", "session setup"))
         : (m_headerWritten = true, ::media::Status::success());
 }
 
@@ -416,7 +429,7 @@ void FFmpegFileMuxSession::abort() noexcept
     packet->stream_index = targetIndex;
     const int writeRet = av_interleaved_write_frame(m_outputContext, packet.get());
     return writeRet < 0
-        ? FFmpegGraphError::statusFromCode(writeRet, "av_interleaved_write_frame")
+        ? muxFailure(*m_outputContext->oformat, writeRet, "av_interleaved_write_frame", "media delivery")
         : ::media::Status::success();
 }
 
@@ -424,7 +437,7 @@ void FFmpegFileMuxSession::abort() noexcept
 {
     if (m_trailerWritten) return ::media::Status::success();
     const int ret = av_write_trailer(m_outputContext);
-    if (ret < 0) return preserve(FFmpegGraphError::statusFromCode(ret, "av_write_trailer"));
+    if (ret < 0) return preserve(muxFailure(*m_outputContext->oformat, ret, "av_write_trailer", "session completion"));
     m_trailerWritten = true;
     return ::media::Status::success();
 }
