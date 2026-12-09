@@ -139,3 +139,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 ### 81edc686 板内主动停止复测
 
 沿用上节完整 CLI 命令和环回地址。首次只启用 ffenv，加载系统 libstdc++ 时缺少 GLIBCXX_3.4.30、GLIBCXX_3.4.29、CXXABI_1.3.13，进程未进入采集。按项目环境启用 mtenv on 和 ffenv on 后，PID 2027854 运行 10 秒，执行 `kill -INT 2027854`，wait 返回 0，CLI 报告 end_reason=caller_stop。停止前 CPU 105%、RSS 146748 KiB、队列 43、峰值 210、丢弃 0；停止后队列和 workerErrors 均为 0。fuser /dev/video11 返回 1，两项 PCM 状态均为 closed。临时日志随远程 shell 退出删除。本次仅复测主动停止。
+
+### bf5b6e7d RTSP 单视频发布端回归
+
+执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。第 8 秒 PID 2052506 的控制连接为 ESTAB，CPU 62%、RSS 26332 KiB。SIGINT 后退出 0，caller_stop。采集 485 帧，V4L2 序列跳变 0，6 个采集缓冲最多同时持有 4 个；最终队列 0，峰值 12，workerErrors=0。fuser /dev/video11 返回 1。测试日志随 shell 退出清除。本次为发布端回归，显式关闭音轨，未启动 VLC。
