@@ -95,3 +95,5 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 回环预算数值复测（984e2c72）。使用上一项相同 CLI，接收器 audio_present=1，PID 1770389 在 2 秒采样前退出 1。实际 target_residence_ns 和 maximum_residence_ns 均为 15916054，maximum_release_jitter_ns 为 23464671。释放抖动预算由最大数据报的序列化时间推导，已超过自动估算的突发驻留上限。未发送媒体，未启动 VLC。视频设备与 PCM 已释放，临时日志已删除，板端摘要 hdmi-wire-984e2c72-summary.txt。
 
 修正自动驻留预算后（515b30fe），同一 1080p60 H.264 CBR 8 Mbps、AAC CBR 128 kbps 回环命令复测，audio_present=1。PID 1778522 完成传输时序预检，随后同步 planner 报 Unsupported: Realtime A/V input clock is not supported，退出 1。未运行到两秒采样点，未启动 VLC。设备已释放，临时日志已删除，板端摘要 hdmi-wire-515b30fe-summary.txt。共享发送预算的 Windows 回归与带音频发布均未完成。
+
+采集时钟装配复测（1b12ca30），沿用上节回环命令。接收器 audio_present=1，PID 1836959 完成时钟规划和 PCM 队列推导，在生产装配公共校验报 Invalid synchronized runtime product: production assembly common contract，退出 1。未运行到 2 秒采样点，视频和 PCM 均已释放。临时日志已清理，板端摘要 hdmi-clock-1b12ca30-summary.txt。公共校验要求已排序前的压缩视频解码时序，与采集输入的原始帧时序类型冲突。

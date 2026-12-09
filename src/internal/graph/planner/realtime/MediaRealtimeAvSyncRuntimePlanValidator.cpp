@@ -77,7 +77,10 @@ namespace media::ffmpeg::graph {
     const auto& assembly = runtime.assembly;
     const auto* canonicalVideo = std::get_if<MediaCanonicalVideoAssemblyTiming>(
         &assembly.video.timing);
-    if (!canonicalVideo || !assembly.audio || assembly.generationPolicy !=
+    const bool timingMatchesSource = runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
+        ? std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing)
+        : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
+    if (!timingMatchesSource || !assembly.audio || assembly.generationPolicy !=
             MediaInitialGenerationPolicy::FirstLockedOnlyFailOnChange ||
         assembly.initialGeneration != MediaFirstLockedSourceGeneration ||
         assembly.evidencePolicy !=
@@ -94,8 +97,6 @@ namespace media::ffmpeg::graph {
             runtime.synchronization.startup.videoIdentity ||
         runtime.planningFacts.inputAudioIdentity !=
             runtime.synchronization.startup.audioIdentity ||
-        canonicalVideo->decodeOrder !=
-            MediaDecodeOrderMode::ReorderedRequiresDecodeTime ||
         assembly.audio->decodeOrder !=
             MediaDecodeOrderMode::PresentationOrderNoReorder ||
         !runtime.synchronization.startup.videoCapacity ||
