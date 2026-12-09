@@ -196,7 +196,7 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
     if (auto status = MediaGraphBuildSupport::addOutputPortWithFormatDescriptorChecked(
             graph, Owner, nodes.releaseExtractor, "video",
             MediaStreamKind::Video, videoEdgeKind,
-            decodedVideo ? MediaPayloadKind::Frame : MediaPayloadKind::Packet, false, true,
+            videoEdgeKind == MediaEdgeKind::RawFrame ? MediaPayloadKind::Frame : MediaPayloadKind::Packet, false, true,
             MediaGraphBuildSupport::streamIndexDescriptor(
                 MediaStreamKind::Video, videoStreamIndex));
         !status) return status;
@@ -204,7 +204,7 @@ constexpr std::string_view Owner = "MediaRealtimeAvSyncInputSegmentBuilder";
     return MediaGraphBuildSupport::addOutputPortWithFormatDescriptorChecked(
         graph, Owner, nodes.releaseExtractor, "audio",
         MediaStreamKind::Audio, audioEdgeKind,
-        MediaPayloadKind::Packet, false, true,
+        audioEdgeKind == MediaEdgeKind::RawFrame ? MediaPayloadKind::Frame : MediaPayloadKind::Packet, false, true,
         MediaGraphBuildSupport::streamIndexDescriptor(
             MediaStreamKind::Audio, audioStreamIndex));
 }
@@ -321,6 +321,7 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
 {
     const bool hasAudio = plan.synchronization.members == MediaTranscodeStreamSet::AudioVideo;
     const bool decodedVideo = std::holds_alternative<MediaDecodedVideoAssemblyTiming>(plan.assembly.video.timing);
+    const bool captureFrames = std::holds_alternative<MediaCaptureVideoAssemblyTiming>(plan.assembly.video.timing);
     if (decodedVideo != options.decodedVideo.has_value() ||
         decodedVideo != (plan.synchronization.startup.videoReadiness ==
             MediaVideoStartupReadiness::DecodedPresentationSpan) ||
@@ -335,11 +336,11 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
         options.releasedVideoStreamIndex < 0 ||
         (hasAudio ? options.releasedAudioStreamIndex < 0 :
             options.releasedAudioStreamIndex != invalidMediaStreamIndex) ||
-        (decodedVideo ? options.releasedVideoEdgeKind != MediaEdgeKind::RawFrame :
+        ((decodedVideo || captureFrames) ? options.releasedVideoEdgeKind != MediaEdgeKind::RawFrame :
             (options.releasedVideoEdgeKind != MediaEdgeKind::InputPacket &&
              options.releasedVideoEdgeKind != MediaEdgeKind::EncodedPacket)) ||
         (hasAudio ? options.releasedAudioEdgeKind !=
-            (plan.audioPipeline.branchMode == MediaBranchMode::CopyPacket
+            (captureFrames ? MediaEdgeKind::RawFrame : plan.audioPipeline.branchMode == MediaBranchMode::CopyPacket
                  ? MediaEdgeKind::EncodedPacket : MediaEdgeKind::InputPacket)
             : options.releasedAudioEdgeKind != MediaEdgeKind::Unknown) ||
         !plan.groupKey.valid() ||
@@ -353,9 +354,9 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
     if (!MediaAtomicOutputPolicyContract::accepts(
             plan.edgePolicies.startupTransaction) ||
         !MediaAtomicOutputPolicyContract::accepts(
-            decodedVideo ? plan.edgePolicies.startupVideoRelease : plan.edgePolicies.atomicVideoPacket) ||
+            (decodedVideo || captureFrames) ? plan.edgePolicies.startupVideoRelease : plan.edgePolicies.atomicVideoPacket) ||
         (hasAudio && !MediaAtomicOutputPolicyContract::accepts(
-            plan.edgePolicies.atomicAudioPacket))) {
+            captureFrames ? plan.edgePolicies.startupAudioRelease : plan.edgePolicies.atomicAudioPacket))) {
         return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(
             ::media::ErrorInfo::invalidArgument(
             "Synchronized input release requires a complete planned atomic output policy"));
