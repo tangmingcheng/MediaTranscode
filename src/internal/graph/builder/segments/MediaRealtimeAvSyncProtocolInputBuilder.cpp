@@ -22,25 +22,28 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
 ::media::Result<void> validateSources(
     const MediaGraph& graph,
     const MediaRealtimeAvSyncInputSources& sources,
-    bool requireProtocolClock,
+    MediaAvSyncSourceClockMode clock,
     bool hasAudio)
 {
+    const bool capture = clock == MediaAvSyncSourceClockMode::CaptureMonotonic;
+    const auto edge = capture ? MediaEdgeKind::RawFrame : MediaEdgeKind::InputPacket;
+    const auto payload = capture ? MediaPayloadKind::Frame : MediaPayloadKind::Packet;
     if (auto status = Support::validateOutput(
-            graph, sources.videoPacket, MediaStreamKind::Video,
-            MediaEdgeKind::InputPacket, MediaPayloadKind::Packet); !status) {
+            graph, sources.video, MediaStreamKind::Video,
+            edge, payload); !status) {
         return status;
     }
-    if (!hasAudio && sources.audioPacket.valid())
+    if (!hasAudio && sources.audio.valid())
         return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
             "Video-only protocol input rejects an audio endpoint"));
     if (hasAudio) {
         if (auto status = Support::validateOutput(
-                graph, sources.audioPacket, MediaStreamKind::Audio,
-                MediaEdgeKind::InputPacket, MediaPayloadKind::Packet); !status) {
+                graph, sources.audio, MediaStreamKind::Audio,
+                edge, payload); !status) {
             return status;
         }
     }
-    return requireProtocolClock
+    return clock != MediaAvSyncSourceClockMode::DemuxTimestamps
         ? Support::validateOutput(
               graph, sources.protocolClock, MediaStreamKind::Metadata,
               MediaEdgeKind::Event, MediaPayloadKind::GraphEvent)
@@ -54,8 +57,8 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
 {
     const MediaRtpClockRouteShape declaration{*plan.synchronization.members, plan.rtpControlDelivery};
     const bool hasAudio = declaration.has(MediaRtpClockRouteRole::AudioInput);
-    std::vector<MediaNodeId> rawInputs{options.sources.videoPacket.node};
-    if (hasAudio) rawInputs.push_back(options.sources.audioPacket.node);
+    std::vector<MediaNodeId> rawInputs{options.sources.video.node};
+    if (hasAudio) rawInputs.push_back(options.sources.audio.node);
     for (const auto rawId : rawInputs) {
         const auto* raw = graph.findNode(rawId);
         if (!raw || raw->kind != MediaNodeKind::RawRtpInput ||
@@ -189,8 +192,8 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
     }
     const auto& metadata = plan.edgePolicies.metadata;
     const MediaRtpProtocolNodeBindings bindings{
-        {options.sources.protocolClock.node, options.sources.videoPacket.node, video,
-            hasAudio ? std::optional{options.sources.audioPacket.node} : std::nullopt, audio, videoControl, audioControl, plan.rtpControlDelivery},
+        {options.sources.protocolClock.node, options.sources.video.node, video,
+            hasAudio ? std::optional{options.sources.audio.node} : std::nullopt, audio, videoControl, audioControl, plan.rtpControlDelivery},
         snapshot, adapter};
     for (const auto& connection : MediaRtpClockRouteConnections) {
         const auto sourceRole = declaration.controlSource(connection.from);
@@ -211,7 +214,7 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
     for (const auto& connection : packets.value()) {
         if (connection.phase != MediaSourceInputConnectionPhase::ProtocolPackets) continue;
         const bool videoPacket = connection.from == MediaSourceInputRole::RawVideo;
-        const auto from = videoPacket ? options.sources.videoPacket : options.sources.audioPacket;
+        const auto from = videoPacket ? options.sources.video : options.sources.audio;
         const auto to = videoPacket ? video : audio.value_or(MediaNodeId::invalid());
         if (auto status = Support::connect(graph, from, to, std::string(connection.input),
                 std::string(connection.label), connection.policy); !status)
@@ -228,12 +231,12 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
             bindings});
 }
 
-::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints> buildMpegTs(
+::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints> useSourceClockEndpoints(
     const MediaRealtimeAvSyncInputSegmentOptions& options)
 {
     return ::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints>::success(
         MediaRealtimeAvSyncProtocolInputEndpoints{
-            options.sources.videoPacket, options.sources.audioPacket,
+            options.sources.video, options.sources.audio,
             options.sources.protocolClock});
 }
 
@@ -247,8 +250,8 @@ using Support = MediaRealtimeAvSyncInputGraphSupport;
         graph,
         MediaDemuxClockInputSegmentOptions{
             options.prefix + ".demux",
-            options.sources.videoPacket,
-            options.sources.audioPacket,
+            options.sources.video,
+            options.sources.audio,
             plan.groupKey,
             plan.edgePolicies.synchronizedPacket},
         demuxPlan);
@@ -283,15 +286,13 @@ MediaRealtimeAvSyncProtocolInputBuilder::build(
     }
     const MediaAvSyncSourceClockMode sourceClock =
         *plan.synchronization.sourceClockMode;
-    const bool demux =
-        sourceClock == MediaAvSyncSourceClockMode::DemuxTimestamps;
     const bool hasAudio = plan.synchronization.members == MediaTranscodeStreamSet::AudioVideo;
     if ((!hasAudio && plan.synchronization.members != MediaTranscodeStreamSet::VideoOnly) ||
         (!hasAudio && sourceClock != MediaAvSyncSourceClockMode::RtpSenderReports))
         return ::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints>::failure(
             ::media::ErrorInfo::invalidArgument("Single-member protocol input requires planned RTP video"));
     if (auto status = validateSources(
-            graph, options.sources, !demux, hasAudio); !status) {
+            graph, options.sources, sourceClock, hasAudio); !status) {
         return ::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints>::
             failure(status.error());
     }
@@ -305,6 +306,11 @@ MediaRealtimeAvSyncProtocolInputBuilder::build(
                     "RTP source clock mode conflicts with its planner input product"));
         }
         return buildRtp(graph, options, plan);
+    case MediaAvSyncSourceClockMode::CaptureMonotonic:
+        if (!std::holds_alternative<MediaAvSyncCaptureClockPlan>(plan.assembly.inputClock))
+            return ::media::Result<MediaRealtimeAvSyncProtocolInputEndpoints>::failure(
+                ::media::ErrorInfo::invalidArgument("Capture endpoints require the prepared capture clock plan"));
+        return useSourceClockEndpoints(options);
     case MediaAvSyncSourceClockMode::MpegTsPcr:
         if (!std::holds_alternative<MediaMpegTsInputClockAssemblyPlan>(
                 plan.assembly.inputClock)) {
@@ -313,7 +319,7 @@ MediaRealtimeAvSyncProtocolInputBuilder::build(
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS source clock mode conflicts with its planner input product"));
         }
-        return buildMpegTs(options);
+        return useSourceClockEndpoints(options);
     case MediaAvSyncSourceClockMode::DemuxTimestamps: {
         const auto* demuxPlan =
             std::get_if<MediaDemuxTimestampInputClockAssemblyPlan>(

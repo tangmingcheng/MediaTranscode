@@ -12,8 +12,8 @@
 namespace media::ffmpeg::graph {
 
 struct MediaRealtimeAvSyncInputSources final {
-    MediaEndpoint videoPacket;
-    MediaEndpoint audioPacket;
+    MediaEndpoint video;
+    MediaEndpoint audio;
     MediaEndpoint protocolClock;
 };
 

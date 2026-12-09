@@ -331,8 +331,8 @@ MediaRealtimeAvSyncInputSegmentBuilder::build(
             options.decodedVideo->sourceStreamIndex != options.releasedVideoStreamIndex)))
         return ::media::Result<MediaRealtimeAvSyncInputEndpoints>::failure(
             ::media::ErrorInfo::invalidArgument("Decoded startup requires its source decoder plan and frame release"));
-    if (options.prefix.empty() || !options.sources.videoPacket.valid() ||
-        options.sources.audioPacket.valid() != hasAudio ||
+    if (options.prefix.empty() || !options.sources.video.valid() ||
+        options.sources.audio.valid() != hasAudio ||
         options.releasedVideoStreamIndex < 0 ||
         (hasAudio ? options.releasedAudioStreamIndex < 0 :
             options.releasedAudioStreamIndex != invalidMediaStreamIndex) ||

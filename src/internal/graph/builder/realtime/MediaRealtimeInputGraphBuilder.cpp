@@ -448,9 +448,9 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         }
         MediaRealtimeAvSyncInputSegmentOptions syncOptions;
         syncOptions.prefix = prefix + ".av_sync";
-        syncOptions.sources.videoPacket =
+        syncOptions.sources.video =
             MediaEndpoint{videoPacketSourceNode, videoPacketSourcePort};
-        syncOptions.sources.audioPacket =
+        syncOptions.sources.audio =
             audioBranchEnabled ? MediaEndpoint{audioPacketSourceNode, audioPacketSourcePort} : MediaEndpoint{};
         syncOptions.sources.protocolClock = protocolClockNode.isValid()
             ? MediaEndpoint{
@@ -548,6 +548,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
             input.audioFrame = {source, "audio"};
             input.audioFormat = {source, "format"};
         }
+        input.videoFrame = {source, "video"};
         if (const auto* sync = std::get_if<MediaRealtimeAvSyncRuntimePlan>(&plan.runtime)) {
             auto generation = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
                 "capture.initial_generation", std::to_string(sync->assembly.initialGeneration));
@@ -555,9 +556,21 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
             auto clock = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "clock",
                 MediaStreamKind::Metadata, MediaEdgeKind::Event, MediaPayloadKind::GraphEvent, true, false);
             if (!clock) return Input::failure(clock.error());
+            MediaRealtimeAvSyncInputSegmentOptions options;
+            options.prefix = prefix + ".av_sync";
+            options.sources = {input.videoFrame, input.audioFrame, {source, "clock"}};
+            options.releasedVideoStreamIndex = plan.videoPlan.sourceStreamIndex;
+            options.releasedAudioStreamIndex = sync->audioPipeline.sourceStreamIndex;
+            options.releasedVideoEdgeKind = MediaEdgeKind::RawFrame;
+            options.releasedAudioEdgeKind = MediaEdgeKind::RawFrame;
+            auto assembled = MediaRealtimeAvSyncInputSegmentBuilder::build(graph, options, *sync);
+            if (!assembled) return Input::failure(assembled.error());
+            input.synchronized = std::move(assembled).value();
+            input.videoFrame = input.synchronized->releasedVideo;
+            input.audioFrame = input.synchronized->releasedAudio;
+            input.sourceMembers = input.synchronized->sourceMembers;
         }
         input.videoFormat = {source, "format"};
-        input.videoFrame = {source, "video"};
         input.videoSourceCodec = {source, "source_codec"};
         input.sourceMembers.push_back(source);
         return Input::success(std::move(input));
