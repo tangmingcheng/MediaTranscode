@@ -9,10 +9,12 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
-Result<AVPixelFormat> v4l2PackedPixelFormat(std::uint32_t fourcc)
+Result<AVPixelFormat> v4l2PackedPixelFormat(const v4l2_pix_format_mplane& layout)
 {
     using Format = Result<AVPixelFormat>;
-    switch (fourcc) {
+    if (layout.num_planes != 1 || layout.field != V4L2_FIELD_NONE)
+        return Format::failure(ErrorInfo::unsupported("capture requires a progressive packed video plane"));
+    switch (layout.pixelformat) {
     case V4L2_PIX_FMT_BGR24: return Format::success(AV_PIX_FMT_BGR24);
     case V4L2_PIX_FMT_RGB24: return Format::success(AV_PIX_FMT_RGB24);
     case V4L2_PIX_FMT_YUYV: return Format::success(AV_PIX_FMT_YUYV422);
@@ -26,10 +28,10 @@ Result<FramePtr> wrapV4l2PackedVideoFrame(std::unique_ptr<V4l2CapturedFrame> cap
     using Wrapped = Result<FramePtr>;
     if (!capture) return Wrapped::failure(ErrorInfo::invalidArgument("missing captured video frame"));
     const auto& layout = capture->layout();
-    if (capture->planes().size() != 1 || layout.field != V4L2_FIELD_NONE) {
-        return Wrapped::failure(ErrorInfo::unsupported("capture requires a progressive packed video plane"));
+    if (capture->planes().size() != 1) {
+        return Wrapped::failure(ErrorInfo::ioFailure("captured buffer must contain one packed video plane"));
     }
-    auto pixelFormat = v4l2PackedPixelFormat(layout.pixelformat);
+    auto pixelFormat = v4l2PackedPixelFormat(layout);
     if (!pixelFormat) return Wrapped::failure(pixelFormat.error());
     const auto format = pixelFormat.value();
     const auto stride = layout.plane_fmt[0].bytesperline;

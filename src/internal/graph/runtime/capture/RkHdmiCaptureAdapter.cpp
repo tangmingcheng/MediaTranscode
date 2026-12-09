@@ -76,9 +76,9 @@ Result<std::unique_ptr<MediaCaptureInput>> openRkHdmiCapture(const std::string& 
     if (!device) return Opened::failure(device.error());
     const auto& signal = device.value()->video();
     const auto& t = signal.timings;
-    if (t.interlaced || signal.layout.field != V4L2_FIELD_NONE)
+    if (t.interlaced)
         return Opened::failure(ErrorInfo::unsupported("capture requires progressive timing"));
-    auto format = v4l2PackedPixelFormat(signal.layout.pixelformat);
+    auto format = v4l2PackedPixelFormat(signal.layout);
     if (!format) return Opened::failure(format.error());
     const std::uint64_t columns = std::uint64_t(t.width) + t.hfrontporch + t.hsync + t.hbackporch;
     const std::uint64_t rows = std::uint64_t(t.height) + t.vfrontporch + t.vsync + t.vbackporch;
