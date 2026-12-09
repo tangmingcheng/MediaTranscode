@@ -171,3 +171,9 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 ### 720691a5 HDMI 无时序锁定启动
 
 桌面先确认 HDMI-1 为 1920×1080+0+0，再执行 `xrandr --output HDMI-1 --off`。板端执行 `v4l2-ctl -d /dev/video11 --query-dv-timings` 返回 255，驱动报告 No locks available，活动宽高及像素时钟均为 0。使用上一节相同的双轨 TS/UDP 命令，PID 2108208 在预检自行退出 1，原始错误为 IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=37)。未开始发送，无 CPU/队列或漂移采样；视频设备空闲，PCM 均为 closed，临时日志已清除。该场景是线缆接通的源端关闭输出。
+
+### 4d1252be HDMI 无锁启动与恢复后同标识重开
+
+沿用 6436acf9 分辨率切换项的完整 MPEG-TS/UDP 回环 CLI 命令。源端执行 `xrandr --output HDMI-1 --off`。229 用 `v4l2-ctl -d /dev/video11 --query-dv-timings` 确认 No locks available 后开流，PID 2119921 在预检自行返回 1，错误为 HardwareUnavailable: HDMI VIDIOC_QUERY_DV_TIMINGS: receiver cannot lock to the input signal (native=37)。fuser /dev/video11 返回 1。
+
+源端执行 `xrandr --output HDMI-1 --mode 1920x1080 --rate 60 --pos 0x0` 恢复，板端重新探测到 1920×1080、148500000 Hz、60.00 fps。相同标识和 CLI 参数重开，PID 2124541，第 6 秒 CPU 70.8%、RSS 26664 KiB；发送 596 个数据报、6166588 字节、deadline_misses=0。SIGINT 后退出码 0、caller_stop，队列 0、峰值 33，workerErrors=0。此轮未读取 PMT，无法确认恢复后的轨道数。视频设备空闲，两项 PCM 状态均为 closed，内存目录临时日志随会话退出删除。
