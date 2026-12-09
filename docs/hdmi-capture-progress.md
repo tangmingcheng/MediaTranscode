@@ -24,6 +24,7 @@
 - **设备占用与释放**。在提交 754c0784 上，使用 `arecord -D hw:CARD=rockchiphdmiin,DEV=0 -t raw -f S16_LE -r 44100 -c 2 > /dev/null` 占用 PCM 后运行上述音视频命令，CLI 在预检报告 open HDMI capture PCM hw:3,0: Device or resource busy (native=16) 并以状态 1 退出。视频设备随后无持有者，清理录音进程后 PCM 为 closed。另用纯视频诊断命令主动停止并重开两次，均以状态 0 退出，设备占用与图载荷计数均归零。
 - **运行中切换分辨率**。在版本 754c0784 上，桌面 HDMI-1 从 1080p60 切换为 720p60，接收器读回 1280×720。纯视频 CLI 报告 `HardwareUnavailable: HDMI source changed; reopen capture with the newly detected timing` 后自行退出（状态 1），设备无持有者。维持 1080p 输出规格重新打开 720p 输入时，planner 因直接编码要求源尺寸与目标一致而拒绝启动。测试结束已恢复原 1080p60 模式。
 - **缩放修复复测（7031d3f3）**。桌面切换到 720p60 后，板端确认输入为 1280×720，并使用原设备标识将纯视频放大至 1080p，按 H.264 CBR 8 Mb/s、GOP 60 输出 MPEG-TS/UDP。VLC 读回 1920×1080，约 3 秒内显示帧从 450 增至 551，累计丢失帧均为 16。输出声明为 60 fps，实测尚未证明持续满帧。恢复原桌面模式后 CLI 正确报告源变化，释放全部图载荷。
+- **画面底部条纹定位**。板端对同一帧 1920×1080 BGR24 桌面采集数据执行 FFmpeg 单帧 H.264 RKMPP 编码（CBR 8 Mb/s、GOP 60）及软件解码。底部第 912 至 1079 行的采样相邻行平均绝对差在编码前为 4.222，解码后为 3.314，对应位置的编解码平均绝对误差为 2.887。该帧在独立编码后仍保有底部行间细节。生产 DAG、连续编码及网络接收仍需逐段比对。板端记录为 hdmi-local-codec-row-comparison.txt。
 - **剩余验收**。四种输出均需覆盖有音频和接收器确认无音频的输入，并核对持续 A/V 漂移、失锁、格式变化、重开流及 Windows 共享链路回归。
 
 板端诊断记录位于 `/home/tang/hdmi-cli-9f5ec6ee`。每次测试后按本轮 PID 和文件清单清理临时进程、抓包、录制和截图。
