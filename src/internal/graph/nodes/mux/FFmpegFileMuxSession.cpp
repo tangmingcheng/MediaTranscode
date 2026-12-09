@@ -126,7 +126,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
                 "FFmpegFileMuxSession output context transfer failed")));
     }
     auto configs = registerPendingStreamConfigs();
-    return configs ? writePendingPacketsIfReady() : configs;
+    return configs ? writeHeaderIfReady() : configs;
 }
 
 ::media::Status FFmpegFileMuxSession::bindStreamConfig(MediaGraphExecutionContext&,
@@ -151,7 +151,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
         return ::media::Status::success();
     }
     auto registered = registerStreamFromConfig(buffer);
-    return registered ? writePendingPacketsIfReady() : registered;
+    return registered ? writeHeaderIfReady() : registered;
 }
 
 ::media::Status FFmpegFileMuxSession::write(MediaGraphExecutionContext&,
@@ -168,14 +168,11 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession requires packet input")));
     }
-    auto header = writeHeaderIfReady();
-    if (!header) return header;
     if (!m_headerWritten) {
-        m_pendingPackets.push_back(buffer);
-        return ::media::Status::success();
+        return preserve(::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "FFmpeg mux packet arrived before resource and stream bindings completed")));
     }
-    auto pending = writePendingPacketsIfReady();
-    return pending ? preserve(writePacketNow(buffer)) : pending;
+    return preserve(writePacketNow(buffer));
 }
 
 ::media::Result<MediaMuxSessionPollResult> FFmpegFileMuxSession::poll(
@@ -200,7 +197,7 @@ bool FFmpegFileMuxSession::bindingsReady() const noexcept
 ::media::Status FFmpegFileMuxSession::flush(MediaGraphExecutionContext&)
 {
     if (m_terminalFailure) return terminalStatus();
-    return writePendingPacketsIfReady();
+    return writeHeaderIfReady();
 }
 
 ::media::Status FFmpegFileMuxSession::finish(MediaGraphExecutionContext&,
@@ -240,8 +237,6 @@ bool FFmpegFileMuxSession::bindingsReady() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "FFmpegFileMuxSession cannot finish before expected streams are registered")));
     }
-    auto pending = writePendingPacketsIfReady();
-    if (!pending) return pending;
     auto trailer = writeTrailerIfNeeded();
     if (!trailer) return trailer;
     m_finished = true;
@@ -382,19 +377,6 @@ void FFmpegFileMuxSession::abort() noexcept
         : (m_headerWritten = true, ::media::Status::success());
 }
 
-::media::Status FFmpegFileMuxSession::writePendingPacketsIfReady()
-{
-    auto header = writeHeaderIfReady();
-    if (!header || !m_headerWritten || m_pendingPackets.empty()) return header;
-    auto pending = std::move(m_pendingPackets);
-    m_pendingPackets.clear();
-    for (const auto& buffer : pending) {
-        auto status = writePacketNow(buffer);
-        if (!status) return preserve(status);
-    }
-    return ::media::Status::success();
-}
-
 ::media::Status FFmpegFileMuxSession::writePacketNow(const MediaBufferRef& buffer)
 {
     const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
@@ -469,7 +451,6 @@ bool FFmpegFileMuxSession::expectedStreamsRegistered() const noexcept
 void FFmpegFileMuxSession::release() noexcept
 {
     m_pendingStreamConfigs.clear();
-    m_pendingPackets.clear();
     m_outputContext = nullptr;
     m_outputContextOwner.reset();
 }

@@ -39,7 +39,6 @@ private:
     ::media::Status registerStreamFromCodecContext(const MediaBufferRef& buffer);
     ::media::Status registerStreamFromCodecParameters(const MediaBufferRef& buffer);
     ::media::Status writeHeaderIfReady();
-    ::media::Status writePendingPacketsIfReady();
     ::media::Status writePacketNow(const MediaBufferRef& buffer);
     ::media::Status writeTrailerIfNeeded();
     ::media::Status preserve(::media::Status status);
@@ -58,7 +57,6 @@ private:
     int m_videoStreamIndex = invalidMediaStreamIndex;
     int m_audioStreamIndex = invalidMediaStreamIndex;
     std::vector<MediaBufferRef> m_pendingStreamConfigs;
-    std::vector<MediaBufferRef> m_pendingPackets;
     std::optional<::media::ErrorInfo> m_terminalFailure;
 };
 
