@@ -48,7 +48,14 @@ Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor)
 
     v4l2_dv_timings timings{};
     status = queryReceiver(videoDescriptor, VIDIOC_QUERY_DV_TIMINGS, &timings, "HDMI VIDIOC_QUERY_DV_TIMINGS");
-    if (!status) return Probe::failure(status.error());
+    if (!status) {
+        const auto& error = status.error();
+        if (error.nativeCode == ENOLCK) {
+            return Probe::failure(ErrorInfo::make(ErrorCode::HardwareUnavailable,
+                "HDMI VIDIOC_QUERY_DV_TIMINGS: receiver cannot lock to the input signal", error.nativeCode));
+        }
+        return Probe::failure(error);
+    }
     if (timings.type != V4L2_DV_BT_656_1120 || !timings.bt.pixelclock ||
         !timings.bt.width || !timings.bt.height) {
         return Probe::failure(ErrorInfo::unsupported("HDMI receiver reported incomplete or unsupported wire timing"));

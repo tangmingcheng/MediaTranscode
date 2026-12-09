@@ -167,3 +167,7 @@ ecf6805c 在 229 满核编译通过。同一回环命令 PID 1980414 首次同�
 板上两次执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:62148 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128`。首次 PID 2095106，第 4 秒 CPU 97.7%、RSS 171300 KiB、队列 47、峰值 210、workerErrors=0。桌面以 firefly 用户在 DISPLAY=:0 上执行 `xrandr --output HDMI-1 --mode 1600x900 --rate 60`，查询确认 1600×900。CLI 自行退出 1，采集节点和输出事件均报告 HardwareUnavailable: HDMI source changed; reopen capture with the newly detected timing，fuser /dev/video11 返回 1，两个 PCM 状态均为 closed。
 
 桌面执行 `xrandr --output HDMI-1 --mode 1920x1080 --rate 60`，查询确认恢复。使用原设备标识和参数重开，PID 2100615，第 6 秒 CPU 103%、RSS 153864 KiB、队列 41、峰值 211、workerErrors=0。发送 797 个数据报、6172228 字节，超期 0。SIGINT 后返回 0、caller_stop，视频及 PCM 已释放。停止时发送器仍打印 stage=failed。本轮临时日志已清理，无本地录制。此项覆盖主动切换时序和恢复，物理拔线另验。
+
+### 720691a5 HDMI 无时序锁定启动
+
+桌面先确认 HDMI-1 为 1920×1080+0+0，再执行 `xrandr --output HDMI-1 --off`。板端执行 `v4l2-ctl -d /dev/video11 --query-dv-timings` 返回 255，驱动报告 No locks available，活动宽高及像素时钟均为 0。使用上一节相同的双轨 TS/UDP 命令，PID 2108208 在预检自行退出 1，原始错误为 IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=37)。未开始发送，无 CPU/队列或漂移采样；视频设备空闲，PCM 均为 closed，临时日志已清除。该场景是线缆接通的源端关闭输出。
