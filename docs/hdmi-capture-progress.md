@@ -233,3 +233,5 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA capture support is unavailable for hw:3,0。fuser 未发现视频设备持有者，两路 PCM 均 closed。未产生媒体或临时日志。正式构建缓存的 ALSA_INCLUDE_DIR 和 ALSA_LIBRARY 均为 NOTFOUND。为复测同一版本 5dfa6cc4，在原 rk-release 内复用前次开发头文件，显式配置本构建目录 alsa-dev/include 与板载 /usr/lib/aarch64-linux-gnu/libasound.so.2；源码、目标、FFmpeg 前缀均沿用上项。
 
 同版本启用 ALSA 后满核重编完成 829/829。ldd -r 显示 libasound.so.2 来自系统库，libavformat.so.62 来自规定 FFmpeg 前缀。沿用上项同一条 CLI 命令，接收器 audio_present=1、audio_rate=44100。PID 3139563 完成采集预检，planner 选中 h264_rkmpp，1920×1080p60、CBR 8000000 bps、GOP 60、zero_copy=false。随后预检报 Unsupported: RTSP A/V publication requires a synchronized mux input plan，返回 1。启动瞬间唯一采样 RSS 9176 KiB，CPU 0.0%；未进入运行态，无队列或漂移样本。fuser 返回 1，两路 PCM 均 closed。未启动 VLC，未生成测试文件。
+
+2026-12-09 为验证同步 planner 改动 2bcd975b，从 05e5d891 的 Git 归档同步自 5dfa6cc4 以来的五个差异文件到 /home/tang/MediaTranscode。首次 SSH 在认证阶段超时，重试后在 out/build/rk-release 八核增量构建完成 16/16，生成 media_transcode_realtime_video_cli。ldd -r 显示系统 libasound.so.2 和 /home/tang/ffmpeg-rkmpp-bfe755c0/lib/libavformat.so.62 均已解析。该次仅验证编译链接。
