@@ -1,0 +1,26 @@
+# HDMI IN 实时转码进度
+
+## 物理输入与 CLI
+
+桌面主机的 HDMI 输出直连 RK3588 的 HDMI IN。桌面可以播放视频，也可以显示其他动态内容。设备参数由采集适配器解析。此板当前的标识是 `/dev/video11`。
+
+以下命令在板端运行。先在接收机的 VLC 打开 `udp://@:62148`。命令中的接收地址和出口容量来自本次部署。
+
+```bash
+./build/media_transcode_realtime_video_cli \
+  --media-id hdmi-desktop --input-type hdmi --input /dev/video11 \
+  --output-layout mpegts --output-transport udp \
+  --output udp://192.168.96.122:62148 --egress-capacity-bps 1000000000 \
+  --video-codec h264 --width 1920 --height 1080 --fps 60 \
+  --rc cbr --bitrate 8000 --gop 60 \
+  --audio-codec aac --audio-rc cbr --audio-bitrate 128
+```
+
+## 已观测行为
+
+- **视频诊断**。将上例最后一行替换为 `--no-audio` 后，VLC 已显示真实桌面和变化的画面。驱动检测到音频，因此该试验只覆盖显式关闭音频的模式。实测出队帧率有波动，接收画面出现过损坏，尚未通过验收。
+- **音视频**。上例可复现启动错误 `A/V startup requires a prepared input retention product`。板端适配器已验证单调时间戳，启动资源规划可区分帧与包。仍需从设备事实生成同步启动预算，将原始帧接入共同时间线和释放节点，并实测 VLC 声画同步。
+- **RTSP**。已用 FFmpeg 向板端 MediaMTX 发布并用本机 VLC 拉流。板端发布地址为 `rtsp://127.0.0.1:8554/hdmi`，VLC 拉流地址为 `rtsp://192.168.130.229:8554/hdmi`。独立故障测试中，拒绝发布发生在写头阶段，已发布后断连发生在写包阶段。项目 CLI 的通用 RTSP 输出尚待接入。
+- **剩余验收**。四种输出均需覆盖有音频和接收器确认无音频的输入，并核对持续 A/V 漂移、失锁、格式变化、重开流及 Windows 共享链路回归。
+
+板端诊断记录位于 `/home/tang/hdmi-cli-9f5ec6ee`。每次测试后按本轮 PID 和文件清单清理临时进程、抓包、录制和截图。
