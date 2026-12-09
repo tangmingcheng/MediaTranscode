@@ -97,3 +97,5 @@ CLI PID 1710985，约 64 秒，采集 3828 帧，驱动序号连续，借出槽�
 修正自动驻留预算后（515b30fe），同一 1080p60 H.264 CBR 8 Mbps、AAC CBR 128 kbps 回环命令复测，audio_present=1。PID 1778522 完成传输时序预检，随后同步 planner 报 Unsupported: Realtime A/V input clock is not supported，退出 1。未运行到两秒采样点，未启动 VLC。设备已释放，临时日志已删除，板端摘要 hdmi-wire-515b30fe-summary.txt。共享发送预算的 Windows 回归与带音频发布均未完成。
 
 采集时钟装配复测（1b12ca30），沿用上节回环命令。接收器 audio_present=1，PID 1836959 完成时钟规划和 PCM 队列推导，在生产装配公共校验报 Invalid synchronized runtime product: production assembly common contract，退出 1。未运行到 2 秒采样点，视频和 PCM 均已释放。临时日志已清理，板端摘要 hdmi-clock-1b12ca30-summary.txt。公共校验要求已排序前的压缩视频解码时序，与采集输入的原始帧时序类型冲突。
+
+9590cc62 在 229 满核增量编译通过。沿用上节 HDMI → H.264 1080p60 CBR 8 Mbps + AAC CBR 128 kbps → MPEG-TS/UDP 回环命令，audio_present=1。PID 1846047 选中 h264_rkmpp，随后在构建同步图时报 NotInitialized: Synchronized realtime graph requires a prepared input clock and epoch endpoints，退出 1。采集分支提供原始帧端口，但尚未提供同步图要求的时钟和 epoch 端点。设备 fuser 返回 1，PCM 均为 closed。板端摘要 hdmi-clock-9590cc62-summary.txt。
