@@ -20,7 +20,7 @@ struct FileOutputSegmentOptions {
     bool expectVideo = false;
     bool expectAudio = false;
     std::optional<MediaMuxSessionKind> muxSessionKind;
-    MediaGraphQueueParameters queues;
+    MediaEdgePolicy resourceEdge;
 };
 
 struct FileOutputSegment {

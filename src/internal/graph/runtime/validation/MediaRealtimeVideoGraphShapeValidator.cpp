@@ -4,7 +4,6 @@
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/model/MediaMuxSessionKind.h"
 #include "internal/graph/model/MediaOutputResourceKind.h"
-#include "internal/graph/planner/MediaBlockingEdgePolicyPlanner.h"
 #include "internal/graph/model/MediaTranscodeParameters.h"
 #include "internal/graph/model/MediaTranscodeStreamSetCodec.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
@@ -806,7 +805,7 @@ const MediaEdge* exactEdge(
             return invalid("RTSP muxer requires exactly one resource, codec and packet input");
     }
     if (!exactEdge(graph, resource, "resource", mux, "resource",
-                   MediaBlockingEdgePolicyPlanner::planQueue(runtime.queues.metadata)) ||
+                   runtime.edgePolicies.metadata) ||
         !exactCodecEdge(graph, *mux.findInputPort("codec"), MediaNodeKind::VideoEncode,
                         MediaStreamKind::Video, runtime.edgePolicies.metadata) ||
         !exactEdge(graph, *encoders.front(), "packet", *distributors.front(), "packet",

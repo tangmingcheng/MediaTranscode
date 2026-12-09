@@ -132,7 +132,7 @@ bool branchEnabled(const MediaAudioPipelinePlan& plan) noexcept
     outputOptions.expectVideo = branchEnabled(videoPlan);
     outputOptions.expectAudio = branchEnabled(audioPlan);
     outputOptions.muxSessionKind = outputPlan.value().muxSessionKind;
-    outputOptions.queues = queues;
+    outputOptions.resourceEdge = edgePolicies.metadata;
     auto output = MediaOutputSegmentBuilder::buildFileMuxOutput(graph, outputOptions);
     if (!output) {
         return ::media::Result<MediaGraph>::failure(output.error());

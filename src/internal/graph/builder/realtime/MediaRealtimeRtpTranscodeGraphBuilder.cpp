@@ -48,7 +48,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
         output.outputResourceKind = MediaOutputResourceKind::FFmpegFormatContext;
         output.muxSessionKind = MediaMuxSessionKind::FFmpegFile;
         output.expectVideo = true;
-        output.queues = runtime.queues;
+        output.resourceEdge = runtime.edgePolicies.metadata;
         auto segment = MediaOutputSegmentBuilder::buildFileMuxOutput(graph, output);
         if (!segment) return ::media::Status::failure(segment.error());
         return MediaOutputSegmentBuilder::connectTrack(graph, segment.value().mux, video,

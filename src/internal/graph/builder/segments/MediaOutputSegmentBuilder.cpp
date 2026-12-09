@@ -2,7 +2,6 @@
 
 #include "internal/graph/builder/MediaGraphBuildSupport.h"
 #include "internal/graph/builder/segments/MediaProjectMpegTsMuxSegmentBuilder.h"
-#include "internal/graph/planner/MediaBlockingEdgePolicyPlanner.h"
 
 namespace media::ffmpeg::graph {
 namespace {
@@ -23,7 +22,7 @@ const char* boolOption(bool value) noexcept
         return ::media::Result<FileOutputSegment>::failure(
             ::media::ErrorInfo::invalidArgument("MediaOutputSegmentBuilder requires outputUrl"));
     }
-    if (options.queues.metadata == 0) {
+    if (options.resourceEdge.queuePolicy.capacity == 0) {
         return ::media::Result<FileOutputSegment>::failure(
             ::media::ErrorInfo::invalidArgument("MediaOutputSegmentBuilder metadata queue capacity must be greater than 0"));
     }
@@ -191,7 +190,7 @@ const char* boolOption(bool value) noexcept
                                                             segment.mux,
                                                             "resource",
                                                             options.prefix + ".output.resource -> mux.resource",
-                                                            MediaBlockingEdgePolicyPlanner::planQueue(options.queues.metadata)); !status) {
+                                                            options.resourceEdge); !status) {
         return ::media::Result<FileOutputSegment>::failure(status.error());
     }
 
