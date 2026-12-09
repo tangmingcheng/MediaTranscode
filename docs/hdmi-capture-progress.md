@@ -221,3 +221,13 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 2026-12-09 按正式目录要求重新部署并重编。源码取自 HDMI 分支提交 5dfa6cc4 的完整 git archive，工程位于 /home/tang/MediaTranscode，旧现场同盘改名为 /home/tang/MediaTranscode.before-5dfa6cc4。使用 GCC 12.4.0、Ninja Release、8 核并行，构建目录为 /home/tang/MediaTranscode/out/build/rk-release，目标产物为该目录中的 media_transcode_realtime_video_cli。CMake 确认 FFmpeg 运行时及 pkg-config 来自 /home/tang/ffmpeg-rkmpp-bfe755c0，libavformat 版本 62.12.102。
 
 正式目录八核构建完成 843/843，链接生成 realtime CLI。ldd -r 检查中 libavformat.so.62 解析到上述前缀，未报告缺失库或未定义符号。编译期间复核 /dev/video11 输入为 1920×1080 逐行 60 Hz、148.5 MHz，接收器 audio_present=1、audio_rate=44100，fuser 未发现设备占用。已逐个核对并清除本功能此前十个临时源码传输包。
+
+### 229 正式目录首次双轨 RTSP 预检
+
+2026-12-09 接收器报告 audio_present=1、audio_rate=44100。在 ffenv on 下执行：
+
+~~~sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-av-rtsp --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+~~~
+
+PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA capture support is unavailable for hw:3,0。fuser 未发现视频设备持有者，两路 PCM 均 closed。未产生媒体或临时日志。正式构建缓存的 ALSA_INCLUDE_DIR 和 ALSA_LIBRARY 均为 NOTFOUND。为复测同一版本 5dfa6cc4，在原 rk-release 内复用前次开发头文件，显式配置本构建目录 alsa-dev/include 与板载 /usr/lib/aarch64-linux-gnu/libasound.so.2；源码、目标、FFmpeg 前缀均沿用上项。
