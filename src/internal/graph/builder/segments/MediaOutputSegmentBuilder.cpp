@@ -197,6 +197,28 @@ const char* boolOption(bool value) noexcept
     return ::media::Result<FileOutputSegment>::success(segment);
 }
 
+::media::Status MediaOutputSegmentBuilder::buildRtspPublication(
+    MediaGraph& graph, const std::string& prefix, const std::string& url,
+    const MediaEncodedBranchEndpoints& video, const MediaEncodedBranchEndpoints* audio,
+    const MediaRealtimeEdgePolicySet& edges)
+{
+    FileOutputSegmentOptions output;
+    output.prefix = prefix + ".rtsp_output";
+    output.outputUrl = url;
+    output.outputFormat = "rtsp";
+    output.outputResourceKind = MediaOutputResourceKind::FFmpegFormatContext;
+    output.muxSessionKind = MediaMuxSessionKind::FFmpegFile;
+    output.expectVideo = true;
+    output.expectAudio = audio != nullptr;
+    output.resourceEdge = edges.metadata;
+    auto segment = buildFileMuxOutput(graph, output);
+    if (!segment) return ::media::Status::failure(segment.error());
+    const auto mux = segment.value().mux;
+    auto connected = connectTrack(graph, mux, video, output.prefix + ".video", edges.metadata, edges.videoMux);
+    if (!connected || !audio) return connected;
+    return connectTrack(graph, mux, *audio, output.prefix + ".audio", edges.metadata, edges.audioMux);
+}
+
 ::media::Status MediaOutputSegmentBuilder::connectTrack(
     MediaGraph& graph, MediaNodeId mux, const MediaEncodedBranchEndpoints& track,
     const std::string& label, const MediaEdgePolicy& metadata, const MediaEdgePolicy& packets)

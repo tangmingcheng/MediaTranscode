@@ -4,6 +4,7 @@
 #include "internal/graph/builder/MediaEncodedBranchEndpoints.h"
 #include "internal/graph/model/MediaTranscodeParameters.h"
 #include "internal/graph/model/MediaMuxSessionKind.h"
+#include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
 #include "internal/graph/model/MediaOutputResourceKind.h"
 #include "media_transcode/Result.h"
 
@@ -32,6 +33,11 @@ class MediaOutputSegmentBuilder final {
 public:
     static ::media::Result<FileOutputSegment> buildFileMuxOutput(MediaGraph& graph,
                                                                  const FileOutputSegmentOptions& options);
+
+    static ::media::Status buildRtspPublication(MediaGraph& graph, const std::string& prefix,
+                                                const std::string& url, const MediaEncodedBranchEndpoints& video,
+                                                const MediaEncodedBranchEndpoints* audio,
+                                                const MediaRealtimeEdgePolicySet& edges);
 
     static ::media::Status connectTrack(MediaGraph& graph, MediaNodeId mux,
                                         const MediaEncodedBranchEndpoints& track,
