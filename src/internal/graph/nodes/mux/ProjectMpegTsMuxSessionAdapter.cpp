@@ -66,7 +66,7 @@ void ProjectMpegTsGenerationSessionState::
     resetForGenerationPurge() noexcept
 {
     // Requested-stop cancellation is a terminal owner state, not a new epoch.
-    if (state == State::CancelledBeforeActivation) return;
+    if (state == State::StoppedByRequest) return;
     if (session) session->abort();
     session.reset();
     outputPlan.reset();
@@ -881,15 +881,15 @@ bool ProjectMpegTsMuxSessionAdapter::bindingsReady() const noexcept
 {
     std::optional<MediaProtocolOutputSessionKey> plannedSession;
     std::optional<::media::ErrorInfo> preparationFailure;
-    bool cancelPreparation = false;
+    bool closeOnStop = false;
     {
         auto mutation = m_generationState->reserveSessionMutation();
         if (m_failure) return ::media::Status::failure(*m_failure);
         if (m_state == State::Poisoned) {
             preparationFailure = invalid("Poisoned project MPEG-TS session has no recorded failure");
-        } else if (m_state == State::CancelledBeforeActivation) {
+        } else if (m_state == State::StoppedByRequest) {
             if (intent == MediaMuxCompletionIntent::RequestedStop) return ::media::Status::success();
-            preparationFailure = invalid("Project MPEG-TS EOF cannot finish cancelled preparation");
+            preparationFailure = invalid("Project MPEG-TS EOF cannot finish a stopped session");
         } else if (intent == MediaMuxCompletionIntent::RequestedStop && m_state == State::Acquiring) {
             // A formal generation purge aborts the retired mux and clears all
             // emission state before returning to this dormant preparation state.
@@ -897,14 +897,18 @@ bool ProjectMpegTsMuxSessionAdapter::bindingsReady() const noexcept
                 m_nextTransportDeadline || m_latestAcceptedEmission) {
                 preparationFailure = invalid("Project MPEG-TS preparation retains active emission state");
             } else {
-                m_state = State::CancelledBeforeActivation;
-                cancelPreparation = true;
+                m_state = State::StoppedByRequest;
+                closeOnStop = true;
             }
+        } else if (intent == MediaMuxCompletionIntent::RequestedStop && m_state == State::Active) {
+            // Sender workers have stopped. Cancel pending emissions through the owning session.
+            m_state = State::StoppedByRequest;
+            closeOnStop = true;
         }
         plannedSession = m_plannedSession;
     }
     if (preparationFailure) return fail(std::move(*preparationFailure));
-    if (cancelPreparation) {
+    if (closeOnStop) {
         auto closed = closeOwnedResources();
         return closed ? closed : fail(closed.error());
     }
@@ -1009,7 +1013,7 @@ void ProjectMpegTsMuxSessionAdapter::abort() noexcept
     (void)closeOwnedResources();
     {
         auto mutation = m_generationState->reserveSessionMutation();
-        if (m_state != State::Finished && m_state != State::CancelledBeforeActivation && !m_failure) {
+        if (m_state != State::Finished && m_state != State::StoppedByRequest && !m_failure) {
             m_failure = mediaCleanupError(::media::ErrorCode::Cancelled,
                 "project MPEG-TS mux session aborted", 0);
             m_state = State::Poisoned;

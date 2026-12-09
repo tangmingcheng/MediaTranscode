@@ -37,7 +37,7 @@ private:
         Active,
         Finished,
         Poisoned,
-        CancelledBeforeActivation
+        StoppedByRequest
     };
     enum class TimelineState : std::uint8_t {
         Dormant,
