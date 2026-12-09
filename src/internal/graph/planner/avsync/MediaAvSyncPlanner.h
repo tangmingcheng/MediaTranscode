@@ -3,7 +3,6 @@
 #include "internal/graph/planner/avsync/MediaAvSyncPlan.h"
 #include "internal/graph/planner/realtime/MediaTsProgramSelector.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodeRequest.h"
-#include "internal/graph/planner/realtime/MediaRealtimeDeploymentEnvelope.h"
 #include "media_transcode/Result.h"
 
 #include <variant>
@@ -42,11 +41,10 @@ public:
     static ::media::Result<MediaAvSyncPlan> plan(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
-        MediaAvSynchronizationDomain domain,
+        MediaAvSyncPlan outputSynchronization,
         const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
         std::optional<MediaAvSyncCaptureClockPlan> captureClock,
-        MediaAvSyncCapacityFacts capacity,
-        const MediaRealtimeDeploymentEnvelope& deployment,
+        const MediaRealtimeGraphResourceLedgerPlan& ledger,
         MediaBranchMode audioBranchMode,
         std::optional<int> resolvedOutputAudioSampleRate);
 

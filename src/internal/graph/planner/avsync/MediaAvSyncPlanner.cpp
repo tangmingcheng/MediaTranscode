@@ -139,8 +139,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
 
 ::media::Status validateFixedRequest(
     const MediaRealtimeRtpTranscodeRequest& request, const MediaAvSynchronizationDomain& domain,
-    MediaBranchMode audioBranchMode, std::optional<int> resolvedOutputAudioSampleRate,
-    const MediaAvSyncCapacityFacts* capacity, bool preparedDemux)
+    MediaBranchMode audioBranchMode, std::optional<int> resolvedOutputAudioSampleRate)
 {
     if (request.mediaId.empty()) {
         return ::media::Status::failure(
@@ -149,10 +148,6 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     }
     const bool sourceContribution =
         std::holds_alternative<MediaAvSourceContributionDomain>(domain);
-    if (capacity && !std::holds_alternative<std::reference_wrapper<const MediaRealtimeGraphResourceLedgerPlan>>(*capacity) &&
-        (!sourceContribution || preparedDemux))
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Prepared storage capacity belongs only to an RTP source contribution"));
     const bool hasAudio = request.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo;
     const bool videoSource = sourceContribution &&
         request.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly &&
@@ -210,8 +205,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     MediaBranchMode audioBranchMode,
     std::optional<int> resolvedOutputAudioSampleRate)
 {
-    if (auto status = validateFixedRequest(request, domain, audioBranchMode, resolvedOutputAudioSampleRate,
-            nullptr, preparedDemuxFacts != nullptr); !status)
+    if (auto status = validateFixedRequest(request, domain, audioBranchMode, resolvedOutputAudioSampleRate); !status)
         return ::media::Result<MediaAvSyncFixedPlan>::failure(status.error());
     const bool sourceContribution = std::holds_alternative<MediaAvSourceContributionDomain>(domain);
     const bool hasAudio = request.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo;
@@ -326,34 +320,24 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
 ::media::Result<MediaAvSyncPlan> MediaAvSyncPlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaTsAudioVideoSelectedProgramPlan* selectedTsProgram,
-    MediaAvSynchronizationDomain domain,
+    MediaAvSyncPlan outputSynchronization,
     const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
     std::optional<MediaAvSyncCaptureClockPlan> captureClock,
-    MediaAvSyncCapacityFacts capacity,
-    const MediaRealtimeDeploymentEnvelope& deployment,
+    const MediaRealtimeGraphResourceLedgerPlan& ledger,
     MediaBranchMode audioBranchMode,
     std::optional<int> resolvedOutputAudioSampleRate)
 {
     using Result = ::media::Result<MediaAvSyncPlan>;
-    if (auto status = validateFixedRequest(request, domain, audioBranchMode, resolvedOutputAudioSampleRate,
-            &capacity, preparedDemuxFacts != nullptr); !status)
-        return Result::failure(status.error());
-    const auto* ledger = std::get_if<std::reference_wrapper<const MediaRealtimeGraphResourceLedgerPlan>>(&capacity);
-    auto outputLead = deployment.encode().transportTiming.senderTransportLead;
-    if (const auto* shared = std::get_if<MediaAvSyncPlan>(&domain)) {
-        if (!shared->startup.outputLeadNs)
-            return Result::failure(::media::ErrorInfo::notInitialized(
-                "Shared source/output synchronization requires the planned output lead"));
-        outputLead = *shared->startup.outputLeadNs;
-    }
+    if (!outputSynchronization.startup.outputLeadNs)
+        return Result::failure(::media::ErrorInfo::notInitialized(
+            "Shared source/output synchronization requires the planned output lead"));
+    const auto outputLead = *outputSynchronization.startup.outputLeadNs;
     auto startup = preparedDemuxFacts
-        ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger->get(), outputLead)
-        : std::visit([&](const auto& facts) {
-            return MediaAvSyncStartupPolicyPlanner::plan(request, facts.get(), outputLead);
-        }, capacity);
+        ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger, outputLead)
+        : MediaAvSyncStartupPolicyPlanner::plan(request, ledger, outputLead);
     if (!startup) return Result::failure(startup.error());
     const auto quantities = static_cast<const MediaAvSyncStartupCapacity&>(startup.value());
-    auto fixed = prepareFixed(request, selectedTsProgram, std::move(domain), preparedDemuxFacts, captureClock,
+    auto fixed = prepareFixed(request, selectedTsProgram, std::move(outputSynchronization), preparedDemuxFacts, captureClock,
         std::move(static_cast<MediaAvSyncStartupFixedPolicy&>(startup.value())),
         audioBranchMode, resolvedOutputAudioSampleRate);
     if (!fixed) return Result::failure(fixed.error());

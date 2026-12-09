@@ -1388,10 +1388,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 {capture.timestampTimeBase.num, capture.timestampTimeBase.den}, {audioBase.num, audioBase.den}};
         }
         auto avSync = MediaAvSyncPlanner::plan(
-            options, selectedAudioVideoProgram, outputSynchronization.value(),
+            options, selectedAudioVideoProgram, std::move(outputSynchronization).value(),
             demuxFacts ? &*demuxFacts : nullptr, captureClock,
-            std::cref(*plan.resourceLedger),
-            *plan.deployment,
+            *plan.resourceLedger,
             plannedAudio.branchMode,
             plannedAudio.resolvedOutput->sampleRate());
         if (!avSync) {
