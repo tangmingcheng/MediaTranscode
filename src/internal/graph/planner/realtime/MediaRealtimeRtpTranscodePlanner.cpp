@@ -1277,8 +1277,39 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 status.error());
         }
-        plan.resourceLedger->preparedInputPayload =
-            std::move(inputPayload);
+        auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitPreparedInput(
+            std::move(*plan.resourceLedger), std::move(inputPayload), 0, {});
+        if (!admitted) return PlanResult::failure(admitted.error());
+        if (const auto* av = std::get_if<MediaTsAudioVideoSelectedProgramPlan>(selectedTsProgram)) {
+            const auto& bounds = std::get<MediaRealtimeTsInputPlan::AudioVideoRetention>(retention.value());
+            const auto& payload = *admitted.value().preparedInputPayload;
+            auto startup = MediaAvSyncStartupPolicyPlanner::planInputPreflight(options);
+            if (!startup) return PlanResult::failure(startup.error());
+            if (!startup.value().maximumWaitNs || !startup.value().prerollNs ||
+                !startup.value().maximumInitialSkewNs)
+                return PlanResult::failure(ErrorInfo::notInitialized("MPEG-TS startup lacks its acquisition window"));
+            auto coverage = startup.value().prerollNs->checkedAdd(*startup.value().maximumInitialSkewNs);
+            if (!coverage) return PlanResult::failure(coverage.error());
+            const auto stream = [&](MediaStreamKind kind, const MediaTsPacketDurationEvidence& evidence,
+                                    std::size_t ingressCapacity) -> ::media::Result<MediaPreparedInputRetentionStream> {
+                auto rate = evidence.packetRate();
+                if (!rate) return ::media::Result<MediaPreparedInputRetentionStream>::failure(rate.error());
+                const auto* bound = payload.find(kind);
+                if (!bound) return ::media::Result<MediaPreparedInputRetentionStream>::failure(
+                    ErrorInfo::notInitialized("MPEG-TS startup lacks the selected PES payload bound"));
+                return MediaPreparedInputRetentionPlanner::planStream(coverage.value(), rate.value(),
+                    ingressCapacity, *bound, "selected-PES-duration-and-ingress-capacity");
+            };
+            auto video = stream(MediaStreamKind::Video, av->videoPacketDuration, bounds.videoPacketCapacity);
+            if (!video) return PlanResult::failure(video.error());
+            auto audio = stream(MediaStreamKind::Audio, av->audioPacketDuration, bounds.audioPacketCapacity);
+            if (!audio) return PlanResult::failure(audio.error());
+            admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
+                std::move(admitted).value(), {*startup.value().maximumWaitNs,
+                    std::move(video).value(), std::move(audio).value()});
+            if (!admitted) return PlanResult::failure(admitted.error());
+        }
+        plan.resourceLedger = std::move(admitted).value();
         auto ts = MediaRealtimeTsInputPlan::create(
             std::move(policy).value(), *selectedTsProgram,
             maximumPcrGap27Mhz.value(), std::move(retention).value(),

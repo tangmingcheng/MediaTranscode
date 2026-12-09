@@ -17,7 +17,6 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegDescriptorMapper.h"
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <sstream>
 #include <string_view>
 #include <type_traits>
@@ -56,32 +55,10 @@ constexpr std::int64_t Millisecond = 1'000'000;
             return program.videoPacketDuration;
         },
         selectedProgram);
-    if (evidence.streamIndex != videoStreamIndex ||
-        evidence.packetDuration <= 0 ||
-        evidence.timeBase.num <= 0 || evidence.timeBase.den <= 0 ||
-        evidence.packetDuration >
-            (std::numeric_limits<std::int64_t>::max)() /
-                evidence.timeBase.num) {
-        return ::media::Result<MediaRational>::failure(
-            ::media::ErrorInfo::notInitialized(
-                "MPEG-TS video frame rate requires matching positive packet-duration evidence"));
-    }
-    const std::int64_t numerator = evidence.timeBase.den;
-    const std::int64_t denominator =
-        evidence.packetDuration * evidence.timeBase.num;
-    const std::int64_t divisor = std::gcd(numerator, denominator);
-    const std::int64_t reducedNumerator = numerator / divisor;
-    const std::int64_t reducedDenominator = denominator / divisor;
-    if (reducedNumerator <= 0 || reducedDenominator <= 0 ||
-        reducedNumerator > (std::numeric_limits<int>::max)() ||
-        reducedDenominator > (std::numeric_limits<int>::max)()) {
-        return ::media::Result<MediaRational>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS packet-duration frame rate exceeds planner range"));
-    }
-    return ::media::Result<MediaRational>::success(MediaRational{
-        static_cast<int>(reducedNumerator),
-        static_cast<int>(reducedDenominator)});
+    if (evidence.streamIndex != videoStreamIndex)
+        return ::media::Result<MediaRational>::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS packet-duration evidence belongs to a different video stream"));
+    return evidence.packetRate();
 }
 
 struct MediaRtpInputClockTransportPolicy final {

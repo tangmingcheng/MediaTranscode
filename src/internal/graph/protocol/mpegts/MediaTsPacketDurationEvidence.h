@@ -2,6 +2,8 @@
 
 #include "internal/graph/model/MediaGraphTypes.h"
 
+#include "media_transcode/Result.h"
+
 #include <cstdint>
 #include <variant>
 
@@ -12,6 +14,7 @@ struct MediaTsPacketDurationEvidence final {
     std::uint16_t elementaryPid;
     std::int64_t packetDuration;
     MediaRational timeBase;
+    ::media::Result<MediaRational> packetRate() const;
     friend bool operator==(const MediaTsPacketDurationEvidence& left,
                            const MediaTsPacketDurationEvidence& right) noexcept
     {
