@@ -97,8 +97,10 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
 
 ::media::Status CaptureInputNode::stop(MediaGraphExecutionContext& context)
 {
+    auto stopped = m_session ? m_session->stop() : Result<void>::success();
     m_session.reset();
-    return FFmpegNodeRuntime::stop(context);
+    auto runtime = FFmpegNodeRuntime::stop(context);
+    return stopped ? runtime : Status::failure(stopped.error());
 }
 
 void CaptureInputNode::abort(MediaGraphExecutionContext& context) noexcept

@@ -40,6 +40,14 @@ public:
         return wrapV4l2PackedVideoFrame(std::move(frame.value()));
     }
 
+    Result<void> stop() override
+    {
+        m_audio.reset();
+        const int error = m_pool ? m_pool->stopStreaming() : 0;
+        if (error) return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_STREAMOFF", error));
+        return Result<void>::success();
+    }
+
     Result<void> startAudio() override
     {
         if (!m_audio) return Result<void>::failure(ErrorInfo::notInitialized("capture has no audio stream"));

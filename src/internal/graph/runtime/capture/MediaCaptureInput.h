@@ -43,6 +43,7 @@ public:
     virtual const MediaCaptureInputFacts& facts() const noexcept = 0;
     virtual Result<void> startVideo(std::uint32_t plannedBufferCount) = 0;
     virtual Result<FramePtr> readVideo() = 0;
+    virtual Result<void> stop() = 0;
     virtual Result<void> startAudio() = 0;
     virtual Result<FramePtr> readAudio(int maxSamples) = 0;
 };
