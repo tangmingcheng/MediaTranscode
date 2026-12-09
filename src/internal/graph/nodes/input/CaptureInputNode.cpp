@@ -2,6 +2,7 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
 #include "internal/graph/runtime/buffer/MediaSourceClockStateBuffer.h"
+#include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include <algorithm>
 
 namespace media::ffmpeg::graph {
@@ -11,7 +12,7 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
                                    std::optional<std::uint64_t> initialGeneration)
     : FFmpegNodeRuntime(id, MediaNodeKind::CaptureInput, "CaptureInputNode"),
       m_session(std::move(session)), m_buffers(buffers), m_copyVideoToGraph(copyVideoToGraph), m_audioBlock(audioBlock),
-      m_pendingClockGeneration(initialGeneration)
+      m_generation(initialGeneration)
 {
 }
 
@@ -67,11 +68,11 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
     using Step = Result<MediaNodeProcessResult>;
     if (m_format) return processProgress(emitOutput(context, "format", std::exchange(m_format, {})));
     if (m_sourceCodec) return processProgress(emitOutput(context, "source_codec", std::exchange(m_sourceCodec, {})));
-    if (m_pendingClockGeneration) {
+    if (m_generation && !m_clockPublished) {
         auto clock = makeMediaBufferRef<MediaSourceClockStateBuffer>(
-            MediaSourceClockReadiness::Locked, *m_pendingClockGeneration, false, std::nullopt);
+            MediaSourceClockReadiness::Locked, *m_generation, false, std::nullopt);
         auto published = emitOutput(context, "clock", clock);
-        if (published) m_pendingClockGeneration.reset();
+        if (published) m_clockPublished = true;
         return processProgress(published);
     }
     bool audio = m_audioBlock && m_audioFirst;
@@ -115,6 +116,11 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
         if (!payload) return Step::failure(payload.error());
         payload.value()->setTimeDescriptor(time);
+        if (m_generation) {
+            auto* captured = dynamic_cast<FFmpegFrameBuffer*>(payload.value().get());
+            if (!captured) return Step::failure(ErrorInfo::internalError("Capture output requires a frame buffer"));
+            if (auto status = captured->bindCaptureClock(*m_generation); !status) return Step::failure(status.error());
+        }
         if (auto status = reservation.value().attachTo(*payload.value()); !status)
             return Step::failure(status.error());
         m_audioFirst = !audio;

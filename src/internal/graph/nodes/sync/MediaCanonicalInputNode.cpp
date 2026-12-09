@@ -441,11 +441,15 @@ MediaCanonicalInputNode::audioSampleCountFor(
             : processProgress(std::move(terminal));
     }
     const auto* packet = dynamic_cast<const FFmpegPacketBuffer*>(input.value()->get());
-    if (!packet || !packet->sourceTiming())
+    const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(input.value()->get());
+    const auto* evidence = m_durationMode == DurationMode::CaptureFrame
+        ? (frame && frame->captureTiming() ? &*frame->captureTiming() : nullptr)
+        : (packet && packet->sourceTiming() ? &*packet->sourceTiming() : nullptr);
+    if (!evidence)
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "Canonical input requires validated packet source timing"));
-    const auto& timing = *packet->sourceTiming();
+    const auto& timing = *evidence;
     if (timing.readiness != MediaSourceClockReadiness::Locked ||
         timing.generation == 0 || !timing.presentationNs)
         return ::media::Result<MediaNodeProcessResult>::failure(

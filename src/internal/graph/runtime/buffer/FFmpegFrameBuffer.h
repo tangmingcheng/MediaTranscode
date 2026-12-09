@@ -3,6 +3,7 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "internal/graph/runtime/buffer/MediaBuffer.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoFrameReadiness.h"
+#include "internal/graph/model/MediaPacketSourceTiming.h"
 #include <optional>
 
 extern "C" {
@@ -26,6 +27,8 @@ public:
     AVFrame* frame() noexcept;
     const AVFrame* frame() const noexcept;
     MediaOwnedVideoFrame takeFrame() noexcept;
+    ::media::Status bindCaptureClock(std::uint64_t generation);
+    const std::optional<MediaPacketSourceTiming>& captureTiming() const noexcept { return m_captureTiming; }
     ::media::Status setReadiness(MediaVideoFrameReadiness readiness);
     const MediaVideoFrameReadiness* readiness() const noexcept
     { return m_readiness ? &*m_readiness : nullptr; }
@@ -36,6 +39,7 @@ protected:
 
 private:
     const std::uint64_t m_logicalPayloadBytes;
+    std::optional<MediaPacketSourceTiming> m_captureTiming;
 };
 
 } // namespace media::ffmpeg::graph

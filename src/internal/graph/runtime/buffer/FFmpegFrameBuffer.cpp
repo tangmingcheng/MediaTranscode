@@ -34,6 +34,20 @@ const AVFrame* FFmpegFrameBuffer::frame() const noexcept
     return m_frame.get();
 }
 
+::media::Status FFmpegFrameBuffer::bindCaptureClock(std::uint64_t generation)
+{
+    if (!m_frame || m_captureTiming || !generation || m_frame->pts == AV_NOPTS_VALUE ||
+        m_frame->duration <= 0 || m_frame->time_base.num <= 0 || m_frame->time_base.den <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid capture clock evidence"));
+    const AVRational ns{1, 1000000000};
+    const auto pts = av_rescale_q(m_frame->pts, m_frame->time_base, ns);
+    const auto duration = av_rescale_q(m_frame->duration, m_frame->time_base, ns);
+    if (pts < 0 || duration <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Capture time exceeds clock range"));
+    m_captureTiming = MediaPacketSourceTiming{pts, std::nullopt, MediaSourceClockReadiness::Locked, generation, duration};
+    return ::media::Status::success();
+}
+
 MediaOwnedVideoFrame FFmpegFrameBuffer::takeFrame() noexcept
 {
     return {std::move(m_frame), std::exchange(m_readiness, std::nullopt)};

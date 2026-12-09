@@ -45,6 +45,7 @@ private:
     ::media::Status processPacket(MediaGraphExecutionContext& context,
                                   MediaBufferRef buffer);
     ::media::Status retainPendingInput(MediaBufferRef buffer);
+    const char* mediaPort() const noexcept;
     void resetState() noexcept;
 
     std::optional<std::uint64_t> m_lockedGeneration;
