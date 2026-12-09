@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import fnmatch
 import gzip
+import uuid
 import subprocess
 import json
 import os
@@ -110,7 +111,7 @@ def main():
     if (release / ".INCOMPLETE").exists():
         raise ValueError("Release directory is incomplete")
     progress("Checking SDK manifest")
-    verify_sdk(release)
+    verify_sdk(release, allow_added_programs=True)
     metadata = json.loads((release / "VERSION.json").read_text())
     if metadata.get("kind") != "rkmpp-sdk" or metadata.get("architecture") != "aarch64":
         raise ValueError("Expected a release produced by package_release.py")
@@ -187,6 +188,8 @@ def main():
     if args.portable_dir is None:
         distribution = release / "dist"
         name = release.name + "-portable-aarch64"
+        if distribution.is_dir():
+            distribution = distribution / ("repack-" + uuid.uuid4().hex)
         with publish_directory(distribution) as staging:
             staging.mkdir()
             assemble(release, metadata, programs, libraries, staging / name, archive_requested=True)
