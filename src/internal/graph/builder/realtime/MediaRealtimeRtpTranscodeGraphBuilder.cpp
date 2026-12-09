@@ -195,12 +195,12 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     videoOptions.packetSourcePort = inputs.value().videoPacket.port;
     videoOptions.normalizePacketCopy = videoPacketNormalization;
     auto video = [&]() {
-        if (plan.inputType != RealtimeInputType::Hdmi)
+        if (!inputs.value().videoFrame.node.isValid())
             return MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
         auto branch = makeVideoTranscodeBranchOptions(videoOptions);
         branch.lineageEdgePolicies = videoOptions.lineageEdgePolicies;
         branch.sharedDecode = MediaSharedVideoDecodeEndpoints{inputs.value().videoFrame,
-            {inputs.value().videoFrame.node, "source_codec"}};
+            inputs.value().videoSourceCodec};
         return MediaVideoTranscodeBranchBuilder::build(graph, branch);
     }();
     if (!video) {

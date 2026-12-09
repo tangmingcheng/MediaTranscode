@@ -550,6 +550,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         }
         input.videoFormat = {source, "format"};
         input.videoFrame = {source, "video"};
+        input.videoSourceCodec = {source, "source_codec"};
         input.sourceMembers.push_back(source);
         return Input::success(std::move(input));
     }
