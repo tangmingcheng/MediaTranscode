@@ -1072,8 +1072,10 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
         m_worstSuccessfulSubmit->log(m_pacingController->telemetry());
     try {
         std::ostringstream diagnostic;
-        diagnostic << "scheduled_datagram_sender stage=" << stage
-                   << " generation=" << m_generation.value_or(0)
+        diagnostic << "scheduled_datagram_sender stage=" << stage;
+        if (m_terminalFailure)
+            diagnostic << " terminal_error=\"" << m_terminalFailure->describe() << "\"";
+        diagnostic << " generation=" << m_generation.value_or(0)
                    << " service_scope=" << m_serviceScopeId
                    << " execution_mode="
                    << static_cast<int>(m_executionMode)
