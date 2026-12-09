@@ -1,0 +1,35 @@
+diff --git a/libavformat/rtspenc.c b/libavformat/rtspenc.c
+--- a/libavformat/rtspenc.c
++++ b/libavformat/rtspenc.c
+@@ -148,2 +148,3 @@
+     int size;
++    int write_error = 0, ret;
+     uint8_t *interleave_header, *interleaved_packet;
+@@ -172,3 +173,8 @@
+         AV_WB16(interleave_header + 2, packet_len);
+-        ffurl_write(rt->rtsp_hd_out, interleaved_packet, 4 + packet_len);
++        ret = ffurl_write(rt->rtsp_hd_out, interleaved_packet, 4 + packet_len);
++        if (ret != 4 + (int)packet_len) {
++            write_error = ret < 0 ? ret : AVERROR(EIO);
++            break;
++        }
++
+         ptr += packet_len;
+@@ -177,3 +183,4 @@
+     av_free(buf);
+-    return ffio_open_dyn_packet_buf(&rtpctx->pb, rt->pkt_size);
++    ret = ffio_open_dyn_packet_buf(&rtpctx->pb, rt->pkt_size);
++    return write_error < 0 ? write_error : ret;
+ }
+@@ -193,4 +200,10 @@
+         n = poll(&p, 1, 0);
+-        if (n <= 0)
++        if (n < 0 && errno == EINTR)
++            continue;
++        if (n < 0)
++            return AVERROR(errno);
++        if (!n)
+             break;
++        if (p.revents & (POLLERR | POLLHUP | POLLNVAL))
++            return AVERROR(EPIPE);
+         if (p.revents & POLLIN) {
