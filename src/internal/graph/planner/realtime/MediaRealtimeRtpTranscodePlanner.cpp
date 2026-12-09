@@ -984,7 +984,15 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return PlanResult::failure(ErrorInfo::invalidArgument("RTSP burst duration is outside the graph clock range"));
         const auto packetResidence = options.deployment.maximumWireResidence.value_or(
             MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst)));
-        residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), packetResidence};
+        auto inputGap = cadence.value();
+        if (audioPlan && preparedResource && preparedResource->captureFacts()) {
+            const auto& pcm = preparedResource->captureFacts()->audio;
+            if (!pcm) return PlanResult::failure(ErrorInfo::notInitialized("capture startup requires PCM period timing"));
+            auto audioPeriod = MediaRunningTime::checkedFromTicks(pcm->periodSamples, 1, pcm->sampleRate);
+            if (!audioPeriod) return PlanResult::failure(audioPeriod.error());
+            inputGap = std::max(inputGap, audioPeriod.value());
+        }
+        residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), inputGap};
     } else {
         auto base = MediaRealtimeDeploymentPlanner::planBase(options, emission.value());
         if (!base) return PlanResult::failure(base.error());
