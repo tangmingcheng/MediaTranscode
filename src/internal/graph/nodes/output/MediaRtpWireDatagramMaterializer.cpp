@@ -114,7 +114,12 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP protocol preparation generation differs"));
     auto reportDecision = m_state->projectedSenderReportSchedule.prepare(
         datagrams.timing(0).canonicalRelease, m_state->generation);
-    if (!reportDecision) return Result::failure(reportDecision.error());
+    if (!reportDecision) {
+        auto error = reportDecision.error();
+        error.message += " batch_release_ns=" + std::to_string(datagrams.timing(0).canonicalRelease.nanoseconds()) +
+                         " materialized_at_ns=" + std::to_string(materializedAt.nanoseconds());
+        return Result::failure(std::move(error));
+    }
     std::optional<MediaRtcpSenderReportPlan> rtcpPlan;
     if (reportDecision.value()) {
         auto report = MediaRtcpWireDatagramComposer::prepare(
