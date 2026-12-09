@@ -15,6 +15,9 @@ extern "C" {
 #include <libavutil/mathematics.h>
 }
 
+#include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
+#include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
+
 #include <limits>
 #include <string>
 
@@ -548,8 +551,16 @@ MediaCanonicalInputNode::audioSampleCountFor(
         return ::media::Result<MediaNodeProcessResult>::failure(
             observedAt.error());
     }
+    MediaBufferRef startupMedia = canonical.value();
+    if (m_durationMode == DurationMode::CaptureFrame) {
+        auto framed = *m_stream == MediaScheduledStream::Video
+            ? MediaCanonicalVideoFrameBuffer::create(canonical.value()->media(), lineage, std::nullopt)
+            : MediaCanonicalAudioSamplesBuffer::create(canonical.value()->media(), lineage, *canonical.value()->audioSampleInterval());
+        if (!framed) return ::media::Result<MediaNodeProcessResult>::failure(framed.error());
+        startupMedia = std::move(framed).value();
+    }
     auto envelope = MediaAvStartupEnvelopeBuffer::create(
-        m_envelopeStorage, canonical.value(), std::move(unit), observedAt.value());
+        m_envelopeStorage, std::move(startupMedia), std::move(unit), observedAt.value());
     if (!envelope)
         return ::media::Result<MediaNodeProcessResult>::failure(envelope.error());
     ++m_nextSequence;
