@@ -17,3 +17,7 @@ PID（源/CLI）2677870/2677777。源和 CLI 返回 0。两张 640×360 快照�
 ## HEVC 640×360
 
 PID（源/CLI）2689749/2689520。源与 CLI 返回 0。两张 640×360 快照哈希前缀 DBBC09407C01、EF61DB5C0631。encodedPacketsPopped=14368，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径平均进程 CPU 3.28%。
+
+## H.264 1920×1080
+
+PID（源/CLI）2701297/2701094。源与 CLI 返回 0。两张 1920×1080 快照哈希前缀 2EA82D9E47DE、19F533CD8E40。encodedPacketsPopped=14372，errors、droppedBuffers、graphPayloadPressureFailures 均为 0，最后 stalledIntervals=1。整机口径平均进程 CPU 3.36%。
