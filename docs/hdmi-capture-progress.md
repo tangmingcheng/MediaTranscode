@@ -57,3 +57,9 @@
 ### 项目 CLI 遇到 RTSP 服务器拒绝发布
 
 板端执行 `./build/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi-in-de9b4b58 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --no-audio`。PID 1634411 在下一次一秒采样前自行退出，退出码 1。CLI 报告 `avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request`，原生错误码 -808465656。编码包 0，队列峰值 6，结束时为 0，图缓冲申请和归还各 3 次。进程生存时间不足以取得 CPU 或内存趋势。退出后 /dev/video11 无占用，两处采集 PCM 状态均为 closed。板端临时目录已删除，摘要 hdmi-rtsp-refusal-summary.txt 留在 229。本轮覆盖发布建立阶段，未启动 VLC。
+
+### 发布成功后断开 RTSP 控制连接
+
+独立接收器预检命令 `ffmpeg -nostdin -hide_banner -loglevel info -rtsp_flags listen -rtsp_transport tcp -i rtsp://127.0.0.1:18554/hdmi -map 0:v:0 -c copy -f null -` 在项目 CLI 启动前退出 222，未取得具体错误，端口无监听。
+
+随后使用上节项目 CLI 命令，将输出改为 rtsp://127.0.0.1:8554/hdmi。输出进入 running，第 3 秒 PID 1642574 的 CPU 为 64.6%（单核口径），RSS 为 23848 KiB。确认该 PID 的连接源端口为 57106 后执行 `ss -K state established "( src 127.0.0.1 and sport = :8554 and dst 127.0.0.1 and dport = :57106 )"`，命中服务器侧连接。四秒内 CLI 未报告断连，主动 SIGINT 后退出 0，end_reason=caller_stop。队列峰值 12，结束时为 0，编码包入队出队各 444，workerErrors=0。该结果未通过运行中断连验收。视频设备无占用，采集 PCM closed，板端临时文件已删除，摘要 hdmi-disconnect-result.txt 留在 229。
