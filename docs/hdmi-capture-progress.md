@@ -113,3 +113,5 @@ fc1d0e59 在 229 满核编译通过。沿用上节 MPEG-TS/UDP 回环命令，PI
 84dd2786 在 229 满核编译通过，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1913592 已完成可执行图构建，运行时编译报 Unsupported: Source-clock shape has an unsupported planner mode。输出 1 依次进入 failed 和 retired，CLI 退出 1。时钟拓扑校验缺少采集模式。未到两秒采样点，未启动 VLC。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-84dd2786-summary.txt。
 
 686a4a9b 在 229 满核编译通过，沿用上节 HDMI 音视频 → MPEG-TS/UDP 回环命令。PID 1918832 通过单调采集时钟拓扑校验，生产图编译时报 InvalidArgument: A/V common core shape requires exactly 1 video decoder node(s), found 0，退出 1。采集设备已交付原始视频和 PCM，共享拓扑仍按压缩输入统计音视频解码器。未到两秒采样点，视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-686a4a9b-summary.txt。
+
+86c5500e 在 229 满核编译通过。相同回环命令通过原始输入解码节点数量校验，PID 1923402 随后在运行时编译时报 InvalidArgument: A/V registration roles conflict with processing ownership，退出 1。视频启动准备节点被分给输出域，注册契约要求归属源域。视频设备 fuser 返回 1，PCM 均 closed，临时日志已删除，板端摘要 hdmi-86c5500e-summary.txt。

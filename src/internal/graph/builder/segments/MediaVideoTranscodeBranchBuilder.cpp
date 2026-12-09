@@ -465,8 +465,9 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
              nodes.videoDecode, nodes.sourceCopy, nodes.outputFanout}) {
         if (id.isValid()) processing.source.push_back(id);
     }
-    (options.sharedDecode ? processing.output : processing.source).push_back(nodes.codecResolver);
-    auto& processingStages = options.sharedDecode || options.plan.outputFanout
+    const bool independentOutput = options.sharedDecode && !options.canonicalLineageCapacity;
+    (independentOutput ? processing.output : processing.source).push_back(nodes.codecResolver);
+    auto& processingStages = independentOutput || options.plan.outputFanout
         ? processing.output : processing.source;
     for (const auto id : {nodes.hardwareTransfer, nodes.videoTimestamp,
              nodes.videoFrameRate, nodes.videoFilter, nodes.videoPreparation}) {

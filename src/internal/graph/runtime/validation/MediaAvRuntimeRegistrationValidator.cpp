@@ -243,6 +243,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
             break;
         case MediaNodeKind::RawRtpInput:
         case MediaNodeKind::RtpControlOutput:
+        case MediaNodeKind::CaptureInput:
         case MediaNodeKind::RealtimeInput:
         case MediaNodeKind::MpegTsDemux:
         case MediaNodeKind::Demux:
