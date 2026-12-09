@@ -358,6 +358,15 @@ MediaRealtimeVideoRuntimePlanner::plan(
     MediaVideoLineageEdgePolicySet lineageEdgePolicies =
         planLineageEdges(edgePolicies, startup.value());
 
+    if (request.output.transport == MediaOutputTransportKind::RtspPublish) {
+        const auto zero = MediaRunningTime::fromNanoseconds(0);
+        return ::media::Result<MediaRealtimeVideoRuntimePlan>::success({
+            std::move(startup).value(),
+            {sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode},
+            {false, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
+            output.packetCopyNormalizationRequired, MediaRtspPublicationPlan{request.output.url},
+            std::nullopt, outer.queues, std::move(edgePolicies), std::move(lineageEdgePolicies), outer.threadingPolicy});
+    }
     std::optional<MediaRealtimeVideoOutputAdapterPlan> adapter;
     std::optional<MediaRunningTime> activationOutputLead;
     std::optional<MediaRunningTime> transportLead;

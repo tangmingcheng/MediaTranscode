@@ -959,22 +959,34 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             videoSurfaces.error());
     }
-    auto deploymentBase = emission
-        ? MediaRealtimeDeploymentPlanner::planBase(options, emission.value())
-        : ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
-              emission.error());
-    if (!deploymentBase) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            deploymentBase.error());
+    using PlanResult = ::media::Result<MediaRealtimeRtpTranscodePlan>;
+    if (!emission) return PlanResult::failure(emission.error());
+    const bool publish = options.output.transport == MediaOutputTransportKind::RtspPublish;
+    std::optional<MediaRealtimeDeploymentBasePlan> datagram;
+    std::optional<MediaRealtimeGraphResidence> residence;
+    if (publish) {
+        if (audioPlan) return PlanResult::failure(ErrorInfo::unsupported(
+            "RTSP A/V publication requires a synchronized mux input plan"));
+        auto cadence = MediaRunningTime::checkedFromTicks(1, sourceFrameRate.den, sourceFrameRate.num);
+        if (!cadence) return PlanResult::failure(cadence.error());
+        const auto& encoded = emission.value().video;
+        auto burst = MediaCheckedArithmetic::ceilScale(encoded.maximumBurstPayloadBytes,
+            1'000'000'000ULL, encoded.sustainedPayloadBytesPerSecond, "RTSP encoded burst duration");
+        if (!burst) return PlanResult::failure(burst.error());
+        if (!burst.value() || burst.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+            return PlanResult::failure(ErrorInfo::invalidArgument("RTSP burst duration is outside the graph clock range"));
+        const auto packetResidence = options.deployment.maximumWireResidence.value_or(
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst.value())));
+        residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), packetResidence};
+    } else {
+        auto base = MediaRealtimeDeploymentPlanner::planBase(options, emission.value());
+        if (!base) return PlanResult::failure(base.error());
+        datagram.emplace(std::move(base).value());
+        residence = MediaRealtimeGraphResidence{datagram->transportTiming.encodedReservationLead,
+                     datagram->transportTiming.senderTransportLead, datagram->latency.maximumResidence};
     }
-    auto resourceLedger = emission
-        ? MediaRealtimeGraphResourceLedgerPlanner::plan(
-              {deploymentBase.value().transportTiming.encodedReservationLead, deploymentBase.value().transportTiming.senderTransportLead,
-               deploymentBase.value().latency.maximumResidence}, emission.value(),
-              videoSurfaces.value(),
-              videoPlan.selected.encoder.hardware())
-        : ::media::Result<MediaRealtimeGraphResourceLedgerPlan>::failure(
-              emission.error());
+    auto resourceLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(*residence, emission.value(),
+        videoSurfaces.value(), videoPlan.selected.encoder.hardware());
     if (!resourceLedger) {
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             resourceLedger.error());
@@ -1060,15 +1072,12 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         if (!admitted) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(admitted.error());
         resourceLedger = std::move(admitted);
     }
-    auto deployment = MediaRealtimeDeploymentPlanner::complete(
-        std::move(deploymentBase).value());
-    if (!deployment) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            deployment.error());
-    }
-    auto plannedDeployment = std::move(deployment).value();
     MediaRealtimeRtpTranscodePlanningDraft plan;
-    plan.deployment = std::move(plannedDeployment);
+    if (datagram) {
+        auto deployment = MediaRealtimeDeploymentPlanner::complete(std::move(*datagram));
+        if (!deployment) return PlanResult::failure(deployment.error());
+        plan.deployment = std::move(deployment).value();
+    }
     plan.inputType = *options.input.type;
     plan.inputLayout = MediaRealtimeRequestClassifier::rawRtpInput(options)
         ? RealtimeInputStreamLayout::SeparateStreams
@@ -1269,10 +1278,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     MediaRealtimeOutputPlanningDraft output;
     output.packetCopyNormalizationRequired =
         *options.input.type != RealtimeInputType::RtpPort;
-    if (auto outputStatus = MediaRealtimeOutputPolicyPlanner::apply(
-            options, outputUrls.value(), plan, output);
-        !outputStatus) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(outputStatus.error());
+    if (!publish) {
+        auto status = MediaRealtimeOutputPolicyPlanner::apply(options, outputUrls.value(), plan, output);
+        if (!status) return PlanResult::failure(status.error());
     }
     std::optional<MediaProjectMpegTsResolvedPipelineFacts> resolvedTsFacts;
     if (MediaRealtimeRequestClassifier::muxedTransportOutput(options) &&
@@ -1377,7 +1385,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::success(
             std::move(completed));
     } else {
-        if (MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
+        if (!publish && MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
             auto packetization = MediaRealtimeScheduledPacketizationPlanner::planVideo(
                 plan.videoPlan.selected, output.videoOutput, 90'000, 96);
             if (!packetization) {
