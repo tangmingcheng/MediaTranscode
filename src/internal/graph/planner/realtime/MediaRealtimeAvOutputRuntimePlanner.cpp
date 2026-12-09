@@ -61,11 +61,8 @@ namespace media::ffmpeg::graph {
          request.deployment, request.emission}, output);
     if (!protocol) return Result::failure(protocol.error());
     auto selected = std::move(protocol).value();
-    auto scheduling = MediaEncodedAccessUnitSchedulingPlan::derive(
-        selected.protocolOutput, request.deployment.encode().latency.targetResidence);
-    if (!scheduling) return Result::failure(scheduling.error());
     return Result::success({request.audio, request.groupKey, std::move(synchronization),
-        request.outputResources.queues, std::move(edges).value(), std::move(audioInput).value(), selected.activationOutputLead, selected.adapter, scheduling.value(),
+        request.outputResources.queues, std::move(edges).value(), std::move(audioInput).value(), selected.activationOutputLead, selected.adapter, selected.scheduling,
         std::move(selected.protocolOutput), std::move(selected.datagramTransport), std::move(fifo)});
 }
 

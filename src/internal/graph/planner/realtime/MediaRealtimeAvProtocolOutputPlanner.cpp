@@ -1,4 +1,3 @@
-#include "internal/graph/planner/realtime/MediaEncodedAccessUnitSchedulingPlan.h"
 #include "internal/graph/planner/realtime/MediaRealtimeAvProtocolOutputPlanner.h"
 
 #include "internal/graph/planner/realtime/MediaRealtimeDatagramTransportPlanner.h"
@@ -311,7 +310,7 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             datagramTransport.error());
     }
     return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::success({
-        adapter, activationOutputLead.value(), std::move(*protocolOutput),
+        adapter, activationOutputLead.value(), scheduling.value(), std::move(*protocolOutput),
         std::move(datagramTransport).value()});
 }
 

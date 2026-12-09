@@ -4,6 +4,7 @@
 #include "internal/graph/planner/avsync/MediaAvSyncOutputAdapterKind.h"
 #include "internal/graph/planner/avsync/MediaAvSyncPlan.h"
 #include "internal/graph/planner/realtime/MediaDatagramTransportPlan.h"
+#include "internal/graph/planner/realtime/MediaEncodedAccessUnitSchedulingPlan.h"
 #include "internal/graph/planner/realtime/MediaPreparedEmissionResolver.h"
 #include "internal/graph/planner/realtime/MediaRealtimeDeploymentEnvelope.h"
 #include "internal/graph/planner/realtime/MediaRealtimeOutputPlanningDraft.h"
@@ -31,6 +32,7 @@ struct MediaRealtimeAvProtocolOutputRequest final {
 struct MediaRealtimeAvProtocolOutputPlan final {
     MediaAvSyncOutputAdapterKind adapter;
     MediaRunningTime activationOutputLead;
+    MediaEncodedAccessUnitSchedulingPlan scheduling;
     std::variant<MediaSeparateRtpOutputRuntimePlan,
                  MediaProjectMpegTsRuntimeOutputPlan> protocolOutput;
     MediaDatagramTransportPlanTemplate datagramTransport;
