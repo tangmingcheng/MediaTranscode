@@ -42,7 +42,7 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
         auto* audio = avformat_new_stream(format.get(), nullptr);
         if (!audio) return Status::failure(ErrorInfo::allocationFailed("capture audio stream"));
         facts.audio->describe(*audio->codecpar);
-        audio->time_base = {1, facts.audio->sampleRate};
+        audio->time_base = facts.audio->timestampTimeBase();
     }
     auto formatBuffer = FFmpegBufferFactory::wrapInputFormatContext(std::move(format));
     if (!formatBuffer) return Status::failure(formatBuffer.error());
@@ -76,10 +76,15 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
             return Step::failure(frame.error());
         }
         const auto timeBase = frame.value()->time_base;
-        if (timeBase.num <= 0 || timeBase.den <= 0 || frame.value()->pts == AV_NOPTS_VALUE)
-            return Step::failure(ErrorInfo::invalidArgument("capture frame lacks its presentation timestamp or time base"));
+        const auto& facts = m_session->facts();
+        const auto expected = audio ? facts.audio->timestampTimeBase() : facts.timestampTimeBase;
+        if (timeBase.num <= 0 || timeBase.den <= 0 || av_cmp_q(timeBase, expected) != 0 ||
+            frame.value()->pts == AV_NOPTS_VALUE || frame.value()->duration <= 0)
+            return Step::failure(ErrorInfo::invalidArgument("capture frame differs from its planned timeline"));
         MediaTimeDescriptor time;
         time.timeBase = {timeBase.num, timeBase.den};
+        time.realtimeClockDriven = true;
+        if (!audio) time.frameRate = {facts.frameRate.num, facts.frameRate.den};
         auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame.value(), kind);
         if (!footprint) return Step::failure(footprint.error());
         if (auto status = reservation.value().shrinkToActual(footprint.value()); !status)

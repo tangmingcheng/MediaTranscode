@@ -16,6 +16,8 @@ struct MediaCaptureAudioFacts {
     int periodSamples;
     std::uint64_t bufferSamples;
 
+    AVRational timestampTimeBase() const noexcept { return {1, sampleRate}; }
+
     void describe(AVCodecParameters& parameters) const noexcept
     {
         parameters.codec_type = AVMEDIA_TYPE_AUDIO;
@@ -43,6 +45,8 @@ public:
     static Result<std::unique_ptr<MediaCaptureInput>> open(const std::string& deviceId);
     virtual const MediaCaptureInputFacts& facts() const noexcept = 0;
     virtual Result<void> startVideo(std::uint32_t plannedBufferCount) = 0;
+    // Both tracks use the host monotonic epoch. PTS identifies the first
+    // active pixel or first PCM sample. Duration uses the advertised time base.
     virtual Result<FramePtr> readVideo() = 0;
     virtual Result<void> stop() = 0;
     virtual Result<void> startAudio() = 0;

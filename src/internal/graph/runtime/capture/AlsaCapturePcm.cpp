@@ -47,7 +47,7 @@ public:
             frame->format = m_facts.format;
             frame->sample_rate = m_facts.sampleRate;
             frame->nb_samples = blockSamples;
-            frame->time_base = {1, m_facts.sampleRate};
+            frame->time_base = m_facts.timestampTimeBase();
             av_channel_layout_default(&frame->ch_layout, m_facts.channels);
             const int allocated = av_frame_get_buffer(frame.get(), 0);
             if (allocated < 0) return Block::failure(ErrorInfo::ffmpegFailure("allocate PCM capture samples", allocated));
