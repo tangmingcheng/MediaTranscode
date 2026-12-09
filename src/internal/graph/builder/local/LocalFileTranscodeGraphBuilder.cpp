@@ -155,20 +155,8 @@ bool branchEnabled(const MediaAudioPipelinePlan& plan) noexcept
         if (!audio) {
             return ::media::Result<MediaGraph>::failure(audio.error());
         }
-        if (auto status = MediaGraphBuildSupport::connectChecked(
-                graph, "LocalFileTranscodeGraphBuilder",
-                audio.value().codec.node, audio.value().codec.port,
-                output.value().mux, "codec",
-                "local.audio.codec -> mux.codec", edgePolicies.metadata);
-            !status) {
-            return ::media::Result<MediaGraph>::failure(status.error());
-        }
-        if (auto status = MediaGraphBuildSupport::connectChecked(
-                graph, "LocalFileTranscodeGraphBuilder",
-                audio.value().packet.node, audio.value().packet.port,
-                output.value().mux, "packet",
-                "local.audio.packet -> mux.packet", edgePolicies.audioMux);
-            !status) {
+        if (auto status = MediaOutputSegmentBuilder::connectTrack(graph, output.value().mux,
+                audio.value(), "local.audio", edgePolicies.metadata, edgePolicies.audioMux); !status) {
             return ::media::Result<MediaGraph>::failure(status.error());
         }
     }
@@ -189,20 +177,8 @@ bool branchEnabled(const MediaAudioPipelinePlan& plan) noexcept
         return ::media::Result<MediaGraph>::failure(video.error());
     }
 
-    if (auto status = MediaGraphBuildSupport::connectChecked(
-            graph, "LocalFileTranscodeGraphBuilder",
-            video.value().codec.node, video.value().codec.port,
-            output.value().mux, "codec",
-            "local.video.codec -> mux.codec", edgePolicies.metadata);
-        !status) {
-        return ::media::Result<MediaGraph>::failure(status.error());
-    }
-    if (auto status = MediaGraphBuildSupport::connectChecked(
-            graph, "LocalFileTranscodeGraphBuilder",
-            video.value().packet.node, video.value().packet.port,
-            output.value().mux, "packet",
-            "local.video.packet -> mux.packet", edgePolicies.videoMux);
-        !status) {
+    if (auto status = MediaOutputSegmentBuilder::connectTrack(graph, output.value().mux,
+            video.value(), "local.video", edgePolicies.metadata, edgePolicies.videoMux); !status) {
         return ::media::Result<MediaGraph>::failure(status.error());
     }
 

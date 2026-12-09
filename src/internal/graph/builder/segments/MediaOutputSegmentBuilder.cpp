@@ -198,4 +198,17 @@ const char* boolOption(bool value) noexcept
     return ::media::Result<FileOutputSegment>::success(segment);
 }
 
+::media::Status MediaOutputSegmentBuilder::connectTrack(
+    MediaGraph& graph, MediaNodeId mux, const MediaEncodedBranchEndpoints& track,
+    const std::string& label, const MediaEdgePolicy& metadata, const MediaEdgePolicy& packets)
+{
+    constexpr const char* owner = "MediaOutputSegmentBuilder";
+    auto codec = MediaGraphBuildSupport::connectChecked(graph, owner, track.codec.node,
+        track.codec.port, mux, "codec", label + ".codec -> mux.codec", metadata);
+    if (!codec) return ::media::Status::failure(codec.error());
+    auto packet = MediaGraphBuildSupport::connectChecked(graph, owner, track.packet.node,
+        track.packet.port, mux, "packet", label + ".packet -> mux.packet", packets);
+    return packet ? ::media::Status::success() : ::media::Status::failure(packet.error());
+}
+
 } // namespace media::ffmpeg::graph

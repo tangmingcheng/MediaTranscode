@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/core/MediaGraph.h"
+#include "internal/graph/builder/MediaEncodedBranchEndpoints.h"
 #include "internal/graph/model/MediaTranscodeParameters.h"
 #include "internal/graph/model/MediaMuxSessionKind.h"
 #include "internal/graph/model/MediaOutputResourceKind.h"
@@ -31,6 +32,12 @@ class MediaOutputSegmentBuilder final {
 public:
     static ::media::Result<FileOutputSegment> buildFileMuxOutput(MediaGraph& graph,
                                                                  const FileOutputSegmentOptions& options);
+
+    static ::media::Status connectTrack(MediaGraph& graph, MediaNodeId mux,
+                                        const MediaEncodedBranchEndpoints& track,
+                                        const std::string& label,
+                                        const MediaEdgePolicy& metadata,
+                                        const MediaEdgePolicy& packets);
 
 private:
     MediaOutputSegmentBuilder() = default;

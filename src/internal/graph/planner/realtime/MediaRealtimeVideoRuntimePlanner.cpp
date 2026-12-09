@@ -424,8 +424,13 @@ MediaRealtimeVideoRuntimePlanner::plan(
 
     auto datagramTransport = std::visit(
         [&](const auto& plannedOutput) {
-            return MediaRealtimeDatagramTransportPlanner::plan(
-                request.mediaId, *outer.deployment, plannedOutput, preparedEmission);
+            if constexpr (std::is_same_v<std::decay_t<decltype(plannedOutput)>, MediaRtspPublicationPlan>) {
+                return ::media::Result<MediaDatagramTransportPlanTemplate>::failure(
+                    ::media::ErrorInfo::invalidArgument("RTSP publication cannot own a datagram transport plan"));
+            } else {
+                return MediaRealtimeDatagramTransportPlanner::plan(
+                    request.mediaId, *outer.deployment, plannedOutput, preparedEmission);
+            }
         },
         *adapter);
     if (!datagramTransport) {

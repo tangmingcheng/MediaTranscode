@@ -43,9 +43,14 @@ struct MediaRealtimeVideoSchedulingPlan final {
     std::uint64_t initialGeneration;
 };
 
+struct MediaRtspPublicationPlan final {
+    std::string url;
+};
+
 using MediaRealtimeVideoOutputAdapterPlan = std::variant<
     MediaVideoOnlySeparateRtpOutputRuntimePlan,
-    MediaProjectMpegTsRuntimeOutputPlan>;
+    MediaProjectMpegTsRuntimeOutputPlan,
+    MediaRtspPublicationPlan>;
 
 struct MediaRealtimeVideoRuntimePlan final {
     MediaRealtimeVideoStartupPlan startup;

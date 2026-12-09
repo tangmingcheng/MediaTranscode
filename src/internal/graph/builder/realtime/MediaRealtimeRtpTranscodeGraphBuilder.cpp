@@ -40,6 +40,20 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     const MediaEncodedBranchEndpoints& video,
     const MediaRealtimeVideoRuntimePlan& runtime)
 {
+    if (const auto* publication = std::get_if<MediaRtspPublicationPlan>(&runtime.outputAdapter)) {
+        FileOutputSegmentOptions output;
+        output.prefix = prefix + ".rtsp_output";
+        output.outputUrl = publication->url;
+        output.outputFormat = "rtsp";
+        output.outputResourceKind = MediaOutputResourceKind::FFmpegFormatContext;
+        output.muxSessionKind = MediaMuxSessionKind::FFmpegFile;
+        output.expectVideo = true;
+        output.queues = runtime.queues;
+        auto segment = MediaOutputSegmentBuilder::buildFileMuxOutput(graph, output);
+        if (!segment) return ::media::Status::failure(segment.error());
+        return MediaOutputSegmentBuilder::connectTrack(graph, segment.value().mux, video,
+            output.prefix + ".video", runtime.edgePolicies.metadata, runtime.edgePolicies.videoMux);
+    }
     MediaRealtimeVideoSchedulerSegmentOptions options;
     options.prefix = prefix + ".output";
     options.encodedVideo = video.packet;
