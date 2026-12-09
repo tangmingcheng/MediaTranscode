@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -82,7 +83,7 @@ def write_manifest(root):
             manifest.write(digest(path) + "  " + path.relative_to(root).as_posix() + "\n")
 
 
-def verify_manifest(root, exclude=None):
+def verify_manifest(root, exclude=None, allow_added_programs=False):
     if (root / "SHA256SUMS").is_symlink():
         raise ValueError("Package manifest must be a regular file")
     expected = set()
@@ -94,16 +95,19 @@ def verify_manifest(root, exclude=None):
             raise ValueError("Invalid SHA-256 for manifest member: " + name)
         expected.add(name)
     actual = {p.relative_to(root).as_posix() for p in files(root, exclude)}
+    if allow_added_programs:
+        actual -= {name for name in actual - expected if Path(name).parent == Path("bin")
+                   and os.access(root / name, os.X_OK)}
     if not actual or expected != actual:
         raise ValueError("Package manifest mismatch (missing, changed or extra files)")
     run(["sha256sum", "--strict", "--check", "--quiet", "SHA256SUMS"], cwd=root)
 
 
-def verify_sdk(root):
+def verify_sdk(root, allow_added_programs=False):
     import json
     distribution = root / "dist"
     if not distribution.exists() and not distribution.is_symlink():
-        verify_manifest(root)
+        verify_manifest(root, allow_added_programs=allow_added_programs)
         return
     if distribution.is_symlink() or not distribution.is_dir():
         raise ValueError("Invalid SDK dist directory")
@@ -111,9 +115,12 @@ def verify_sdk(root):
     archive = distribution / (portable.name + ".tar.gz")
     checksum = distribution / (archive.name + ".sha256")
     expected = {portable, archive, checksum}
-    if set(distribution.iterdir()) != expected or any(path.is_symlink() for path in expected):
+    members = set(distribution.iterdir())
+    repacks = {p for p in members if re.fullmatch(r"repack-[0-9a-f]{32}", p.name)
+               and not p.is_symlink() and p.is_dir()}
+    if members - repacks != expected or any(path.is_symlink() for path in expected):
         raise ValueError("Unexpected or incomplete SDK dist contents")
-    verify_manifest(root, exclude=distribution)
+    verify_manifest(root, exclude=distribution, allow_added_programs=allow_added_programs)
     if (portable / ".INCOMPLETE").exists():
         raise ValueError("Incomplete portable directory")
     verify_manifest(portable)
