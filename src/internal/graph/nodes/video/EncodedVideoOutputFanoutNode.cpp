@@ -45,12 +45,14 @@ EncodedVideoOutputFanoutNode::EncodedVideoOutputFanoutNode(MediaNodeId nodeId)
 {
 }
 
-::media::Status EncodedVideoOutputFanoutNode::bindJoinPlan(MediaVideoJoinPlan plan)
+::media::Status EncodedVideoOutputFanoutNode::bindJoinPlan(
+    MediaVideoJoinPlan plan, std::shared_ptr<std::atomic_bool> recoveryRequest)
 {
-    if (m_joinPlan || m_started ||
+    if (!recoveryRequest || m_joinPlan || m_started ||
         (plan.codec != MediaAnnexBCodec::H264 && plan.codec != MediaAnnexBCodec::Hevc))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "encoded fanout requires one prestart planned H264/HEVC join contract"));
+    m_recoveryRequest = std::move(recoveryRequest);
     m_joinPlan = std::move(plan);
     return ::media::Status::success();
 }
@@ -114,6 +116,7 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
     const auto boundary = control ? MediaBranchPublicationBoundary::Control
         : independentIdr ? MediaBranchPublicationBoundary::RandomAccessUnit
                          : MediaBranchPublicationBoundary::Ordinary;
-    return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()));
+    return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()),
+                            m_recoveryRequest.get());
 }
 } // namespace media::ffmpeg::graph

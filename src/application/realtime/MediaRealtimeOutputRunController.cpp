@@ -6,6 +6,7 @@
 #include "application/realtime/MediaRealtimeSegmentFactory.h"
 #include "application/realtime/MediaRealtimePreparationExchange.h"
 #include "internal/graph/nodes/video/EncodedVideoOutputFanoutNode.h"
+#include "internal/graph/nodes/video/VideoEncodeNode.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/planner/realtime/MediaDatagramServiceScopePlanner.h"
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
@@ -35,6 +36,26 @@ namespace media::ffmpeg::graph {
 namespace {
 
 using OutputObserverFailure = MediaRealtimeOutputObserverFailure;
+
+::media::Status bindEncodingGroupRecovery(
+    MediaRuntimeBranch& branch, const std::vector<MediaNodeId>& nodes,
+    EncodedVideoOutputFanoutNode& fanout, MediaVideoJoinPlan join)
+{
+    VideoEncodeNode* encoder = nullptr;
+    for (const auto id : nodes) {
+        if (auto* found = dynamic_cast<VideoEncodeNode*>(branch.findNode(id))) {
+            if (encoder) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "encoding group has multiple recovery producers"));
+            encoder = found;
+        }
+    }
+    if (!encoder) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "encoding group requires a recovery producer"));
+    auto request = std::make_shared<std::atomic_bool>(false);
+    auto status = fanout.bindJoinPlan(std::move(join), request);
+    if (status) encoder->bindRecoveryRequest(std::move(request));
+    return status;
+}
 
 MediaRealtimeOutputFailureStage outputFailureStage(MediaGraphWorkerFailurePhase phase)
 {
@@ -337,7 +358,8 @@ public:
         if (!encodedFanout) return ::media::Status::failure(::media::ErrorInfo::notInitialized("initial encoding segment has no packet fanout"));
         auto join = MediaRealtimeVideoEncodingGroupContractPlanner::joinPlan(plan.videoPlan);
         if (!join) return ::media::Status::failure(join.error());
-        auto bound = encodedFanout->bindJoinPlan(join.value());
+        auto bound = bindEncodingGroupRecovery(*encoding.value(), topology.value().encodingNodeIds,
+            *encodedFanout, join.value());
         if (!bound) return bound;
         auto frame = incomingEdge(*encoding.value(), *graph, {fanoutId, "frame"});
         if (!frame) return ::media::Status::failure(frame.error());
@@ -667,7 +689,8 @@ public:
                     return ::media::Status::failure(::media::ErrorInfo::notInitialized("encoding segment lacks resolver or packet fanout"));
                 auto metadata = created.value().resolver->encoderParametersSnapshot();
                 if (!metadata) return ::media::Status::failure(::media::ErrorInfo::notInitialized("prepared encoder has no immutable codec parameters"));
-                auto joined = created.value().encodedFanout->bindJoinPlan(candidate.witness->joinPlan);
+                auto joined = bindEncodingGroupRecovery(*created.value().branch, candidate.segment.nodeIds,
+                    *created.value().encodedFanout, candidate.witness->joinPlan);
                 if (!joined) return joined;
                 auto frame = incomingEdge(*created.value().branch, *publishedGraph, {fanoutId, "frame"});
                 if (!frame) return ::media::Status::failure(frame.error());

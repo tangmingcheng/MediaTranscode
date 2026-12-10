@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/runtime/threading/MediaRuntimeBranch.h"
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -22,7 +23,8 @@ public:
     std::optional<MediaNodeProcessResult> resumeControl();
     ProcessResult publish(const MediaBufferRef& source,
                            MediaBranchPublicationBoundary boundary,
-                           ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup);
+                           ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup,
+                           std::atomic_bool* recoveryRequest = nullptr);
 private:
     struct Subscription final {
         std::shared_ptr<MediaRuntimeBranch> branch;

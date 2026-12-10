@@ -113,7 +113,8 @@ std::optional<MediaNodeProcessResult> MediaOutputBranchFanout::resumeControl()
 
 MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
     const MediaBufferRef& source, MediaBranchPublicationBoundary boundary,
-    ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup)
+    ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup,
+    std::atomic_bool* recoveryRequest)
 {
     if (!source || !replica || !producerWakeup ||
         (boundary != MediaBranchPublicationBoundary::Ordinary &&
@@ -149,7 +150,12 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
         }();
         if (allocationFailed) continue;
         if (!copy) { subscription.branch->fail(copy.error()); continue; }
+        const bool alreadyUnderPressure = subscription.underPressure;
         deliver(subscription, std::move(copy).value(), boundary);
+        if (recoveryRequest && !alreadyUnderPressure && subscription.underPressure &&
+            subscription.awaitingRandomAccess) {
+            recoveryRequest->store(true, std::memory_order_relaxed);
+        }
     }
     if (control) {
         m_pendingControl = source;

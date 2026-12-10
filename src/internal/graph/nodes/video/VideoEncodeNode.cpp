@@ -564,6 +564,12 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     MediaGraphExecutionContext& context)
 {
     AVFrame* frame = m_lineageState->pendingFrame.get();
+    if (m_recoveryRequest && m_recoveryRequest->exchange(false, std::memory_order_relaxed)) {
+        frame->pict_type = AV_PICTURE_TYPE_I;
+        frame->flags |= AV_FRAME_FLAG_KEY;
+        encodeLog(MediaGraphDiagnosticLevel::State, "output recovery requested intra frame pts=" +
+                  std::to_string(frame->pts));
+    }
     if (auto status = m_lineageState->encodedProgress.validateConfiguration(*codecContext()); !status)
         return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     if (m_lineageRegistry) {
