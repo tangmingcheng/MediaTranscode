@@ -99,3 +99,7 @@ media_transcode_realtime_video_cli.exe --media-id win-camera-360 --input-type rt
 Windows fdbfff2f 使用上一节同规格命令，CLI PID 7748，FFmpeg PID 39592，抓包 PID 29712，SDP 文件名改为 win-camera-fdbfff2f.sdp。输入 RTP 标记帧 2422 个（119.581 秒），输出视频 PES 693 个（119.093 秒），超过 500 ms 的空洞 39 次，最长 3.291 秒，同期输入帧尾 65 个。两端 RTP 序号连续，抓包 25644 个，内核丢包 0。该候选未通过发送连续性验收。
 
 RKMPP .232 诊断版本 386c2eb3 以同一路 720p H.264 摄像机在 wlan0 输出 360p H.264、30 fps、CBR 6 Mbps、GOP 60。120 秒源得到 2843 个视频 PES，解码 2843 帧。超过 500 ms 的空洞 11 次，最长 2.43 秒。名义调度时间超过前瞻上界 19 帧，最大超出 303873256 ns。启动提前量 89413348 ns 正好等于传输提前量 62222720 ns 加协议准备提前量 27190628 ns，因此区分启动与稳态提前量在这组参数下无数值差异。
+
+### Windows f85d06e8 无源中止（2026-12-10）
+
+同上节 Windows 命令，SDP 文件名为 win-camera-f85d06e8.sdp。CLI 37440 已监听，抓包 36312 就绪后启动 FFmpeg 30752。摄像机 RTSP 返回 404，媒体服务两次查询均返回 code=0、rtp 流列表为空。CLI 的 30 秒打开期限届满，预检报告 matching_rtp_packets=0、matching_datagram_bytes=0、parameter_sets=none。本次没有进入转码阶段。
