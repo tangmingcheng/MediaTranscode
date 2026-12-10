@@ -1,5 +1,6 @@
 #include "internal/graph/nodes/sync/MediaVideoOutputSchedulerNode.h"
 
+#include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
@@ -259,6 +260,8 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
     if (!duration) {
         return ::media::Result<MediaBufferRef>::failure(duration.error());
     }
+    const auto* canonical = dynamic_cast<const MediaCanonicalAccessUnitBuffer*>(media.get());
+    const auto receiveObservation = canonical ? canonical->codecReceiveObservation() : std::nullopt;
     auto scheduled = MediaScheduledAccessUnit::create(
         MediaScheduledAccessUnitParameters{
             std::move(media), MediaScheduledStream::Video,
@@ -267,7 +270,7 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
             outputSchedule.value().dispatch,
             outputSchedule.value().emit,
             duration.value(), m_initialGeneration,
-            MediaCanonicalAccessUnitSequence(m_nextSequence++), std::nullopt});
+            MediaCanonicalAccessUnitSequence(m_nextSequence++), receiveObservation});
     if (scheduled) m_lastDispatch = dispatch.value();
     return scheduled;
 }
