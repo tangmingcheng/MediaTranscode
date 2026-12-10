@@ -262,7 +262,18 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
         }
         auto projected = nominal.value().checkedAdd(m_cadenceOffset);
         if (!projected) return ::media::Result<MediaBufferRef>::failure(projected.error());
-        auto mapped = (std::max)(nominal.value(),
+        // A missing source interval may be absorbed before publication, but
+        // two consecutive encoded pictures still need their presentation slot.
+        auto elapsed = dispatch.value().checkedSubtract(*m_lastDispatch);
+        auto slot = MediaRunningTime::checkedFromTicks(
+            1, m_packetTimeBase.num, m_packetTimeBase.den);
+        if (!elapsed || !slot)
+            return ::media::Result<MediaBufferRef>::failure(elapsed ? slot.error() : elapsed.error());
+        auto skipped = elapsed.value().checkedSubtract((std::min)(slot.value(), elapsed.value()));
+        if (!skipped) return ::media::Result<MediaBufferRef>::failure(skipped.error());
+        auto continuityFloor = projected.value().checkedSubtract(skipped.value());
+        if (!continuityFloor) return ::media::Result<MediaBufferRef>::failure(continuityFloor.error());
+        auto mapped = (std::max)(continuityFloor.value(),
             std::clamp(projected.value(), earliest.value(), latest.value()));
         auto offset = mapped.checkedSubtract(nominal.value());
         if (!offset) return ::media::Result<MediaBufferRef>::failure(offset.error());
