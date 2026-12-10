@@ -132,8 +132,8 @@ preparedDemuxTimestampFacts(
     MediaPipelinePlannerOptions plannerOptions(false,
                                                video.resizeRequested(),
                                                true);
-    plannerOptions.synchronizedGenerationStart =
-        options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo;
+    // Every encoded RTP output may need an independent picture after branch pressure.
+    plannerOptions.requiresIndependentIntraFrame = true;
     plannerOptions.outputPath = outputUrl;
     plannerOptions.outputCodecName = video.codecName;
     plannerOptions.targetWidth = video.width.value_or(0);

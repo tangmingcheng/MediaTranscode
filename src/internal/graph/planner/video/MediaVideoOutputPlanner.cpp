@@ -53,7 +53,7 @@ std::vector<MediaPipelineStagePlan> MediaVideoOutputPlanner::planCandidates(
         request.globalHeader, lowLatency, lowLatency && nvenc
             ? MediaEncoderOutputBuffering::Immediate
             : MediaEncoderOutputBuffering::BackendManaged,
-        (use == MediaVideoEncoderUse::RealtimeSynchronized || use == MediaVideoEncoderUse::RealtimeComposition) &&
+        (use == MediaVideoEncoderUse::RealtimeRandomAccess || use == MediaVideoEncoderUse::RealtimeComposition) &&
             (encoder.ffmpegName == "h264_nvenc" || encoder.ffmpegName == "hevc_nvenc")});
 }
 

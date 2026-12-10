@@ -8,7 +8,7 @@
 
 namespace media::ffmpeg::graph {
 
-enum class MediaVideoEncoderUse { General, LowLatency, RealtimeComposition, RealtimeSynchronized };
+enum class MediaVideoEncoderUse { General, LowLatency, RealtimeComposition, RealtimeRandomAccess };
 
 class MediaVideoOutputPlanner final {
 public:
