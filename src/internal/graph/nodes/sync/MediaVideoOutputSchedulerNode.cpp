@@ -241,7 +241,13 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
         // Project the source cadence into the preparation window of this AU.
         // Using producer time leaves downstream queue delay chargeable to the
         // original deadline. Move PTS and DTS together before publication.
-        auto earliest = m_authority->timeAt(*packet->encodedAt()).checkedAdd(m_activationLead);
+        // Invert the steady-state release schedule at encoder completion:
+        // release = dispatch - transport lead - protocol preparation lead.
+        // Startup preroll applies only when activating the master clock.
+        auto emitReady = m_authority->timeAt(*packet->encodedAt()).checkedAdd(
+            m_protocolPreparationLead);
+        if (!emitReady) return ::media::Result<MediaBufferRef>::failure(emitReady.error());
+        auto earliest = emitReady.value().checkedAdd(m_transportLead);
         if (!earliest) return ::media::Result<MediaBufferRef>::failure(earliest.error());
         auto latest = earliest.value().checkedAdd(m_maximumCadenceLookahead);
         auto nominal = m_masterRelease->checkedAdd(dispatchOffset.value());
