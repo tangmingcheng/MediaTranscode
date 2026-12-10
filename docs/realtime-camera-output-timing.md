@@ -13,3 +13,23 @@ GStreamer 的直播时延模型将源及处理时延计入同步点，要求在�
 ## 验证
 
 先复验发布构建同规格的 360p、720p 摄像机输出，保留发送前超期、缺参考帧、实际发送截止、输入帧与出口 PES 同窗计数。接收端解码结果单独报告，再验证共享 Windows 链路。1080p 尚无基线。当前阶段完成失败边界和源码核对，修复尚未通过验收。
+
+## 2026-12-10 编码交付与调度分界
+
+在 .232 使用 e88f193c 与发布包的 FFmpeg/RKMPP 动态库。诊断 CLI SHA256 为 4aa927604f4cb28123e23789ddcc3ab887e51439632a30c9329b30d1a68052eb。两次运行各发流 120 秒，纯视频，无 A/V 漂移指标。
+
+```bash
+LD_LIBRARY_PATH=/home/tang/test/lib "$r/media_transcode_realtime_video_cli" \
+  --media-id camera232-360 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 \
+  --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 \
+  --open-timeout-ms 600000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 \
+  --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio \
+  --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 \
+  --egress-capacity-bps 50000000 --sdp "$r/out.sdp"
+```
+
+- 目录 $r 为 /tmp/mt-camera-e88f193c.snhX6GqU。PID 2782168 的日志有 856 条超期记录，单源链路未携带编码观测字段。
+- PID 2795229 同命令增加 MT_ENCODER_TRACE=$r/encode.txt 和 LD_PRELOAD=$r/probe.so。临时探针在成功返回 avcodec_receive_packet 时读取 CLOCK_MONOTONIC、PTS、DTS 和编码上下文指针，未修改依赖。以调度序号从 1 开始对应实际编码输出顺序。全部 1240 个超期样本的 dispatch 减去相对首 DTS 的时长均为 389023816 ns，配对后没有一次调度时间早于编码交付。
+- 2408 个编码包覆盖 120.307 秒，1240 个超期样本中 1235 个在编码交付时已错过调度期限。超期样本的编码交付相对期限中位数为晚 77.848 ms，交付至调度创建中位数 0.240 ms、最大 2.137 ms。连续 25 秒在 lo:61884 被动观测 500 个视频 RTP 帧结束标记，到达时间减 RTP 媒体时间的峰峰差为 337.799 ms。该值描述输入抖动，不能直接用作固定提前量。
+- 目标为 30 fps，实际编码时间戳跨度为 3602 个 1/30 秒刻度，其中相邻编码包间隔为 1 和 2 刻度的分别有 1299、1095 次。不能按固定 30 fps 帧数推算截止时间。
+- 第二轮 20 秒间隔采样中进程 CPU 为单核的 13.7%–15.5%，RSS 28252–28504 KiB。停源后清理 CLI，日志 end_reason=caller_stop，两次 PID 均核实已退出。本轮属于缺陷诊断，不构成修复验收。
