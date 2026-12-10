@@ -5,28 +5,26 @@
 
 namespace media::ffmpeg::graph {
 
-AVPacket* FFmpegPacketView::writablePacket(const MediaBufferRef& buffer) noexcept
+FFmpegPacketBuffer* FFmpegPacketView::packetBuffer(const MediaBufferRef& buffer) noexcept
 {
     if (auto* source = dynamic_cast<MediaVideoDecodeBuffer*>(buffer.get()))
-        return writablePacket(source->media());
+        return packetBuffer(source->media());
     if (auto* canonical = dynamic_cast<MediaCanonicalAccessUnitBuffer*>(buffer.get()))
-        return writablePacket(canonical->media());
+        return packetBuffer(canonical->media());
     if (auto* encoded = dynamic_cast<MediaEncodedAudioLineageBuffer*>(buffer.get()))
-        return writablePacket(encoded->media());
-    auto* packetBuffer = dynamic_cast<FFmpegPacketBuffer*>(buffer.get());
-    return packetBuffer ? packetBuffer->packet() : nullptr;
+        return packetBuffer(encoded->media());
+    return dynamic_cast<FFmpegPacketBuffer*>(buffer.get());
+}
+
+AVPacket* FFmpegPacketView::writablePacket(const MediaBufferRef& buffer) noexcept
+{
+    auto* source = packetBuffer(buffer);
+    return source ? source->packet() : nullptr;
 }
 
 const AVPacket* FFmpegPacketView::packet(const MediaBufferRef& buffer) noexcept
 {
-    if (const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get()))
-        return packet(source->media());
-    if (const auto* canonical = dynamic_cast<const MediaCanonicalAccessUnitBuffer*>(buffer.get()))
-        return packet(canonical->media());
-    if (const auto* encoded = dynamic_cast<const MediaEncodedAudioLineageBuffer*>(buffer.get()))
-        return packet(encoded->media());
-    const auto* packetBuffer = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
-    return packetBuffer ? packetBuffer->packet() : nullptr;
+    return writablePacket(buffer);
 }
 
 std::shared_ptr<const MediaCanonicalLineage>

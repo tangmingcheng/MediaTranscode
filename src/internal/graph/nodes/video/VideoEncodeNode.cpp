@@ -723,6 +723,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
 
         const auto receiveBegin = mediaAccessUnitObservationNow();
         const int ret = m_codecApi->receivePacket(codecContext(), packet.get());
+        const auto encodedAt = std::chrono::steady_clock::now();
         const auto receiveEnd = mediaAccessUnitObservationNow();
         if (ret == AVERROR(EAGAIN)) {
             return ::media::Result<bool>::success(false);
@@ -822,7 +823,8 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             }
         }
 
-        auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Video, std::nullopt);
+        auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Video,
+                                                    std::nullopt, std::nullopt, std::nullopt, encodedAt);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
         }

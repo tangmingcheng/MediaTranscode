@@ -18,7 +18,7 @@ namespace {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Encoded fanout requires reference-counted video payload and credit"));
     }
-    auto cloned = FFmpegBufferFactory::clonePacket(packet, MediaStreamKind::Video);
+    auto cloned = FFmpegBufferFactory::clonePacket(source, MediaStreamKind::Video);
     if (!cloned) return Result::failure(cloned.error());
     auto output = std::move(cloned).value();
     auto attached = output->attachPayloadCredit(credit);
