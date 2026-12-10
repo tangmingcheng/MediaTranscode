@@ -117,6 +117,6 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
         : independentIdr ? MediaBranchPublicationBoundary::RandomAccessUnit
                          : MediaBranchPublicationBoundary::Ordinary;
     return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()),
-                            m_recoveryRequest.get());
+                            m_recoveryRequest.get(), independentIdr ? std::optional{packet->pts} : std::nullopt);
 }
 } // namespace media::ffmpeg::graph

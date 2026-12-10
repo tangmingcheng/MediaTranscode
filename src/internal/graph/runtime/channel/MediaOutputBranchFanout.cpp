@@ -29,7 +29,10 @@ namespace media::ffmpeg::graph {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "output branch is already subscribed"));
     }
-    m_subscriptions.push_back({std::move(branch), edge, gate,
+    auto channel = branch->context().channels().retainByEdge(edge);
+    if (!channel) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "subscribed input channel is unavailable"));
+    m_subscriptions.push_back({std::move(branch), edge, std::move(channel), gate,
                               gate == MediaBranchStartGate::RandomAccessUnit,
                               ::media::ErrorInfo::allocationFailed("Output branch replica allocation failed")});
     return ::media::Status::success();
@@ -45,7 +48,7 @@ void MediaOutputBranchFanout::unsubscribe(std::uint64_t outputId)
     if (m_controlWakeup) m_controlWakeup->notify();
 }
 
-void MediaOutputBranchFanout::deliver(
+MediaChannelPushResult MediaOutputBranchFanout::deliver(
     Subscription& subscription, MediaBufferRef buffer, MediaBranchPublicationBoundary boundary)
 {
     const auto publication = subscription.branch->tryPublish(subscription.edge, std::move(buffer));
@@ -87,6 +90,7 @@ void MediaOutputBranchFanout::deliver(
     case MediaQueuePushOutcome::Closed:
         break;
     }
+    return publication;
 }
 
 MediaNodeProcessResult MediaOutputBranchFanout::controlResultLocked()
@@ -114,7 +118,7 @@ std::optional<MediaNodeProcessResult> MediaOutputBranchFanout::resumeControl()
 MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
     const MediaBufferRef& source, MediaBranchPublicationBoundary boundary,
     ReplicaFactory replica, const std::shared_ptr<MediaNodeWakeup>& producerWakeup,
-    std::atomic_bool* recoveryRequest)
+    std::atomic_bool* recoveryRequest, std::optional<std::int64_t> idrPts)
 {
     if (!source || !replica || !producerWakeup ||
         (boundary != MediaBranchPublicationBoundary::Ordinary &&
@@ -134,8 +138,16 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
             deliver(subscription, source, boundary);
             continue;
         }
-        if (subscription.awaitingRandomAccess && boundary == MediaBranchPublicationBoundary::Ordinary)
+        if (subscription.awaitingRandomAccess && boundary == MediaBranchPublicationBoundary::Ordinary) {
+            // Wait for the consumer to make room before asking the encoder.
+            // Actual admission remains authoritative when the IDR arrives.
+            if (recoveryRequest && subscription.underPressure && !subscription.requestedRecovery &&
+                subscription.channel->size() < subscription.channel->capacity()) {
+                recoveryRequest->store(true, std::memory_order_relaxed);
+                subscription.requestedRecovery = true;
+            }
             continue;
+        }
         bool allocationFailed = false;
         auto copy = [&]() -> ::media::Result<MediaBufferRef> {
             try {
@@ -151,10 +163,17 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
         if (allocationFailed) continue;
         if (!copy) { subscription.branch->fail(copy.error()); continue; }
         const bool alreadyUnderPressure = subscription.underPressure;
-        deliver(subscription, std::move(copy).value(), boundary);
-        if (recoveryRequest && !alreadyUnderPressure && subscription.underPressure &&
-            subscription.awaitingRandomAccess) {
-            recoveryRequest->store(true, std::memory_order_relaxed);
+        const auto publication = deliver(subscription, std::move(copy).value(), boundary);
+        if (boundary == MediaBranchPublicationBoundary::RandomAccessUnit) {
+            subscription.requestedRecovery = false;
+            if (idrPts && (alreadyUnderPressure || subscription.underPressure)) {
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
+                    "fanout.recovery_idr output_id=" + std::to_string(subscription.branch->id()) +
+                    " pts=" + std::to_string(*idrPts) +
+                    " accepted=" + std::to_string(publication.outcome == MediaQueuePushOutcome::Accepted) +
+                    " queued=" + std::to_string(publication.queued) +
+                    " capacity=" + std::to_string(publication.capacity));
+            }
         }
     }
     if (control) {
