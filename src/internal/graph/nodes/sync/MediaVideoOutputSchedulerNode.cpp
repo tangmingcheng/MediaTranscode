@@ -247,6 +247,13 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
         auto nominal = m_masterRelease->checkedAdd(dispatchOffset.value());
         if (!latest || !nominal)
             return ::media::Result<MediaBufferRef>::failure(latest ? nominal.error() : latest.error());
+        if (nominal.value() > latest.value()) {
+            const auto excess = nominal.value().checkedSubtract(latest.value());
+            if (!excess) return ::media::Result<MediaBufferRef>::failure(excess.error());
+            ++m_nominalBeyondLookaheadCount;
+            m_maximumNominalBeyondLookaheadNs = (std::max)(
+                m_maximumNominalBeyondLookaheadNs, excess.value().nanoseconds());
+        }
         auto projected = nominal.value().checkedAdd(m_cadenceOffset);
         if (!projected) return ::media::Result<MediaBufferRef>::failure(projected.error());
         auto mapped = (std::max)(nominal.value(),
@@ -524,6 +531,8 @@ void MediaVideoOutputSchedulerNode::emitDiagnostics(
             << (m_sourceStart ? m_sourceStart->nanoseconds() : 0)
             << " master_release_ns="
             << (m_masterRelease ? m_masterRelease->nanoseconds() : 0)
+            << " nominal_beyond_lookahead_count=" << m_nominalBeyondLookaheadCount
+            << " maximum_nominal_beyond_lookahead_ns=" << m_maximumNominalBeyondLookaheadNs
             << " maximum_encoded_ready_after_emit_ns="
             << (m_worstEncodedSequence == 0
                     ? 0 : m_maximumEncodedReadyAfterEmitNanoseconds)
@@ -553,6 +562,8 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_transportLead = MediaRunningTime::fromNanoseconds(0);
     m_protocolPreparationLead = MediaRunningTime::fromNanoseconds(0);
     m_activationLead = MediaRunningTime::fromNanoseconds(0);
+    m_nominalBeyondLookaheadCount = 0;
+    m_maximumNominalBeyondLookaheadNs = 0;
     m_packetCapacity = 0;
     m_maximumUnitBytes = 0;
     m_byteCapacity = 0;

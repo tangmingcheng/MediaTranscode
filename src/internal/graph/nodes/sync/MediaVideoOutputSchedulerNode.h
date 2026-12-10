@@ -75,6 +75,8 @@ private:
     MediaRunningTime m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     std::optional<MediaRunningTime> m_lastDispatch;
     std::uint64_t m_nextSequence = 1;
+    std::uint64_t m_nominalBeyondLookaheadCount = 0;
+    std::int64_t m_maximumNominalBeyondLookaheadNs = 0;
     std::int64_t m_maximumEncodedReadyAfterEmitNanoseconds =
         (std::numeric_limits<std::int64_t>::min)();
     std::int64_t m_worstEncodedReadyNanoseconds = 0;
