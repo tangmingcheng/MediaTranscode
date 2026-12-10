@@ -82,3 +82,14 @@ Windows 候选 a1bd4c75 于 2026-12-10 完成 VS2026 Release 全量构建。以�
 ```
 
 自动预算通过启动校验。接收跨度 120.133 秒，解码 2578 帧，解码错误 0，接收 RTP 序号断点 0。超过 500 ms 的空洞有 18 个，最长 2.167 秒，连续性验收失败。16:16:08.438 edge=17 满载，16:16:10.512 恢复，同段接收停顿 2.100 秒；edge=11 首次满载在 16:16:12.680。该停顿在本机回环即可复现。停止源接口返回 0，示例最终状态 4，临时接收目录清理后为空。
+
+### Windows Release 摄像机发送侧对照（2026-12-10）
+
+9e25b26c，Windows 本地回环，原生 H.264 720p 摄像机。首次 CLI 因进程未找到 DLL 退出（-1073741515）；重试使用 D:/mabs/local64/bin-video 和 D:/mabs/local64/bin 作为进程 PATH 前缀。源和 CLI 实际参数如下：
+
+```text
+ffmpeg.exe -nostdin -hide_banner -rtsp_transport tcp -i rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 -map 0:v:0 -an -t 120 -c:v copy -f rtp -payload_type 96 -rtpflags send_bye rtp://127.0.0.1:61884?pkt_size=1200
+media_transcode_realtime_video_cli.exe --media-id win-camera-360 --input-type rtp --video-rtp-url rtp://127.0.0.1:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/win-camera-9e25-dec10.sdp
+```
+
+源发送 2406 帧；抓包先于重试启动，有效出口覆盖 108.752 秒，2742 个视频 PES 起点，12 次间隔超过 500 ms。最长 2.000 秒，同时收到 41 个输入 RTP 帧尾标记，两端均无 RTP 序号断点，dumpcap 丢包 0/50414。16:21:29.810 编码输出 edge=16 满载（5/5）；出口停顿自 16:21:29.966 开始，队列在 16:21:31.795 恢复。与 RKMPP 在满队列后等待随机接入的现象一致。此轮仅作故障复现，不作为完整时长验收。
