@@ -7,6 +7,7 @@
 #include "internal/graph/sync/MediaOutputSchedule.h"
 #include "internal/graph/sync/MediaScheduledAccessUnit.h"
 
+#include <algorithm>
 #include <sstream>
 
 namespace media::ffmpeg::graph {
@@ -75,6 +76,11 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
     auto packetTimingMode = requiredNodeOption(
         options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.packet_timing_mode");
+    auto lookahead = requiredPositiveInt64NodeOption(
+        options, "MediaVideoOutputSchedulerNode",
+        "video_scheduler.maximum_cadence_lookahead_ns");
+    if (!lookahead) return ::media::Status::failure(lookahead.error());
+    m_maximumCadenceLookahead = MediaRunningTime::fromNanoseconds(lookahead.value());
     auto transportLead = requiredPositiveInt64NodeOption(
         options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.transport_lead_ns");
@@ -226,10 +232,33 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
             presentationOffset ? dispatchOffset.error()
                                : presentationOffset.error());
     }
-    auto presentationOnMaster =
-        m_masterRelease->checkedAdd(presentationOffset.value());
-    auto dispatchOnMaster =
-        m_masterRelease->checkedAdd(dispatchOffset.value());
+    if (m_packetTimingMode == PacketTimingMode::PlannedCadence && m_lastDispatch) {
+        const auto* packet = FFmpegPacketView::packetBuffer(media);
+        if (!packet || !packet->encodedAt()) {
+            return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::notInitialized(
+                "Video cadence scheduler requires encoder completion time"));
+        }
+        // Project the source cadence into the preparation window of this AU.
+        // Using producer time leaves downstream queue delay chargeable to the
+        // original deadline. Move PTS and DTS together before publication.
+        auto earliest = m_authority->timeAt(*packet->encodedAt()).checkedAdd(m_activationLead);
+        if (!earliest) return ::media::Result<MediaBufferRef>::failure(earliest.error());
+        auto latest = earliest.value().checkedAdd(m_maximumCadenceLookahead);
+        auto nominal = m_masterRelease->checkedAdd(dispatchOffset.value());
+        if (!latest || !nominal)
+            return ::media::Result<MediaBufferRef>::failure(latest ? nominal.error() : latest.error());
+        auto projected = nominal.value().checkedAdd(m_cadenceOffset);
+        if (!projected) return ::media::Result<MediaBufferRef>::failure(projected.error());
+        auto mapped = (std::max)(nominal.value(),
+            std::clamp(projected.value(), earliest.value(), latest.value()));
+        auto offset = mapped.checkedSubtract(nominal.value());
+        if (!offset) return ::media::Result<MediaBufferRef>::failure(offset.error());
+        m_cadenceOffset = offset.value();
+    }
+    auto release = m_masterRelease->checkedAdd(m_cadenceOffset);
+    if (!release) return ::media::Result<MediaBufferRef>::failure(release.error());
+    auto presentationOnMaster = release.value().checkedAdd(presentationOffset.value());
+    auto dispatchOnMaster = release.value().checkedAdd(dispatchOffset.value());
     if (!presentationOnMaster || !dispatchOnMaster) {
         return ::media::Result<MediaBufferRef>::failure(
             presentationOnMaster ? dispatchOnMaster.error()
@@ -538,6 +567,7 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_pendingScheduled.reset();
     m_sourceStart.reset();
     m_masterRelease.reset();
+    m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     m_lastDispatch.reset();
     m_nextSequence = 1;
     m_maximumEncodedReadyAfterEmitNanoseconds =

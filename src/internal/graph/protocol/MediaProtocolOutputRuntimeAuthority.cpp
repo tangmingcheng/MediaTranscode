@@ -503,10 +503,15 @@ MediaVideoProtocolOutputRuntimeAuthority::reserveCommit(
 ::media::Result<MediaRunningTime>
 MediaVideoProtocolOutputRuntimeAuthority::now() const noexcept
 {
+    return ::media::Result<MediaRunningTime>::success(timeAt(std::chrono::steady_clock::now()));
+}
+
+MediaRunningTime MediaVideoProtocolOutputRuntimeAuthority::timeAt(
+    std::chrono::steady_clock::time_point instant) const noexcept
+{
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - m_steadyDomain->anchor);
-    return ::media::Result<MediaRunningTime>::success(
-        MediaRunningTime::fromNanoseconds(elapsed.count()));
+        instant - m_steadyDomain->anchor);
+    return MediaRunningTime::fromNanoseconds(elapsed.count());
 }
 
 const std::shared_ptr<const MediaSharedNtpEpoch>&

@@ -432,6 +432,20 @@ MediaRealtimeVideoRuntimePlanner::plan(
         return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(
             datagramTransport.error());
     }
+    // Limit timestamp smoothing to the nominal media span of the planned
+    // packet queue. Admission and actual bytes remain independently bounded.
+    if (outer.queues.packet == 0 || outer.queues.packet >
+            static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)())) {
+        return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(
+            ::media::ErrorInfo::invalidArgument("Video cadence lookahead requires bounded packet slots"));
+    }
+    auto lookahead = MediaRunningTime::checkedFromTicks(
+        static_cast<std::int64_t>(outer.queues.packet), outputFrameRate.den, outputFrameRate.num);
+    if (!lookahead || lookahead.value().nanoseconds() <= 0) {
+        return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(
+            lookahead ? ::media::ErrorInfo::invalidArgument("Video cadence lookahead is below clock resolution")
+                      : lookahead.error());
+    }
     return ::media::Result<MediaRealtimeVideoRuntimePlan>::success(
         MediaRealtimeVideoRuntimePlan{
             std::move(startup).value(),
@@ -441,7 +455,7 @@ MediaRealtimeVideoRuntimePlanner::plan(
                 scheduledPacketTimeBase,
                 packetTimingMode},
             MediaRealtimeVideoSchedulingPlan{
-                true, *activationOutputLead, *transportLead,
+                true, lookahead.value(), *activationOutputLead, *transportLead,
                 protocolPreparationLead,
                 InitialVideoGeneration},
             MediaProtocolOutputSessionKey(request.mediaId),

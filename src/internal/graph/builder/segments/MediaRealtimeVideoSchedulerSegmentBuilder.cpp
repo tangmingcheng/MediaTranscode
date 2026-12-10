@@ -154,6 +154,10 @@ MediaRealtimeVideoSchedulerSegmentBuilder::build(
             "video_scheduler.packet_timing_mode", timingMode); !status) {
         return ::media::Result<MediaRealtimeVideoSchedulerSegmentResult>::failure(status.error());
     }
+    if (auto status = set("video_scheduler.maximum_cadence_lookahead_ns",
+            std::to_string(plan.scheduling.maximumCadenceLookahead.nanoseconds())); !status) {
+        return ::media::Result<MediaRealtimeVideoSchedulerSegmentResult>::failure(status.error());
+    }
     if (auto status = set(
             "video_scheduler.activation_lead_ns",
             std::to_string(plan.scheduling.activationLead.nanoseconds()));

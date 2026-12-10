@@ -37,6 +37,7 @@ struct MediaRealtimeVideoTimingPlan final {
 
 struct MediaRealtimeVideoSchedulingPlan final {
     bool pacingEnabled;
+    MediaRunningTime maximumCadenceLookahead;
     MediaRunningTime activationLead;
     MediaRunningTime transportLead;
     MediaRunningTime protocolPreparationLead;

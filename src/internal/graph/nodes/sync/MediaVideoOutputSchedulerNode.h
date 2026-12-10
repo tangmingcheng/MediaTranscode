@@ -51,6 +51,7 @@ private:
     bool m_startedMedia = false;
     MediaRunningTime m_maximumStartupWait =
         MediaRunningTime::fromNanoseconds(0);
+    MediaRunningTime m_maximumCadenceLookahead = MediaRunningTime::fromNanoseconds(0);
     MediaRunningTime m_transportLead =
         MediaRunningTime::fromNanoseconds(0);
     MediaRunningTime m_protocolPreparationLead =
@@ -71,6 +72,7 @@ private:
     MediaBufferRef m_pendingScheduled;
     std::optional<MediaRunningTime> m_sourceStart;
     std::optional<MediaRunningTime> m_masterRelease;
+    MediaRunningTime m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     std::optional<MediaRunningTime> m_lastDispatch;
     std::uint64_t m_nextSequence = 1;
     std::int64_t m_maximumEncodedReadyAfterEmitNanoseconds =
