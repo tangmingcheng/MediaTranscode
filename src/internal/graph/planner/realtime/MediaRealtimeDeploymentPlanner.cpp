@@ -50,6 +50,7 @@ struct TsAdmissionDemand final {
     std::uint64_t burstBytes = 0;
     std::uint64_t atomicBytes = 0;
     std::uint64_t accessUnitsPerSecond = 0;
+    std::uint64_t nominalAccessUnitTsBytes = 0;
 };
 
 template <typename Emission>
@@ -149,7 +150,34 @@ template <typename Emission>
     }
     return ::media::Result<TsAdmissionDemand>::success({
         sustained.value(), peak.value(), burst.value(), atomic.value(),
-        unitRate.value()});
+        unitRate.value(), sustainedPacketBytes.value()});
+}
+
+::media::Status planTsAggregationLimit(
+    const MediaRealtimeRtpTranscodeRequest& request,
+    const MediaPreparedRealtimeEmissionSet& emission,
+    MediaRealtimeDeploymentMtuFact& mtu)
+{
+    if (request.output.streamLayout != RealtimeOutputStreamLayout::MuxedTransportStream)
+        return ::media::Status::success();
+
+    // A jumbo path is an upper bound. Limit aggregation to one nominal
+    // production interval; larger access units span multiple datagrams.
+    auto video = tsStreamAdmission(emission.video, VideoPesHeaderBytes);
+    auto audio = emission.audio
+        ? tsStreamAdmission(*emission.audio, AudioPesAndAdtsHeaderBytes)
+        : ::media::Result<TsAdmissionDemand>::success({});
+    if (!video || !audio) return ::media::Status::failure(video ? audio.error() : video.error());
+    const bool rtp = request.output.transport == MediaOutputTransportKind::RtpAvp;
+    auto maximum = MediaCheckedArithmetic::add(
+        (std::max)(video.value().nominalAccessUnitTsBytes, audio.value().nominalAccessUnitTsBytes),
+        rtp ? RtpHeaderBytes : 0, "TS nominal access-unit aggregation limit");
+    if (!maximum) return ::media::Status::failure(maximum.error());
+    if (maximum.value() < mtu.senderMaximumPayloadBytes) {
+        mtu.senderMaximumPayloadBytes = maximum.value();
+        mtu.authority += "+prepared-ts-cadence-aggregation";
+    }
+    return ::media::Status::success();
 }
 
 ::media::Result<MediaWireTrafficEnvelope> conservativeWire(
@@ -418,7 +446,7 @@ template <typename Emission>
             MediaOutputTransportKind::RtpAvp;
         rtcpStreams = rtp ? 1U : 0U;
         const auto transportHeader = rtp ? std::uint64_t{12} : 0U;
-        if (maximumUdpPayload <= transportHeader + TsPacketBytes) {
+        if (maximumUdpPayload < transportHeader + TsPacketBytes) {
             return ::media::Result<MediaWireTrafficEnvelope>::failure(
                 ::media::ErrorInfo::unsupported(
                     "route MTU cannot carry one complete MPEG-TS packet"));
@@ -756,6 +784,8 @@ MediaRealtimeDeploymentPlanner::planBase(
         return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
             mtu.error());
     }
+    if (auto status = planTsAggregationLimit(request, emission, mtu.value()); !status)
+        return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(status.error());
     const auto provisionedWireCapacityBytesPerSecond =
         *request.deployment.provisionedEgressCapacityBitsPerSecond / 8;
     auto wire = conservativeWire(request, emission, mtu.value());
