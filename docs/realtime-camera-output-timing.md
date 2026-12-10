@@ -33,3 +33,5 @@ LD_LIBRARY_PATH=/home/tang/test/lib "$r/media_transcode_realtime_video_cli" \
 - 2408 个编码包覆盖 120.307 秒，1240 个超期样本中 1235 个在编码交付时已错过调度期限。超期样本的编码交付相对期限中位数为晚 77.848 ms，交付至调度创建中位数 0.240 ms、最大 2.137 ms。连续 25 秒在 lo:61884 被动观测 500 个视频 RTP 帧结束标记，到达时间减 RTP 媒体时间的峰峰差为 337.799 ms。该值描述输入抖动，不能直接用作固定提前量。
 - 目标为 30 fps，实际编码时间戳跨度为 3602 个 1/30 秒刻度，其中相邻编码包间隔为 1 和 2 刻度的分别有 1299、1095 次。不能按固定 30 fps 帧数推算截止时间。
 - 第二轮 20 秒间隔采样中进程 CPU 为单核的 13.7%–15.5%，RSS 28252–28504 KiB。停源后清理 CLI，日志 end_reason=caller_stop，两次 PID 均核实已退出。本轮属于缺陷诊断，不构成修复验收。
+
+Windows 候选 a1bd4c75 于 2026-12-10 完成 VS2026 Release 全量构建。以摄像机 RTSP/TCP 经 FFmpeg 原码流转发至 127.0.0.1:61884，CLI 选择 cuda-nvenc 360p 后在图构建阶段报错 Invalid VideoOnly runtime graph shape: scheduler option cardinality。新增内部调度选项后原有数量断言仍为 18，修正为 19 并保留每项值的独立校验。本次无出流，提前结束；CLI PID 5116、转发 PID 37064、采集 PID 34848。

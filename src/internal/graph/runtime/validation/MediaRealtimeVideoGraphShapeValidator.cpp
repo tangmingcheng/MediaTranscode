@@ -347,7 +347,7 @@ const MediaEdge* exactEdge(
             graph, scheduler.findInputPort("video")->id) != 1) {
         return invalid("scheduler ports or cardinality");
     }
-    constexpr std::size_t SchedulerOptionCount = 18;
+    constexpr std::size_t SchedulerOptionCount = 19;
     if (scheduler.options.values().size() != SchedulerOptionCount) {
         return invalid("scheduler option cardinality");
     }
