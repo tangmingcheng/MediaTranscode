@@ -35,3 +35,24 @@ LD_LIBRARY_PATH=/home/tang/test/lib "$r/media_transcode_realtime_video_cli" \
 - 第二轮 20 秒间隔采样中进程 CPU 为单核的 13.7%–15.5%，RSS 28252–28504 KiB。停源后清理 CLI，日志 end_reason=caller_stop，两次 PID 均核实已退出。本轮属于缺陷诊断，不构成修复验收。
 
 Windows 候选 a1bd4c75 于 2026-12-10 完成 VS2026 Release 全量构建。以摄像机 RTSP/TCP 经 FFmpeg 原码流转发至 127.0.0.1:61884，CLI 选择 cuda-nvenc 360p 后在图构建阶段报错 Invalid VideoOnly runtime graph shape: scheduler option cardinality。新增内部调度选项后原有数量断言仍为 18，修正为 19 并保留每项值的独立校验。本次无出流，提前结束；CLI PID 5116、转发 PID 37064、采集 PID 34848。
+
+## 发布版 CLI 与 C 库同参数对照（2026-12-10）
+
+.232 发布包 bfe755c0 的 bin/realtime_beta_c 和 bin/media_transcode_realtime_video_cli 均通过包内 SHA256SUMS 核验。摄像机原生 H.264 720p，同一流 ID、SSRC 5、PT 96、时钟 90000；两轮顺序各发流 120 秒，出口 wlan0 使用相同内核端口过滤并离线解码。两次是不同的直播时段。
+
+    /home/tang/test/bin/realtime_beta_c camera-c-360 192.168.110.232 61890 h264 96 90000 192.168.96.122 43004 h264 640 360 30 1 60 cbr 6000000 50000000
+    /home/tang/test/bin/media_transcode_realtime_video_cli --media-id camera-c-360 --input-type rtp --video-rtp-url rtp://192.168.110.232:61890 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --poll-interval-ms 100 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 43004 --egress-capacity-bps 50000000 --sdp out.sdp
+
+| 指标 | 发布包 C 示例 | 发布包 CLI |
+|---|---:|---:|
+| 进程 PID / 捕获 PID | 2984294 / 2984292 | 2998840 / 2998838 |
+| 可解码 640×360 帧 | 1079 | 1259 |
+| 出口首尾视频 PES 间隔（秒） | 120.026 | 112.167 |
+| 最长无新视频 PES（秒） | 16.779 | 2.567 |
+| 超过 500 ms 次数 | 17 | 38 |
+| 复用输入超期单元 | 1572 | 238 |
+| 最长空洞期间的复用输入超期单元 | 462 | 0 |
+| 内核采集丢包 | 0 | 0 |
+| 出口 RTP 序号断点 | 25 | 7 |
+
+两者在持续供源期间均存活，每个 20 秒区间均有新视频，停源后由本轮控制请求停止。两者都出现秒级发送空洞。C 示例最长空洞期间仍有编码单元到达复用器；CLI 的最长空洞缺少同一原因的证据。样本不足以排名两个入口的稳定性。此前 C 示例回环路由的两次零帧是启动规划失败，分别报缺线路时延预算与显式 100 ms 超 SO_SNDBUF 能力，不能与无线出口比较。该组验证结束后已删除远端录制、抓包诊断和临时程序目录。
