@@ -819,3 +819,7 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 ### RKMPP f0429653 wlan0 sdk 720p hevc
 沿用该板的摄像机输入命令和 VLC 端口 42990，输出 1280×720、30 fps、6 Mbps CBR，进程 PID 2002834。跨度 120.166652615 秒，解码结果 hevc,1280,720,3491，解码错误日志 2 行。出口缺包 174，发送过期 174，would_block 50，最大视频间隔 0.296859123 秒。capture kernel packets,drops (100930, 0)
 。最后缺口后的恢复指标 {"media_packets":10780,"pes":507,"duration_ms":22064.241234,"decoded_unique_pts":507,"first_decode_ms":17.582763,"first_decoded_keyframe_ms":1710.931081}。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
+
+### RKMPP f0429653 eth0 cli 1080p h264
+沿用该板的摄像机输入命令和 VLC 端口 42992，输出 1920×1080、30 fps、6 Mbps CBR，进程 PID 3426499。跨度 120.338285029 秒，解码结果 h264,1920,1080,3483，解码错误日志 0 行。出口缺包 0，发送过期 0，would_block 0，最大视频间隔 0.600233161 秒。capture kernel packets,drops (83372, 0)
+。最后缺口后的恢复指标 null。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
