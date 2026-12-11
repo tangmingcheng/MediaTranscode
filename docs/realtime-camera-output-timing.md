@@ -769,3 +769,7 @@ Windows VLC 正常窗口 RC 63194 在 15:40:35–15:40:43 三次采样均报告 
 ### RKMPP f0429653 wlan0 sdk 360p hevc
 沿用该板的摄像机输入命令和 VLC 端口 42990，输出 640×360、30 fps、6 Mbps CBR，进程 PID 1936176。跨度 120.205023092 秒，解码结果 hevc,640,360,3302，解码错误日志 1 行。出口缺包 71，发送过期 71，would_block 45，最大视频间隔 0.575654451 秒。capture kernel packets,drops (95542, 0)
 。最后缺口后的恢复指标 {"media_packets":13566,"pes":634,"duration_ms":28820.234581,"decoded_unique_pts":634,"first_decode_ms":37.111748,"first_decoded_keyframe_ms":653.776263}。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
+
+### RKMPP f0429653 eth0 cli 720p h264
+沿用该板的摄像机输入命令和 VLC 端口 42992，输出 1280×720、30 fps、6 Mbps CBR，进程 PID 3380709。跨度 120.308405946 秒，解码结果 h264,1280,720,3465，解码错误日志 0 行。出口缺包 0，发送过期 0，would_block 0，最大视频间隔 0.512099587 秒。capture kernel packets,drops (83585, 0)
+。最后缺口后的恢复指标 null。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
