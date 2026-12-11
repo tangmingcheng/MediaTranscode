@@ -91,6 +91,7 @@ public:
 private:
     struct PendingReservation final {
         MediaDatagramPacingReservation value;
+        MediaRunningTime pacingInterval;
     };
 
     explicit MediaDatagramPacingController(

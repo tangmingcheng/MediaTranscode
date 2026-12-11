@@ -118,27 +118,25 @@ MediaDatagramPacingController::reserve(
             candidateRate, m_contract.maximumWireBytesPerSecond);
     }
 
-    auto durationNanoseconds = MediaCheckedArithmetic::ceilDurationNanoseconds(
-        job.wireBytes, adjustedRate,
-        "Datagram GBRA maximum-rate service increment");
-    if (!durationNanoseconds || durationNanoseconds.value() <= 0) {
-        return Result::failure(
-            durationNanoseconds
-                ? ::media::ErrorInfo::invalidArgument(
-                      "Datagram GBRA maximum-rate service increment is not positive")
-                : durationNanoseconds.error());
-    }
-    const auto duration =
-        MediaRunningTime::fromNanoseconds(durationNanoseconds.value());
-    const auto notBefore = m_theoreticalArrivalTime
+    auto peakDuration = MediaCheckedArithmetic::ceilDurationNanoseconds(
+        job.wireBytes, m_contract.maximumWireBytesPerSecond,
+        "Datagram provisioned peak service duration");
+    auto paceDuration = MediaCheckedArithmetic::ceilDurationNanoseconds(
+        job.wireBytes, adjustedRate, "Datagram target pacing interval");
+    if (!peakDuration || !paceDuration)
+        return Result::failure(!peakDuration ? peakDuration.error() : paceDuration.error());
+    const auto duration = MediaRunningTime::fromNanoseconds(peakDuration.value());
+    const auto pacingInterval = MediaRunningTime::fromNanoseconds(paceDuration.value());
+    auto notAfter = job.canonicalDeadline.checkedSubtract(duration);
+    if (!notAfter) return Result::failure(notAfter.error());
+    if ((std::max)(now, job.canonicalRelease) > notAfter.value())
+        return Result::success(notAfter.value());
+
+    // The local pacing target spaces ordinary packets. When that target is
+    // infeasible, the shared arbiter still enforces the physical peak rate.
+    const auto notBefore = m_theoreticalArrivalTime && *m_theoreticalArrivalTime <= notAfter.value()
         ? (std::max)(job.canonicalRelease, *m_theoreticalArrivalTime)
         : job.canonicalRelease;
-    auto notAfter = job.canonicalDeadline.checkedSubtract(duration);
-    const auto effectiveStart = (std::max)(now, notBefore);
-    if (!notAfter || effectiveStart > notAfter.value()) {
-        if (!notAfter) return Result::failure(notAfter.error());
-        return Result::success(notAfter.value());
-    }
     if (m_telemetry.reservedDatagrams ==
             (std::numeric_limits<std::uint64_t>::max)() ||
         (adjustedRate > m_contract.wireBytesPerSecond &&
@@ -154,7 +152,7 @@ MediaDatagramPacingController::reserve(
     MediaDatagramPacingReservation reservation{
         job.globalSequence, notBefore, notAfter.value(), duration,
         adjustedRate};
-    m_pending = PendingReservation{reservation};
+    m_pending = PendingReservation{reservation, pacingInterval};
     m_lastObservedTime = now;
     if (adjustedRate > m_contract.wireBytesPerSecond) {
         ++m_telemetry.rateAdaptations;
@@ -212,7 +210,7 @@ MediaDatagramPacingController::reserve(
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
     auto nextTheoreticalArrival = submitCompletedAt.checkedAdd(
-        m_pending->value.serviceDuration);
+        m_pending->pacingInterval);
     if (!nextTheoreticalArrival ||
         m_telemetry.submittedDatagrams ==
             (std::numeric_limits<std::uint64_t>::max)()) {
