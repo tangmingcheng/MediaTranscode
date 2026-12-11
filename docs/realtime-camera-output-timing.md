@@ -865,3 +865,7 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 
 ### 摄像机 H.264 时序信令与无线出口计数
 用本机 FFmpeg 对原始摄像机执行 `ffmpeg -nostdin -hide_banner -rtsp_transport tcp -timeout 5000000 -i rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 -map 0:v:0 -an -frames:v 1 -c:v copy -bsf:v trace_headers -f null -`。SPS 给出 `frame_mbs_only_flag=1`、`pic_order_cnt_type=0`、`timing_info_present_flag=0`、`bitstream_restriction_flag=1`、`max_num_reorder_frames=0`。因此实际摄像机向解码器声明无需重排，也没有 VUI 固定帧率可供读取。另在无线交叉矩阵采集 2348 个网卡统计样本，wlan0 的 tx_packets 增加 1436887，tx_dropped 和 tx_errors 均无增加。这是设备级统计，不能推断 Wi-Fi 重传次数。
+
+### 分层 B 帧回归基线，Windows f0429653
+
+从现场摄像机制作 120 秒 H.264 1280×720、30 fps 分层 B 诊断样本，SHA256 为 `26ca9adb70ed9cbfe27895b383451f73c382cf53447593b920c4fc0a2653185d`。原摄像机为零重排，分层 B 是本次重编码引入的。FFprobe 读得 3600 帧。Windows FFmpeg 按原速复制到 RTP 61884，CLI 转 H.264 640×360、30 fps、6 Mbps CBR 至 42990。输入首四个 marker 的 90 kHz 时间戳为 1757309465、1757333465、1757321465、1757312465。将实测 marker 输入链接 f0429653 生产归档的观测器，第四个返回 10/1，复现与已知 30 fps 不符。出口实际 57912 包、序号缺口 0、解码 3574 帧、错误 0。可持续解码并不能排除此内部误判。供源自然结束，5 秒后由调用方停止 CLI，退出 0。
