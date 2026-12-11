@@ -425,12 +425,15 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             ++m_expiryDecisions.reservationAlreadyInfeasibleAtRelease;
         else if (!activatedAt)
             ++m_expiryDecisions.reservationActivationTimeUnavailable;
-        else if (*activatedAt > *expiry)
-            ++m_expiryDecisions.reservationExpiredBeforeBatchActivation;
-        else if (m_batchObservedWouldBlock)
-            ++m_expiryDecisions.reservationExpiredAfterBatchWouldBlock;
-        else
-            ++m_expiryDecisions.reservationExpiredAfterBatchActivation;
+        else {
+            auto& count = *activatedAt > *expiry
+                ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
+                : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
+                                             : m_expiryDecisions.reservationExpiredAfterBatchActivation);
+            if (++count == 1)
+                m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
+                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+        }
         m_groupDeadline = *expiry;
         return ::media::Result<bool>::success(false);
     }
