@@ -885,3 +885,9 @@ FFmpeg 从 .232 摄像机 RTSP 经 TCP 取视频，按 `-map 0:v:0 -an -t 120 -c
 ### e5182797 动态测试首次尝试，Windows RTSP 转 RTP 供源
 
 .229 C 示例 PID 3631490，抓包 PID 3631489，Windows FFmpeg 经 TCP 拉取同摄像机后复制到 .229:61884。示例在新增前结束；原错为 `raw RTP video signaling probe reached analysis limit before complete parameter sets; matching_rtp_packets=2381 matching_datagram_bytes=2764256 parameter_sets=sps,pps`。报错同时列出了 SPS/PPS，单凭这条日志不能判定缺少哪项准备事实。本轮未覆盖动态操作，另用原验收的摄像机原生 RTP 出口独立复验。
+
+### RKMPP e5182797 原生摄像机 RTP 动态增删输出
+
+.232 摄像机原生 H.264 720p 持续发送 120 秒至 .229 eth0 的 61884，运行 `/home/tang/mt-camera-e5182797/build/rkmpp_beta_minimal 192.168.130.229 192.168.96.122`，PID 3640273，tcpdump PID 3640272。Windows 双 VLC 正常 Qt 窗口播放 `rtp://@192.168.96.122:6200` 与端口 6204。原 HEVC 输出和新增 H.264 输出均为 1920×1080、25 fps、6 Mbps CBR。输入 `add h264 6204 baseline` 成功，输出 2 进入 RUNNING；约 42 秒后 `remove 2` 成功并收到 RETIRED；两秒后 `list` 仅有原输出 1 RUNNING。
+
+按新增前、从新增至删除后 list、list 之后三个抓包窗口，原端口分别收到 15639、26800、30158 包，共 72597 包，缺序 0；新增端口分别为 0、25229、0 包，缺序 0。原输出在 list 后继续 55.58 秒。两路离线解码分别为 HEVC 2881 帧、H.264 1004 帧，均退出 0；各有一条 MPP 平台初始化提示，无视频解码错误。原路 3 张、新增路 2 张 VLC 原生快照均为 1920×1080，每路 RGB 像素哈希均变化。抓包内核丢弃 0。先停止摄像机，随后调用方结束示例，退出 0。
