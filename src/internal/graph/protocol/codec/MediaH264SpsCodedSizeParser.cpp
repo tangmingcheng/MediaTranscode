@@ -48,10 +48,12 @@ bool highProfile(std::uint32_t profile) noexcept
 ::media::Result<MediaSize> MediaH264SpsCodedSizeParser::parse(
     std::span<const std::uint8_t> sps,
     std::optional<MediaVideoColorRangeFact>* colorRange,
-    std::optional<MediaRational>* sampleAspectRatio)
+    std::optional<MediaRational>* sampleAspectRatio,
+    std::optional<std::uint32_t>* maximumReorderedPictures)
 {
     if (colorRange) colorRange->reset();
     if (sampleAspectRatio) sampleAspectRatio->reset();
+    if (maximumReorderedPictures) maximumReorderedPictures->reset();
     if (sps.size() < 4 || (sps[0] & 0x1f) != 7) return invalidSps();
     BitReader reader(sps.subspan(1));
     std::uint32_t profile = 0;
@@ -117,12 +119,18 @@ bool highProfile(std::uint32_t profile) noexcept
     if (croppedWidth >= codedWidth || croppedHeight >= codedHeight ||
         codedWidth > std::numeric_limits<int>::max() ||
         codedHeight > std::numeric_limits<int>::max()) return invalidSps();
-    if ((colorRange || sampleAspectRatio) && (sps[0] & 0x80U) == 0 && (sps[0] & 0x60U) != 0 &&
+    if ((colorRange || sampleAspectRatio || maximumReorderedPictures) && (sps[0] & 0x80U) == 0 && (sps[0] & 0x60U) != 0 &&
         (highProfile(profile) || profile == 66 || profile == 77 || profile == 88 || profile == 183))
         {
         if (const auto facts = MediaSpsVuiParser::h264(reader)) {
             if (colorRange) *colorRange = facts->color;
             if (sampleAspectRatio) *sampleAspectRatio = facts->sampleAspectRatio;
+            // Annex A caps the DPB at 16 frame buffers. VUI counts frames,
+            // complementary field pairs or unpaired fields; one pair can occupy
+            // two RTP access units. Keep that conservative picture bound when
+            // field coding is allowed, without guessing the timestamp unit.
+            if (maximumReorderedPictures)
+                *maximumReorderedPictures = facts->maximumReorderedPictures.value_or(16) * (2 - frameMbsOnly);
         }
     }
     return ::media::Result<MediaSize>::success(MediaSize{

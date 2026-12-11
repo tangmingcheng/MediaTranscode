@@ -168,11 +168,6 @@ namespace {
             observer.error());
     }
     std::optional<MediaRtpVideoFrameRateObserver> frameRateObserver;
-    if (plan.timingIntent == MediaRtpVideoPreparationIntent::CanonicalIntervals) {
-        auto created = MediaRtpVideoFrameRateObserver::create(video.identity.clockRate);
-        if (!created) return ::media::Result<MediaPreparedRawRtpProbe>::failure(created.error());
-        frameRateObserver.emplace(std::move(created).value());
-    }
     if (!plan.storage || plan.storage->maximumObservedWireBytes != plan.maximumBufferedBytes ||
         plan.storage->streamCount != (audio ? 2u : 1u))
         return ::media::Result<MediaPreparedRawRtpProbe>::failure(
@@ -264,6 +259,7 @@ namespace {
                 return ::media::Status::failure(observation.error());
             }
             if (observation.value().epochChanged) {
+                frameRateObserver.reset();
                 buffered.clear();
                 bufferedBytes = 0;
                 packetCount = 0;
@@ -276,6 +272,19 @@ namespace {
             signalingComplete =
                 plan.authoritativeVideoSignaling.has_value() ||
                 signalingComplete || observation.value().complete;
+            if (!frameRateObserver && signalingComplete &&
+                plan.timingIntent == MediaRtpVideoPreparationIntent::CanonicalIntervals) {
+                auto created = [&]() -> ::media::Result<MediaRtpVideoFrameRateObserver> {
+                    if (plan.authoritativeVideoSignaling)
+                        return MediaRtpVideoFrameRateObserver::create(
+                            video.identity.clockRate, *plan.authoritativeVideoSignaling);
+                    auto detected = observer.value().detected(packetCount, bufferedBytes, 0);
+                    if (!detected) return ::media::Result<MediaRtpVideoFrameRateObserver>::failure(detected.error());
+                    return MediaRtpVideoFrameRateObserver::create(video.identity.clockRate, detected.value().facts);
+                }();
+                if (!created) return ::media::Status::failure(created.error());
+                frameRateObserver.emplace(std::move(created).value());
+            }
             if (auto status = frameRateObserver ? frameRateObserver->observe(packet) : ::media::Status::success();
                 !status) {
                 return status;
@@ -439,7 +448,9 @@ namespace {
             }
         }
         const auto sourceFrameRate = frameRateObserver ? frameRateObserver->frameRate() : std::nullopt;
-        if (!signalingComplete || (frameRateObserver && !sourceFrameRate) || !firstMatchingPacketAt) continue;
+        if (!signalingComplete ||
+            (plan.timingIntent == MediaRtpVideoPreparationIntent::CanonicalIntervals && !sourceFrameRate) ||
+            !firstMatchingPacketAt) continue;
         MediaVideoSourceTiming timing = sourceFrameRate
             ? MediaVideoSourceTiming{MediaObservedVideoCadence{*sourceFrameRate}}
             : MediaVideoSourceTiming{MediaSourcePresentationTiming{}};

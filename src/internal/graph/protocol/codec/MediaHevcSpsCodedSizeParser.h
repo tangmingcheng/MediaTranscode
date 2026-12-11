@@ -15,7 +15,8 @@ public:
     static ::media::Result<MediaSize> parse(
         std::span<const std::uint8_t> sps,
         std::optional<MediaVideoColorRangeFact>* colorRange = nullptr,
-        std::optional<MediaRational>* sampleAspectRatio = nullptr);
+        std::optional<MediaRational>* sampleAspectRatio = nullptr,
+        std::optional<std::uint32_t>* maximumReorderedPictures = nullptr);
 
 private:
     MediaHevcSpsCodedSizeParser() = delete;

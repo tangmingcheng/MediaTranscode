@@ -174,7 +174,10 @@ std::optional<MediaSpsVuiFacts> MediaSpsVuiParser::h264(Reader& r)
             ((nalHrd || vclHrd) && !r.skip(1)) || !r.skip(1) || !r.bit(present)) return std::nullopt;
         if (present) {
             if (!r.skip(1)) return std::nullopt;
-            for (unsigned i = 0; i < 6; ++i) if (!r.ue(value, 16)) return std::nullopt;
+            for (unsigned i = 0; i < 4; ++i) if (!r.ue(value, 16)) return std::nullopt;
+            std::uint32_t reorder = 0, buffering = 0;
+            if (!r.ue(reorder, 16) || !r.ue(buffering, 16) || reorder > buffering) return std::nullopt;
+            facts.maximumReorderedPictures = reorder;
         }
     }
     // H.264/H.265 VUI colour_description absent means unspecified (value 2),
@@ -188,9 +191,11 @@ std::optional<MediaSpsVuiFacts> MediaSpsVuiParser::hevc(Reader& r, std::uint32_t
 {
     std::uint32_t lumaDepth = 0, chromaDepth = 0, poc = 0, flag = 0, value = 0;
     if (!r.ue(lumaDepth, 8) || !r.ue(chromaDepth, 8) || !r.ue(poc, 12) || !r.bit(flag)) return std::nullopt;
+    std::uint32_t maximumReorderedPictures = 0;
     for (std::uint32_t i = flag ? 0 : subLayers; i <= subLayers; ++i) {
-        std::uint32_t buffering = 0;
-        if (!r.ue(buffering, 15) || !r.ue(value, buffering) || !r.ue(value, UINT32_MAX - 1)) return std::nullopt;
+        std::uint32_t buffering = 0, reorder = 0;
+        if (!r.ue(buffering, 15) || !r.ue(reorder, buffering) || !r.ue(value, UINT32_MAX - 1)) return std::nullopt;
+        maximumReorderedPictures = (std::max)(maximumReorderedPictures, reorder);
     }
     std::uint32_t minCb = 0, diffCb = 0, minTb = 0;
     if (!r.ue(minCb, 3) || !r.ue(diffCb, 3) || minCb + diffCb > 3 ||
@@ -214,6 +219,7 @@ std::optional<MediaSpsVuiFacts> MediaSpsVuiParser::hevc(Reader& r, std::uint32_t
         for (std::uint32_t i = 0; i < count; ++i) if (!r.skip(poc + 5)) return std::nullopt;
     }
     MediaSpsVuiFacts facts{{AVCOL_RANGE_MPEG, false}, std::nullopt};
+    facts.maximumReorderedPictures = maximumReorderedPictures;
     auto& fact = facts.color;
     if (!r.skip(2) || !r.bit(flag) || (flag && !hevcVui(r, subLayers, facts)) || !r.bit(flag)) return std::nullopt;
     if (flag) {
