@@ -554,3 +554,9 @@ CLI 有线 H.264、HEVC 两组分别持续 120.303、120.548 秒，发送器过�
 最长相邻视频 PES 到达间隔 3.374 秒，PTS 同步推进 3.374 秒。相同时间段原生 RTSP 的视频帧尾时间戳持续推进，环回输入在连续三秒以上的帧尾中重复 32442344。该段 CLI 实际收到的媒体时间已停滞。原生 RTSP 的其他时段另有 3.234 秒和 2.150 秒的时钟跳变。
 
 接收命令 `D:/VideoLAN/VLC/vlc.exe --no-one-instance --intf=qt --extraintf=rc --rc-host=127.0.0.1:63041 --rc-quiet --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=win-camera-a7e9a3d9-h264720-vlc- --snapshot-format=png rtp://@127.0.0.1:42990`，正常窗口 PID 34208。14:29:02、14:29:25、14:30:39 的三张 VLC 原生快照均为 1280×720，相邻快照逐通道平均绝对差分别约 6 和 10，证实画面有更新。同期 RC 计数三次均报显示 0 帧，与快照不符，不能用于判定连续播放；三张快照也不足以排除中间短停顿。
+
+### a7e9a3d9 Windows 摄像机 H.264 RTP 720p 转 MPEG-TS/RTP HEVC 720p，30 fps、6 Mbps CBR
+
+沿用同版 Windows H.264 720p 命令，输出改为 `--video-codec hevc`，使用摄像机 RTSP、环回输入和 RTP 出口三点抓包。CLI、抓包和 FFmpeg 源 PID 分别为 3048、18496、19964。120 秒源退出 0，5 秒后调用方停止 CLI 返回 0。发送器提交 49564 个数据报，背压、过期及晚提交均为 0；出口 PT33 共 49532 包，无缺号、乱序或重复，首末跨度 124.298 秒，最大包间隔 69.813 ms。还原后解出 3474 帧 1280×720 HEVC，解码报错 0 行。
+
+最长相邻视频 PES 的到达间隔为 449.218 ms，PTS 推进 449.444 ms。该窗口原始 RTSP 视频帧尾约 669 ms 未到达，而媒体时间仅推进 55 ms；CLI 环回输入同段到达间隔约 661 ms，随后多帧集中到达。此次长间隔与上游到达空档重叠。
