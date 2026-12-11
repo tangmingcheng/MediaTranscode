@@ -856,3 +856,6 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 
 ### RKMPP f0429653 wlan0 sdk 1080p hevc
 沿用该板的摄像机输入命令和 VLC 端口 42990，输出 1920×1080、30 fps、6 Mbps CBR，进程 PID 2077140。跨度 120.082628683 秒，解码结果 未取得，解码错误日志 未知 行。出口缺包 0，发送过期 0，would_block 39，最大视频间隔 1.499079441 秒。。最后缺口后的恢复指标 null。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。Command '['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=codec_name,width,height,nb_read_frames', '-of', 'csv=p=0', 'captured.ts']' timed out after 90 seconds
+
+### f0429653 无线 C 示例 1080p HEVC 完整离线复核
+板端逐帧解码超过 90 秒。使用同一份完整的 87742984 字节出口 TS，在 Windows 用与上一项相同的 ffprobe 逐帧解码命令完成验证，返回 0，确认 HEVC 1920×1080，3406 个可解码帧，其中 68 个关键帧，解码错误日志 0 行。该场发送遇阻 39 次，出口 RTP 未缺号、发送过期 0，VLC 验证见前项。
