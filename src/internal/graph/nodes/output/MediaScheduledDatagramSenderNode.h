@@ -162,6 +162,13 @@ private:
     std::uint64_t m_writableWaits = 0;
     bool m_randomAccessPrefixSubmitted = false;
     std::uint64_t m_lateSubmittedDatagrams = 0;
+    struct ExpiryDecisions {
+        std::uint64_t reservation = 0;
+        std::uint64_t writable = 0;
+        std::uint64_t beforeArbitration = 0;
+        std::uint64_t scopeInfeasible = 0;
+        std::uint64_t beforeSubmit = 0;
+    } m_expiryDecisions;
     std::uint64_t m_deadlineMisses = 0;
     std::uint64_t m_pressureFailures = 0;
     std::uint64_t m_partialSubmittedFailures = 0;
