@@ -255,3 +255,19 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 双方均无输入序号断点、抓包内核丢包或供源期间进程退出，两个出口最长间隔均低于 200 ms。C 示例停源并等待后由调用方主动停止，返回 0。CLI 的过期计数比采集到的 RTP 缺号多 1，尚未定位该差异。源在不同时段，不据此对两个入口作优劣排名。
 
 实际 C 命令为 /tmp/mt-capi-55214ae4.tI95l9k3/realtime_beta_c camera232-360-h264 192.168.110.232 61884 h264 96 90000 192.168.96.122 42990 h264 640 360 30 1 60 cbr 6000000 50000000。CLI 沿用无线矩阵 360p H.264 参数，替换同目录 cli 可执行文件和 out.sdp。
+
+
+### 回环自动线路预算的 CLI / C 复验（2026-12-11）
+
+55214ae4，.232，沿用无线 CLI / C 对照全部媒体参数及本轮程序，唯一部署变化为 127.0.0.1:42990 回环出口。两个调用方均省略线路驻留参数，都通过启动规划、在 120 秒供源期间持续出流。该用例复验了先前失败的自动预算条件。捕获使用内核接收时间戳，两个样本均无内核抓包丢失、出口 RTP 断点、发送前过期、套接字暂不可写或离线解码错误。C 停源等待后由调用方主动停止，返回 0。
+
+| 入口 | PID | 出口跨度秒 | 解码帧 | 最大帧间隔 ms | 编码队列满载 |
+|---|---:|---:|---:|---:|---:|
+| CLI | 238345 | 120.125 | 3382 | 153 | 76 |
+| C 示例 | 251488 | 120.246 | 3309 | 292 | 102 |
+
+以上验证自动线路预算与真实出流；编码队列仍有压力。发送器 expired_unsubmitted_datagrams 是整个发送器的计数，包含其管理的 RTP 与 RTCP 端点；出口序号分析只涵盖 RTP。无线 CLI 样本相差 1 的具体数据报无法用现有分端点证据确认。
+
+- cli 抓包 PID 238344，命令 `/tmp/mt-capi-55214ae4.tI95l9k3/cli --media-id camera232-360-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-capi-55214ae4.tI95l9k3/out.sdp`
+
+- c 抓包 PID 251487，命令 `/tmp/mt-capi-55214ae4.tI95l9k3/realtime_beta_c camera232-360-h264 192.168.110.232 61884 h264 96 90000 127.0.0.1 42990 h264 640 360 30 1 60 cbr 6000000 50000000`
