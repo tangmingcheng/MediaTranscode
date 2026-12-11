@@ -121,16 +121,20 @@ MediaTsPrefixPublicationPlanner::planBatch(
     const auto start = (std::max)(tail.release, publishedWork.availableAt);
     auto budget = window.completionLimit.checkedSubtract(start);
     if (!budget) return Result::failure(budget.error());
+    // The sender only sees this prefix. The remainder shares the original AU
+    // deadline, even when maintenance constrains the current prefix.
+    auto remaining = tail.deadline.checkedSubtract(start);
+    if (!remaining) return Result::failure(remaining.error());
+    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value());
+    if (!rate) return Result::failure(rate.error());
     // Keep the smallest legal prefix when projected service is short. Only
     // the sender resolves actual expiry. Already-expired work can drain in bulk.
     std::size_t selected = observedNow > window.completionLimit ? maximum : 1;
     while (selected < maximum) {
         const auto distance = maximum - selected;
         const auto candidate = selected + distance / 2 + distance % 2;
-        // Count outstanding wire work at the configured pacing rate. The peak
-        // service bound above remains authoritative for single-packet admission.
-        auto duration = service.durationForReleaseRange(bytesFor(candidate), candidate,
-            tail.release, tail.release);
+        // Size the publication at the same pacing floor carried to the sender.
+        auto duration = service.durationForPlannedPrefix(bytesFor(candidate), rate.value());
         if (!duration) return Result::failure(duration.error());
         // A typed duration comparison is infeasibility, not a suppressed error.
         // All candidates share the original release, accepted snapshot and
@@ -138,12 +142,6 @@ MediaTsPrefixPublicationPlanner::planBatch(
         if (duration.value().totalDuration <= budget.value()) selected = candidate;
         else maximum = candidate - 1;
     }
-    // The sender only sees this prefix. The remainder shares the original AU
-    // deadline, even when maintenance constrains the current prefix.
-    auto remaining = tail.deadline.checkedSubtract(start);
-    if (!remaining) return Result::failure(remaining.error());
-    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value());
-    if (!rate) return Result::failure(rate.error());
     return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window, rate.value()});
 }
 

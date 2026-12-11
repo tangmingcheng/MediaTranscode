@@ -38,6 +38,8 @@ public:
     ::media::Result<MediaRunningTime> mediaDurationAtRate(std::size_t payloadBytes, std::uint64_t rate) const;
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
+    ::media::Result<MediaTsReleaseRangeService> durationForPlannedPrefix(
+        std::size_t payloadBytes, std::uint64_t minimumPacingRate) const;
     ::media::Result<MediaTsReleaseRangeService> durationForReleaseRange(std::size_t payloadBytes,
         std::size_t possiblePrefixes, MediaRunningTime firstRelease, MediaRunningTime lastRelease) const;
     ::media::Result<MediaRunningTime> durationForSerialized(std::uint64_t endpointId,

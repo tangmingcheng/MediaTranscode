@@ -147,6 +147,15 @@ namespace {
     return Result::success(service.value().totalDuration);
 }
 
+::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationForPlannedPrefix(
+    std::size_t payloadBytes, std::uint64_t minimumPacingRate) const
+{
+    // One prefix is a single publication at one release. Its leading RTCP
+    // report, when present, is still charged at the configured service rate.
+    return durationWithReports(payloadBytes, m_minimumReportInterval ? 1 : 0,
+        (std::max)(m_pacingRate, minimumPacingRate));
+}
+
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationForReleaseRange(
     std::size_t payloadBytes, std::size_t possiblePrefixes,
     MediaRunningTime firstRelease, MediaRunningTime lastRelease) const
