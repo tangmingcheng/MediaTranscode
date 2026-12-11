@@ -241,3 +241,17 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 - 1080-h264 CLI PID 1777881，抓包 PID 1777880，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-1080-h264 --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
 
 - 1080-hevc CLI PID 1791822，抓包 PID 1791821，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-1080-hevc --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+
+### 同版 CLI 与 C 示例无线出口对照（2026-12-11）
+
+55214ae4，.232，复用发布包的 C 示例源码，链接本提交 SDK；两程序均加载 /home/tang/test/lib。摄像头 H.264 720p RTP 61884 输入，.122:42990 无线出口，H.264 640×360、30 fps、CBR 6000000 bps、GOP 60、50 Mbps 出口容量、自动线路驻留预算。CLI 显式对齐 C 固定 profile 的启动/读取/探测/监测参数。相继两轮各发流 120 秒。
+
+| 入口 | PID / 抓包 PID | 出口跨度秒 | 解码帧 | 最长帧间隔 ms | 出口 RTP 断点 / 缺号 | 发送器过期未提交 | 解码错误行 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| CLI | 213278 / 213277 | 120.161 | 3391 | 145 | 33 / 747 | 748 | 34 |
+| C 示例 | 225987 / 225986 | 120.184 | 3378 | 182 | 18 / 398 | 398 | 19 |
+
+双方均无输入序号断点、抓包内核丢包或供源期间进程退出，两个出口最长间隔均低于 200 ms。C 示例停源并等待后由调用方主动停止，返回 0。CLI 的过期计数比采集到的 RTP 缺号多 1，尚未定位该差异。源在不同时段，不据此对两个入口作优劣排名。
+
+实际 C 命令为 /tmp/mt-capi-55214ae4.tI95l9k3/realtime_beta_c camera232-360-h264 192.168.110.232 61884 h264 96 90000 192.168.96.122 42990 h264 640 360 30 1 60 cbr 6000000 50000000。CLI 沿用无线矩阵 360p H.264 参数，替换同目录 cli 可执行文件和 out.sdp。
