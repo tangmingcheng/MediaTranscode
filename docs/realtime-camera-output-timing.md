@@ -755,3 +755,6 @@ Windows VLC 正常窗口 RC 63194 在 15:40:35–15:40:43 三次采样均报告 
 ### RKMPP f0429653 wlan0 cli 360p hevc
 沿用该板的摄像机输入命令和 VLC 端口 42990，输出 640×360、30 fps、6 Mbps CBR，进程 PID 1920814。跨度 120.066635 秒，解码结果 hevc,640,360,3338，解码错误日志 0 行。出口缺包 40，发送过期 40，would_block 51，最大视频间隔 0.197153526 秒。capture kernel packets,drops (97808, 0)
 。最后缺口后的恢复指标 {"media_packets":20370,"pes":1005,"duration_ms":41986.898239,"decoded_unique_pts":1005,"first_decode_ms":2.67618,"first_decoded_keyframe_ms":1893.177986}。匹配本轮 PID 和分辨率的 VLC 原生快照 3 张，首末像素变化已确认。
+
+### f0429653 双出口 CLI 360p HEVC 的最长画面间隔
+使用板端单调时钟与当前实时时钟的偏移将 CLI 事件和抓包对齐。eth0 最长 268.873 ms 内出现 3 个不同输入帧起始时间戳、输入相邻 RTP 序号前跳 5，间隔起点后 237.5 ms 出现 skip_missing_interval。wlan0 最长 197.154 ms 内有 4 个不同输入帧起始时间戳，无相邻序号跳变；起点后 177.4 ms 记录 fanout.pressure。两台板的时钟偏移采样变化均小于 0.004 ms。该记录展示事件先后，单独一次队列满载不能解释之前已形成的全部间隔。
