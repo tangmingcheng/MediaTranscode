@@ -881,3 +881,7 @@ FFmpeg 从 .232 摄像机 RTSP 经 TCP 取视频，按 `-map 0:v:0 -an -t 120 -c
 ### RKMPP e5182797 分层 B，H.264 720p30 到 360p30，6 Mbps CBR
 
 .229 使用同一 SHA256 的 120 秒摄像机衍生样本，FFmpeg 原速复制到 lo:61884，CLI PID 3621874，输出 MPEG-TS/RTP 到 lo:42990。发送、CLI 和抓包 PID 分别为 3621883、3621874、3621873。合计采集 80378 个输入和输出 UDP 包，内核抓包丢弃 0；出口 9645 个 RTP 包、缺序 0，跨度 125.323 秒，解码 3581 帧 H.264 640×360。ffprobe 退出 0，stderr 唯一一行为 MPP 初始化提示 `client 12 driver is not ready!`。停源后调用方停止 CLI，退出 0。
+
+### e5182797 动态测试首次尝试，Windows RTSP 转 RTP 供源
+
+.229 C 示例 PID 3631490，抓包 PID 3631489，Windows FFmpeg 经 TCP 拉取同摄像机后复制到 .229:61884。示例在新增前结束；原错为 `raw RTP video signaling probe reached analysis limit before complete parameter sets; matching_rtp_packets=2381 matching_datagram_bytes=2764256 parameter_sets=sps,pps`。报错同时列出了 SPS/PPS，单凭这条日志不能判定缺少哪项准备事实。本轮未覆盖动态操作，另用原验收的摄像机原生 RTP 出口独立复验。
