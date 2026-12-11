@@ -192,3 +192,10 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 - 1080-h264 CLI PID 74355，抓包 PID 74354，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-1080-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
 
 - 1080-hevc CLI PID 89708，抓包 PID 89707，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-1080-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+
+### 有线同规格首次对照（2026-12-11）
+
+55214ae4，摄像头原生 H.264 720p，SSRC 8 从 .232 发往 .229 的 61886，CLI 1718608，抓包 1718606。沿用上述相同的 360p H.264 30 fps CBR 6 Mbps GOP 60 CLI 参数，输入地址改为 192.168.130.229:61886，出口为 eth0 至 192.168.96.122:42992。CLI 路径 /home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli。在 119.946 秒出口样本中解码 3363 帧，解码错误 0，最长 PES 间隔 149 ms，同期 3 个不同的输入时间戳。抓包 64193 包，内核丢包 0。按展开的序号去重，输入 RTP 共 10315 个不同包，10 个乱序、0 缺失；出口 RTP 共 53878 个不同包，0 重复、0 乱序、0 缺失。
+
+发送器 would_block、可写等待和过期未提交均为 0；编码分支仍出现 74 次 fanout.pressure、74 次恢复。对应无线样本有 52 次 would_block、216 个发送前过期、58 次编码分支压力。有线样本证明这类编码队列压力在无发送超期时仍可复现。实得约 28.0 fps，未通过持续 30 fps 验收。
