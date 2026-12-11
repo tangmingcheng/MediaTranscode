@@ -63,7 +63,9 @@ namespace {
 {
     using Result = ::media::Result<MediaTsPrefixServicePlan>;
     const auto* endpoint = shaping.endpoint(mediaEndpointId);
-    const auto rate = shaping.serviceCurve().maximumWireBytesPerSecond;
+    // Budget outstanding protocol work at the normal pacing rate. The sender may
+    // accelerate to the physical ceiling, but that capacity is not reserved.
+    const auto rate = shaping.serviceCurve().pacingWireBytesPerSecond;
     if (!endpoint || !rate || !emission.maximumPayloadBytes() || !emission.packetSizeBytes() ||
         !shaping.batch().maximumDatagrams ||
         shaping.batch().maximumDatagrams > (std::numeric_limits<std::size_t>::max)())

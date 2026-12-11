@@ -24,7 +24,7 @@ struct MediaTsReleaseRangeService final {
     MediaRunningTime totalDuration;
 };
 
-// Peak-rate serialization demand. A known batch reserves one possible SR;
+// Serialization demand at the planned pacing rate. A known batch reserves one possible SR;
 // unprepared ranges use canonical release coverage and the RTCP interval.
 // Both are conservative admission, not a claim that the SR is always due.
 class MediaTsPrefixServicePlan final {
