@@ -429,3 +429,7 @@ CLI 有线 H.264、HEVC 两组分别持续 120.303、120.548 秒，发送器过�
 ### e042117d Windows 摄像头 H.264 720p 转 HEVC 720p，30 fps、6 Mbps CBR
 
 沿用上一组 120 秒摄像机命令，将输出设为 --video-codec hevc --width 1280 --height 720。CLI、dumpcap、FFmpeg PID 为 34412、30044、24224。输入 2439 帧尾跨度 120.564 秒，输出 3471 个 PES 跨度 120.320 秒，全部解码为 HEVC 1280×720，无解码报错；输入出口均无 RTP 缺号，发送器未提交过期包为 0。最长出口帧间隔 488 ms，PTS 推进 488 ms，附近输入 RTP 时间戳跳变 491 ms。停源 5 秒后 CLI 由调用方正常停止，退出码 0。
+
+### e042117d Windows 摄像头 H.264 720p 转 HEVC 360p，30 fps、6 Mbps CBR
+
+沿用 120 秒 RTSP 摄像机复制至本机 RTP 的命令，CLI 输出 --video-codec hevc --width 640 --height 360。CLI、dumpcap、FFmpeg PID 为 30220、13828、4584。输入 2400 帧尾、跨度 118.693 秒；出口 3401 帧、跨度 118.373 秒，FFprobe 解出全部 640×360 HEVC 帧，无解码报错。输入和出口均无 RTP 缺号，发送器未提交过期包为 0。最长出口间隔及 PTS 差均为 241 ms，同期相邻输入帧尾到达相隔约 242 ms，时间戳推进 58 ms。停源 5 秒后由调用方停止 CLI，退出码 0。
