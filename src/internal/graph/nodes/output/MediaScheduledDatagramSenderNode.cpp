@@ -410,7 +410,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             first.canonicalRelease(), first.canonicalDeadline(),
             MediaDatagramPacingQueueState{
                 queue.value().wireBytes,
-                queue.value().averageResidence}},
+                queue.value().averageResidence}, first.m_layout.minimumPacingRate},
         queue.value().sampledAt);
     m_reservationObservation.reservationCompletedAt = mediaDiagnosticMasterClockNow(*m_clock);
     if (!pacing) {

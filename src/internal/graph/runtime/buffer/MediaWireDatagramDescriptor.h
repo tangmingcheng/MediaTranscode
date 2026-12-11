@@ -50,6 +50,7 @@ struct MediaWireDatagramLayout {
     MediaRunningTime canonicalDeadline;
     MediaWireMediaBoundary mediaBoundary;
     std::optional<MediaWireProtocolDeadlineObservation> protocolDeadlineObservation;
+    std::optional<std::uint64_t> minimumPacingRate;
 
     friend bool operator==(const MediaWireDatagramLayout&,
                            const MediaWireDatagramLayout&) = default;

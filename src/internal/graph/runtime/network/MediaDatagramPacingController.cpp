@@ -111,8 +111,8 @@ MediaDatagramPacingController::reserve(
         if (!requiredQueueRate) {
             return Result::failure(requiredQueueRate.error());
         }
-        const auto candidateRate = (std::max)(
-            m_contract.wireBytesPerSecond, requiredQueueRate.value());
+        auto candidateRate = (std::max)(m_contract.wireBytesPerSecond, requiredQueueRate.value());
+        if (job.minimumPacingRate) candidateRate = (std::max)(candidateRate, *job.minimumPacingRate);
         capacityLimited = candidateRate > m_contract.maximumWireBytesPerSecond;
         adjustedRate = (std::min)(
             candidateRate, m_contract.maximumWireBytesPerSecond);

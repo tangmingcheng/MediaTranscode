@@ -42,6 +42,8 @@ public:
         std::size_t possiblePrefixes, MediaRunningTime firstRelease, MediaRunningTime lastRelease) const;
     ::media::Result<MediaRunningTime> durationForSerialized(std::uint64_t endpointId,
         std::uint64_t regularBytes, std::uint64_t lastBytes, std::size_t datagrams) const;
+    ::media::Result<std::uint64_t> pacingRateForTail(std::size_t payloadBytes,
+        std::size_t datagrams, MediaRunningTime available) const;
     std::size_t materializationBatches(std::size_t datagrams) const noexcept;
     std::size_t maximumPayloadBytes() const noexcept { return m_maximumPayload; }
     std::size_t maximumBatchDatagrams() const noexcept { return m_maximumBatchDatagrams; }

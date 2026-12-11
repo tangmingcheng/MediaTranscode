@@ -39,6 +39,7 @@ struct MediaDatagramPacingJob final {
     MediaRunningTime canonicalRelease;
     MediaRunningTime canonicalDeadline;
     MediaDatagramPacingQueueState queue;
+    std::optional<std::uint64_t> minimumPacingRate;
 };
 
 struct MediaDatagramPacingReservation final {

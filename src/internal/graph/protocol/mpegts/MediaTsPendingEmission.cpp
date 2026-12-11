@@ -102,7 +102,7 @@ MediaTsPendingEmission::MediaTsPendingEmission(
             std::move(*storage.value().commitModel));
         if (!reserved) return Result::failure(reserved.error());
     }
-    auto view = m_series->takePrefixView(prefix.datagramCount, std::move(storage.value().view));
+    auto view = m_series->takePrefixView(prefix.datagramCount, prefix.minimumPacingRate, std::move(storage.value().view));
     if (!view) return Result::failure(view.error());
     auto committed = schedule.commit(std::move(emission).value(), window.release);
     if (!committed) return Result::failure(committed.error());

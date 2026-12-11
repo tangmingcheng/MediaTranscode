@@ -202,6 +202,24 @@ namespace {
         MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(total.value()))});
 }
 
+::media::Result<std::uint64_t> MediaTsPrefixServicePlan::pacingRateForTail(
+    std::size_t payloadBytes, std::size_t datagrams, MediaRunningTime available) const
+{
+    using Result = ::media::Result<std::uint64_t>;
+    if (!payloadBytes || datagrams != (payloadBytes - 1) / m_maximumPayload + 1)
+        return Result::failure(::media::ErrorInfo::invalidArgument("TS pacing requires a contiguous tail"));
+    auto headers = MediaCheckedArithmetic::multiply(datagrams, m_overhead, "TS tail wire headers");
+    if (!headers) return Result::failure(headers.error());
+    auto bytes = MediaCheckedArithmetic::add(payloadBytes, headers.value(), "TS tail wire bytes");
+    if (!bytes) return Result::failure(bytes.error());
+    auto peakTime = MediaCheckedArithmetic::ceilDurationNanoseconds(bytes.value(), m_peakRate,
+        "TS tail peak service");
+    if (!peakTime) return Result::failure(peakTime.error());
+    if (available.nanoseconds() <= peakTime.value()) return Result::success(m_peakRate);
+    return MediaCheckedArithmetic::ceilScale(bytes.value(), 1'000'000'000,
+        static_cast<std::uint64_t>(available.nanoseconds()), "TS tail pacing demand");
+}
+
 std::size_t MediaTsPrefixServicePlan::materializationBatches(std::size_t datagrams) const noexcept
 {
     return datagrams / m_maximumBatchDatagrams + (datagrams % m_maximumBatchDatagrams != 0);

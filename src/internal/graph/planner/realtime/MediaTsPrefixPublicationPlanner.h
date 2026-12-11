@@ -44,6 +44,7 @@ struct MediaTsPrefixBatch final {
     std::size_t datagramCount;
     std::size_t payloadBytes;
     MediaTsPrefixPublicationWindow window;
+    std::uint64_t minimumPacingRate;
 };
 
 struct MediaTsPrefixPublicationCapacity final {

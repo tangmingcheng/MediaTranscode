@@ -138,7 +138,13 @@ MediaTsPrefixPublicationPlanner::planBatch(
         if (duration.value().totalDuration <= budget.value()) selected = candidate;
         else maximum = candidate - 1;
     }
-    return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window});
+    // The sender only sees this prefix. The remainder shares the original AU
+    // deadline, even when maintenance constrains the current prefix.
+    auto remaining = tail.deadline.checkedSubtract(start);
+    if (!remaining) return Result::failure(remaining.error());
+    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value());
+    if (!rate) return Result::failure(rate.error());
+    return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window, rate.value()});
 }
 
 } // namespace media::ffmpeg::graph
