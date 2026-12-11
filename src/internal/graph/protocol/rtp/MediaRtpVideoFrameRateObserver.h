@@ -4,6 +4,8 @@
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
 #include "media_transcode/Result.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -23,7 +25,9 @@ private:
 
     int m_clockRate = 0;
     std::optional<std::uint32_t> m_ssrc;
-    std::optional<std::uint32_t> m_completedAccessUnitTimestamp;
+    // Three intervals are the smallest median sample that rejects one outlier.
+    std::array<std::uint32_t, 4> m_frameTimestamps{};
+    std::size_t m_frameCount = 0;
     std::optional<MediaRational> m_frameRate;
 };
 

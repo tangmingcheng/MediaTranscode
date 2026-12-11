@@ -1,5 +1,6 @@
 #include "internal/graph/protocol/rtp/MediaRtpVideoFrameRateObserver.h"
 
+#include <algorithm>
 #include <limits>
 #include <numeric>
 
@@ -33,16 +34,28 @@ MediaRtpVideoFrameRateObserver::create(int clockRate)
     if (!packet.marker) {
         return ::media::Status::success();
     }
-    if (!m_completedAccessUnitTimestamp) {
-        m_completedAccessUnitTimestamp = packet.timestamp;
+    const auto end = m_frameTimestamps.begin() + m_frameCount;
+    if (std::find(m_frameTimestamps.begin(), end, packet.timestamp) != end)
         return ::media::Status::success();
+    if (m_frameCount == m_frameTimestamps.size()) {
+        std::move(m_frameTimestamps.begin() + 1, end, m_frameTimestamps.begin());
+        --m_frameCount;
     }
-    const std::uint32_t delta =
-        packet.timestamp - *m_completedAccessUnitTimestamp;
-    m_completedAccessUnitTimestamp = packet.timestamp;
-    if (delta == 0) {
-        return ::media::Status::success();
+    m_frameTimestamps[m_frameCount++] = packet.timestamp;
+    if (m_frameCount < m_frameTimestamps.size()) return ::media::Status::success();
+
+    // RTP video uses presentation timestamps even in transmission order. Map
+    // this local window across 32-bit wrap before sorting in presentation order.
+    std::array<std::int64_t, 4> presentation{};
+    for (std::size_t i = 0; i < presentation.size(); ++i) {
+        presentation[i] = static_cast<std::int32_t>(m_frameTimestamps[i] - m_frameTimestamps.front());
     }
+    std::sort(presentation.begin(), presentation.end());
+    std::array<std::uint32_t, 3> intervals{};
+    for (std::size_t i = 0; i < intervals.size(); ++i)
+        intervals[i] = static_cast<std::uint32_t>(presentation[i + 1] - presentation[i]);
+    std::sort(intervals.begin(), intervals.end());
+    const auto delta = intervals[intervals.size() / 2];
     const std::uint32_t divisor = std::gcd(
         static_cast<std::uint32_t>(m_clockRate), delta);
     const std::uint32_t numerator =
@@ -64,7 +77,7 @@ MediaRtpVideoFrameRateObserver::create(int clockRate)
 void MediaRtpVideoFrameRateObserver::discontinuity() noexcept
 {
     m_ssrc.reset();
-    m_completedAccessUnitTimestamp.reset();
+    m_frameCount = 0;
     m_frameRate.reset();
 }
 

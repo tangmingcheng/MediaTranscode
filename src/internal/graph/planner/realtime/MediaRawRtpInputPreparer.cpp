@@ -255,6 +255,7 @@ namespace {
             if (discontinuity.reason ==
                 MediaRtpDiscontinuityReason::SequenceGap) {
                 observer.value().discontinuity();
+                if (frameRateObserver) frameRateObserver->discontinuity();
             }
         }
         for (const MediaRtpPacket& packet : reordered.packets) {
