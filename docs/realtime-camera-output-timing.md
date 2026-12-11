@@ -638,3 +638,6 @@ CLI 有线 H.264、HEVC 两组分别持续 120.303、120.548 秒，发送器过�
 ### e00e3c99 Windows 摄像机 H.264 RTP 720p 转 MPEG-TS/RTP H264 1080p，30 fps、6 Mbps CBR
 
 沿用 a7e9a3d9 的 Windows 三点摄像机命令，CLI 使用本提交 Release，输出参数为 `--video-codec h264 --width 1920 --height 1080`。CLI、dumpcap、FFmpeg 的 PID 为 17512 9608 31504。源复制 120 秒退出后等待 5 秒，由调用方正常停止 CLI，抓包退出 0。出口 PT33 为 47595 包，前向缺号 0，跨度 124.330 秒，最大包间隔 67.764 ms。FFprobe 解码结果 `h264,1920,1080,3484`，报错 0 行，退出码 0。按视频 PES 首包统计，最长到达间隔为 582.264 ms，对应 PTS 推进 582.422 ms。发送器计数 `committed_datagrams=47627 expired_unsubmitted_datagrams=0 would_block=0 submitted_after_deadline=0`。
+
+### Windows e00e3c99 摄像机 720p H.264 经 RTP 转 1080p HEVC
+沿用上项摄像机、FFmpeg 中继与 Windows realtime CLI 命令，输出参数改为 `--video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000`。观察 123.329 秒，出口捕获 53976 个 RTP 媒体包，序号缺失 0，未提交过期 0，超期提交 0。FFprobe 解码 3508 帧，1920×1080 HEVC，解码错误 0。最大包间隔 67.262 ms，最大视频 PES 墙钟间隔 300.013 ms，对应 PTS 推进 300 ms。发送期限通过，帧间隔仍有波动。
