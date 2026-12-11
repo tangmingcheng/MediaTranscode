@@ -779,3 +779,7 @@ Windows VLC 正常窗口 RC 63194 在 15:40:35–15:40:43 三次采样均报告 
 
 ### f0429653 Windows sdk，1080p hevc，VLC 回环
 沿用同版本 sdk 摄像机 H.264 720p 供源 120 秒，输出 1920×1080、hevc、30 fps、6 Mbps CBR、GOP 60，MPEGTS/RTP 127.0.0.1:42990。同一轮出口 forward_missing 8070 span 142.40441846847534 max_datagram_gap 3.1466822624206543（时间单位秒），离线解码 codec,width,height,frames 为 h264,1920,1080,3495，解码错误日志 4 行。最大视频 PES 间隔的墙钟秒数 / PTS 秒数为 8.637028694152832 / -33806.24091111111。VLC 供源期间匹配输出分辨率的原生快照 6 张，首末快照像素变化未证实。
+
+### RKMPP f0429653 wlan0 cli 720p h264
+沿用该板的摄像机输入命令和 VLC 端口 42990，输出 1280×720、30 fps、6 Mbps CBR，进程 PID 1951841。跨度 119.968393514 秒，解码结果 h264,1280,720,3512，解码错误日志 4 行。出口缺包 9，发送过期 9，would_block 36，最大视频间隔 0.299746088 秒。capture kernel packets,drops (102805, 0)
+。最后缺口后的恢复指标 {"media_packets":42898,"pes":2054,"duration_ms":74790.898736,"decoded_unique_pts":2054,"first_decode_ms":9.822349,"first_decoded_keyframe_ms":1844.631945}。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
