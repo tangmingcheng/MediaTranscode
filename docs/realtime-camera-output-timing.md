@@ -271,3 +271,12 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 - cli 抓包 PID 238344，命令 `/tmp/mt-capi-55214ae4.tI95l9k3/cli --media-id camera232-360-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-capi-55214ae4.tI95l9k3/out.sdp`
 
 - c 抓包 PID 251487，命令 `/tmp/mt-capi-55214ae4.tI95l9k3/realtime_beta_c camera232-360-h264 192.168.110.232 61884 h264 96 90000 127.0.0.1 42990 h264 640 360 30 1 60 cbr 6000000 50000000`
+
+
+### 修复前发送阶段与调度窗口测量（2026-12-11）
+
+d74bbc0b，摄像头 H.264 720p RTP 至 H.264 640×360 MPEG-TS/RTP，30 fps、CBR 6000 kbps、GOP 60，省略线路驻留参数。Windows 沿用上述摄像头 RTSP 经 FFmpeg 转原始 RTP 的命令，显式添加 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --poll-interval-ms 100，输出前缀 win-camera-d74bbc0b。CLI / 抓包 / 源 PID 为 24012 / 35640 / 31728。FFmpeg 自然结束 0；停源等候 5 秒后 CLI 仍在等待，由专属控制台发出停止请求后正常返回 0。
+
+Windows 出口跨度 119.055 秒，3393 帧，最大帧间隔 449 ms，期间 11 个输入帧尾。输入输出 RTP 均无序号断点，52875 个捕获包、内核丢包 0，离线解码错误 0。队列压力 49 次。发送器无过期、无套接字暂不可写。规划调度前视为 166.667 ms，最终映射有 411 次超出该范围，最大额外超出 84.780 ms。
+
+RKMPP 无线命令沿用上一节 CLI 参数与端口，在 /tmp/mt-diag-d74bbc0b.EHhsmNh8 运行，CLI / 抓包 PID 为 280190 / 280189。出口 3334 帧，跨度 120.172 秒，最大间隔 181 ms，解码错误 35 行，77554 个捕获包、内核丢包 0。622 个发送前过期判定包括预约不可行 594、可写等待 28，其余阶段 0；暂不可写 84 次。并行 10 ms 间隔内核队列采样共 7206 次，峰值 144384 字节；其覆盖的 22 次序号跳变前 100 ms 至跳变时均观察到队列至少 142848 字节。采样器运行期间曾占约 12% 单核，结果仅作阶段诊断。无线与板端回环的规划前视均为 100 ms，分别 473 和 382 次超过范围，最多额外 95.960 与 96.965 ms。三条链路均可触发共享调度器超界，不能仅靠修改无线出口解决。
