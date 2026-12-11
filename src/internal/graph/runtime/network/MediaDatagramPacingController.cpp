@@ -209,8 +209,16 @@ MediaDatagramPacingController::reserve(
         }
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
-    auto nextTheoreticalArrival = submitCompletedAt.checkedAdd(
-        m_pending->pacingInterval);
+    auto lateness = submitStartedAt.checkedSubtract(m_pending->value.notBefore);
+    if (!lateness) return ::media::Status::failure(lateness.error());
+    // Like Linux sch_fq, compensate a late paced departure by at most half
+    // of one interval. Idle release gaps earn no credit. The shared physical
+    // arbiter still charges completed submissions at the provisioned peak.
+    auto intervalNs = m_pending->pacingInterval.nanoseconds();
+    if (m_theoreticalArrivalTime && *m_theoreticalArrivalTime == m_pending->value.notBefore)
+        intervalNs -= (std::min)(intervalNs / 2, lateness.value().nanoseconds());
+    auto nextTheoreticalArrival = submitStartedAt.checkedAdd(
+        MediaRunningTime::fromNanoseconds(intervalNs));
     if (!nextTheoreticalArrival ||
         m_telemetry.submittedDatagrams ==
             (std::numeric_limits<std::uint64_t>::max)()) {
@@ -221,8 +229,6 @@ MediaDatagramPacingController::reserve(
                       "Datagram pacing submit telemetry overflowed")
                 : nextTheoreticalArrival.error());
     }
-    auto lateness = submitStartedAt.checkedSubtract(m_pending->value.notBefore);
-    if (!lateness) return ::media::Status::failure(lateness.error());
     if (lateness.value().nanoseconds() >
         m_telemetry.maximumSubmitLatenessNanoseconds) {
         m_telemetry.maximumSubmitLatenessNanoseconds =
