@@ -164,3 +164,31 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 55214ae4，.232 wlan0，同一摄像头 RTP H.264 720p 输入，MPEG-TS/RTP H.264 640×360、30 fps、CBR 6000 kbps、GOP 60 输出。使用上一节 360p H.264 的板端命令，新测试目录 /tmp/mt-camera-55214ae4.UbfJ32FV，显式对齐 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000。输入 RTP 无序号断点，内核抓包 89156 包、丢失 0。出口 11 处向前跳号，共缺 216 个序号；发送器同时记录 216 个过期未提交数据报，超期后已提交数为 0。该样本能在发送进程内解释全部缺号。发送器 52 次 would_block，52 次等待可写，11 次取消 pacing 预约。不能把所有过期逐个归因于套接字暂不可写。
 
 出口 120.262 秒内 3404 个视频 PES，约 28.3 fps，最长间隔 152 ms。可解码 3404 帧，解码错误 11 行。编码输出队列 58 次压力及 58 次 IDR 恢复，源帧率节点跳过 10 次间隔。尚未通过连续性验收。
+
+
+### RKMPP 无线六组发送前过期对照（2026-12-11）
+
+55214ae4，.232 wlan0，摄像头原生 720p H.264，逐项 RTP 转 MPEG-TS/RTP，30 fps、CBR 6000 kbps、GOP 60，每组单独发流 120 秒。六组均无输入 RTP 序号断点，抓包内核丢包均为 0。出口缺号按逐次向前跳变的序号差减一求和。编码输出队列出现压力后均恢复接纳 IDR。
+
+| 输出 | PES / 秒数 | 最大间隔 ms | 间隔内输入时间戳数 | 出口断点 / 缺号 | 发送前过期 | 套接字暂不可写 | 解码错误行 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 360p H.264 | 3404 / 120.262 | 152 | 4 | 11 / 216 | 216 | 52 | 11 |
+| 360p HEVC | 3238 / 120.288 | 1437 | 16 | 15 / 359 | 359 | 63 | 3 |
+| 720p H.264 | 3479 / 120.217 | 303 | 5 | 6 / 110 | 110 | 43 | 8 |
+| 720p HEVC | 3527 / 120.186 | 247 | 7 | 8 / 86 | 86 | 43 | 1 |
+| 1080p H.264 | 3509 / 120.732 | 652 | 11 | 6 / 100 | 100 | 58 | 6 |
+| 1080p HEVC | 3510 / 120.689 | 500 | 9 | 4 / 37 | 37 | 41 | 1 |
+
+六组共缺 908 个序号，与发送器 908 个过期未提交的数据报对应。1080p H.264 的 CLI PID 74355 在 25 秒内采样 2199 次，RTP 本地端口 52200 的内核发送队列最高 144384 字节，CLI 读回有效 SO_SNDBUF 为 142848 字节。该采样确认期间曾饱和；尚无逐次过期与内核队列的时间对齐证据。六组均不计验收通过。
+
+- 360-h264 CLI PID 19207，抓包 PID 19206，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-360-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+- 360-hevc CLI PID 32591，抓包 PID 32590，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-360-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+- 720-h264 CLI PID 45948，抓包 PID 45947，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-720-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+- 720-hevc CLI PID 59382，抓包 PID 59381，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-720-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+- 1080-h264 CLI PID 74355，抓包 PID 74354，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-1080-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
+
+- 1080-hevc CLI PID 89708，抓包 PID 89707，命令 `/tmp/mt-camera-55214ae4.UbfJ32FV/cli --media-id camera232-1080-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-55214ae4.UbfJ32FV/out.sdp`
