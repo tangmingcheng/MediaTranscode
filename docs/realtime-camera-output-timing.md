@@ -213,3 +213,31 @@ RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 
 | 400 | 400 | 391 | 71 |
 
 四次间隔开始前 62–178 ms，帧率节点均报告 skip_missing_interval。输入 RTP 时间戳跳变的幅度与帧率节点相邻 PTS 的差值分别对应。即使这些出口间隔内仍可收到后续输入帧，本组也有证据表明源时间线的空洞被保留到了出口。另一次 273 ms 间隔附近，输入时间戳最大跳变仅 52 ms，但发生了输入乱序等待到期；不归入前四项。本结果仅限此次有线样本。
+
+
+### RKMPP 有线六组与无线对照（2026-12-11）
+
+55214ae4，摄像头原生 H.264 720p RTP 至 MPEG-TS/RTP，逐组发流 120 秒，输出 30 fps、CBR 6000 kbps、GOP 60。六组有线出口均为 0 个缺失 RTP 序号、0 个过期未提交数据报、0 次套接字暂不可写、0 行解码错误，抓包内核丢包均为 0。输入缺包按展开序号的唯一个数核验，已排除乱序影响。
+
+| 有线输出 | PES / 出口跨度秒 | 最大帧间隔 ms | 最大间隔内输入时间戳数 | 输入缺包 / 乱序 | 编码队列满载 | 同规格无线发送前过期 |
+|---|---:|---:|---:|---:|---:|---:|
+| 360p H.264 | 3363 / 119.946 | 149 | 3 | 0 / 10 | 74 | 216 |
+| 360p HEVC | 3316 / 119.500 | 196 | 5 | 0 / 19 | 91 | 359 |
+| 720p H.264 | 3507 / 119.664 | 315 | 6 | 0 / 18 | 2 | 110 |
+| 720p HEVC | 3512 / 119.980 | 467 | 10 | 4 / 15 | 5 | 86 |
+| 1080p H.264 | 3502 / 120.117 | 500 | 10 | 1 / 15 | 0 | 100 |
+| 1080p HEVC | 3482 / 119.607 | 500 | 10 | 0 / 18 | 8 | 37 |
+
+1080p HEVC 最长帧间隔 500 ms 的输出 PTS 增量也是 500 ms，期间仍有 28 个出口 UDP 包，最长包间隔 67 ms；同一窗口附近输入时间戳最大跳变 498 ms。有线与无线使用不同设备、路由和直播时段，差异不能仅归因于物理网卡。六组有线只证明发送完整性，不能据此判定画面连续性全部通过。
+
+- 360-h264 CLI PID 1718608，抓包 PID 1718606，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-360-h264 --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+- 360-hevc CLI PID 1731326，抓包 PID 1731324，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-360-hevc --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+- 720-h264 CLI PID 1750835，抓包 PID 1750834，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-720-h264 --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+- 720-hevc CLI PID 1764041，抓包 PID 1764040，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-720-hevc --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+- 1080-h264 CLI PID 1777881，抓包 PID 1777880，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-1080-h264 --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec h264 --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
+
+- 1080-hevc CLI PID 1791822，抓包 PID 1791821，命令 `/home/tang/mt-camera-55214ae4/build/media_transcode_realtime_video_cli --media-id camera229-1080-hevc --input-type rtp --video-rtp-url rtp://192.168.130.229:61886 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --poll-interval-ms 100 --progress-timeout-ms 10000 --first-output-timeout-ms 30000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt-wired-55214ae4.RmDTEBip/out.sdp`
