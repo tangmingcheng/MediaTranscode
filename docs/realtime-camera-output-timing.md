@@ -850,3 +850,6 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 ### RKMPP f0429653 eth0 sdk 1080p hevc
 沿用该板的摄像机输入命令和 VLC 端口 42992，输出 1920×1080、30 fps、6 Mbps CBR，进程 PID 3469863。跨度 119.806878954 秒，解码结果 hevc,1920,1080,3509，解码错误日志 0 行。出口缺包 0，发送过期 0，would_block 0，最大视频间隔 0.500043916 秒。capture kernel packets,drops (84905, 0)
 。最后缺口后的恢复指标 null。匹配本轮 PID 和分辨率的 VLC 原生快照 2 张，首末像素变化已确认。
+
+### f0429653 无线 CLI 1080p HEVC 完整离线复核
+板端对 captured.ts 执行 ffprobe 逐帧统计超过 90 秒。保留同一份 87707076 字节出口 TS，在 Windows 以 `ffprobe -v error -threads 2 -select_streams v:0 -show_frames -show_entries frame=pts,key_frame:stream=codec_name,width,height -of json` 重新分析。解码 HEVC 1920×1080 共 3364 帧，返回 0；丢包相关解码错误日志 116 行。出口 RTP 缺失 105 包，最后缺口后持续发送 53.797 秒、29141 个媒体包。按 TS 最后 1388 个视频 PES 的 PTS 与解码帧交叉匹配，得到 1331 个可解码 PTS，其中 35 个关键帧。证实原输出在丢包后继续提供可解码画面。
