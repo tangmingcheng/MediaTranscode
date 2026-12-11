@@ -275,6 +275,13 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
         if (!continuityFloor) return ::media::Result<MediaBufferRef>::failure(continuityFloor.error());
         auto mapped = (std::max)(continuityFloor.value(),
             std::clamp(projected.value(), earliest.value(), latest.value()));
+        if (mapped > latest.value()) {
+            const auto excess = mapped.checkedSubtract(latest.value());
+            if (!excess) return ::media::Result<MediaBufferRef>::failure(excess.error());
+            ++m_mappedBeyondLookaheadCount;
+            m_maximumMappedBeyondLookaheadNs = (std::max)(
+                m_maximumMappedBeyondLookaheadNs, excess.value().nanoseconds());
+        }
         auto offset = mapped.checkedSubtract(nominal.value());
         if (!offset) return ::media::Result<MediaBufferRef>::failure(offset.error());
         m_cadenceOffset = offset.value();
@@ -548,6 +555,9 @@ void MediaVideoOutputSchedulerNode::emitDiagnostics(
             << (m_sourceStart ? m_sourceStart->nanoseconds() : 0)
             << " master_release_ns="
             << (m_masterRelease ? m_masterRelease->nanoseconds() : 0)
+            << " planned_cadence_lookahead_ns=" << m_maximumCadenceLookahead.nanoseconds()
+            << " mapped_beyond_lookahead_count=" << m_mappedBeyondLookaheadCount
+            << " maximum_mapped_beyond_lookahead_ns=" << m_maximumMappedBeyondLookaheadNs
             << " nominal_beyond_lookahead_count=" << m_nominalBeyondLookaheadCount
             << " maximum_nominal_beyond_lookahead_ns=" << m_maximumNominalBeyondLookaheadNs
             << " maximum_encoded_ready_after_emit_ns="
@@ -579,6 +589,8 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_transportLead = MediaRunningTime::fromNanoseconds(0);
     m_protocolPreparationLead = MediaRunningTime::fromNanoseconds(0);
     m_activationLead = MediaRunningTime::fromNanoseconds(0);
+    m_mappedBeyondLookaheadCount = 0;
+    m_maximumMappedBeyondLookaheadNs = 0;
     m_nominalBeyondLookaheadCount = 0;
     m_maximumNominalBeyondLookaheadNs = 0;
     m_packetCapacity = 0;
