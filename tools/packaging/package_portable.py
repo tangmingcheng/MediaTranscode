@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import fnmatch
 import gzip
+import uuid
 import subprocess
 import json
 import os
@@ -70,6 +71,18 @@ def dependencies(elf, clean=False):
     return result
 
 
+def program_loader(path):
+    if not os.access(path, os.X_OK):
+        raise ValueError("Program lacks execute permission: " + str(path))
+    headers = run(["readelf", "-lW", path])
+    loader = re.search(r"Requesting program interpreter: ([^\]]+)\]", headers)
+    if loader:
+        return loader.group(1)
+    if not re.search(r"Entry point 0x[1-9a-fA-F]", headers) or "(NEEDED)" in run(["readelf", "-dW", path]):
+        raise ValueError("Expected an executable ELF program: " + str(path))
+    return None
+
+
 def verify_runtime(root, building=False):
     if not building and (root / ".INCOMPLETE").exists():
         raise ValueError("Incomplete package")
@@ -80,6 +93,8 @@ def verify_runtime(root, building=False):
             if directory == "lib" and elf.suffix == ".a":
                 continue
             require_elf(elf)
+            if directory == "bin" and program_loader(elf) is None:
+                continue
             if run(["patchelf", "--print-rpath", elf]) != rpath:
                 raise ValueError("Unexpected runtime path: " + str(elf))
             for name, actual in dependencies(elf, clean=True).items():
@@ -110,7 +125,7 @@ def main():
     if (release / ".INCOMPLETE").exists():
         raise ValueError("Release directory is incomplete")
     progress("Checking SDK manifest")
-    verify_sdk(release)
+    verify_sdk(release, allow_added_programs=True)
     metadata = json.loads((release / "VERSION.json").read_text())
     if metadata.get("kind") != "rkmpp-sdk" or metadata.get("architecture") != "aarch64":
         raise ValueError("Expected a release produced by package_release.py")
@@ -150,6 +165,8 @@ def main():
     progress("Resolving executable and runtime dependencies")
     for elf in roots:
         require_elf(elf)
+        if elf in programs and program_loader(elf) is None:
+            continue
         if elf not in programs:
             name = run(["patchelf", "--print-soname", elf])
             if not name:
@@ -157,15 +174,31 @@ def main():
             include(name, elf)
         for name, path in dependencies(elf).items():
             include(name, path)
-    # Include actual link names from the active dependency installation. Only
-    # names resolving to the exact same source file may share a packaged inode.
+    # Some installations materialize linker names and version aliases as copies.
+    # Match only numeric versions of the same library family in its own directory.
+    for origin in sorted(set(libraries.values())):
+        include(origin.name, origin)
+        stem, separator, _ = origin.name.partition(".so")
+        if not separator:
+            continue
+        family = re.compile(re.escape(stem) + r"\.so(?:\.[0-9]+)*")
+        origin_hash = None
+        for alias in origin.parent.iterdir():
+            if not family.fullmatch(alias.name) or not alias.is_file():
+                continue
+            if alias.samefile(origin):
+                include(alias.name, origin)
+            elif alias.stat().st_size == origin.stat().st_size:
+                if origin_hash is None:
+                    origin_hash = digest(origin)
+                if digest(alias) == origin_hash:
+                    include(alias.name, origin)
+    # Preserve linker names pointing to the same file under a different stem.
     sources = set(libraries.values())
     for directory in sorted({path.parent for path in sources}):
         for link in sorted(directory.glob("*.so*")):
             if link.is_symlink() and link.resolve() in sources:
-                include(link.name, link)
-    for path in sources:
-        include(path.name, path)
+                include(link.name, link.resolve())
     # FFmpeg build trees may install the SONAME file without the linker's .so
     # or full-version name. The public version function identifies this binary.
     for component in ("avcodec", "avdevice", "avfilter", "avformat", "avutil",
@@ -187,6 +220,8 @@ def main():
     if args.portable_dir is None:
         distribution = release / "dist"
         name = release.name + "-portable-aarch64"
+        if distribution.is_dir():
+            distribution = distribution / ("repack-" + uuid.uuid4().hex)
         with publish_directory(distribution) as staging:
             staging.mkdir()
             assemble(release, metadata, programs, libraries, staging / name, archive_requested=True)
@@ -226,7 +261,8 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
             run(["patchelf", "--set-rpath", "$ORIGIN", member])
             materialized[origin] = member
     for program in programs:
-        run(["patchelf", "--set-rpath", "$ORIGIN/../lib", out / "bin" / program.name])
+        if program_loader(program):
+            run(["patchelf", "--set-rpath", "$ORIGIN/../lib", out / "bin" / program.name])
     for archive_input in (release / "lib").iterdir():
         if archive_input.suffix != ".a":
             raise ValueError("Unexpected SDK library: " + str(archive_input))
@@ -243,7 +279,7 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
         "release_manifest_sha256": digest(release / "SHA256SUMS"),
         "declared_source_revision": metadata["declared_source_revision"],
         "runtime_sources": {name: {"path": str(p), "sha256": digest(p)} for name, p in libraries.items()},
-        "loader": run(["patchelf", "--print-interpreter", programs[0]]),
+        "loader": program_loader(release / "bin/media_transcode_realtime_video_cli"),
         "host_glibc": run(["getconf", "GNU_LIBC_VERSION"]),
     }, indent=2) + "\n", encoding="utf-8")
     (out / "README.md").write_text(

@@ -84,7 +84,7 @@ cd "/home/tang/packages/media-transcode-beta-rkmpp-${revision:0:8}-$(date +%Y%m%
 ./package_portable.sh
 ~~~
 
-第一步打印 SDK 的绝对路径。第二步从 SDK 的 `bin/` 收集清单中全部可执行程序，包括合屏 C 示例，输出 `dist/<SDK名>-portable-aarch64/`、同名 `.tar.gz` 和 `.tar.gz.sha256`。SDK 根目录的 README 提供调用示例入口。若已保有验证通过的 SDK，可执行 `./tools/packaging/package_media_transcode_beta.sh --from-sdk /绝对路径/已验收SDK --sdk-manifest-sha256 "$sdk_manifest_sha256"`。从已验证交付的 portable 目录读取 VERSION.json 的 release_manifest_sha256，作为可信的 sdk_manifest_sha256。脚本核对旧清单和复制品，复制原库和程序，从 VERSION.json 继承源码提交，并在新 SDK 记录原清单哈希。输出目录已存在时直接报错。
+第一步打印 SDK 的绝对路径。第二步从 SDK 的 `bin/` 收集全部 AArch64 ELF 可执行程序（包括自行加入的业务程序），包括合屏 C 示例，输出 `dist/<SDK名>-portable-aarch64/`、同名 `.tar.gz` 和 `.tar.gz.sha256`。重复执行会保留旧包，并在 dist/repack-*/ 下生成新包，实际路径由脚本输出。SDK 根目录的 README 提供调用示例入口。若已保有验证通过的 SDK，可执行 `./tools/packaging/package_media_transcode_beta.sh --from-sdk /绝对路径/已验收SDK --sdk-manifest-sha256 "$sdk_manifest_sha256"`。从已验证交付的 portable 目录读取 VERSION.json 的 release_manifest_sha256，作为可信的 sdk_manifest_sha256。脚本核对旧清单和复制品，复制原库和程序，从 VERSION.json 继承源码提交，并在新 SDK 记录原清单哈希。输出目录已存在时直接报错。
 
 旧版 58412733 的 SDK 迁移命令如下。原清单的 SHA-256 已与解包实流通过的 portable 元数据逐项对照。新 SDK 沿用旧版本号及二进制；本次打包日期独立记录在目录名。
 
