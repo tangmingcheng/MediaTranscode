@@ -303,3 +303,5 @@ RKMPP 无线命令沿用上一节 CLI 参数与端口，在 /tmp/mt-diag-d74bbc0
 复用前述 Windows 摄像机 H.264 720p → H.264 360p、30 fps、CBR 6000 kbps 流程。dumpcap 同时捕获回环 UDP 61884 / 42990 与 WLAN 上发往或来自 192.168.110.232 的 TCP 15104；tshark 使用 -d tcp.port==15104,rtsp 解析交织 RTP 的 marker / timestamp。CLI、抓包、源 PID 为 26992、12168、18100。120 秒源退出 0，CLI 在停源观察期后由调用方停止，退出 0。出口跨度 119.354 秒，3390 帧均可解码，输入输出 RTP 序号无缺口；发送前过期和暂不可写均为 0。
 
 最长帧间隔 512 ms，对应输出 PES 的 PTS 增量 512 ms。以间隔前的输出帧为零点，摄像机 RTSP 从 −194 到 +513 ms 的帧尾时间戳逐帧前进约 49–50 ms；转发后的输入 RTP 从 −90 到 +407 ms 出现连续 11 个零增量。FFmpeg stream copy 日志可见非单调 DTS 被重复校正到 5943240。该次相等时间戳是在转发环节形成。共享调度仍有 411 次超过规划窗口，最大额外 83.848 ms，需独立处理。
+
+同日 Windows RTSP 直连补充对照未进入转码。沿用上一节输出参数，将输入改为 --input-type url --input rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 --rtsp-transport tcp --no-audio，CLI PID 32084 预检退出 1。MediaAvSyncStartupPolicyPlanner 在纯视频观察分支要求 RtpPort，返回 A/V input observation requires stream-set and positive probe/read limits。此前两次引用旧参数 --input-layout session 与 --input-type rtsp，CLI 均在参数解析退出 2。三次均无有效媒体样本。
