@@ -127,12 +127,15 @@ MediaTsPrefixPublicationPlanner::planBatch(
     while (selected < maximum) {
         const auto distance = maximum - selected;
         const auto candidate = selected + distance / 2 + distance % 2;
-        auto duration = service.durationForPayload(bytesFor(candidate), 1);
+        // Count outstanding wire work at the configured pacing rate. The peak
+        // service bound above remains authoritative for single-packet admission.
+        auto duration = service.durationForReleaseRange(bytesFor(candidate), candidate,
+            tail.release, tail.release);
         if (!duration) return Result::failure(duration.error());
         // A typed duration comparison is infeasibility, not a suppressed error.
         // All candidates share the original release, accepted snapshot and
         // backward latest-start window, so positive per-datagram demand is monotone.
-        if (duration.value() <= budget.value()) selected = candidate;
+        if (duration.value().totalDuration <= budget.value()) selected = candidate;
         else maximum = candidate - 1;
     }
     return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window});
