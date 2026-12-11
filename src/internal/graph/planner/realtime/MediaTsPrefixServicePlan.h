@@ -24,7 +24,7 @@ struct MediaTsReleaseRangeService final {
     MediaRunningTime totalDuration;
 };
 
-// Serialization demand at the planned pacing rate. A known batch reserves one possible SR;
+// Hard feasibility uses peak serialization; outstanding work uses pacing demand. A known batch reserves one possible SR;
 // unprepared ranges use canonical release coverage and the RTCP interval.
 // Both are conservative admission, not a claim that the SR is always due.
 class MediaTsPrefixServicePlan final {
@@ -53,21 +53,23 @@ private:
         std::uint64_t mediaEndpointId,
         std::optional<MediaTsPrefixReportFacts> report);
 
-    ::media::Result<MediaTsReleaseRangeService> durationWithReports(std::size_t payloadBytes, std::size_t reports) const;
+    ::media::Result<MediaTsReleaseRangeService> durationWithReports(std::size_t payloadBytes, std::size_t reports,
+        std::uint64_t mediaRate) const;
     struct Endpoint final {
         std::uint64_t id;
         std::uint64_t networkOverhead;
         std::uint64_t maximumPayload;
     };
-    MediaTsPrefixServicePlan(std::uint64_t rate, std::size_t maximumPayload,
+    MediaTsPrefixServicePlan(std::uint64_t peakRate, std::uint64_t pacingRate, std::size_t maximumPayload,
         std::size_t packetBytes, std::uint64_t overhead, MediaRunningTime reportDuration,
         Endpoint media, std::optional<Endpoint> control, std::size_t maximumBatchDatagrams,
         std::optional<MediaRunningTime> minimumReportInterval)
-        : m_rate(rate), m_maximumPayload(maximumPayload), m_packetBytes(packetBytes),
+        : m_peakRate(peakRate), m_pacingRate(pacingRate), m_maximumPayload(maximumPayload), m_packetBytes(packetBytes),
           m_overhead(overhead), m_reportDuration(reportDuration), m_media(media),
           m_control(control), m_maximumBatchDatagrams(maximumBatchDatagrams),
           m_minimumReportInterval(minimumReportInterval) {}
-    std::uint64_t m_rate;
+    std::uint64_t m_peakRate;
+    std::uint64_t m_pacingRate;
     std::size_t m_maximumPayload;
     std::size_t m_packetBytes;
     std::uint64_t m_overhead;
