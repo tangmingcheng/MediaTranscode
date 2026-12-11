@@ -862,3 +862,6 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 
 ### f0429653 板端资源与收尾
 24 场均为单路摄像机 H.264 720p 输入，CLI/C、H.264/HEVC、360p/720p/1080p 各组合分别运行 120 秒。按各轮 `ps` 的进程 `%CPU` 样本取平均，有线各场在单核的 21.5%–23.8%，无线为 21.7%–23.2%。有线最高采样 RSS 为 28572 KiB，无线为 31372 KiB；这些为进程采样，未覆盖 GPU 内存或长期增长。全部 24 场调用方停止返回 0。本组是纯视频用例，不产生 A/V 漂移指标。
+
+### 摄像机 H.264 时序信令与无线出口计数
+用本机 FFmpeg 对原始摄像机执行 `ffmpeg -nostdin -hide_banner -rtsp_transport tcp -timeout 5000000 -i rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 -map 0:v:0 -an -frames:v 1 -c:v copy -bsf:v trace_headers -f null -`。SPS 给出 `frame_mbs_only_flag=1`、`pic_order_cnt_type=0`、`timing_info_present_flag=0`、`bitstream_restriction_flag=1`、`max_num_reorder_frames=0`。因此实际摄像机向解码器声明无需重排，也没有 VUI 固定帧率可供读取。另在无线交叉矩阵采集 2348 个网卡统计样本，wlan0 的 tx_packets 增加 1436887，tx_dropped 和 tx_errors 均无增加。这是设备级统计，不能推断 Wi-Fi 重传次数。
