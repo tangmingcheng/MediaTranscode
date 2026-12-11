@@ -127,3 +127,33 @@ f85d06e8，.232 wlan0，摄像机 RTP 61884 转 MPEG-TS/RTP 42990，30 fps、CBR
 Windows 沿用同一摄像机、360p H.264 30 fps CBR 6 Mbps GOP 60 命令，前缀 win-camera-7b3ce4db，CLI 35396、抓包 35164、转发 11808。源发出 2449 帧，媒体时长 120.05 秒。出口 120.506 秒内有 2400 个 PES，解码 H.264 640×360 共 2400 帧，错误 0。最长间隔 0.547 秒，同期有 11 个输入帧尾；仅此一处超过 500 ms。两端 RTP 序号断点 0，抓包 46509、内核丢包 0。此次没有 fanout.pressure 或恢复请求，不能据此确认 NVENC 的强制 IDR。帧率节点记录 2107 次 skip_missing_interval，输入 RTSP 报告 20.67 tbr，输出参数为 30 fps。需要验证正常输入间隔抖动是否被判为断流。
 
 同版 .232 wlan0 输出 360p H.264，首次 120 秒样本最长视频 PES 间隔 0.189 秒。请求 PTS 358172 在下一毫秒按相同 PTS 的 IDR 入队，队列占用 1/3。解码 2906 帧并有 14 行解码错误，抓包内核报告 156982 包中丢失 94 包，无法凭此录制归因码流损坏；该组需以无抓包丢失的样本重验。
+
+
+### 摄像机帧间抖动修复复验（2026-12-11）
+
+Windows 55214ae4 沿用上文 360p H.264 命令，文件前缀 win-camera-55214ae4。CLI、dumpcap、FFmpeg PID 分别为 15956、35284、17924。FFmpeg 输入 2405 帧，媒体时长 120.07 秒。输出 3364 帧，640×360 H.264 解码错误 0。抓包 58114 包，内核丢包及输入、输出 RTP 序号断点均为 0。输出跨度 118.509 秒，最长间隔 0.522 秒，期间有 12 个输入帧尾。输入自身最长间隔 0.642 秒。skip_missing_interval 10 次，fanout.pressure 49 次，recovery_idr 50 条；其中请求 PTS 255174 并在 2 ms 后按相同 PTS 接纳 IDR。停源后按 PID 清理仍在等待的 CLI。本轮约 28.4 fps，未通过持续 30 fps 验收。
+
+RKMPP 7b3ce4db 无线旧版基线，同一摄像头 720p H.264，逐项 RTP 转 MPEG-TS/RTP，30 fps CBR 6000 kbps，GOP 60。每项发流 120 秒。下表依次报告出口视频 PES 数、最长出口间隔、该间隔内输入帧尾数、出口 RTP 序号断点、离线解码错误行数、抓包内核丢包。
+
+| 输出 | PES | 最长间隔 ms | 输入帧尾 | 出口断点 | 解码错误 | 抓包丢包 |
+|---|---:|---:|---:|---:|---:|---:|
+| 360p H.264 | 2906 | 189 | 5 | 14 | 14 | 94 |
+| 360p HEVC | 3360 | 170 | 3 | 4 | 0 | 2 |
+| 720p H.264 | 2846 | 333 | 8 | 4 | 5 | 0 |
+| 720p HEVC | 2957 | 314 | 7 | 0 | 0 | 0 |
+| 1080p H.264 | 3089 | 542 | 10 | 2 | 2 | 0 |
+| 1080p HEVC | 2802 | 574 | 12 | 6 | 1 | 0 |
+
+两个 1080p 样本均在输入序号连续且内核抓包无丢失时出现出口断点。上述均为诊断样本。各项实际 CLI 命令和 PID 如下。
+
+- 360-h264 CLI PID 4072704，抓包 PID 4072703，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-360-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
+
+- 360-hevc CLI PID 4085434，抓包 PID 4085432，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-360-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec hevc --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
+
+- 720-h264 CLI PID 4098695，抓包 PID 4098694，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-720-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
+
+- 720-hevc CLI PID 4111803，抓包 PID 4111802，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-720-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec hevc --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
+
+- 1080-h264 CLI PID 4126235，抓包 PID 4126234，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-1080-h264 --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
+
+- 1080-hevc CLI PID 4140669，抓包 PID 4140668，命令 `/tmp/mt-camera-7b3ce4db.wMlXGUVZ/cli --media-id camera232-1080-hevc --input-type rtp --video-rtp-url rtp://192.168.110.232:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp /tmp/mt-camera-7b3ce4db.wMlXGUVZ/out.sdp`
