@@ -7,6 +7,65 @@
 
 namespace media::ffmpeg::graph {
 
+namespace {
+// Count releases in [first, horizon). A release at the horizon does not
+// precede an AU completing there. The division is independent of AU length.
+std::uint64_t releasesBefore(MediaRunningTime horizon, const MediaTsMaintenanceServiceObligation& obligation)
+{
+    if (horizon <= obligation.release) return 0;
+    return 1 + static_cast<std::uint64_t>(horizon.nanoseconds() - obligation.release.nanoseconds() - 1) /
+        static_cast<std::uint64_t>(obligation.repeatInterval.nanoseconds());
+}
+
+::media::Result<std::uint64_t> periodicTailRate(const MediaTsUnpublishedTail& tail, MediaRunningTime start,
+    std::span<const MediaTsMaintenanceServiceObligation> maintenance, const MediaTsPrefixServicePlan& service)
+{
+    using Result = ::media::Result<std::uint64_t>;
+    const auto zero = MediaRunningTime::fromNanoseconds(0);
+    const auto rateAt = [&](MediaRunningTime horizon) -> Result {
+        auto span = horizon.checkedSubtract(start);
+        if (!span) return Result::failure(span.error());
+        std::uint64_t occupied = 0;
+        std::size_t prefixes = 0;
+        for (const auto& obligation : maintenance) {
+            const auto count = releasesBefore(horizon, obligation);
+            if (!count) continue;
+            const auto cost = static_cast<std::uint64_t>(obligation.pacedTransportDuration.nanoseconds());
+            // Once maintenance fills this horizon its peak-rate result is
+            // determined. Avoid multiplying a huge period count needlessly.
+            if (span.value() <= zero || count > (static_cast<std::uint64_t>(span.value().nanoseconds()) - occupied) / cost)
+                return service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, zero, zero, 0);
+            occupied += count * cost;
+            if (count > ((std::numeric_limits<std::size_t>::max)() - prefixes) / obligation.possibleReports)
+                return Result::failure(::media::ErrorInfo::invalidArgument("TS maintenance prefix count overflows"));
+            prefixes += static_cast<std::size_t>(count) * obligation.possibleReports;
+        }
+        return service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, span.value(),
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(occupied)), prefixes);
+    };
+    // Evaluate the deadline and the first/last release boundary of each clock.
+    // At each candidate all preceding periods of both clocks are charged.
+    // Other boundaries can only improve the floor; they are not needed for
+    // safety, and iterating every missed period would make CPU time unbounded.
+    auto best = rateAt(tail.deadline);
+    if (!best) return best;
+    for (const auto& obligation : maintenance) {
+        const auto count = releasesBefore(tail.deadline, obligation);
+        if (!count) continue;
+        // The count proves this product and sum are strictly below the deadline.
+        const auto last = MediaRunningTime::fromNanoseconds(obligation.release.nanoseconds() +
+            static_cast<std::int64_t>(count - 1) * obligation.repeatInterval.nanoseconds());
+        for (const auto boundary : {obligation.release, last}) {
+            if (boundary <= start) continue;
+            auto candidate = rateAt(boundary);
+            if (!candidate) return candidate;
+            if (candidate.value() < best.value()) best = candidate;
+        }
+    }
+    return best;
+}
+} // namespace
+
 ::media::Result<MediaTsPrefixPublicationDecision>
 MediaTsPrefixPublicationPlanner::plan(
     MediaRunningTime prefixRelease,
@@ -39,6 +98,8 @@ MediaTsPrefixPublicationPlanner::plan(
             if (obligation.release.nanoseconds() < 0 ||
                 obligation.completionDeadline <= obligation.release ||
                 obligation.serviceDuration.nanoseconds() <= 0 ||
+                obligation.repeatInterval.nanoseconds() <= 0 || obligation.pacedTransportDuration.nanoseconds() <= 0 ||
+                !obligation.possibleReports ||
                 (index > 1 && maintenance[index - 2].release > obligation.release))
                 return Result::failure(::media::ErrorInfo::invalidArgument(
                     "MPEG-TS maintenance requires ordered release, deadline and service facts"));
@@ -124,36 +185,9 @@ MediaTsPrefixPublicationPlanner::planBatch(
     if (!budget) return Result::failure(budget.error());
     // The sender only sees this prefix. The remainder shares the original AU
     // deadline, even when maintenance constrains the current prefix.
-    auto remaining = tail.deadline.checkedSubtract(start);
-    if (!remaining) return Result::failure(remaining.error());
-    auto occupied = MediaRunningTime::fromNanoseconds(0);
-    std::size_t maintenancePrefixes = 0;
-    std::optional<std::uint64_t> beforeMaintenanceRate;
-    // The AU can finish before any pending maintenance release, or continue
-    // after it. Compare those horizons; charge only unpublished intervening TS
-    // service. All participants share one RTCP report interval.
-    for (const auto& obligation : maintenance) {
-        if (obligation.release >= tail.deadline) break;
-        if (obligation.release > start) {
-            auto span = obligation.release.checkedSubtract(start);
-            if (!span) return Result::failure(span.error());
-            auto candidate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount,
-                span.value(), occupied, maintenancePrefixes);
-            if (!candidate) return Result::failure(candidate.error());
-            if (!beforeMaintenanceRate || candidate.value() < *beforeMaintenanceRate)
-                beforeMaintenanceRate = candidate.value();
-        }
-        auto next = occupied.checkedAdd(obligation.pacedTransportDuration);
-        if (!next) return Result::failure(next.error());
-        occupied = next.value();
-        if (obligation.possibleReports > (std::numeric_limits<std::size_t>::max)() - maintenancePrefixes)
-            return Result::failure(::media::ErrorInfo::invalidArgument("TS maintenance prefix count overflows"));
-        maintenancePrefixes += obligation.possibleReports;
-    }
-    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value(),
-        occupied, maintenancePrefixes);
+    auto rate = periodicTailRate(tail, start, maintenance, service);
     if (!rate) return Result::failure(rate.error());
-    const auto floor = beforeMaintenanceRate ? (std::min)(rate.value(), *beforeMaintenanceRate) : rate.value();
+    const auto floor = rate.value();
     // Keep the smallest legal prefix when projected service is short. Only
     // the sender resolves actual expiry. Already-expired work can drain in bulk.
     std::size_t selected = observedNow > window.completionLimit ? maximum : 1;

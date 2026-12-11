@@ -315,8 +315,8 @@ MediaTsMuxSession::maintenanceObligations(
             !pcrDeadline ? pcrDeadline.error() : psiDeadline.error());
     // PSI is emitted first when both are due, matching writeDueMaintenance.
     std::array<MediaTsMaintenanceServiceObligation, 2> result{{
-        {nextPsi, psiDeadline.value(), psi.value(), pacedPsi.value(), pat.value().prefixes + pmt.value().prefixes},
-        {nextPcr, pcrDeadline.value(), pcr.value().hard, pcr.value().paced, pcr.value().prefixes}}};
+        {nextPsi, psiDeadline.value(), psi.value(), m_plan.timingPolicy().psiRepeatInterval().value, pacedPsi.value(), pat.value().prefixes + pmt.value().prefixes},
+        {nextPcr, pcrDeadline.value(), pcr.value().hard, m_plan.clockPolicy().pcrInterval, pcr.value().paced, pcr.value().prefixes}}};
     if (nextPcr < nextPsi) std::swap(result[0], result[1]);
     return Result::success(result);
 }
