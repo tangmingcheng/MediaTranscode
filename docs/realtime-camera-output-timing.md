@@ -877,3 +877,7 @@ HEVC 供源在 15:58:44 结束、调用方于 15:58:51 停止，但 dumpcap 至 
 ### Windows e5182797 原始摄像机 H.264 720p 到 360p30，6 Mbps CBR
 
 FFmpeg 从 .232 摄像机 RTSP 经 TCP 取视频，按 `-map 0:v:0 -an -t 120 -c:v copy -f rtp -payload_type 96 -rtpflags send_bye` 发送至本机 61884；新版 realtime CLI 输出 MPEG-TS/RTP 到 42990。源退出 0，5 秒后调用方停止 CLI，退出 0。输出 54011 包，跨度 127.896 秒，缺序 0，最大数据报间隔 67.31 ms；FFprobe 完整解码 3360 帧，识别 H.264 640×360，错误 0。源 SPS 的 max_num_reorder_frames 为 0。
+
+### RKMPP e5182797 分层 B，H.264 720p30 到 360p30，6 Mbps CBR
+
+.229 使用同一 SHA256 的 120 秒摄像机衍生样本，FFmpeg 原速复制到 lo:61884，CLI PID 3621874，输出 MPEG-TS/RTP 到 lo:42990。发送、CLI 和抓包 PID 分别为 3621883、3621874、3621873。合计采集 80378 个输入和输出 UDP 包，内核抓包丢弃 0；出口 9645 个 RTP 包、缺序 0，跨度 125.323 秒，解码 3581 帧 H.264 640×360。ffprobe 退出 0，stderr 唯一一行为 MPP 初始化提示 `client 12 driver is not ready!`。停源后调用方停止 CLI，退出 0。
