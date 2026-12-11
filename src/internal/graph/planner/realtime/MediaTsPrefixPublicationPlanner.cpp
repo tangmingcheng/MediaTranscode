@@ -3,6 +3,7 @@
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace media::ffmpeg::graph {
 
@@ -125,8 +126,34 @@ MediaTsPrefixPublicationPlanner::planBatch(
     // deadline, even when maintenance constrains the current prefix.
     auto remaining = tail.deadline.checkedSubtract(start);
     if (!remaining) return Result::failure(remaining.error());
-    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value());
+    auto occupied = MediaRunningTime::fromNanoseconds(0);
+    std::size_t maintenancePrefixes = 0;
+    std::optional<std::uint64_t> beforeMaintenanceRate;
+    // The AU can finish before any pending maintenance release, or continue
+    // after it. Compare those horizons; charge only unpublished intervening TS
+    // service. All participants share one RTCP report interval.
+    for (const auto& obligation : maintenance) {
+        if (obligation.release >= tail.deadline) break;
+        if (obligation.release > start) {
+            auto span = obligation.release.checkedSubtract(start);
+            if (!span) return Result::failure(span.error());
+            auto candidate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount,
+                span.value(), occupied, maintenancePrefixes);
+            if (!candidate) return Result::failure(candidate.error());
+            if (!beforeMaintenanceRate || candidate.value() < *beforeMaintenanceRate)
+                beforeMaintenanceRate = candidate.value();
+        }
+        auto next = occupied.checkedAdd(obligation.pacedTransportDuration);
+        if (!next) return Result::failure(next.error());
+        occupied = next.value();
+        if (obligation.possibleReports > (std::numeric_limits<std::size_t>::max)() - maintenancePrefixes)
+            return Result::failure(::media::ErrorInfo::invalidArgument("TS maintenance prefix count overflows"));
+        maintenancePrefixes += obligation.possibleReports;
+    }
+    auto rate = service.pacingRateForTail(tail.payloadBytes, tail.datagramCount, remaining.value(),
+        occupied, maintenancePrefixes);
     if (!rate) return Result::failure(rate.error());
+    const auto floor = beforeMaintenanceRate ? (std::min)(rate.value(), *beforeMaintenanceRate) : rate.value();
     // Keep the smallest legal prefix when projected service is short. Only
     // the sender resolves actual expiry. Already-expired work can drain in bulk.
     std::size_t selected = observedNow > window.completionLimit ? maximum : 1;
@@ -134,7 +161,7 @@ MediaTsPrefixPublicationPlanner::planBatch(
         const auto distance = maximum - selected;
         const auto candidate = selected + distance / 2 + distance % 2;
         // Size the publication at the same pacing floor carried to the sender.
-        auto duration = service.durationForPlannedPrefix(bytesFor(candidate), rate.value());
+        auto duration = service.durationForPlannedPrefix(bytesFor(candidate), floor);
         if (!duration) return Result::failure(duration.error());
         // A typed duration comparison is infeasibility, not a suppressed error.
         // All candidates share the original release, accepted snapshot and
@@ -142,7 +169,7 @@ MediaTsPrefixPublicationPlanner::planBatch(
         if (duration.value().totalDuration <= budget.value()) selected = candidate;
         else maximum = candidate - 1;
     }
-    return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window, rate.value()});
+    return Result::success(MediaTsPrefixBatch{selected, bytesFor(selected), window, floor});
 }
 
 } // namespace media::ffmpeg::graph

@@ -165,15 +165,19 @@ namespace {
         possiblePrefixes != (payloadBytes - 1) / m_maximumPayload + 1 ||
         firstRelease.nanoseconds() < 0 || lastRelease < firstRelease)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS report release range is invalid"));
-    std::size_t reports = 0;
+    return durationWithReports(payloadBytes, possibleReports(possiblePrefixes,
+        MediaRunningTime::fromNanoseconds(lastRelease.nanoseconds() - firstRelease.nanoseconds())), m_pacingRate);
+}
+
+std::size_t MediaTsPrefixServicePlan::possibleReports(std::size_t possiblePrefixes, MediaRunningTime span) const noexcept
+{
     if (m_minimumReportInterval) {
         // First transaction may already be due. Later reports are separated by
         // at least the shared runtime interval, independent of capacity splits.
-        const auto span = static_cast<std::uint64_t>(lastRelease.nanoseconds() - firstRelease.nanoseconds());
-        const auto bound = 1 + span / static_cast<std::uint64_t>(m_minimumReportInterval->nanoseconds());
-        reports = static_cast<std::size_t>((std::min)(static_cast<std::uint64_t>(possiblePrefixes), bound));
+        const auto bound = 1 + static_cast<std::uint64_t>(span.nanoseconds()) / static_cast<std::uint64_t>(m_minimumReportInterval->nanoseconds());
+        return static_cast<std::size_t>((std::min)(static_cast<std::uint64_t>(possiblePrefixes), bound));
     }
-    return durationWithReports(payloadBytes, reports, m_pacingRate);
+    return 0;
 }
 
 ::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::mediaDurationAtRate(
@@ -212,17 +216,21 @@ namespace {
 }
 
 ::media::Result<std::uint64_t> MediaTsPrefixServicePlan::pacingRateForTail(
-    std::size_t payloadBytes, std::size_t datagrams, MediaRunningTime available) const
+    std::size_t payloadBytes, std::size_t datagrams, MediaRunningTime elapsed, MediaRunningTime occupied,
+    std::size_t maintenancePrefixes) const
 {
     using Result = ::media::Result<std::uint64_t>;
     if (!payloadBytes || datagrams != (payloadBytes - 1) / m_maximumPayload + 1)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS pacing requires a contiguous tail"));
     const auto zero = MediaRunningTime::fromNanoseconds(0);
-    if (available <= zero) return Result::success(m_peakRate);
+    if (occupied < zero || maintenancePrefixes > (std::numeric_limits<std::size_t>::max)() - datagrams)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid TS maintenance occupancy"));
+    if (elapsed <= occupied) return Result::success(m_peakRate);
+    const auto available = MediaRunningTime::fromNanoseconds(elapsed.nanoseconds() - occupied.nanoseconds());
 
     // Use the same RTCP release-range allowance and per-packet service model
     // as publication admission. Only the remaining interval can carry media.
-    auto nominal = durationForReleaseRange(payloadBytes, datagrams, zero, available);
+    auto nominal = durationWithReports(payloadBytes, possibleReports(datagrams + maintenancePrefixes, elapsed), m_pacingRate);
     if (!nominal) return Result::failure(nominal.error());
     if (nominal.value().totalDuration <= available) return Result::success(m_pacingRate);
     auto mediaBudget = available.checkedSubtract(nominal.value().reportAllowance);

@@ -283,22 +283,31 @@ MediaTsMuxSession::maintenanceObligations(
     auto pmtPackets = m_packetizer.pmtPacketCount(m_tables.pmt());
     if (!patPackets || !pmtPackets)
         return Result::failure(!patPackets ? patPackets.error() : pmtPackets.error());
-    const auto duration = [this](std::size_t packets) -> ::media::Result<MediaRunningTime> {
+    struct Service { MediaRunningTime hard; MediaRunningTime paced; std::size_t prefixes; };
+    const auto duration = [this](std::size_t packets) -> ::media::Result<Service> {
         const auto packetBytes = m_emissionPlan.packetSizeBytes();
         if (!packetBytes || packets > (std::numeric_limits<std::size_t>::max)() / packetBytes)
-            return ::media::Result<MediaRunningTime>::failure(invalid(
+            return ::media::Result<Service>::failure(invalid(
                 "MPEG-TS maintenance payload size is not representable"));
         const auto datagrams = packets / m_plan.parameters().maximumPacketsPerDatagram +
             (packets % m_plan.parameters().maximumPacketsPerDatagram != 0);
-        return m_prefixService.durationForPayload(packets * packetBytes,
-            m_prefixService.materializationBatches(datagrams));
+        const auto bytes = packets * packetBytes;
+        const auto batches = m_prefixService.materializationBatches(datagrams);
+        auto hard = m_prefixService.durationForPayload(bytes, batches);
+        const auto zero = MediaRunningTime::fromNanoseconds(0);
+        auto paced = m_prefixService.durationForReleaseRange(bytes, datagrams, zero, zero);
+        if (!hard || !paced) return ::media::Result<Service>::failure(!hard ? hard.error() : paced.error());
+        return ::media::Result<Service>::success({hard.value(), paced.value().mediaDuration, batches});
     };
     auto pat = duration(patPackets.value());
     auto pmt = duration(pmtPackets.value());
     auto pcr = duration(MediaTsTransportPacketBuilder::PcrOnlyPacketCount);
     if (!pat || !pmt || !pcr)
         return Result::failure(!pat ? pat.error() : !pmt ? pmt.error() : pcr.error());
-    auto psi = pat.value().checkedAdd(pmt.value());
+    auto psi = pat.value().hard.checkedAdd(pmt.value().hard);
+    auto pacedPsi = pat.value().paced.checkedAdd(pmt.value().paced);
+    if (!pacedPsi || pat.value().prefixes > (std::numeric_limits<std::size_t>::max)() - pmt.value().prefixes)
+        return Result::failure(!pacedPsi ? pacedPsi.error() : invalid("PSI prefix count overflows"));
     auto pcrDeadline = nextPcr.checkedAdd(m_plan.clockPolicy().pcrInterval);
     auto psiDeadline = nextPsi.checkedAdd(m_plan.timingPolicy().psiRepeatInterval().value);
     if (!psi || !pcrDeadline || !psiDeadline)
@@ -306,8 +315,8 @@ MediaTsMuxSession::maintenanceObligations(
             !pcrDeadline ? pcrDeadline.error() : psiDeadline.error());
     // PSI is emitted first when both are due, matching writeDueMaintenance.
     std::array<MediaTsMaintenanceServiceObligation, 2> result{{
-        {nextPsi, psiDeadline.value(), psi.value()},
-        {nextPcr, pcrDeadline.value(), pcr.value()}}};
+        {nextPsi, psiDeadline.value(), psi.value(), pacedPsi.value(), pat.value().prefixes + pmt.value().prefixes},
+        {nextPcr, pcrDeadline.value(), pcr.value().hard, pcr.value().paced, pcr.value().prefixes}}};
     if (nextPcr < nextPsi) std::swap(result[0], result[1]);
     return Result::success(result);
 }
