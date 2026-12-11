@@ -162,7 +162,13 @@ private:
     std::uint64_t m_writableWaits = 0;
     bool m_randomAccessPrefixSubmitted = false;
     std::uint64_t m_lateSubmittedDatagrams = 0;
+    bool m_batchObservedWouldBlock = false;
     struct ExpiryDecisions {
+        std::uint64_t reservationAlreadyInfeasibleAtRelease = 0;
+        std::uint64_t reservationExpiredBeforeBatchActivation = 0;
+        std::uint64_t reservationExpiredAfterBatchWouldBlock = 0;
+        std::uint64_t reservationExpiredAfterBatchActivation = 0;
+        std::uint64_t reservationActivationTimeUnavailable = 0;
         std::uint64_t reservation = 0;
         std::uint64_t writable = 0;
         std::uint64_t beforeArbitration = 0;
