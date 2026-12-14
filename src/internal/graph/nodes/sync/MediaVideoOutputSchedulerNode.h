@@ -74,6 +74,21 @@ private:
     std::optional<MediaRunningTime> m_masterRelease;
     MediaRunningTime m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     std::optional<MediaRunningTime> m_lastDispatch;
+    struct TimingSample {
+        std::uint64_t sequence;
+        MediaRunningTime packetPts;
+        MediaRunningTime packetDts;
+        MediaRunningTime encoded;
+        MediaRunningTime scheduled;
+        MediaRunningTime mappedPts;
+    };
+    struct PresentationGap {
+        TimingSample before;
+        TimingSample after;
+        std::int64_t nanoseconds;
+    };
+    std::optional<TimingSample> m_previousTiming;
+    std::optional<PresentationGap> m_longestGap;
     std::uint64_t m_nextSequence = 1;
     std::uint64_t m_mappedBeyondLookaheadCount = 0;
     std::int64_t m_maximumMappedBeyondLookaheadNs = 0;
