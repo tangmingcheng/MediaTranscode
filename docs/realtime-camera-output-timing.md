@@ -913,3 +913,11 @@ vlc.exe --intf=qt --no-one-instance rtp://@127.0.0.1:42990
 ~~~
 
 供源 120 秒后 FFmpeg 退出 0，观察 5 秒后由调用方停止 CLI，退出 0。20、65、110 秒的三张 VLC 快照均为 640×360，像素不同。编码包推入和取出均为 13561，errors、stalledIntervals、droppedBuffers 均为 0；平均进程整机 CPU 0.499%，初始和峰值工作集 55119872、180199424 字节。无音频。此实流未人为延迟 SPS。
+
+### 40c1b4b8 RKMPP 转发输入启动和动态操作
+
+在 .229 链接真实 core 归档，先输入之前采集的六个分层 B 帧尾时间戳再绑定样本 SPS，释放四个展示时刻得到 30/1；绑定前通知 discontinuity 后释放 0 项、无帧率。属于观测器定向检查。
+
+现场沿用上节 FFmpeg 命令，目的改为 192.168.130.229:61884，PID 30688。运行 /home/tang/mt-camera-40c1b4b8/build/rkmpp_beta_minimal 192.168.130.229 192.168.96.122，PID 778199。VLC PID 30524、11800，使用 vlc.exe --intf=qt --no-one-instance rtp://@192.168.96.122:6200 及端口 6204。30 秒 add h264 6204 baseline，输出 2 进入 RUNNING；72 秒 remove 2，输出 2 进入 RETIRED，76 秒 list 仅输出 1 RUNNING。两次命令均返回 0。原路三张、新增路两张原生快照均为 1920×1080，像素不同。源 120 秒退出 0，调用方停止示例后退出 0。
+
+最后运行快照 encoded=6565/6565、errors=0、整机 CPU 2.172%、峰值 RSS 30769152 字节。出现 29 条 complete_keyframe_received 记录，多次跳过缺失时间区间。实测确认启动及动态操作成功，此轮不能证明画面全程流畅，未采集双端包序，无法仅凭日志归因。
