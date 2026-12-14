@@ -891,3 +891,13 @@ FFmpeg 从 .232 摄像机 RTSP 经 TCP 取视频，按 `-map 0:v:0 -an -t 120 -c
 .232 摄像机原生 H.264 720p 持续发送 120 秒至 .229 eth0 的 61884，运行 `/home/tang/mt-camera-e5182797/build/rkmpp_beta_minimal 192.168.130.229 192.168.96.122`，PID 3640273，tcpdump PID 3640272。Windows 双 VLC 正常 Qt 窗口播放 `rtp://@192.168.96.122:6200` 与端口 6204。原 HEVC 输出和新增 H.264 输出均为 1920×1080、25 fps、6 Mbps CBR。输入 `add h264 6204 baseline` 成功，输出 2 进入 RUNNING；约 42 秒后 `remove 2` 成功并收到 RETIRED；两秒后 `list` 仅有原输出 1 RUNNING。
 
 按新增前、从新增至删除后 list、list 之后三个抓包窗口，原端口分别收到 15639、26800、30158 包，共 72597 包，缺序 0；新增端口分别为 0、25229、0 包，缺序 0。原输出在 list 后继续 55.58 秒。两路离线解码分别为 HEVC 2881 帧、H.264 1004 帧，均退出 0；各有一条 MPP 平台初始化提示，无视频解码错误。原路 3 张、新增路 2 张 VLC 原生快照均为 1920×1080，每路 RGB 像素哈希均变化。抓包内核丢弃 0。先停止摄像机，随后调用方结束示例，退出 0。
+
+### 2026-12-14 e5182797 portable 原生摄像机回归
+
+.229 SDK 位于 /home/tang/packages/media-transcode-beta-rkmpp-e5182797-20261214。CMake 显式指定 GCC 12.4 的 C 编译器后，原三份归档及 CLI 哈希未变。SDK、portable、归档校验通过，归档 SHA256 为 d901221b0b600b858f83d646b7c9cb317ba4a2edbc9b3421bfe2eca4ea1e59c6。进入 dist 下的 portable 目录运行：
+
+~~~bash
+env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT bin/media_transcode_realtime_video_cli --media-id portable55 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 60000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 42992 --egress-capacity-bps 50000000 --sdp /tmp/mt55-portable.wOEhtv9I/out.sdp
+~~~
+
+.232 原生 H.264 720p 摄像机经 startSendRtp 发送 120 秒，CLI PID 696772，进程映射确认加载 portable/lib/libavcodec.so.62。VLC PID 3840，运行 vlc.exe --no-one-instance --intf=qt rtp://@192.168.96.122:42992。20、65、110 秒的原生快照均为 640×360，RGB 哈希不同。运行中平均进程整机 CPU 3.24%，工作集由 27578368 增至 29753344 字节。先 stopSendRtp，随后调用方 SIGINT，CLI 报停止成功，编码包推入和取出均为 13516，资源预留与释放均为 55999。无音频。本轮未抓包，快照仅验证采样时刻画面变化。
