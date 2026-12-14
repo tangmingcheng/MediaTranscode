@@ -25,9 +25,14 @@ namespace {
     if (!attached) return Result::failure(attached.error());
     output->setTimeDescriptor(source->timeDescriptor());
     output->setHardwareDescriptor(source->hardwareDescriptor());
-    output->setFlags(source->flags());
+    // The branch copy carries the join plan's NAL verdict. An encoder KEY
+    // flag alone can describe a CRA, which cannot close this recovery epoch.
+    auto* packetCopy = FFmpegPacketView::writablePacket(output);
+    packetCopy->flags &= ~AV_PKT_FLAG_KEY;
+    output->setFlags(static_cast<MediaBufferFlag>(
+        static_cast<std::uint32_t>(source->flags()) & ~static_cast<std::uint32_t>(MediaBufferFlag::KeyFrame)));
     if (boundary == MediaBranchPublicationBoundary::RandomAccessUnit) {
-        FFmpegPacketView::writablePacket(output)->flags |= AV_PKT_FLAG_KEY;
+        packetCopy->flags |= AV_PKT_FLAG_KEY;
         output->setFlags(output->flags() | MediaBufferFlag::KeyFrame);
     }
     if (!lineage) return Result::success(std::move(output));
