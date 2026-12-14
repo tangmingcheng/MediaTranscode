@@ -78,9 +78,10 @@ MediaRtpReorderBuffer::MediaRtpReorderBuffer(MediaRtpReorderConfig config)
 std::map<uint16_t, MediaRtpReorderBuffer::Entry>::const_iterator
 MediaRtpReorderBuffer::nearestPending() const noexcept
 {
-    return std::min_element(m_pending.cbegin(), m_pending.cend(), [this](const auto& lhs, const auto& rhs) {
-        return sequenceDistance(lhs.first, *m_expected) < sequenceDistance(rhs.first, *m_expected);
-    });
+    // push admits only the forward half of the sequence space. The first
+    // pending sequence after wrap is the smallest key in the map.
+    const auto next = m_pending.lower_bound(*m_expected);
+    return next == m_pending.end() ? m_pending.begin() : next;
 }
 
 std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::nextDeadline() const noexcept
@@ -104,15 +105,17 @@ std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::next
     if (!deadline || now < *deadline) {
         return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
     }
-    const auto nearest = nearestPending();
+    const auto pendingCount = m_pending.size();
+    result = releaseNextRun();
+    const auto& gap = result.discontinuities.front();
     if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
             "rtp_reorder_gap cause=deadline_expired ssrc=" + std::to_string(*m_ssrc) +
-            " first_missing=" + std::to_string(*m_expected) + " resumed=" + std::to_string(nearest->first) +
-            " pending=" + std::to_string(m_pending.size()) + " window=" + std::to_string(m_config.windowPackets) +
+            " first_missing=" + std::to_string(gap.firstMissingSequence) + " resumed=" + std::to_string(gap.resumedSequence) +
+            " pending=" + std::to_string(pendingCount) + " window=" + std::to_string(m_config.windowPackets) +
             " observed_ns=" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()) +
             " deadline_ns=" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(deadline->time_since_epoch()).count()));
-    return ::media::Result<MediaRtpReorderResult>::success(releaseNextRun());
+    return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
 }
 
 MediaRtpReorderResult MediaRtpReorderBuffer::releaseNextRun()
