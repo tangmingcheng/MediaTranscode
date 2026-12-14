@@ -921,3 +921,9 @@ vlc.exe --intf=qt --no-one-instance rtp://@127.0.0.1:42990
 现场沿用上节 FFmpeg 命令，目的改为 192.168.130.229:61884，PID 30688。运行 /home/tang/mt-camera-40c1b4b8/build/rkmpp_beta_minimal 192.168.130.229 192.168.96.122，PID 778199。VLC PID 30524、11800，使用 vlc.exe --intf=qt --no-one-instance rtp://@192.168.96.122:6200 及端口 6204。30 秒 add h264 6204 baseline，输出 2 进入 RUNNING；72 秒 remove 2，输出 2 进入 RETIRED，76 秒 list 仅输出 1 RUNNING。两次命令均返回 0。原路三张、新增路两张原生快照均为 1920×1080，像素不同。源 120 秒退出 0，调用方停止示例后退出 0。
 
 最后运行快照 encoded=6565/6565、errors=0、整机 CPU 2.172%、峰值 RSS 30769152 字节。出现 29 条 complete_keyframe_received 记录，多次跳过缺失时间区间。实测确认启动及动态操作成功，此轮不能证明画面全程流畅，未采集双端包序，无法仅凭日志归因。
+
+### 2026-12-14 RKMPP 40c1b4b8 portable
+
+在 .229 的 /home/tang/packages/media-transcode-beta-rkmpp-40c1b4b8-20261214/dist/media-transcode-beta-rkmpp-40c1b4b8-20261214-portable-aarch64 运行上文 e5182797 portable 的同规格命令，SDP 改为 /tmp/mt55-portable.cUtzg3rt/out.sdp。CLI PID 796171，正常 VLC PID 26108，摄像机原生 RTP 供流 120 秒。进程实际加载包内 libavcodec.so.62。三张快照 640×360，RGB 哈希不同。SDK、portable 清单及归档校验通过，旧 r3 包 lib 名称全部覆盖。压缩包 SHA256 为 6ad2f9154a062364f68807763ac74c8c495393e37ec2b3ec5b6dae4d9ee87981。
+
+停源后调用方停止，CLI 报停止成功，编码包 13758/13758，平均进程整机 CPU 2.968%，工作集从 27484160 到 29233152 字节，errors 和 droppedBuffers 为 0。共 3 条恢复关键帧记录。stalledIntervals 在 cpuSamples 500 和 520 时递增，两次 encodedPacketsPushed 均为 13754，最终排空到 13758。无同步抓包，无法精确划定两次停滞相对停源的时间。动态示例和此轮的输入路径、输出规格、程序均不同，恢复次数不可单独归因于中转。
