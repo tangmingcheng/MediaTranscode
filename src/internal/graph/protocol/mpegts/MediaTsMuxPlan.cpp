@@ -84,7 +84,10 @@ MediaTsMuxPlan::maximumPacketsPerDatagram(
     }
     const auto payloadCapacity =
         maximumUdpPayloadBytes - protocolHeaderBytes;
-    const auto packetCount = payloadCapacity / std::size_t{188};
+    const auto pathPackets = payloadCapacity / std::size_t{188};
+    const auto packetCount = transportKind == MediaOutputTransportKind::RtpAvp
+        ? (std::min)(pathPackets, std::size_t{DvbRtpPacketLimit})
+        : pathPackets;
     if (packetCount == 0 ||
         packetCount > (std::numeric_limits<std::uint16_t>::max)()) {
         return ::media::Result<std::uint16_t>::failure(
@@ -166,6 +169,8 @@ MediaTsMuxPlan::maximumPacketsPerDatagram(
         (videoOnly && !validContinuitySeeds(videoOnly->continuity)) ||
         (audioVideo && !validContinuitySeeds(audioVideo->continuity)) ||
         parameters.maximumPacketsPerDatagram < 1 ||
+        (parameters.transportKind == MediaOutputTransportKind::RtpAvp &&
+         parameters.maximumPacketsPerDatagram > DvbRtpPacketLimit) ||
         !validTransportKind(parameters.transportKind)) {
         return invalid("contains an invalid transport contract");
     }
