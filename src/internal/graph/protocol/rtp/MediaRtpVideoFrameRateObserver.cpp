@@ -11,20 +11,28 @@
 namespace media::ffmpeg::graph {
 
 MediaRtpVideoFrameRateObserver::MediaRtpVideoFrameRateObserver(
-    int clockRate, std::uint32_t maximumReorderedPictures) noexcept
-    : m_clockRate(clockRate), m_maximumReorderedPictures(maximumReorderedPictures)
+    int clockRate) noexcept
+    : m_clockRate(clockRate)
 {
 }
 
 ::media::Result<MediaRtpVideoFrameRateObserver>
-MediaRtpVideoFrameRateObserver::create(
-    int clockRate, const MediaRtpVideoSignalingFacts& signaling)
+MediaRtpVideoFrameRateObserver::create(int clockRate)
 {
     if (clockRate <= 0) {
         return ::media::Result<MediaRtpVideoFrameRateObserver>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "RTP video frame-rate observation requires a positive clock rate"));
     }
+    return ::media::Result<MediaRtpVideoFrameRateObserver>::success(
+        MediaRtpVideoFrameRateObserver(clockRate));
+}
+
+::media::Status MediaRtpVideoFrameRateObserver::bind(const MediaRtpVideoSignalingFacts& signaling)
+{
+    if (m_maximumReorderedPictures)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "RTP cadence already has its picture-reorder bound"));
     std::optional<std::uint32_t> maximumReorderedPictures;
     auto parsed = std::visit([&](const auto& facts) {
         using Facts = std::decay_t<decltype(facts)>;
@@ -33,12 +41,18 @@ MediaRtpVideoFrameRateObserver::create(
         else
             return MediaHevcSpsCodedSizeParser::parse(facts.sps, nullptr, nullptr, &maximumReorderedPictures);
     }, signaling);
-    if (!parsed) return ::media::Result<MediaRtpVideoFrameRateObserver>::failure(parsed.error());
-    if (!maximumReorderedPictures || *maximumReorderedPictures > 32)
-        return ::media::Result<MediaRtpVideoFrameRateObserver>::failure(
+    if (!parsed) return ::media::Status::failure(parsed.error());
+    if (!maximumReorderedPictures || *maximumReorderedPictures > MaximumReorderedPictures)
+        return ::media::Status::failure(
             ::media::ErrorInfo::unsupported("RTP cadence requires a validated picture-reorder bound"));
-    return ::media::Result<MediaRtpVideoFrameRateObserver>::success(
-        MediaRtpVideoFrameRateObserver(clockRate, *maximumReorderedPictures));
+    const auto retained = m_pendingPresentation;
+    const auto count = m_pendingCount;
+    m_pendingCount = 0;
+    m_maximumReorderedPictures = *maximumReorderedPictures;
+    for (std::size_t i = 0; i < count && !m_frameRate; ++i) {
+        if (auto status = observePresentationTimestamp(retained[i]); !status) return status;
+    }
+    return ::media::Status::success();
 }
 
 ::media::Status MediaRtpVideoFrameRateObserver::observe(
@@ -48,7 +62,7 @@ MediaRtpVideoFrameRateObserver::create(
         discontinuity();
         m_ssrc = packet.ssrc;
     }
-    if (!packet.marker) {
+    if (!packet.marker || m_frameRate) {
         return ::media::Status::success();
     }
     // RFC 6184/7798 timestamps describe presentation, whereas ordered RTP
@@ -62,12 +76,22 @@ MediaRtpVideoFrameRateObserver::create(
         m_unwrappedTimestamp += delta;
     }
     m_previousTimestamp = packet.timestamp;
+    return observePresentationTimestamp(m_unwrappedTimestamp);
+}
+
+::media::Status MediaRtpVideoFrameRateObserver::observePresentationTimestamp(std::int64_t timestamp)
+{
     const auto pendingEnd = m_pendingPresentation.begin() + m_pendingCount;
-    if ((m_lastPresentation && m_unwrappedTimestamp == *m_lastPresentation) ||
-        std::find(m_pendingPresentation.begin(), pendingEnd, m_unwrappedTimestamp) != pendingEnd)
+    if ((m_lastPresentation && timestamp == *m_lastPresentation) ||
+        std::find(m_pendingPresentation.begin(), pendingEnd, timestamp) != pendingEnd)
         return ::media::Status::success();
-    m_pendingPresentation[m_pendingCount++] = m_unwrappedTimestamp;
-    if (m_pendingCount <= m_maximumReorderedPictures) return ::media::Status::success();
+    if (!m_maximumReorderedPictures) {
+        if (m_pendingCount < m_pendingPresentation.size())
+            m_pendingPresentation[m_pendingCount++] = timestamp;
+        return ::media::Status::success();
+    }
+    m_pendingPresentation[m_pendingCount++] = timestamp;
+    if (m_pendingCount <= *m_maximumReorderedPictures) return ::media::Status::success();
     const auto earliest = std::min_element(m_pendingPresentation.begin(),
         m_pendingPresentation.begin() + m_pendingCount);
     const auto presentation = *earliest;
@@ -76,10 +100,6 @@ MediaRtpVideoFrameRateObserver::create(
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "RTP presentation order exceeds the signaled picture-reorder bound"));
     m_lastPresentation = presentation;
-    if (m_frameCount == m_frameTimestamps.size()) {
-        std::move(m_frameTimestamps.begin() + 1, m_frameTimestamps.end(), m_frameTimestamps.begin());
-        --m_frameCount;
-    }
     m_frameTimestamps[m_frameCount++] = presentation;
     if (m_frameCount < m_frameTimestamps.size()) return ::media::Status::success();
     std::array<std::uint32_t, 3> intervals{};
@@ -113,6 +133,7 @@ MediaRtpVideoFrameRateObserver::create(
 void MediaRtpVideoFrameRateObserver::discontinuity() noexcept
 {
     m_ssrc.reset();
+    m_maximumReorderedPictures.reset();
     m_frameCount = 0;
     m_pendingCount = 0;
     m_previousTimestamp.reset();
@@ -125,6 +146,11 @@ std::optional<MediaRational>
 MediaRtpVideoFrameRateObserver::frameRate() const noexcept
 {
     return m_frameRate;
+}
+
+MediaRtpVideoCadenceProgress MediaRtpVideoFrameRateObserver::progress() const noexcept
+{
+    return {m_maximumReorderedPictures, m_pendingCount, m_frameCount, RequiredPresentationTimestamps};
 }
 
 } // namespace media::ffmpeg::graph

@@ -46,12 +46,25 @@ namespace {
     return Result::success({std::move(rtp).value(), std::move(rtcp).value()});
 }
 
-::media::ErrorInfo incompleteSignalingError(
+::media::ErrorInfo incompletePreparationError(
     std::string reason,
     const MediaRtpVideoSignalingEvidence& evidence,
     std::size_t packetCount,
-    std::size_t datagramBytes)
+    std::size_t datagramBytes,
+    bool signalingComplete,
+    const MediaRtpVideoFrameRateObserver* cadence)
 {
+    reason += "; waiting_for=";
+    reason += !evidence.ssrc ? "matching_rtp" : !signalingComplete ? "parameter_sets" : "source_cadence";
+    reason += " signaling_complete=" + std::to_string(signalingComplete);
+    if (cadence) {
+        const auto progress = cadence->progress();
+        reason += " cadence_reorder_bound=" + (progress.maximumReorderedPictures
+            ? std::to_string(*progress.maximumReorderedPictures) : std::string("unbound"));
+        reason += " cadence_retained_timestamps=" + std::to_string(progress.retainedTimestamps) +
+            " cadence_presentation_timestamps=" + std::to_string(progress.presentationTimestamps) +
+            " cadence_required_presentation_timestamps=" + std::to_string(progress.requiredPresentationTimestamps);
+    }
     reason += "; matching_rtp_packets=" + std::to_string(packetCount) +
         " matching_datagram_bytes=" + std::to_string(datagramBytes) +
         " parameter_sets=";
@@ -168,6 +181,11 @@ namespace {
             observer.error());
     }
     std::optional<MediaRtpVideoFrameRateObserver> frameRateObserver;
+    if (plan.timingIntent == MediaRtpVideoPreparationIntent::CanonicalIntervals) {
+        auto created = MediaRtpVideoFrameRateObserver::create(video.identity.clockRate);
+        if (!created) return ::media::Result<MediaPreparedRawRtpProbe>::failure(created.error());
+        frameRateObserver.emplace(std::move(created).value());
+    }
     if (!plan.storage || plan.storage->maximumObservedWireBytes != plan.maximumBufferedBytes ||
         plan.storage->streamCount != (audio ? 2u : 1u))
         return ::media::Result<MediaPreparedRawRtpProbe>::failure(
@@ -259,7 +277,7 @@ namespace {
                 return ::media::Status::failure(observation.error());
             }
             if (observation.value().epochChanged) {
-                frameRateObserver.reset();
+                if (frameRateObserver) frameRateObserver->discontinuity();
                 buffered.clear();
                 bufferedBytes = 0;
                 packetCount = 0;
@@ -272,22 +290,18 @@ namespace {
             signalingComplete =
                 plan.authoritativeVideoSignaling.has_value() ||
                 signalingComplete || observation.value().complete;
-            if (!frameRateObserver && signalingComplete &&
-                plan.timingIntent == MediaRtpVideoPreparationIntent::CanonicalIntervals) {
-                auto created = [&]() -> ::media::Result<MediaRtpVideoFrameRateObserver> {
-                    if (plan.authoritativeVideoSignaling)
-                        return MediaRtpVideoFrameRateObserver::create(
-                            video.identity.clockRate, *plan.authoritativeVideoSignaling);
-                    auto detected = observer.value().detected(packetCount, bufferedBytes, 0);
-                    if (!detected) return ::media::Result<MediaRtpVideoFrameRateObserver>::failure(detected.error());
-                    return MediaRtpVideoFrameRateObserver::create(video.identity.clockRate, detected.value().facts);
-                }();
-                if (!created) return ::media::Status::failure(created.error());
-                frameRateObserver.emplace(std::move(created).value());
-            }
-            if (auto status = frameRateObserver ? frameRateObserver->observe(packet) : ::media::Status::success();
-                !status) {
-                return status;
+            if (frameRateObserver) {
+                if (auto status = frameRateObserver->observe(packet); !status) return status;
+                if (signalingComplete && !frameRateObserver->progress().maximumReorderedPictures) {
+                    auto bound = [&]() -> ::media::Status {
+                        if (plan.authoritativeVideoSignaling)
+                            return frameRateObserver->bind(*plan.authoritativeVideoSignaling);
+                        auto detected = observer.value().detected(packetCount, bufferedBytes, 0);
+                        if (!detected) return ::media::Status::failure(detected.error());
+                        return frameRateObserver->bind(detected.value().facts);
+                    }();
+                    if (!bound) return bound;
+                }
             }
         }
         return ::media::Status::success();
@@ -308,17 +322,19 @@ namespace {
             std::chrono::milliseconds>(now - startedAt);
         if (openElapsed.count() >= plan.openTimeoutMs) {
             return ::media::Result<MediaPreparedRawRtpProbe>::failure(
-                incompleteSignalingError(
-                    "raw RTP video signaling probe reached open timeout before complete parameter sets",
-                    observer.value().evidence(), packetCount, bufferedBytes));
+                incompletePreparationError(
+                    "raw RTP video preparation reached open timeout",
+                    observer.value().evidence(), packetCount, bufferedBytes, signalingComplete,
+                    frameRateObserver ? &*frameRateObserver : nullptr));
         }
         if (firstMatchingPacketAt &&
             std::chrono::duration_cast<std::chrono::microseconds>(
                 now - *firstMatchingPacketAt).count() >= plan.analyzeDurationUs) {
             return ::media::Result<MediaPreparedRawRtpProbe>::failure(
-                incompleteSignalingError(
-                    "raw RTP video signaling probe reached analysis limit before complete parameter sets",
-                    observer.value().evidence(), packetCount, bufferedBytes));
+                incompletePreparationError(
+                    "raw RTP video preparation reached analysis limit",
+                    observer.value().evidence(), packetCount, bufferedBytes, signalingComplete,
+                    frameRateObserver ? &*frameRateObserver : nullptr));
         }
 
         int timeoutMs = std::min(
