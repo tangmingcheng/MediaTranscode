@@ -134,3 +134,7 @@ FFmpeg 2999 帧 120.04 秒。出口 60341 包，缺号 0，最大包间隔 67.33
 三路输入间隔均覆盖输出间隔的前 528 ms 以上。第 27、29 轮两个最大间隔起点分别相差 23222.44、69117.95 ms，不能套用第 28 轮的对应关系。MediaTsOutputClockGenerator::preparePacket 从 presentationOnMaster 转换 PTS。在 planned_cadence 下，MediaVideoOutputSchedulerNode 使用编码完成时间与准备提前量约束发布时间，并同步移动 PTS/DTS。第 28 轮的间隔已反映在封装时间线上。缺少同一对帧的原始 DTS、编码完成时刻和映射偏移，无法分摊各阶段贡献或归责摄像机。
 
 MediaRealtimeDeploymentPlanner 的 planTsAggregationLimit 还按标称访问单元限制聚合。回环 25580 = 12 + 136 × 188，符合整数 TS 封装。ETSI TS 102 034 V2.1.1 第 139 页图 10 附近的七包建议限定以太网 MTU 1492/1500，不能据此推导回环也必须七包。保留 VLC 截断为互操作风险，不按特定接收端 MRU 改写路径事实。
+
+### 30 Windows 309132b9 首次启动失败
+
+使用第 23 轮四条命令，文件与媒体标识前缀 309132b9-win30，快照前缀 r218-30-eth0-。CLI 37544 返回 -1073741515（0xC0000135），未进入转码。中止本轮 FFmpeg 38188、dumpcap 17680 与 VLC 35892。补入 D:/mabs/local64/bin-video 和 D:/mabs/local64/bin 到子进程 PATH 后 --help 可运行，另起完整验证。
