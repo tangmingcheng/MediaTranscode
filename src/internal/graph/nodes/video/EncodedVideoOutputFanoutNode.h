@@ -12,7 +12,6 @@ public:
     ::media::Status bindJoinPlan(MediaVideoJoinPlan plan, std::shared_ptr<std::atomic_bool> recoveryRequest);
     ::media::Status start(MediaGraphExecutionContext& context) override;
     ::media::Status subscribe(std::shared_ptr<MediaRuntimeBranch> branch, MediaEdgeId edge);
-    const std::shared_ptr<std::atomic_bool>& recoveryRequest() const noexcept { return m_recoveryRequest; }
     void unsubscribe(std::uint64_t outputId);
 protected:
     ::media::Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;

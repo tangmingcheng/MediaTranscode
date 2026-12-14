@@ -39,7 +39,8 @@ using OutputObserverFailure = MediaRealtimeOutputObserverFailure;
 
 ::media::Status bindEncodingGroupRecovery(
     MediaRuntimeBranch& branch, const std::vector<MediaNodeId>& nodes,
-    EncodedVideoOutputFanoutNode& fanout, MediaVideoJoinPlan join)
+    EncodedVideoOutputFanoutNode& fanout, MediaVideoJoinPlan join,
+    const std::shared_ptr<std::atomic_bool>& request)
 {
     VideoEncodeNode* encoder = nullptr;
     for (const auto id : nodes) {
@@ -51,9 +52,8 @@ using OutputObserverFailure = MediaRealtimeOutputObserverFailure;
     }
     if (!encoder) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
         "encoding group requires a recovery producer"));
-    auto request = std::make_shared<std::atomic_bool>(false);
     auto status = fanout.bindJoinPlan(std::move(join), request);
-    if (status) encoder->bindRecoveryRequest(std::move(request));
+    if (status) encoder->bindRecoveryRequest(request);
     return status;
 }
 
@@ -358,14 +358,15 @@ public:
         if (!encodedFanout) return ::media::Status::failure(::media::ErrorInfo::notInitialized("initial encoding segment has no packet fanout"));
         auto join = MediaRealtimeVideoEncodingGroupContractPlanner::joinPlan(plan.videoPlan);
         if (!join) return ::media::Status::failure(join.error());
+        auto recovery = std::make_shared<std::atomic_bool>(false);
         auto bound = bindEncodingGroupRecovery(*encoding.value(), topology.value().encodingNodeIds,
-            *encodedFanout, join.value());
+            *encodedFanout, join.value(), recovery);
         if (!bound) return bound;
         auto frame = incomingEdge(*encoding.value(), *graph, {fanoutId, "frame"});
         if (!frame) return ::media::Status::failure(frame.error());
         registry.groups().emplace(groupId.value(), MediaRealtimeEncodingGroup{groupId.value(), initial.initialGeneration,
             encoding.value(), topology.value().encodingNodeIds, frame.value(), topology.value().encoded,
-            encodedFanout, nullptr, nullptr, 0, false, true});
+            encodedFanout, std::move(recovery), nullptr, nullptr, 0, false, true});
         changingGroup = groupId.value();
         initialGroupId = groupId.value();
         inputs = gather(topology.value().outputNodeIds);
@@ -392,7 +393,7 @@ public:
         for (const auto id : output.nodes) {
             auto* sender = dynamic_cast<MediaScheduledDatagramSenderNode*>(output.branch->findNode(id));
             if (!sender) continue;
-            auto status = sender->bindVideoRecovery(group.fanout->recoveryRequest());
+            auto status = sender->bindVideoRecovery(group.recoveryRequest);
             if (!status) return status;
             bound = true;
         }
@@ -704,14 +705,15 @@ public:
                     return ::media::Status::failure(::media::ErrorInfo::notInitialized("encoding segment lacks resolver or packet fanout"));
                 auto metadata = created.value().resolver->encoderParametersSnapshot();
                 if (!metadata) return ::media::Status::failure(::media::ErrorInfo::notInitialized("prepared encoder has no immutable codec parameters"));
+                auto recovery = std::make_shared<std::atomic_bool>(false);
                 auto joined = bindEncodingGroupRecovery(*created.value().branch, candidate.segment.nodeIds,
-                    *created.value().encodedFanout, candidate.witness->joinPlan);
+                    *created.value().encodedFanout, candidate.witness->joinPlan, recovery);
                 if (!joined) return joined;
                 auto frame = incomingEdge(*created.value().branch, *publishedGraph, {fanoutId, "frame"});
                 if (!frame) return ::media::Status::failure(frame.error());
                 target->candidateGroup.emplace(MediaRealtimeEncodingGroup{groupId, target->generation,
                     created.value().branch, candidate.segment.nodeIds, frame.value(), candidate.segment.encoded,
-                    created.value().encodedFanout, candidate.witness, std::move(metadata)});
+                    created.value().encodedFanout, std::move(recovery), candidate.witness, std::move(metadata)});
             } else target->candidateGroup = existing;
             auto& group = *target->candidateGroup;
             auto created = MediaRealtimeSegmentFactory::create(outputSegmentId, publishedGraph,
