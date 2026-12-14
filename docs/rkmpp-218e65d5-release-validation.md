@@ -1,0 +1,35 @@
+# RKMPP 218e65d5 发布与摄像机交叉验证
+
+2026-12-14 从 master `218e65d5618802f1a9c26c1de62488b736d8db8e` 导出 Git 归档，在 .229 校验归档 SHA256 后解到 `/home/tang/mt-camera-218e65d5/tree`。为发布包含首次断序探测与回放接续修复的版本，在同级 build 以 GCC 12.4、八核 Release 构建 CLI 和 SDK 库，FFmpeg 和 RGA 来自 /home/tang/ffmpeg-rkmpp-bfe755c0。未纳入固定七包策略。
+
+## 验证条件
+
+原生摄像机 `34020000001320000071_34020000001320000071` H.264 1280×720 25 fps，按独立 SSRC 调用 .232 的 startSendRtp 和 stopSendRtp，原生 RTP PT 96，90 kHz，UDP，use_ps=0。每组供源 120 秒，视频单轨，无音频漂移项。到时先停本轮 SSRC，保留业务会话，观察退出，再由调用方发 SIGINT。每次运行的入口、地址、PID 和结果见下文。三出口并发时 .232 执行无线和回环两个会话，数据用于功能覆盖，不能视为单因素网卡性能对照。
+
+| 接口 | 板端输入 | 目标 | VLC RC |
+|---|---|---|---|
+| eth0 | 192.168.130.229:61982 | 192.168.96.122:42992 | 63382 |
+| wlan0 | 192.168.110.232:61984 | 192.168.96.122:42994 | 63384 |
+| lo | 192.168.110.232:61986 | 127.0.0.1:42996 | 63386 |
+
+### 实际命令模板
+
+`id` 为轮次，`iface` 为上表接口，`name=r218-$id-$iface`，`d=/tmp/mt218e65d5-validation/r$id$iface`，SSRC 为 21865000 + 10 × id + 接口行号（从 0 计）。输入和输出地址端口由上表填入。CLI 和 C 示例从各自 bin 运行，portable 清除 LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT。预验收使用 build 和明确的 FFmpeg、GCC 运行库。
+
+```sh
+media_transcode_realtime_video_cli --media-id "$name" --input-type rtp --video-rtp-url "rtp://$ip:$p" --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 60000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec "$codec" --width "$w" --height "$h" --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host "$host" --rtp-port "$q" --egress-capacity-bps 50000000 --sdp "$d/out.sdp"
+realtime_beta_c "$name" "$ip" "$p" h264 96 90000 "$host" "$q" "$codec" "$w" "$h" 30 1 60 cbr 6000000 50000000
+D:/VideoLAN/VLC/vlc.exe --intf=qt --no-one-instance --extraintf=rc --rc-quiet --rc-host=127.0.0.1:$rc --snapshot-format=png --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=$name- rtp://@$host:$q
+runuser -u user -- env DISPLAY=:0 XAUTHORITY=/run/user/1002/gdm/Xauthority XDG_RUNTIME_DIR=/run/user/1002 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1002/bus /usr/bin/vlc --intf=qt --no-one-instance --no-qt-privacy-ask --no-qt-minimal-view --extraintf=oldrc --rc-fake-tty --rc-host=127.0.0.1:63386 --snapshot-format=png --snapshot-path=$d/snap --snapshot-prefix=$name- rtp://@127.0.0.1:42996
+tcpdump -ni "$iface" -s 0 -B 12288 -w wire.pcap udp dst port "$q"
+/usr/bin/ffprobe -v error -threads 2 -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of csv=p=0 out.ts
+```
+
+通过 SSH 传入临时监测命令，不安装测试脚本。轮询 /proc/PID/stat 的 utime、stime 与 RSS，CPU 按整机归一化。抓包只观察发送端。逐包检查 RTP v2、PT 33、序号、188 字节对齐和 0x47，同步统计视频 PID 257 的连续计数及 PES 起始间隔，提取 TS 后离线解码。快照使用 VLC 原生接口，比较解码像素哈希。间隔为抓包墙钟时间，不能单独证明显示冻结或全程无卡顿。每轮独立记录失败、退出方式和非零异常。
+
+### 0 RKMPP eth0 pre RTP H.264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+诊断记录，未计为完整通过。供源 120.103 秒。PID（监测、入口、抓包、VLC、ffprobe、供源控制）为 1828954、1828958、1828956、25632、1839318、2227086。调用方停止 True，退出 0。CPU % 与起末峰 RSS 字节为 4.497 13164544 28577792 28577792。
+
+出口 73509 包，数据报/视频跨度 137.191/119.822 秒，最大 RTP 1328 字节，序号缺失/回退 86/0，TS 同步或结构异常 0，视频 CC 跳变 17，抓包内核丢弃 0。最大数据报/PES 间隔 82.02/322.71 ms。遇阻/过期未提交/迟提交 0/86/9。解码 h264,640,360,3480，错误日志 0 行，停滞计数 3。匹配分辨率快照 3 张，像素哈希 9796142AC150、02530C42C038、398E991D0C25。
+首次离线解码 PID 1837201。复核只取 scheduled_datagram_sender 的遇阻字段，未混入 RTCP 接收统计。过期 86 与缺号相等，预约过期 71，仲裁前 5、服务不可行 9、提交前 1。最后一次缺号之后仍有数据报 22.504 秒。
