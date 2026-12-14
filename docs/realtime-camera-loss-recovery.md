@@ -53,3 +53,17 @@ tcpdump -ni any -s 0 -B 12288 -w wire.pcap udp dst port "$q" or udp dst port "$p
 
 出口 73750 包，数据报/视频跨度 133.331/120.014 秒，最大 RTP 1328 字节，序号缺失/回退 5/0，TS 同步或结构异常 0，视频 CC 跳变 1，抓包内核丢弃 0。最大数据报/PES 间隔 80.69/322.2 ms。遇阻/过期未提交/迟提交 39/5/0。解码 hevc,1280,720,3489，错误日志 0 行，停滞计数 2。匹配分辨率快照 3 张，像素哈希 7EFF62C31F84、3189E9439014、B5181D18CF4D。
 输入 3011 个连续时间戳段，未见序号缺失，最大帧首包间隔 351.77 ms。无线唯一缺口 5 包，与过期计数一致，视频 CC 跳变一次。恢复后首个新 PES 在 4.8 ms，HEVC VCL 类型 1，665.4 ms 才出现类型 19。15:31:28.739 过期前一次队列恢复请求在 28.316，之后下一次在 29.098。没有解码错误，不能据此假定每次过期都会破坏参考链。
+
+### 23 Windows e8ca5dc3 共享链路
+
+Windows VS2026 Release 全量重建。CLI PID 38192，dumpcap 9016，VLC 12528，FFmpeg 34344。工作目录下的 out/acceptance 记为 $a，实际命令如下。
+
+```text
+C:/Users/ROG/.codex/worktrees/realtime-camera-scheduling/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id e8ca5dc3-win --input-type rtp --video-rtp-url rtp://127.0.0.1:61988 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 60000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec hevc --width 1280 --height 720 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42998 --egress-capacity-bps 50000000 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/e8ca5dc3-win.sdp
+D:/VideoLAN/VLC/vlc.exe --intf=qt --no-one-instance --extraintf=rc --rc-quiet --rc-host=127.0.0.1:63388 --snapshot-format=png --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=r218-23-eth0- rtp://@127.0.0.1:42998
+D:/Wireshark/dumpcap.exe -i \Device\NPF_Loopback -f "udp and (dst port 61988 or dst port 42998)" -a duration:135 -w D:/Code/MyCode/MediaTranscode/out/acceptance/e8ca5dc3-win.pcapng -q
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -rtsp_transport tcp -timeout 5000000 -i rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 -map 0:v:0 -an -t 120 -c:v copy -f rtp -payload_type 96 -rtpflags send_bye "rtp://127.0.0.1:61988?pkt_size=1200"
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/e8ca5dc3-win.pcapng -d udp.port==42998,rtp -q -z rtp,streams
+```
+
+FFmpeg 2999 帧 120.04 秒。出口 60341 包，缺号 0，最大包间隔 67.335 ms，抓包丢弃 0。三张 VLC 1280×720 原生快照像素哈希 416792AB3A0B、4593B71EB076、A543CA718956。CPU 整机均值 0.619%，工作集采样 186871808 至 188809216 字节，errors=0、stalledIntervals=3。停源后交互终端 Ctrl+C 返回 1，未得到 CLI 最终退出报告，不计为正常停止或丢包恢复通过。VLC 按 PID 清理。
