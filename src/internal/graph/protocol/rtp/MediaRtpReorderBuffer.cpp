@@ -112,11 +112,19 @@ std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::next
             " pending=" + std::to_string(m_pending.size()) + " window=" + std::to_string(m_config.windowPackets) +
             " observed_ns=" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()) +
             " deadline_ns=" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(deadline->time_since_epoch()).count()));
+    return ::media::Result<MediaRtpReorderResult>::success(releaseNextRun());
+}
+
+MediaRtpReorderResult MediaRtpReorderBuffer::releaseNextRun()
+{
+    MediaRtpReorderResult result;
+    if (m_pending.empty()) return result;
+    const auto nearest = nearestPending();
     result.discontinuities.push_back(MediaRtpDiscontinuity{
         MediaRtpDiscontinuityReason::SequenceGap, *m_expected, nearest->first});
     m_expected = nearest->first;
     drainContiguous(result);
-    return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
+    return result;
 }
 
 void MediaRtpReorderBuffer::drainContiguous(MediaRtpReorderResult& result)

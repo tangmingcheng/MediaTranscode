@@ -49,6 +49,8 @@ public:
                                                 std::chrono::steady_clock::time_point receivedAt);
     std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
     ::media::Result<MediaRtpReorderResult> expire(std::chrono::steady_clock::time_point now);
+    // At the end of a finite observation no further packets can fill this gap.
+    MediaRtpReorderResult releaseNextRun();
     bool isBoundedSequenceGap(const MediaRtpDiscontinuity& gap) const noexcept
     {
         const auto missing = static_cast<std::uint16_t>(gap.resumedSequence - gap.firstMissingSequence);
