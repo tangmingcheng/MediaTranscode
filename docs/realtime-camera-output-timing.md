@@ -901,3 +901,15 @@ env -u LD_LIBRARY_PATH -u LD_PRELOAD -u LD_AUDIT bin/media_transcode_realtime_vi
 ~~~
 
 .232 原生 H.264 720p 摄像机经 startSendRtp 发送 120 秒，CLI PID 696772，进程映射确认加载 portable/lib/libavcodec.so.62。VLC PID 3840，运行 vlc.exe --no-one-instance --intf=qt rtp://@192.168.96.122:42992。20、65、110 秒的原生快照均为 640×360，RGB 哈希不同。运行中平均进程整机 CPU 3.24%，工作集由 27578368 增至 29753344 字节。先 stopSendRtp，随后调用方 SIGINT，CLI 报停止成功，编码包推入和取出均为 13516，资源预留与释放均为 55999。无音频。本轮未抓包，快照仅验证采样时刻画面变化。
+
+### 40c1b4b8 Windows 原生摄像机经 FFmpeg 转发
+
+FFmpeg PID 18116，CLI PID 28780，VLC PID 13144。沿用 .232 摄像机，运行以下命令。
+
+~~~text
+ffmpeg.exe -nostdin -hide_banner -rtsp_transport tcp -timeout 5000000 -i rtsp://192.168.110.232:15104/rtp/34020000001320000071_34020000001320000071 -map 0:v:0 -an -t 120 -c:v copy -f rtp -payload_type 96 -rtpflags send_bye rtp://127.0.0.1:61884?pkt_size=1200
+media_transcode_realtime_video_cli.exe --media-id portable55 --input-type rtp --video-rtp-url rtp://127.0.0.1:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 60000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec h264 --width 640 --height 360 --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 42990 --egress-capacity-bps 50000000 --sdp mt55win.sdp
+vlc.exe --intf=qt --no-one-instance rtp://@127.0.0.1:42990
+~~~
+
+供源 120 秒后 FFmpeg 退出 0，观察 5 秒后由调用方停止 CLI，退出 0。20、65、110 秒的三张 VLC 快照均为 640×360，像素不同。编码包推入和取出均为 13561，errors、stalledIntervals、droppedBuffers 均为 0；平均进程整机 CPU 0.499%，初始和峰值工作集 55119872、180199424 字节。无音频。此实流未人为延迟 SPS。
