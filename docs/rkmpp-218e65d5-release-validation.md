@@ -33,3 +33,9 @@ tcpdump -ni "$iface" -s 0 -B 12288 -w wire.pcap udp dst port "$q"
 
 出口 73509 包，数据报/视频跨度 137.191/119.822 秒，最大 RTP 1328 字节，序号缺失/回退 86/0，TS 同步或结构异常 0，视频 CC 跳变 17，抓包内核丢弃 0。最大数据报/PES 间隔 82.02/322.71 ms。遇阻/过期未提交/迟提交 0/86/9。解码 h264,640,360,3480，错误日志 0 行，停滞计数 3。匹配分辨率快照 3 张，像素哈希 9796142AC150、02530C42C038、398E991D0C25。
 首次离线解码 PID 1837201。复核只取 scheduled_datagram_sender 的遇阻字段，未混入 RTCP 接收统计。过期 86 与缺号相等，预约过期 71，仲裁前 5、服务不可行 9、提交前 1。最后一次缺号之后仍有数据报 22.504 秒。
+
+## 发布物核验
+
+.229 的 SDK 为 `/home/tang/packages/media-transcode-beta-rkmpp-218e65d5-20261214`，运行目录为 `dist/media-transcode-beta-rkmpp-218e65d5-20261214-portable-aarch64`，同级 tar.gz SHA256 为 `ce46ad8a52cb09981c5aab1dba6c25447b7c08b09040b9d9a653ead2265b623d`。使用 deployment.md 两阶段脚本，指定版本 `218e65d5618802f1a9c26c1de62488b736d8db8e` 和预验收记录 validated.md。包含 4 个程序及三个 C 示例源码、参数说明。打包阶段收集 75 个依赖库，运行目录 lib 共 76 项，与 40c1b4b8 比较无缺失名称。
+
+SDK、portable 的 SHA256SUMS 和归档校验通过，.232 临时副本 `/tmp/mt218e65d5-validation/media-transcode-beta-rkmpp-218e65d5-20261214-portable-aarch64` 独立解包复核清单成功。打包有 MPP client 12 driver is not ready 提示，实流结果分项列出。
