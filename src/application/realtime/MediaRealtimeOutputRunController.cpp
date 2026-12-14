@@ -386,13 +386,28 @@ public:
         return ::media::Status::success();
     }
 
+    static ::media::Status startOutputBranch(Output& output, const MediaRealtimeEncodingGroup& group)
+    {
+        bool bound = false;
+        for (const auto id : output.nodes) {
+            auto* sender = dynamic_cast<MediaScheduledDatagramSenderNode*>(output.branch->findNode(id));
+            if (!sender) continue;
+            auto status = sender->bindVideoRecovery(group.fanout->recoveryRequest());
+            if (!status) return status;
+            bound = true;
+        }
+        if (!bound) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "video output has no scheduled sender for encoding group recovery"));
+        return output.branch->start();
+    }
+
     ::media::Status startInitial()
     {
         auto& output = outputs.begin()->second;
         auto& group = registry.groups().at(output.groupId);
         auto started = group.branch->start();
         if (!started) return started;
-        started = output.branch->start();
+        started = startOutputBranch(output, group);
         if (!started) return started;
         output.snapshot.stage = MediaRealtimeOutputFailureStage::Publication;
         auto subscribed = group.fanout->subscribe(output.branch, output.frame);
@@ -725,7 +740,7 @@ public:
             }
             auto& output = *target->candidateOutput;
             target->constructionFailureStage = MediaRealtimeOutputFailureStage::Preparation;
-            auto started = output.branch->start();
+            auto started = startOutputBranch(output, group);
             if (!started) return started;
             target->constructionFailureStage = MediaRealtimeOutputFailureStage::Publication;
             for (const auto edgeId : output.branch->inputEdges()) {

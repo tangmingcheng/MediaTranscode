@@ -917,7 +917,8 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
         m_plan.parameters().maximumPacketsPerDatagram,
         unit.stream == MediaScheduledStream::Video && unit.randomAccess
             ? MediaWireMediaBoundary::VideoRandomAccessUnitEnd
-            : MediaWireMediaBoundary::None));
+            : unit.stream == MediaScheduledStream::Video
+                ? MediaWireMediaBoundary::VideoMedia : MediaWireMediaBoundary::None));
 }
 
 ::media::Result<MediaTsMuxSession::AdvanceResult>
