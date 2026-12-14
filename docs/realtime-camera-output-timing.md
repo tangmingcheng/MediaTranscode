@@ -931,3 +931,11 @@ vlc.exe --intf=qt --no-one-instance rtp://@127.0.0.1:42990
 ### 40c1b4b8 portable 同机时间对齐
 
 沿用上节 CLI 与 VLC 命令，SDP 改为 /tmp/mt55-portable.7J3y693a/out.sdp。CLI 826185、VLC 24116、tcpdump 826184、日志观察进程 826186。使用 tcpdump -i eth0 -nn -tt -l -s 64 'udp dst port 61884 or udp dst port 42992'，按板端系统时间对齐 CLI 报告到达时刻。输入 35042 包、跨度 120.140 秒、最大包间隔 291.08 ms；输出 72669 包、最大包间隔 68.34 ms，内核抓包丢弃 0。4 次 stalledIntervals 增量均在最后一个输入包之后，偏移 5.190、10.210、15.228、20.246 秒，此时 encodedPacketsPushed 均为 13773。先停源，后调用方停止 CLI，日志确认停止成功。该指标在等待输入时也会递增。数据报连续性不等同于视频帧连续性，本轮结果仅解释这次计数。
+
+### 2026-12-14 发布版 40c1b4b8 有限探测失败
+
+.229 使用前述 portable CLI 360p30 H.264 6 Mbps CBR 命令，PID 872187，SDP 在 /tmp/mt55-portable.DpV4mMy4。Windows FFmpeg PID 16148，从 .232 RTSP 经 TCP 复制 120 秒到 .229:61884，VLC PID 29768 接收 42992。tcpdump PID 872186 在 eth0 按 128 字节截取头部；socket 监测 PID 872188。CLI 在出画前失败，waiting_for=source_cadence，SPS、PPS 已齐，重排上界 0，展示样本 1/4，收到 1758 包。源退出 0，抓包 40000 包，内核抓包丢弃 0。
+
+以前 1758 包的实测序号、时间戳、SSRC、marker、到达时间重放发布版生产重排器，只交付头 65 包、1 个不同展示时间戳。首个缺口后的到期点距首包 5006831 微秒，超过分析期限 5000000 微秒。其后有连续 664 包含 50 个不同帧尾。输入存在缺序，有限观察的截止逻辑使有效区间未获检查。此处只定位准备失败，不用于归因运行阶段的出口缺包。
+
+参考 GStreamer rtpjitterbuffer 的等待到期后按丢失继续与 FFmpeg rtpdec.c 的排序出队策略。有限探测结束只检查已经缓冲的连续段，逐段重置，不拼接缺口前后样本；复用原接收线程和有界缓存，显式输入期限及全局打开时间保持原约束。
