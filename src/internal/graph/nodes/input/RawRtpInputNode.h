@@ -53,7 +53,8 @@ private:
     ::media::Status prepareReceiver(MediaGraphExecutionContext& context);
     ::media::Status processRtp(MediaGraphExecutionContext& context,
                                std::span<const std::uint8_t> datagram,
-                               std::int64_t observedAtNs);
+                               std::int64_t observedAtNs,
+                               std::int64_t receivedAtNs);
     ::media::Status processRtcp(MediaGraphExecutionContext& context,
                                 std::span<const std::uint8_t> datagram,
                                 std::int64_t observedAtNs);
