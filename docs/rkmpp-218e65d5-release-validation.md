@@ -39,3 +39,10 @@ tcpdump -ni "$iface" -s 0 -B 12288 -w wire.pcap udp dst port "$q"
 .229 的 SDK 为 `/home/tang/packages/media-transcode-beta-rkmpp-218e65d5-20261214`，运行目录为 `dist/media-transcode-beta-rkmpp-218e65d5-20261214-portable-aarch64`，同级 tar.gz SHA256 为 `ce46ad8a52cb09981c5aab1dba6c25447b7c08b09040b9d9a653ead2265b623d`。使用 deployment.md 两阶段脚本，指定版本 `218e65d5618802f1a9c26c1de62488b736d8db8e` 和预验收记录 validated.md。包含 4 个程序及三个 C 示例源码、参数说明。打包阶段收集 75 个依赖库，运行目录 lib 共 76 项，与 40c1b4b8 比较无缺失名称。
 
 SDK、portable 的 SHA256SUMS 和归档校验通过，.232 临时副本 `/tmp/mt218e65d5-validation/media-transcode-beta-rkmpp-218e65d5-20261214-portable-aarch64` 独立解包复核清单成功。打包有 MPP client 12 driver is not ready 提示，实流结果分项列出。
+
+### 1 RKMPP eth0 cli RTP H.264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+诊断记录，未计为完整通过。供源 120.101 秒。PID（监测、入口、抓包、VLC、ffprobe、供源控制）为 1849706、1849727、1849712、25632、1858591、2259984。调用方停止 True，退出 0。CPU % 与起末峰 RSS 字节为 4.388 14159872 29511680 29511680。
+
+出口 70584 包，数据报/视频跨度 138.522/119.859 秒，最大 RTP 1328 字节，序号缺失/回退 113/0，TS 同步或结构异常 0，视频 CC 跳变 19，抓包内核丢弃 0。最大数据报/PES 间隔 74.83/933.31 ms。遇阻/过期未提交/迟提交 0/113/5。解码 h264,640,360,3381，错误日志 0 行，停滞计数 3。匹配分辨率快照 3 张，像素哈希 E69F6DEC25F4、D8C6B8385A87、692825F59B45。
+预验收 VLC 25632 在控制命令后仍在接收该端口，新启动 24456。三张快照按本轮采样时间匹配旧窗口前缀，未作为独立新窗口通过。两个实例均已按 PID 清理。
