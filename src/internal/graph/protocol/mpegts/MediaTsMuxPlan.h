@@ -89,10 +89,6 @@ struct MediaTsMuxPlanParameters final {
 
 class MediaTsMuxPlan final {
 public:
-    // ETSI TS 102 034 V1.3.1, p. 57. Use the Ethernet interoperability
-    // profile even on larger paths. A route MTU does not prove receiver capacity.
-    static constexpr std::uint16_t DvbRtpPacketLimit = 7;
-
     static ::media::Result<MediaTsMuxPlan> create(
         MediaTsMuxPlanParameters parameters);
     static ::media::Result<std::uint16_t> maximumPacketsPerRtpDatagram(

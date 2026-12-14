@@ -29,7 +29,6 @@ namespace media::ffmpeg::graph {
     if (p.maximumDatagramBytes <= header ||
         p.maximumDatagramBytes > (std::numeric_limits<std::size_t>::max)() ||
         (p.maximumDatagramBytes - header) % 188 ||
-        (rtp && (p.maximumDatagramBytes - header) / 188 > MediaTsMuxPlan::DvbRtpPacketLimit) ||
         (rtp ? (!p.maximumRtcpCompoundBytes ||
             p.maximumRtcpCompoundBytes > p.maximumDatagramBytes ||
             MediaRtcpWireGeometry::byePayloadBytes() > p.maximumDatagramBytes - p.maximumRtcpCompoundBytes)
