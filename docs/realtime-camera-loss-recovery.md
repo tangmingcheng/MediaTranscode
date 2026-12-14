@@ -138,3 +138,11 @@ MediaRealtimeDeploymentPlanner 的 planTsAggregationLimit 还按标称访问单�
 ### 30 Windows 309132b9 首次启动失败
 
 使用第 23 轮四条命令，文件与媒体标识前缀 309132b9-win30，快照前缀 r218-30-eth0-。CLI 37544 返回 -1073741515（0xC0000135），未进入转码。中止本轮 FFmpeg 38188、dumpcap 17680 与 VLC 35892。补入 D:/mabs/local64/bin-video 和 D:/mabs/local64/bin 到子进程 PATH 后 --help 可运行，另起完整验证。
+
+### 31 Windows 309132b9 真实摄像机相邻帧核对
+
+使用第 23 轮四条命令，媒体标识和文件前缀 309132b9-win31、VLC 前缀 r218-31-eth0-，子进程 PATH 前置 D:/mabs/local64/bin-video 和 D:/mabs/local64/bin。CLI 39712、dumpcap 34744、FFmpeg 560、VLC 20284。供源 3008 帧 120.06 秒，源结束后 CTRL_C_EVENT，caller_stop 退出 0。CPU 整机均值 0.520%，工作集采样 187408384 到 188997632 字节，errors=0、stalledIntervals=0。三张 1280×720 VLC 原生快照像素哈希 39FF773F34FC、ACBCDDC1F98F、CD62743D249E。VLC RC 退出后按 PID 清理。
+
+出口 53210 包，缺号、遇阻、过期及抓包丢弃均为 0，最大 RTP 间隔 67.778 ms。调度器序号 91→92 的 packet_pts_ns 和 packet_dts_ns 均为 18286833333333→18287166666666，encoded_ns 3385622800→3410582900，scheduled_ns 3385696300→3417785200，mapped_pts_ns 3909848584→4243181917。取包相隔 24.9601 ms，调度完成相隔 32.0889 ms，映射前后 PTS 增量同为 333.333333 ms。取包时刻指应用收到编码包，不代表硬件内部完成时刻。
+
+tshark 对 61988 和 42998 解码为 RTP，输入 rtp.marker==1 的序号 3154→3167 在 3.5909054→3.6169765 秒，时间戳 1645815283→1645844623，媒体增量 326 ms。输出直接检索 rtp.payload 内 PES 起始码 000001e0，3.6539033→3.9870223 秒，PTS 字段 2388658501→2388676f61，相差 30000 ticks。可见相同量级的上游时间戳跳变，FFmpeg 从 RTSP 转 RTP，未单独证明摄像头原始时间戳或逐帧血缘。该调度间隔未被映射放大，不外推至第 28 轮。
