@@ -67,3 +67,9 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/e8ca5dc3
 ```
 
 FFmpeg 2999 帧 120.04 秒。出口 60341 包，缺号 0，最大包间隔 67.335 ms，抓包丢弃 0。三张 VLC 1280×720 原生快照像素哈希 416792AB3A0B、4593B71EB076、A543CA718956。CPU 整机均值 0.619%，工作集采样 186871808 至 188809216 字节，errors=0、stalledIntervals=3。停源后交互终端 Ctrl+C 返回 1，未得到 CLI 最终退出报告，不计为正常停止或丢包恢复通过。VLC 按 PID 清理。
+
+### 24 Windows e8ca5dc3 已有 IDR 对照
+
+沿用 23 的命令，媒体标识和文件名改用 e8ca5dc3-win2，快照前缀 r218-24-eth0-。独立隐藏控制台的 CLI PID 17484，FFmpeg 37184，VLC 37292，dumpcap 10964。源 3000 帧 120.05 秒。校验进程名和 media-id 后 psutil 暂停 CLI 150 ms 并恢复，仅用于激发原截止超时。源结束后向独立控制台发送 CTRL_C_EVENT，CLI 报 caller_stop，进程退出 0，VLC 按 PID 清理。
+
+出口 57651 包，抓包丢弃 0，最大包间隔 152.496 ms。过期 11，与 RTP 序号 32196 跳到 32208 一致。tshark 解码 42998 为 RTP，读取 frame.time_relative、rtp.seq、rtp.payload。22.278425 秒的 32211 为缺口后首个新视频 PES，依次含 VPS/SPS/PPS/SEI 及 0x26 0x01（类型 19 IDR），未再缺号。video_loss_recovery_requests=0 符合有完整 IDR 时无需再请求的边界，不证明请求路径。三张 VLC 1280×720 像素哈希 3941F6E9B0FA、6062EFE46E22、5020FF692E07。CPU 整机均值 0.461%，工作集采样 186519552 至 188751872 字节，errors=0、stalledIntervals=2。
