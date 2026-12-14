@@ -927,3 +927,7 @@ vlc.exe --intf=qt --no-one-instance rtp://@127.0.0.1:42990
 在 .229 的 /home/tang/packages/media-transcode-beta-rkmpp-40c1b4b8-20261214/dist/media-transcode-beta-rkmpp-40c1b4b8-20261214-portable-aarch64 运行上文 e5182797 portable 的同规格命令，SDP 改为 /tmp/mt55-portable.cUtzg3rt/out.sdp。CLI PID 796171，正常 VLC PID 26108，摄像机原生 RTP 供流 120 秒。进程实际加载包内 libavcodec.so.62。三张快照 640×360，RGB 哈希不同。SDK、portable 清单及归档校验通过，旧 r3 包 lib 名称全部覆盖。压缩包 SHA256 为 6ad2f9154a062364f68807763ac74c8c495393e37ec2b3ec5b6dae4d9ee87981。
 
 停源后调用方停止，CLI 报停止成功，编码包 13758/13758，平均进程整机 CPU 2.968%，工作集从 27484160 到 29233152 字节，errors 和 droppedBuffers 为 0。共 3 条恢复关键帧记录。stalledIntervals 在 cpuSamples 500 和 520 时递增，两次 encodedPacketsPushed 均为 13754，最终排空到 13758。无同步抓包，无法精确划定两次停滞相对停源的时间。动态示例和此轮的输入路径、输出规格、程序均不同，恢复次数不可单独归因于中转。
+
+### 40c1b4b8 portable 同机时间对齐
+
+沿用上节 CLI 与 VLC 命令，SDP 改为 /tmp/mt55-portable.7J3y693a/out.sdp。CLI 826185、VLC 24116、tcpdump 826184、日志观察进程 826186。使用 tcpdump -i eth0 -nn -tt -l -s 64 'udp dst port 61884 or udp dst port 42992'，按板端系统时间对齐 CLI 报告到达时刻。输入 35042 包、跨度 120.140 秒、最大包间隔 291.08 ms；输出 72669 包、最大包间隔 68.34 ms，内核抓包丢弃 0。4 次 stalledIntervals 增量均在最后一个输入包之后，偏移 5.190、10.210、15.228、20.246 秒，此时 encodedPacketsPushed 均为 13773。先停源，后调用方停止 CLI，日志确认停止成功。该指标在等待输入时也会递增。数据报连续性不等同于视频帧连续性，本轮结果仅解释这次计数。
