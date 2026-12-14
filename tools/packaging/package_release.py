@@ -36,9 +36,9 @@ def install_package_tools(out):
         "lib/libmedia_transcode_beta.a。验收记录见 VALIDATION.md。\n\n"
         "在发布目录使用与本次交付相同的库搜索路径生成可移植程序：\n\n"
         f"```bash\nenv -u LD_PRELOAD -u LD_AUDIT {loader_env} ./package_portable.sh\n```\n\n"
-        "在同一打包环境中可直接执行 `./package_portable.sh`，从已登记的 bin/ 程序生成 "
+        "在同一打包环境中可直接执行 `./package_portable.sh`，从 bin/ 下全部 AArch64 ELF 程序生成 "
         "dist/ 下的可移植目录、.tar.gz 和 .tar.gz.sha256。依赖环境和额外动态加载库"
-        "须与验收一致。发布后新增或替换 bin/ 程序会使 SDK 校验失败。\n",
+        "须与验收一致。可向 bin/ 加入业务程序，再次打包会在 dist/repack-*/ 下生成新包。\n",
         encoding="utf-8")
 
 

@@ -42,8 +42,9 @@ public:
                                                        MediaStreamKind streamKind,
                                                        std::optional<MediaPacketSourceTiming> sourceTiming,
                                                        std::optional<MediaDemuxPacketProvenance> provenance = std::nullopt,
-                                                       std::optional<MediaRtpPacketProvenance> rtpProvenance = std::nullopt);
-    static ::media::Result<MediaBufferRef> clonePacket(const AVPacket* packet,
+                                                       std::optional<MediaRtpPacketProvenance> rtpProvenance = std::nullopt,
+                                                       std::optional<std::chrono::steady_clock::time_point> encodedAt = std::nullopt);
+    static ::media::Result<MediaBufferRef> clonePacket(const MediaBufferRef& source,
                                                        MediaStreamKind streamKind = MediaStreamKind::Unknown);
 
     static ::media::Result<MediaBufferRef> wrapFrame(::media::ffmpeg::FramePtr frame,

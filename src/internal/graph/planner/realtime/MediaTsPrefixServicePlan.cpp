@@ -63,7 +63,9 @@ namespace {
 {
     using Result = ::media::Result<MediaTsPrefixServicePlan>;
     const auto* endpoint = shaping.endpoint(mediaEndpointId);
-    const auto rate = shaping.serviceCurve().maximumWireBytesPerSecond;
+    // Budget outstanding protocol work at the normal pacing rate. The sender may
+    // accelerate to the physical ceiling, but that capacity is not reserved.
+    const auto rate = shaping.serviceCurve().pacingWireBytesPerSecond;
     if (!endpoint || !rate || !emission.maximumPayloadBytes() || !emission.packetSizeBytes() ||
         !shaping.batch().maximumDatagrams ||
         shaping.batch().maximumDatagrams > (std::numeric_limits<std::size_t>::max)())
@@ -108,7 +110,7 @@ namespace {
         reportDuration = MediaRunningTime::fromNanoseconds(duration.value());
         controlEndpoint = Endpoint{report->endpointId, headers.value(), control->maximumDatagramBytes};
     }
-    return Result::success(MediaTsPrefixServicePlan(rate,
+    return Result::success(MediaTsPrefixServicePlan(shaping.serviceCurve().maximumWireBytesPerSecond, rate,
         emission.maximumPayloadBytes(),
         emission.packetSizeBytes(), overhead.value(), reportDuration,
         Endpoint{mediaEndpointId, network.value(), endpoint->maximumDatagramBytes},
@@ -125,7 +127,7 @@ namespace {
     if (!geometry) return Result::failure(geometry.error());
     if (geometry.value().packets > (std::numeric_limits<std::size_t>::max)() / m_packetBytes)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS PES service size overflows"));
-    return durationWithReports(geometry.value().packets * m_packetBytes, 0);
+    return durationWithReports(geometry.value().packets * m_packetBytes, 0, m_peakRate);
 }
 
 ::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::durationForPayload(
@@ -140,9 +142,18 @@ namespace {
     const auto count = full + (tail != 0);
     if (batches < materializationBatches(count) || batches > count)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS service requires explicit materialization batch bounds"));
-    auto service = durationWithReports(payloadBytes, batches);
+    auto service = durationWithReports(payloadBytes, batches, m_peakRate);
     if (!service) return Result::failure(service.error());
     return Result::success(service.value().totalDuration);
+}
+
+::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationForPlannedPrefix(
+    std::size_t payloadBytes, std::uint64_t minimumPacingRate) const
+{
+    // One prefix is a single publication at one release. Its leading RTCP
+    // report, when present, is still charged at the configured service rate.
+    return durationWithReports(payloadBytes, m_minimumReportInterval ? 1 : 0,
+        (std::max)(m_pacingRate, minimumPacingRate));
 }
 
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationForReleaseRange(
@@ -154,21 +165,25 @@ namespace {
         possiblePrefixes != (payloadBytes - 1) / m_maximumPayload + 1 ||
         firstRelease.nanoseconds() < 0 || lastRelease < firstRelease)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS report release range is invalid"));
-    std::size_t reports = 0;
+    return durationWithReports(payloadBytes, possibleReports(possiblePrefixes,
+        MediaRunningTime::fromNanoseconds(lastRelease.nanoseconds() - firstRelease.nanoseconds())), m_pacingRate);
+}
+
+std::size_t MediaTsPrefixServicePlan::possibleReports(std::size_t possiblePrefixes, MediaRunningTime span) const noexcept
+{
     if (m_minimumReportInterval) {
         // First transaction may already be due. Later reports are separated by
         // at least the shared runtime interval, independent of capacity splits.
-        const auto span = static_cast<std::uint64_t>(lastRelease.nanoseconds() - firstRelease.nanoseconds());
-        const auto bound = 1 + span / static_cast<std::uint64_t>(m_minimumReportInterval->nanoseconds());
-        reports = static_cast<std::size_t>((std::min)(static_cast<std::uint64_t>(possiblePrefixes), bound));
+        const auto bound = 1 + static_cast<std::uint64_t>(span.nanoseconds()) / static_cast<std::uint64_t>(m_minimumReportInterval->nanoseconds());
+        return static_cast<std::size_t>((std::min)(static_cast<std::uint64_t>(possiblePrefixes), bound));
     }
-    return durationWithReports(payloadBytes, reports);
+    return 0;
 }
 
 ::media::Result<MediaRunningTime> MediaTsPrefixServicePlan::mediaDurationAtRate(
     std::size_t payloadBytes, std::uint64_t rate) const
 {
-    if (!rate || rate > m_rate)
+    if (!rate || rate > m_peakRate)
         return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
             "TS service rate is outside the deployed range"));
     if (!payloadBytes || payloadBytes % m_packetBytes)
@@ -180,12 +195,12 @@ namespace {
 }
 
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::durationWithReports(
-    std::size_t payloadBytes, std::size_t reports) const
+    std::size_t payloadBytes, std::size_t reports, std::uint64_t mediaRate) const
 {
     using Result = ::media::Result<MediaTsReleaseRangeService>;
     const auto tail = payloadBytes % m_maximumPayload;
     const auto count = payloadBytes / m_maximumPayload + (tail != 0);
-    auto media = mediaDurationAtRate(payloadBytes, m_rate);
+    auto media = mediaDurationAtRate(payloadBytes, mediaRate);
     if (!media) return Result::failure(media.error());
     auto reportService = MediaCheckedArithmetic::multiply(reports, static_cast<std::uint64_t>(m_reportDuration.nanoseconds()),
         "TS future report allowance");
@@ -198,6 +213,45 @@ namespace {
     return Result::success(MediaTsReleaseRangeService{payloadBytes, count, media.value(),
         MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(reportService.value())),
         MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(total.value()))});
+}
+
+::media::Result<std::uint64_t> MediaTsPrefixServicePlan::pacingRateForTail(
+    std::size_t payloadBytes, std::size_t datagrams, MediaRunningTime elapsed, MediaRunningTime occupied,
+    std::size_t maintenancePrefixes) const
+{
+    using Result = ::media::Result<std::uint64_t>;
+    if (!payloadBytes || datagrams != (payloadBytes - 1) / m_maximumPayload + 1)
+        return Result::failure(::media::ErrorInfo::invalidArgument("TS pacing requires a contiguous tail"));
+    const auto zero = MediaRunningTime::fromNanoseconds(0);
+    if (occupied < zero || maintenancePrefixes > (std::numeric_limits<std::size_t>::max)() - datagrams)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid TS maintenance occupancy"));
+    if (elapsed <= occupied) return Result::success(m_peakRate);
+    const auto available = MediaRunningTime::fromNanoseconds(elapsed.nanoseconds() - occupied.nanoseconds());
+
+    // Use the same RTCP release-range allowance and per-packet service model
+    // as publication admission. Only the remaining interval can carry media.
+    auto nominal = durationWithReports(payloadBytes, possibleReports(datagrams + maintenancePrefixes, elapsed), m_pacingRate);
+    if (!nominal) return Result::failure(nominal.error());
+    if (nominal.value().totalDuration <= available) return Result::success(m_pacingRate);
+    auto mediaBudget = available.checkedSubtract(nominal.value().reportAllowance);
+    if (!mediaBudget) return Result::failure(mediaBudget.error());
+    if (mediaBudget.value() <= zero) return Result::success(m_peakRate);
+
+    // The sum of N individually rounded-up serialization times exceeds the
+    // rounded sum by at most N-1 ns. Reserve exactly that bound in the inverse.
+    const auto budgetNs = static_cast<std::uint64_t>(mediaBudget.value().nanoseconds());
+    if (budgetNs <= datagrams - 1) return Result::success(m_peakRate);
+    auto headers = MediaCheckedArithmetic::multiply(datagrams, m_overhead, "TS tail wire headers");
+    if (!headers) return Result::failure(headers.error());
+    auto bytes = MediaCheckedArithmetic::add(payloadBytes, headers.value(), "TS tail wire bytes");
+    if (!bytes) return Result::failure(bytes.error());
+    const auto mediaNs = budgetNs - (datagrams - 1);
+    auto peakTime = MediaCheckedArithmetic::ceilDurationNanoseconds(bytes.value(), m_peakRate,
+        "TS tail peak service");
+    if (!peakTime) return Result::failure(peakTime.error());
+    if (mediaNs <= static_cast<std::uint64_t>(peakTime.value())) return Result::success(m_peakRate);
+    return MediaCheckedArithmetic::ceilScale(bytes.value(), 1'000'000'000, mediaNs,
+        "TS tail pacing demand");
 }
 
 std::size_t MediaTsPrefixServicePlan::materializationBatches(std::size_t datagrams) const noexcept
@@ -214,7 +268,7 @@ std::size_t MediaTsPrefixServicePlan::materializationBatches(std::size_t datagra
     if (!endpoint || regularBytes > endpoint->maximumPayload || lastBytes > endpoint->maximumPayload)
         return ::media::Result<MediaRunningTime>::failure(::media::ErrorInfo::invalidArgument(
             "TS serialized service differs from its activated endpoint"));
-    return datagramDuration(regularBytes, lastBytes, datagrams, endpoint->networkOverhead, m_rate);
+    return datagramDuration(regularBytes, lastBytes, datagrams, endpoint->networkOverhead, m_pacingRate);
 }
 
 } // namespace media::ffmpeg::graph

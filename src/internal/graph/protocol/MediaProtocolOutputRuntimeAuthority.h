@@ -149,6 +149,7 @@ public:
         std::shared_ptr<MediaVideoProtocolOutputRuntimeAuthority>> create(
         MediaProtocolOutputSessionKey sessionKey,
         std::uint64_t initialGeneration);
+    MediaRunningTime timeAt(std::chrono::steady_clock::time_point instant) const noexcept;
     ::media::Result<std::shared_ptr<MediaVideoProtocolOutputRuntimeAuthority>>
     fork(MediaProtocolOutputSessionKey sessionKey,
          std::uint64_t initialGeneration) const;

@@ -9,7 +9,7 @@ namespace media::ffmpeg::graph {
 class EncodedVideoOutputFanoutNode final : public FFmpegNodeRuntime {
 public:
     explicit EncodedVideoOutputFanoutNode(MediaNodeId nodeId);
-    ::media::Status bindJoinPlan(MediaVideoJoinPlan plan);
+    ::media::Status bindJoinPlan(MediaVideoJoinPlan plan, std::shared_ptr<std::atomic_bool> recoveryRequest);
     ::media::Status start(MediaGraphExecutionContext& context) override;
     ::media::Status subscribe(std::shared_ptr<MediaRuntimeBranch> branch, MediaEdgeId edge);
     void unsubscribe(std::uint64_t outputId);
@@ -17,6 +17,7 @@ protected:
     ::media::Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
 private:
     MediaOutputBranchFanout m_fanout;
+    std::shared_ptr<std::atomic_bool> m_recoveryRequest;
     std::optional<MediaVideoJoinPlan> m_joinPlan;
     bool m_started = false;
 };

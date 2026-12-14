@@ -9,8 +9,10 @@ FFmpegPacketBuffer::FFmpegPacketBuffer(
     ::media::ffmpeg::PacketPtr packet,
     std::optional<MediaPacketSourceTiming> sourceTiming,
     std::optional<MediaDemuxPacketProvenance> provenance,
-    std::optional<MediaRtpPacketProvenance> rtpProvenance)
-    : m_packet(std::move(packet))
+    std::optional<MediaRtpPacketProvenance> rtpProvenance,
+    std::optional<std::chrono::steady_clock::time_point> encodedAt)
+    : m_encodedAt(encodedAt)
+    , m_packet(std::move(packet))
     , m_sourceTiming(std::move(sourceTiming))
     , m_demuxProvenance(std::move(provenance))
     , m_rtpProvenance(std::move(rtpProvenance))

@@ -4,7 +4,7 @@
 #include "internal/graph/diagnostics/MediaDatagramWaitObservation.h"
 #include "internal/graph/diagnostics/MediaDatagramArbitrationObservation.h"
 #include "internal/graph/diagnostics/MediaWireProtocolDeadlineDiagnostic.h"
-#include "internal/graph/runtime/buffer/MediaWireDatagramDescriptor.h"
+#include "internal/graph/runtime/buffer/MediaWireDatagramBatchBuffer.h"
 
 #include <sstream>
 #include <string_view>
@@ -49,6 +49,30 @@ struct MediaDatagramReservationObservation final {
         appendMediaDiagnosticMasterTime(out, "scope_wait_started", scopeWaitStartedAt);
         appendMediaDiagnosticMasterTime(out, "scope_wait_completed", scopeWaitCompletedAt);
         arbitration.append(out);
+    }
+
+    void logExpiry(const MediaWireDatagram& datagram,
+        MediaRunningTime latestStart, std::size_t batchIndex, std::size_t batchSize,
+        bool observedWouldBlock) const noexcept
+    {
+        if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+        try {
+            std::ostringstream out;
+            out << "datagram_expiry_trace generation=" << datagram.generation()
+                << " endpoint=" << datagram.endpointId() << " sequence=" << datagram.globalSequence()
+                << " batch_index=" << batchIndex << " batch_size=" << batchSize
+                << " batch_observed_would_block=" << observedWouldBlock;
+            appendMediaDiagnosticMasterTime(out, "release", datagram.canonicalRelease());
+            appendMediaDiagnosticMasterTime(out, "deadline", datagram.canonicalDeadline());
+            appendMediaDiagnosticMasterTime(out, "latest_start", latestStart);
+            appendMediaDiagnosticMasterTime(out, "activation_started", activationStartedAt);
+            appendMediaDiagnosticMasterTime(out, "reservation_sampled", snapshotSampledAt);
+            appendMediaWireProtocolDeadlineDiagnostic(out, datagram.protocolDeadlineObservation());
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+        } catch (...) {
+            // A diagnostic failure must not interrupt expiration and recovery.
+        }
     }
 
     void logFailure(std::string_view stage, std::uint64_t generation, std::uint64_t endpoint,

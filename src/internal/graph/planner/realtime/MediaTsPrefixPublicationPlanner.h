@@ -16,6 +16,10 @@ struct MediaTsMaintenanceServiceObligation final {
     MediaRunningTime release;
     MediaRunningTime completionDeadline;
     MediaRunningTime serviceDuration;
+    MediaRunningTime repeatInterval;
+    // Nominal TS service only; RTCP shares the AU report clock.
+    MediaRunningTime pacedTransportDuration;
+    std::size_t possibleReports;
 };
 
 enum class MediaTsPublicationOrder {
@@ -44,6 +48,7 @@ struct MediaTsPrefixBatch final {
     std::size_t datagramCount;
     std::size_t payloadBytes;
     MediaTsPrefixPublicationWindow window;
+    std::uint64_t minimumPacingRate;
 };
 
 struct MediaTsPrefixPublicationCapacity final {

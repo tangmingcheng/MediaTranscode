@@ -1,4 +1,5 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
 #include "internal/graph/runtime/resource/MediaSharedAllocationGeometryProbe.h"
 
 #include "internal/graph/runtime/ffmpeg/FFmpegDescriptorMapper.h"
@@ -153,7 +154,8 @@ namespace media::ffmpeg::graph {
                                                                  MediaStreamKind streamKind,
                                                                  std::optional<MediaPacketSourceTiming> sourceTiming,
                                                                  std::optional<MediaDemuxPacketProvenance> provenance,
-                                                                 std::optional<MediaRtpPacketProvenance> rtpProvenance)
+                                                                 std::optional<MediaRtpPacketProvenance> rtpProvenance,
+                                                                 std::optional<std::chrono::steady_clock::time_point> encodedAt)
 {
     if (!packet) {
         return ::media::Result<MediaBufferRef>::failure(
@@ -168,7 +170,7 @@ namespace media::ffmpeg::graph {
     }
     auto buffer = std::allocate_shared<FFmpegPacketBuffer>(
         std::pmr::polymorphic_allocator<FFmpegPacketBuffer>{&allocation}, std::move(packet), std::move(sourceTiming), std::move(provenance),
-        std::move(rtpProvenance));
+        std::move(rtpProvenance), encodedAt);
     buffer->setStreamKind(streamKind);
     buffer->setPayloadKind(MediaPayloadKind::Packet);
     if (const auto* packetBuffer = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get())) {
@@ -180,9 +182,11 @@ namespace media::ffmpeg::graph {
     return ::media::Result<MediaBufferRef>::success(std::move(buffer));
 }
 
-::media::Result<MediaBufferRef> FFmpegBufferFactory::clonePacket(const AVPacket* packet,
+::media::Result<MediaBufferRef> FFmpegBufferFactory::clonePacket(const MediaBufferRef& source,
                                                                  MediaStreamKind streamKind)
 {
+    const auto* buffer = FFmpegPacketView::packetBuffer(source);
+    const AVPacket* packet = buffer ? buffer->packet() : nullptr;
     if (!packet) {
         return ::media::Result<MediaBufferRef>::failure(
             ::media::ErrorInfo::invalidArgument("clonePacket failed: packet is null"));
@@ -211,7 +215,8 @@ namespace media::ffmpeg::graph {
             FFmpegGraphError::fromCode(ret, "av_packet_copy_props"));
     }
 
-    return wrapPacket(*std::pmr::new_delete_resource(), std::move(cloned), streamKind, std::nullopt);
+    return wrapPacket(*std::pmr::new_delete_resource(), std::move(cloned), streamKind,
+                      std::nullopt, std::nullopt, std::nullopt, buffer->encodedAt());
 }
 
 ::media::Result<MediaBufferRef> FFmpegBufferFactory::wrapFrame(::media::ffmpeg::FramePtr frame,

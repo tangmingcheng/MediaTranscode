@@ -252,13 +252,13 @@ MediaDatagramTransportPlanTemplate::activate(std::uint64_t generation) const
                 std::move(endpointCoverage)},
             std::move(endpoints),
             MediaDatagramServiceCurvePlan{
-                deployment.service.provisionedCapacityWireBytesPerSecond,
+                pacingRate.value(),
                 deployment.service.provisionedCapacityWireBytesPerSecond,
                 m_encoding.wireTraffic.maximumWireDatagramBytes,
                 m_encoding.wireTraffic.authority + "+" +
                     deployment.latency.authority + "+" +
                     deployment.service.authority +
-                    "+prepared-demand-admission+provisioned-service-rate+itu-y1221-gbra+rfc1363-maximum-rate-leaky-bucket"},
+                    "+prepared-demand-pacing+provisioned-peak-service-rate+itu-y1221-gbra+rfc1363-maximum-rate-leaky-bucket"},
             MediaDatagramBacklogPlan{
                 resources.maximumBacklogDatagrams,
                 resources.maximumBacklogBytes,

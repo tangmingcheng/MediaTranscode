@@ -600,7 +600,7 @@ const char* mediaHardwareFrameKindName(MediaHardwareFrameKind kind) noexcept
         {options.targetWidth > 0 ? options.targetWidth : sourceWidth,
          options.targetHeight > 0 ? options.targetHeight : sourceHeight},
         frameRate, rateControlRequest, options.encoderOpenRequest,
-        options.synchronizedGenerationStart ? MediaVideoEncoderUse::RealtimeSynchronized :
+        options.requiresIndependentIntraFrame ? MediaVideoEncoderUse::RealtimeRandomAccess :
         options.lowLatency ? MediaVideoEncoderUse::LowLatency : MediaVideoEncoderUse::General);
     if (!open) return Result::failure(open.error());
     return Result::success({canonicalCodecName(source.codecName),

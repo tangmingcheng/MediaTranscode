@@ -1,11 +1,13 @@
 #include "internal/graph/nodes/sync/MediaVideoOutputSchedulerNode.h"
 
+#include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
 #include "internal/graph/sync/MediaOutputSchedule.h"
 #include "internal/graph/sync/MediaScheduledAccessUnit.h"
 
+#include <algorithm>
 #include <sstream>
 
 namespace media::ffmpeg::graph {
@@ -74,6 +76,11 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
     auto packetTimingMode = requiredNodeOption(
         options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.packet_timing_mode");
+    auto lookahead = requiredPositiveInt64NodeOption(
+        options, "MediaVideoOutputSchedulerNode",
+        "video_scheduler.maximum_cadence_lookahead_ns");
+    if (!lookahead) return ::media::Status::failure(lookahead.error());
+    m_maximumCadenceLookahead = MediaRunningTime::fromNanoseconds(lookahead.value());
     auto transportLead = requiredPositiveInt64NodeOption(
         options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.transport_lead_ns");
@@ -225,10 +232,64 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
             presentationOffset ? dispatchOffset.error()
                                : presentationOffset.error());
     }
-    auto presentationOnMaster =
-        m_masterRelease->checkedAdd(presentationOffset.value());
-    auto dispatchOnMaster =
-        m_masterRelease->checkedAdd(dispatchOffset.value());
+    if (m_packetTimingMode == PacketTimingMode::PlannedCadence && m_lastDispatch) {
+        const auto* packet = FFmpegPacketView::packetBuffer(media);
+        if (!packet || !packet->encodedAt()) {
+            return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::notInitialized(
+                "Video cadence scheduler requires encoder completion time"));
+        }
+        // Project the source cadence into the preparation window of this AU.
+        // Using producer time leaves downstream queue delay chargeable to the
+        // original deadline. Move PTS and DTS together before publication.
+        // Invert the steady-state release schedule at encoder completion:
+        // release = dispatch - transport lead - protocol preparation lead.
+        // Startup preroll applies only when activating the master clock.
+        auto emitReady = m_authority->timeAt(*packet->encodedAt()).checkedAdd(
+            m_protocolPreparationLead);
+        if (!emitReady) return ::media::Result<MediaBufferRef>::failure(emitReady.error());
+        auto earliest = emitReady.value().checkedAdd(m_transportLead);
+        if (!earliest) return ::media::Result<MediaBufferRef>::failure(earliest.error());
+        auto latest = earliest.value().checkedAdd(m_maximumCadenceLookahead);
+        auto nominal = m_masterRelease->checkedAdd(dispatchOffset.value());
+        if (!latest || !nominal)
+            return ::media::Result<MediaBufferRef>::failure(latest ? nominal.error() : latest.error());
+        if (nominal.value() > latest.value()) {
+            const auto excess = nominal.value().checkedSubtract(latest.value());
+            if (!excess) return ::media::Result<MediaBufferRef>::failure(excess.error());
+            ++m_nominalBeyondLookaheadCount;
+            m_maximumNominalBeyondLookaheadNs = (std::max)(
+                m_maximumNominalBeyondLookaheadNs, excess.value().nanoseconds());
+        }
+        auto projected = nominal.value().checkedAdd(m_cadenceOffset);
+        if (!projected) return ::media::Result<MediaBufferRef>::failure(projected.error());
+        // A missing source interval may be absorbed before publication, but
+        // two consecutive encoded pictures still need their presentation slot.
+        auto elapsed = dispatch.value().checkedSubtract(*m_lastDispatch);
+        auto slot = MediaRunningTime::checkedFromTicks(
+            1, m_packetTimeBase.num, m_packetTimeBase.den);
+        if (!elapsed || !slot)
+            return ::media::Result<MediaBufferRef>::failure(elapsed ? slot.error() : elapsed.error());
+        auto skipped = elapsed.value().checkedSubtract((std::min)(slot.value(), elapsed.value()));
+        if (!skipped) return ::media::Result<MediaBufferRef>::failure(skipped.error());
+        auto continuityFloor = projected.value().checkedSubtract(skipped.value());
+        if (!continuityFloor) return ::media::Result<MediaBufferRef>::failure(continuityFloor.error());
+        auto mapped = (std::max)(continuityFloor.value(),
+            std::clamp(projected.value(), earliest.value(), latest.value()));
+        if (mapped > latest.value()) {
+            const auto excess = mapped.checkedSubtract(latest.value());
+            if (!excess) return ::media::Result<MediaBufferRef>::failure(excess.error());
+            ++m_mappedBeyondLookaheadCount;
+            m_maximumMappedBeyondLookaheadNs = (std::max)(
+                m_maximumMappedBeyondLookaheadNs, excess.value().nanoseconds());
+        }
+        auto offset = mapped.checkedSubtract(nominal.value());
+        if (!offset) return ::media::Result<MediaBufferRef>::failure(offset.error());
+        m_cadenceOffset = offset.value();
+    }
+    auto release = m_masterRelease->checkedAdd(m_cadenceOffset);
+    if (!release) return ::media::Result<MediaBufferRef>::failure(release.error());
+    auto presentationOnMaster = release.value().checkedAdd(presentationOffset.value());
+    auto dispatchOnMaster = release.value().checkedAdd(dispatchOffset.value());
     if (!presentationOnMaster || !dispatchOnMaster) {
         return ::media::Result<MediaBufferRef>::failure(
             presentationOnMaster ? dispatchOnMaster.error()
@@ -259,6 +320,8 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
     if (!duration) {
         return ::media::Result<MediaBufferRef>::failure(duration.error());
     }
+    const auto* canonical = dynamic_cast<const MediaCanonicalAccessUnitBuffer*>(media.get());
+    const auto receiveObservation = canonical ? canonical->codecReceiveObservation() : std::nullopt;
     auto scheduled = MediaScheduledAccessUnit::create(
         MediaScheduledAccessUnitParameters{
             std::move(media), MediaScheduledStream::Video,
@@ -267,7 +330,7 @@ MediaNodeKind MediaVideoOutputSchedulerNode::staticKind() noexcept
             outputSchedule.value().dispatch,
             outputSchedule.value().emit,
             duration.value(), m_initialGeneration,
-            MediaCanonicalAccessUnitSequence(m_nextSequence++), std::nullopt});
+            MediaCanonicalAccessUnitSequence(m_nextSequence++), receiveObservation});
     if (scheduled) m_lastDispatch = dispatch.value();
     return scheduled;
 }
@@ -492,6 +555,11 @@ void MediaVideoOutputSchedulerNode::emitDiagnostics(
             << (m_sourceStart ? m_sourceStart->nanoseconds() : 0)
             << " master_release_ns="
             << (m_masterRelease ? m_masterRelease->nanoseconds() : 0)
+            << " planned_cadence_lookahead_ns=" << m_maximumCadenceLookahead.nanoseconds()
+            << " mapped_beyond_lookahead_count=" << m_mappedBeyondLookaheadCount
+            << " maximum_mapped_beyond_lookahead_ns=" << m_maximumMappedBeyondLookaheadNs
+            << " nominal_beyond_lookahead_count=" << m_nominalBeyondLookaheadCount
+            << " maximum_nominal_beyond_lookahead_ns=" << m_maximumNominalBeyondLookaheadNs
             << " maximum_encoded_ready_after_emit_ns="
             << (m_worstEncodedSequence == 0
                     ? 0 : m_maximumEncodedReadyAfterEmitNanoseconds)
@@ -521,6 +589,10 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_transportLead = MediaRunningTime::fromNanoseconds(0);
     m_protocolPreparationLead = MediaRunningTime::fromNanoseconds(0);
     m_activationLead = MediaRunningTime::fromNanoseconds(0);
+    m_mappedBeyondLookaheadCount = 0;
+    m_maximumMappedBeyondLookaheadNs = 0;
+    m_nominalBeyondLookaheadCount = 0;
+    m_maximumNominalBeyondLookaheadNs = 0;
     m_packetCapacity = 0;
     m_maximumUnitBytes = 0;
     m_byteCapacity = 0;
@@ -535,6 +607,7 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_pendingScheduled.reset();
     m_sourceStart.reset();
     m_masterRelease.reset();
+    m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     m_lastDispatch.reset();
     m_nextSequence = 1;
     m_maximumEncodedReadyAfterEmitNanoseconds =

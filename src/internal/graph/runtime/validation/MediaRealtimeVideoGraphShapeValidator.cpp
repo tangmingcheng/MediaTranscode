@@ -347,7 +347,7 @@ const MediaEdge* exactEdge(
             graph, scheduler.findInputPort("video")->id) != 1) {
         return invalid("scheduler ports or cardinality");
     }
-    constexpr std::size_t SchedulerOptionCount = 18;
+    constexpr std::size_t SchedulerOptionCount = 19;
     if (scheduler.options.values().size() != SchedulerOptionCount) {
         return invalid("scheduler option cardinality");
     }
@@ -406,6 +406,9 @@ const MediaEdge* exactEdge(
     auto packetTimingMode = requiredNodeOption(
         &scheduler.options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.packet_timing_mode");
+    auto lookahead = requiredPositiveInt64NodeOption(
+        &scheduler.options, "MediaVideoOutputSchedulerNode",
+        "video_scheduler.maximum_cadence_lookahead_ns");
     auto transportLead = requiredPositiveInt64NodeOption(
         &scheduler.options, "MediaVideoOutputSchedulerNode",
         "video_scheduler.transport_lead_ns");
@@ -439,7 +442,8 @@ const MediaEdge* exactEdge(
         !transportLead || !protocolPreparationLead || !activationLead ||
         !pacingEnabled ||
         !initialGeneration || !session ||
-        !expectedTimingMode ||
+        !expectedTimingMode || !lookahead ||
+        lookahead.value() != runtime.scheduling.maximumCadenceLookahead.nanoseconds() ||
         requireKeyFrame.value() != runtime.startup.requireKeyFrame ||
         maximumWait.value() != runtime.startup.maximumWait.nanoseconds() ||
         static_cast<std::uint64_t>(packetCapacity.value()) !=

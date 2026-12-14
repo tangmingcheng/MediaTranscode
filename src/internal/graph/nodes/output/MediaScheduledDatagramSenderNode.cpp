@@ -183,6 +183,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_writableWaits = 0;
     m_randomAccessPrefixSubmitted = false;
     m_lateSubmittedDatagrams = 0;
+    m_expiryDecisions = {};
     m_deadlineMisses = 0;
     m_pressureFailures = 0;
     m_partialSubmittedFailures = 0;
@@ -409,7 +410,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             first.canonicalRelease(), first.canonicalDeadline(),
             MediaDatagramPacingQueueState{
                 queue.value().wireBytes,
-                queue.value().averageResidence}},
+                queue.value().averageResidence}, first.m_layout.minimumPacingRate},
         queue.value().sampledAt);
     m_reservationObservation.reservationCompletedAt = mediaDiagnosticMasterClockNow(*m_clock);
     if (!pacing) {
@@ -419,6 +420,20 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         return ::media::Result<bool>::failure(pacing.error());
     }
     if (auto expiry = std::get_if<MediaRunningTime>(&pacing.value())) {
+        const auto activatedAt = m_reservationObservation.activationStartedAt;
+        if (first.canonicalRelease() > *expiry)
+            ++m_expiryDecisions.reservationAlreadyInfeasibleAtRelease;
+        else if (!activatedAt)
+            ++m_expiryDecisions.reservationActivationTimeUnavailable;
+        else {
+            auto& count = *activatedAt > *expiry
+                ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
+                : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
+                                             : m_expiryDecisions.reservationExpiredAfterBatchActivation);
+            if (++count == 1)
+                m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
+                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+        }
         m_groupDeadline = *expiry;
         return ::media::Result<bool>::success(false);
     }
@@ -608,6 +623,7 @@ MediaScheduledDatagramSenderNode::activateNextWireBatch()
             "common pacing sender ordered queue accounting underflowed"));
     }
     m_pendingBatch = std::move(queued.batch);
+    m_batchObservedWouldBlock = false;
     m_batchObservation = {};
     m_batchObservation.generation = *m_generation;
     m_batchObservation.firstSequence = queued.firstGlobalSequence;
@@ -865,7 +881,10 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     if (begun.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
                     return failTerminal(begun.error());
                 }
-                if (!begun.value()) m_state = SubmitState::DiscardExpired;
+                if (!begun.value()) {
+                    ++m_expiryDecisions.reservation;
+                    m_state = SubmitState::DiscardExpired;
+                }
             }
             if (m_state == SubmitState::DiscardExpired) return discardExpiredDatagram();
             auto waited = waitUntil(m_groupNotBefore, MediaDatagramTimerPhase::LocalReservation);
@@ -878,6 +897,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             auto now = m_clock->now();
             if (!now) return failTerminal(now.error());
             if (now.value() >= m_groupDeadline) {
+                ++m_expiryDecisions.writable;
                 m_state = SubmitState::DiscardExpired;
                 continue;
             }
@@ -890,6 +910,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             if (m_generationPurge->pending()) return processWaiting();
             if (!waited) return failTerminal(waited.error());
             if (waited.value() == MediaDatagramWritableWaitResult::TimedOut) {
+                ++m_expiryDecisions.writable;
                 m_state = SubmitState::DiscardExpired;
                 continue;
             }
@@ -912,6 +933,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             }
             if (now.value() > m_groupDeadline ||
                 (now.value() == m_groupDeadline && m_groupDeadlineSubmitAttempted)) {
+                ++m_expiryDecisions.beforeArbitration;
                 m_state = SubmitState::DiscardExpired;
                 continue;
             }
@@ -931,6 +953,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 return failTerminal(acquired.error());
             }
             if (acquired.value().deadlineInfeasible) {
+                ++m_expiryDecisions.scopeInfeasible;
                 m_state = SubmitState::DiscardExpired;
                 continue;
             }
@@ -973,6 +996,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             now = m_clock->now();
             if (!now) return failTerminal(now.error());
             if (now.value() > m_groupDeadline) {
+                ++m_expiryDecisions.beforeSubmit;
                 m_state = SubmitState::DiscardExpired;
                 continue;
             }
@@ -1003,6 +1027,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             if (submitted.value() == MediaDatagramTransmitAttempt::WouldBlock) {
                 if (!charged) return failTerminal(charged.error());
                 ++m_wouldBlockEvents;
+                m_batchObservedWouldBlock = true;
                 m_state = SubmitState::WaitWritableWithinOriginalDeadline;
                 continue;
             }
@@ -1084,6 +1109,16 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " writable_waits=" << m_writableWaits
                    << " deadline_misses=" << m_deadlineMisses
                    << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)
+                   << " expiry_decisions_reservation=" << m_expiryDecisions.reservation
+                   << " reservation_infeasible_at_release=" << m_expiryDecisions.reservationAlreadyInfeasibleAtRelease
+                   << " reservation_expired_before_batch_activation=" << m_expiryDecisions.reservationExpiredBeforeBatchActivation
+                   << " reservation_expired_after_batch_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
+                   << " reservation_expired_after_batch_activation_without_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchActivation
+                   << " reservation_activation_time_unavailable=" << m_expiryDecisions.reservationActivationTimeUnavailable
+                   << " expiry_decisions_writable=" << m_expiryDecisions.writable
+                   << " expiry_decisions_before_arbitration=" << m_expiryDecisions.beforeArbitration
+                   << " expiry_decisions_scope_infeasible=" << m_expiryDecisions.scopeInfeasible
+                   << " expiry_decisions_before_submit=" << m_expiryDecisions.beforeSubmit
                    << " submitted_after_deadline=" << m_lateSubmittedDatagrams
                    << " pressure_failures=" << m_pressureFailures
                    << " partial_submitted_failures="

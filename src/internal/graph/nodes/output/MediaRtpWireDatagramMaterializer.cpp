@@ -331,7 +331,8 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
                 datagrams.timing(index).canonicalRelease, rtpDeadlines[index], datagrams.timing(index).mediaBoundary,
                 protocolBatch ? std::optional<MediaWireProtocolDeadlineObservation>(MediaWireProtocolDeadlineObservation{
                     protocolBatch->datagrams()[index].canonicalDeadline(),
-                    protocolBatch->datagrams()[index].completionLimit(), materializedAt, protocolBatch->publicationObservation(), false}) : std::nullopt});
+                    protocolBatch->datagrams()[index].completionLimit(), materializedAt, protocolBatch->publicationObservation(), false}) : std::nullopt,
+                protocolBatch ? protocolBatch->minimumPacingRate() : std::nullopt});
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed("RTP output layout workspace"));
     }
