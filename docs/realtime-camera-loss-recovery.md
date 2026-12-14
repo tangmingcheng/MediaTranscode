@@ -1,0 +1,34 @@
+# 摄像机双向抓包与视频恢复
+
+2026-12-14 在 .229 的 218e65d5 portable 和 .232 的同一归档校验副本上验证。两台设备均在本机同时记录对应输入和输出，抓包时钟只在各自板内比较。
+## 验证条件
+
+原生摄像机 `34020000001320000071_34020000001320000071` H.264 1280×720 25 fps，按独立 SSRC 调用 .232 的 startSendRtp 和 stopSendRtp，原生 RTP PT 96，90 kHz，UDP，use_ps=0。每组供源 120 秒，视频单轨，无音频漂移项。到时先停本轮 SSRC，保留业务会话，观察退出，再由调用方发 SIGINT。每次运行的入口、地址、PID 和结果见下文。三出口并发时 .232 执行无线和回环两个会话，数据用于功能覆盖，不能视为单因素网卡性能对照。
+
+| 接口 | 板端输入 | 目标 | VLC RC |
+|---|---|---|---|
+| eth0 | 192.168.130.229:61982 | 192.168.96.122:42992 | 63382 |
+| wlan0 | 192.168.110.232:61984 | 192.168.96.122:42994 | 63384 |
+| lo | 192.168.110.232:61986 | 127.0.0.1:42996 | 63386 |
+
+### 实际命令模板
+
+`id` 为轮次，`iface` 为上表接口，`name=r218-$id-$iface`，`d=/tmp/mt218e65d5-validation/r$id$iface`，SSRC 为 21865000 + 10 × id + 接口行号（从 0 计）。输入和输出地址端口由上表填入。CLI 和 C 示例从各自 bin 运行，portable 清除 LD_LIBRARY_PATH、LD_PRELOAD、LD_AUDIT。预验收使用 build 和明确的 FFmpeg、GCC 运行库。
+
+```sh
+media_transcode_realtime_video_cli --media-id "$name" --input-type rtp --video-rtp-url "rtp://$ip:$p" --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 60000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-codec "$codec" --width "$w" --height "$h" --fps 30 --rc cbr --bitrate 6000 --gop 60 --no-audio --output-layout mpegts --output-transport rtp --rtp-host "$host" --rtp-port "$q" --egress-capacity-bps 50000000 --sdp "$d/out.sdp"
+realtime_beta_c "$name" "$ip" "$p" h264 96 90000 "$host" "$q" "$codec" "$w" "$h" 30 1 60 cbr 6000000 50000000
+D:/VideoLAN/VLC/vlc.exe --intf=qt --no-one-instance --extraintf=rc --rc-quiet --rc-host=127.0.0.1:$rc --snapshot-format=png --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=$name- rtp://@$host:$q
+runuser -u user -- env DISPLAY=:0 XAUTHORITY=/run/user/1002/gdm/Xauthority XDG_RUNTIME_DIR=/run/user/1002 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1002/bus /usr/bin/vlc --intf=qt --no-one-instance --no-qt-privacy-ask --no-qt-minimal-view --extraintf=oldrc --rc-fake-tty --rc-host=127.0.0.1:63386 --snapshot-format=png --snapshot-path=$d/snap --snapshot-prefix=$name- rtp://@127.0.0.1:42996
+tcpdump -ni any -s 0 -B 12288 -w wire.pcap udp dst port "$q" or udp dst port "$p"
+/usr/bin/ffprobe -v error -threads 2 -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of csv=p=0 out.ts
+```
+
+通过 SSH 传入临时监测命令，不安装测试脚本。轮询 /proc/PID/stat 的 utime、stime 与 RSS，CPU 按整机归一化。从输入 PT96 记录不同时间戳的首包到达时间。从输出 TS 提取 PES，解析 HEVC 第一个 VCL NAL 类型。逐包检查 RTP v2、PT 33、序号、188 字节对齐和 0x47，同步统计视频 PID 257 的连续计数及 PES 起始间隔，提取 TS 后离线解码。快照使用 VLC 原生接口，比较解码像素哈希。间隔为抓包墙钟时间，不能单独证明显示冻结或全程无卡顿。每轮独立记录失败、退出方式和非零异常。
+
+### 21 RKMPP eth0 sdk RTP H.264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+本轮功能验证通过。供源 120.101 秒。PID（监测、入口、抓包、VLC、ffprobe、供源控制）为 2036202、2036213、2036205、28396、2045199、2566827。调用方停止 True，退出 0。CPU % 与起末峰 RSS 字节为 4.366 11218944 28622848 28622848。
+
+出口 73612 包，数据报/视频跨度 137.183/120.03 秒，最大 RTP 1328 字节，序号缺失/回退 0/0，TS 同步或结构异常 0，视频 CC 跳变 0，抓包内核丢弃 0。最大数据报/PES 间隔 70.49/410.21 ms。遇阻/过期未提交/迟提交 0/0/0。解码 hevc,1280,720,3499，错误日志 0 行，停滞计数 未报。匹配分辨率快照 3 张，像素哈希 58AE3B0B3573、883D86EB2D36、128FA7429BE6。
+有线输入 35136 包，15 次非顺序到达，按序号去重后没有丢包。最大相邻不同时间戳首包间隔 683.09 ms，媒体时间前进 40 ms。最长视频间隔开始前 311.38 ms 已出现该输入间隔，随后分支队列达到 9/9 并请求 IDR。
