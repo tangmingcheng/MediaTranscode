@@ -240,7 +240,7 @@ MediaWireDatagramBatchBuffer::prepare(
         const MediaWireDatagramLayout layout{identity->generation(), input.endpointId,
             static_cast<std::uint64_t>(offset), static_cast<std::uint64_t>(input.bytes.size()),
             input.canonicalRelease, input.canonicalDeadline, input.mediaBoundary,
-            input.protocolDeadlineObservation};
+            input.protocolDeadlineObservation, input.minimumPacingRate};
         auto valid = validator.accept(layout);
         if (!valid) return Result::failure(valid.error());
         auto written = input.bytes.writeInto(payload.view().subspan(offset, input.bytes.size()));

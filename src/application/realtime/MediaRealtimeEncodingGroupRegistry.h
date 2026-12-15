@@ -3,6 +3,7 @@
 #include "internal/graph/planner/realtime/MediaRealtimeVideoEncodingWitness.h"
 #include "internal/graph/runtime/threading/MediaRuntimeBranch.h"
 
+#include <atomic>
 #include <map>
 #include <optional>
 #include <vector>
@@ -19,6 +20,7 @@ struct MediaRealtimeEncodingGroup final {
     MediaEdgeId frameInput;
     MediaEncodedBranchEndpoints encoded;
     EncodedVideoOutputFanoutNode* fanout;
+    std::shared_ptr<std::atomic_bool> recoveryRequest;
     std::shared_ptr<const MediaRealtimeVideoEncodingWitness> witness;
     MediaBufferRef codecParameters;
     std::size_t outputCount = 0;

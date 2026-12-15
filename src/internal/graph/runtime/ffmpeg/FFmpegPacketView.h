@@ -9,6 +9,7 @@ struct MediaCanonicalLineage;
 
 class FFmpegPacketView final {
 public:
+    static FFmpegPacketBuffer* packetBuffer(const MediaBufferRef& buffer) noexcept;
     static AVPacket* writablePacket(const MediaBufferRef& buffer) noexcept;
     static const AVPacket* packet(const MediaBufferRef& buffer) noexcept;
     static const AVPacket* muxPacket(const MediaBufferRef& buffer) noexcept;

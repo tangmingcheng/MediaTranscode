@@ -13,6 +13,7 @@
 #include "internal/graph/builder/codec/CodecResolverEncoderContextBuilder.h"
 #include "internal/graph/planner/capability/MediaVideoEncoderReadback.h"
 
+#include <atomic>
 #include <set>
 #include <string_view>
 #include <optional>
@@ -74,6 +75,10 @@ public:
         std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
         std::shared_ptr<MediaVideoEncoderCodecApi> codecApi);
     static MediaNodeKind staticKind() noexcept;
+    void bindRecoveryRequest(std::shared_ptr<std::atomic_bool> request) noexcept
+    {
+        m_recoveryRequest = std::move(request);
+    }
     static std::string_view generationPurgeIdentity() noexcept;
     std::shared_ptr<MediaAvGenerationPurgeTarget>
     generationPurgeTarget() const noexcept;
@@ -97,6 +102,7 @@ private:
     ::media::Status resetEncoder();
 
 private:
+    std::shared_ptr<std::atomic_bool> m_recoveryRequest;
     bool m_firstFrameDiagnosticEmitted = false;
     bool m_firstSubmitDiagnosticEmitted = false;
     bool m_firstPacketDiagnosticEmitted = false;

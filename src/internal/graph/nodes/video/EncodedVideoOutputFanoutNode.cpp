@@ -18,16 +18,21 @@ namespace {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Encoded fanout requires reference-counted video payload and credit"));
     }
-    auto cloned = FFmpegBufferFactory::clonePacket(packet, MediaStreamKind::Video);
+    auto cloned = FFmpegBufferFactory::clonePacket(source, MediaStreamKind::Video);
     if (!cloned) return Result::failure(cloned.error());
     auto output = std::move(cloned).value();
     auto attached = output->attachPayloadCredit(credit);
     if (!attached) return Result::failure(attached.error());
     output->setTimeDescriptor(source->timeDescriptor());
     output->setHardwareDescriptor(source->hardwareDescriptor());
-    output->setFlags(source->flags());
+    // The branch copy carries the join plan's NAL verdict. An encoder KEY
+    // flag alone can describe a CRA, which cannot close this recovery epoch.
+    auto* packetCopy = FFmpegPacketView::writablePacket(output);
+    packetCopy->flags &= ~AV_PKT_FLAG_KEY;
+    output->setFlags(static_cast<MediaBufferFlag>(
+        static_cast<std::uint32_t>(source->flags()) & ~static_cast<std::uint32_t>(MediaBufferFlag::KeyFrame)));
     if (boundary == MediaBranchPublicationBoundary::RandomAccessUnit) {
-        FFmpegPacketView::writablePacket(output)->flags |= AV_PKT_FLAG_KEY;
+        packetCopy->flags |= AV_PKT_FLAG_KEY;
         output->setFlags(output->flags() | MediaBufferFlag::KeyFrame);
     }
     if (!lineage) return Result::success(std::move(output));
@@ -45,12 +50,14 @@ EncodedVideoOutputFanoutNode::EncodedVideoOutputFanoutNode(MediaNodeId nodeId)
 {
 }
 
-::media::Status EncodedVideoOutputFanoutNode::bindJoinPlan(MediaVideoJoinPlan plan)
+::media::Status EncodedVideoOutputFanoutNode::bindJoinPlan(
+    MediaVideoJoinPlan plan, std::shared_ptr<std::atomic_bool> recoveryRequest)
 {
-    if (m_joinPlan || m_started ||
+    if (!recoveryRequest || m_joinPlan || m_started ||
         (plan.codec != MediaAnnexBCodec::H264 && plan.codec != MediaAnnexBCodec::Hevc))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "encoded fanout requires one prestart planned H264/HEVC join contract"));
+    m_recoveryRequest = std::move(recoveryRequest);
     m_joinPlan = std::move(plan);
     return ::media::Status::success();
 }
@@ -114,6 +121,7 @@ void EncodedVideoOutputFanoutNode::unsubscribe(std::uint64_t outputId)
     const auto boundary = control ? MediaBranchPublicationBoundary::Control
         : independentIdr ? MediaBranchPublicationBoundary::RandomAccessUnit
                          : MediaBranchPublicationBoundary::Ordinary;
-    return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()));
+    return m_fanout.publish(source, boundary, retainPacketHeader, context.findNodeWakeup(nodeId()),
+                            m_recoveryRequest.get(), independentIdr ? std::optional{packet->pts} : std::nullopt);
 }
 } // namespace media::ffmpeg::graph

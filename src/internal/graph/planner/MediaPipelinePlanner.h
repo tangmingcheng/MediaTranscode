@@ -65,7 +65,7 @@ struct MediaPipelinePlannerOptions {
     int analyzeDurationUs = 0;
     int probeSizeBytes = 0;
     bool lowLatency;
-    bool synchronizedGenerationStart = false;
+    bool requiresIndependentIntraFrame = false;
 };
 
 struct MediaInputVideoStreamInfo {

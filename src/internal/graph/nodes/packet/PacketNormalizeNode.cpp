@@ -199,7 +199,7 @@ void PacketNormalizeNode::releaseInputSnapshots() noexcept
             ::media::ErrorInfo::invalidArgument("PacketNormalizeNode received packet from non-planned stream"));
     }
 
-    auto cloned = FFmpegBufferFactory::clonePacket(sourcePacket, m_streamKind);
+    auto cloned = FFmpegBufferFactory::clonePacket(buffer, m_streamKind);
     if (!cloned) {
         return cloned;
     }

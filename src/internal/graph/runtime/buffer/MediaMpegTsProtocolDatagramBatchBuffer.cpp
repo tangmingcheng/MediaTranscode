@@ -590,7 +590,7 @@ MediaMpegTsProtocolDatagramBatchBuffer::datagrams() const noexcept
 
 ::media::Result<std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer>>
 MediaMpegTsProtocolDatagramBatchBuffer::takePrefixView(
-    std::size_t count, MediaOwnedMemoryAllocation allocation)
+    std::size_t count, std::uint64_t minimumPacingRate, MediaOwnedMemoryAllocation allocation)
 {
     using Result = ::media::Result<std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer>>;
     if (!m_series || count == 0 || count > m_endDatagram - m_materializedDatagrams)
@@ -609,6 +609,7 @@ MediaMpegTsProtocolDatagramBatchBuffer::takePrefixView(
             MediaSharedAllocationAllocator<MediaMpegTsProtocolDatagramBatchBuffer>{
                 MediaSharedAllocationAdmitted{m_series->resource,
                     m_series->batchOwnerGeometry, &allocation}}, ConstructionKey{}, m_generation);
+        view->m_minimumPacingRate = minimumPacingRate;
         view->m_series = m_series;
         view->m_publicationObservation = m_publicationObservation;
         view->m_beginDatagram = m_materializedDatagrams;

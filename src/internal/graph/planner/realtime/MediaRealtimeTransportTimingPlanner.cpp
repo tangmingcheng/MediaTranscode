@@ -15,12 +15,13 @@ MediaRealtimeTransportTimingPlanner::plan(
         latency.maximumReleaseJitter >= latency.maximumResidence ||
         latency.authority.empty() || latency.releaseJitterAuthority.empty()) {
         std::ostringstream detail;
-        detail << "realtime transport timing requires an authoritative wire latency budget"
-               << " target_residence_ns=" << latency.targetResidence.nanoseconds()
-               << " maximum_residence_ns=" << latency.maximumResidence.nanoseconds()
-               << " maximum_release_jitter_ns=" << latency.maximumReleaseJitter.nanoseconds()
-               << " residence_authority=" << latency.authority
-               << " jitter_authority=" << latency.releaseJitterAuthority;
+        detail << "Invalid wire latency budget: require 0 < target <= maximum and "
+                  "0 < release jitter < maximum, with both authorities present"
+               << " target_ns=" << latency.targetResidence.nanoseconds()
+               << " maximum_ns=" << latency.maximumResidence.nanoseconds()
+               << " release_jitter_ns=" << latency.maximumReleaseJitter.nanoseconds()
+               << " residence_authority=[" << latency.authority << "]"
+               << " jitter_authority=[" << latency.releaseJitterAuthority << "]";
         return ::media::Result<MediaRealtimeTransportTimingPlan>::failure(
             ::media::ErrorInfo::invalidArgument(detail.str()));
     }

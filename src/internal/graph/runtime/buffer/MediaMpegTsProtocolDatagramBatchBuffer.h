@@ -84,6 +84,7 @@ public:
         return MediaBufferType::MpegTsProtocolDatagramBatch;
     }
     std::optional<std::uint64_t> payloadFootprintBytes() const noexcept override;
+    std::optional<std::uint64_t> minimumPacingRate() const noexcept { return m_minimumPacingRate; }
     std::uint64_t generation() const noexcept { return m_generation; }
     const std::optional<MediaTsPublicationObservation>& publicationObservation() const noexcept
     { return m_publicationObservation; }
@@ -98,7 +99,7 @@ public:
     // Mux-owner only, before publication. Transfers an exact prefix to a view;
     // caller supplies storage admitted for the real batch-owner geometry.
     ::media::Result<std::shared_ptr<MediaMpegTsProtocolDatagramBatchBuffer>>
-    takePrefixView(std::size_t datagrams, MediaOwnedMemoryAllocation allocation);
+    takePrefixView(std::size_t datagrams, std::uint64_t minimumPacingRate, MediaOwnedMemoryAllocation allocation);
     ::media::Status registerPreparedWire(std::span<const MediaWireDatagramBatchInput> inputs,
         std::span<const MediaWireGlobalSequenceReservationEntry> entries,
         std::size_t leadingControlDatagrams);
@@ -120,6 +121,7 @@ public:
         MediaOwnedMemoryAllocation modelAllocation);
 
 private:
+    std::optional<std::uint64_t> m_minimumPacingRate;
     std::uint64_t m_generation;
     std::shared_ptr<MediaMpegTsProtocolSeriesState> m_series;
     std::size_t m_beginDatagram = 0;

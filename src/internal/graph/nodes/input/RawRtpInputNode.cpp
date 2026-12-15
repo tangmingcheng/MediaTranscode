@@ -373,7 +373,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     reinterpret_cast<const std::uint8_t*>(entry.bytes.data()),
                     entry.bytes.size());
                 auto status = entry.channel == MediaRtpUdpChannel::Rtp
-                    ? processRtp(context, bytes,
+                    ? processRtp(context, bytes, entry.observedAtNanoseconds,
                                  entry.observedAtNanoseconds)
                     : processRtcp(context, bytes,
                                   entry.observedAtNanoseconds);
@@ -439,7 +439,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     const auto bytes = std::span<const std::uint8_t>(
         receivedDatagram.bytes.data(), receivedDatagram.bytes.size());
     auto status = channel == MediaRtpUdpChannel::Rtp
-        ? processRtp(context, bytes, observedAtNs)
+        ? processRtp(context, bytes, observedAtNs,
+                     preparedStorage ? preparedStorage->observedAtNs : observedAtNs)
         : processRtcp(context, bytes, observedAtNs);
     if (!status) return processProgress(status);
     if (!m_events.empty()) {
@@ -718,7 +719,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
 ::media::Status RawRtpInputNode::processRtp(
     MediaGraphExecutionContext& context,
     std::span<const std::uint8_t> datagram,
-    std::int64_t observedAtNs)
+    std::int64_t observedAtNs,
+    std::int64_t receivedAtNs)
 {
     if (observedAtNs <= 0) {
         return ::media::Status::failure(
@@ -727,6 +729,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     auto parsed = MediaRtpPacketParser::parse(datagram);
     if (!parsed) return ::media::Status::failure(parsed.error());
+    // Prepared packets share a replay epoch for scheduling. Timeline
+    // continuity across a loss needs the original capture interval.
+    parsed.value().receivedAtNs = receivedAtNs;
     if (parsed.value().payloadType != m_config.payloadType) {
         if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
         return drainPendingRtpItems(context);

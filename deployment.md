@@ -84,7 +84,7 @@ cd "/home/tang/packages/media-transcode-beta-rkmpp-${revision:0:8}-$(date +%Y%m%
 ./package_portable.sh
 ~~~
 
-第一步打印 SDK 的绝对路径。第二步从 SDK 的 `bin/` 收集清单中全部可执行程序，包括合屏 C 示例，输出 `dist/<SDK名>-portable-aarch64/`、同名 `.tar.gz` 和 `.tar.gz.sha256`。SDK 根目录的 README 提供调用示例入口。若已保有验证通过的 SDK，可执行 `./tools/packaging/package_media_transcode_beta.sh --from-sdk /绝对路径/已验收SDK --sdk-manifest-sha256 "$sdk_manifest_sha256"`。从已验证交付的 portable 目录读取 VERSION.json 的 release_manifest_sha256，作为可信的 sdk_manifest_sha256。脚本核对旧清单和复制品，复制原库和程序，从 VERSION.json 继承源码提交，并在新 SDK 记录原清单哈希。输出目录已存在时直接报错。
+第一步打印 SDK 的绝对路径。第二步从 SDK 的 `bin/` 收集全部 AArch64 ELF 可执行程序（包括自行加入的业务程序），包括合屏 C 示例，输出 `dist/<SDK名>-portable-aarch64/`、同名 `.tar.gz` 和 `.tar.gz.sha256`。重复执行会保留旧包，并在 dist/repack-*/ 下生成新包，实际路径由脚本输出。SDK 根目录的 README 提供调用示例入口。若已保有验证通过的 SDK，可执行 `./tools/packaging/package_media_transcode_beta.sh --from-sdk /绝对路径/已验收SDK --sdk-manifest-sha256 "$sdk_manifest_sha256"`。从已验证交付的 portable 目录读取 VERSION.json 的 release_manifest_sha256，作为可信的 sdk_manifest_sha256。脚本核对旧清单和复制品，复制原库和程序，从 VERSION.json 继承源码提交，并在新 SDK 记录原清单哈希。输出目录已存在时直接报错。
 
 旧版 58412733 的 SDK 迁移命令如下。原清单的 SHA-256 已与解包实流通过的 portable 元数据逐项对照。新 SDK 沿用旧版本号及二进制；本次打包日期独立记录在目录名。
 
@@ -95,26 +95,10 @@ trusted="$delivery/unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portab
 sdk_manifest_sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_manifest_sha256"])' "$trusted")
 ~~~
 
-58412733 打包时还须复现其已验收的 FFmpeg、MPP 与 RGA 库。下面从已验收 portable 记录读取库路径并核对每个源文件的哈希；将同一个 `LD_LIBRARY_PATH` 用于 SDK 迁移及包内第二阶段。新包 README 已记录本次目标机可直接执行的完整命令。已生成的 dist 可直接使用，再次打包同名目标会被拒绝。
+新版工具从 SDK 记录的编译器查询 C++ 运行库，并从已验证的 libavdevice 目录锁定 FFmpeg 七个组件。原构建机上直接执行 `./package_portable.sh`，无需手动设置库搜索路径。新增程序依赖的其他非系统库须可由加载器解析。遇到库哈希变化或同名异库时停止发布。
 
 ~~~bash
-verified_libs=$(python3 - "$trusted" <<'PY'
-import hashlib, json, sys
-from pathlib import Path
-libs = json.loads(Path(sys.argv[1]).read_text())["runtime_sources"].values()
-dirs = []
-for lib in libs:
-    path = Path(lib["path"])
-    if hashlib.sha256(path.read_bytes()).hexdigest() != lib["sha256"]:
-        raise SystemExit(f"运行库校验失败：{path}")
-    if str(path.parent) not in dirs:
-        dirs.append(str(path.parent))
-print(":".join(dirs))
-PY
-) && test -n "$verified_libs" && \
-  LD_LIBRARY_PATH="$verified_libs" ./tools/packaging/package_media_transcode_beta.sh \
-    --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256" && \
-  LD_LIBRARY_PATH="$verified_libs" "/home/tang/packages/media-transcode-beta-rkmpp-58412733-$(date +%Y%m%d)/package_portable.sh"
+./tools/packaging/package_media_transcode_beta.sh --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256"
 ~~~
 
 ## 新候选包 58412733

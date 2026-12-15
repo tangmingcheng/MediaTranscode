@@ -122,7 +122,7 @@ MediaMpegTsUdpWireDatagramMaterializer::create(
         workspace.value().outputInputs.push_back({MediaByteSerializationView::fromBytes(datagram.bytes()),
             m_config.endpointId, datagram.canonicalRelease(), deadline.value(), datagram.mediaBoundary(),
             MediaWireProtocolDeadlineObservation{datagram.canonicalDeadline(), datagram.completionLimit(), materializedAt,
-                protocolBatch->publicationObservation(), false}});
+                protocolBatch->publicationObservation(), false}, protocolBatch->minimumPacingRate()});
     }
     auto storage = MediaWireCommitPreparation::fromReservation(m_config.globalSequence,
         workspace.value().outputInputs.view(), m_config.batchPlan, std::move(lease).value());

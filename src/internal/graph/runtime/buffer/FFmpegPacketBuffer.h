@@ -6,6 +6,8 @@
 #include "internal/graph/model/MediaDemuxPacketProvenance.h"
 #include "internal/graph/model/MediaRtpPacketProvenance.h"
 
+#include <chrono>
+
 extern "C" {
 #include <libavcodec/packet.h>
 }
@@ -18,7 +20,8 @@ public:
                        std::optional<MediaPacketSourceTiming> sourceTiming,
                        std::optional<MediaDemuxPacketProvenance> provenance =
                            std::nullopt,
-                       std::optional<MediaRtpPacketProvenance> rtpProvenance = std::nullopt);
+                       std::optional<MediaRtpPacketProvenance> rtpProvenance = std::nullopt,
+                       std::optional<std::chrono::steady_clock::time_point> encodedAt = std::nullopt);
 
     MediaBufferType type() const noexcept override;
     // Counts packet payload plus every FFmpeg side-data payload. Object allocator
@@ -32,7 +35,10 @@ public:
     const std::optional<MediaDemuxPacketProvenance>& demuxProvenance() const noexcept;
     const std::optional<MediaRtpPacketProvenance>& rtpProvenance() const noexcept;
 
+    std::optional<std::chrono::steady_clock::time_point> encodedAt() const noexcept { return m_encodedAt; }
+
 private:
+    std::optional<std::chrono::steady_clock::time_point> m_encodedAt;
     ::media::ffmpeg::PacketPtr m_packet;
     std::optional<MediaPacketSourceTiming> m_sourceTiming;
     std::optional<MediaDemuxPacketProvenance> m_demuxProvenance;

@@ -8,6 +8,7 @@ namespace media::ffmpeg::graph {
 struct MediaSpsVuiFacts final {
     MediaVideoColorRangeFact color;
     std::optional<MediaRational> sampleAspectRatio;
+    std::optional<std::uint32_t> maximumReorderedPictures;
 };
 // Syntax and inference follow FFmpeg CBS cbs_h264/h265_syntax_template.c.
 // A fact is published only after the complete supported SPS suffix and trailing bits.

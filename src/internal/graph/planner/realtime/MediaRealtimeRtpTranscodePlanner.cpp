@@ -47,6 +47,7 @@ extern "C" {
 
 #include <chrono>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -55,6 +56,28 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 namespace {
+
+::media::Result<MediaRational> singleFrameIntervalLimit(MediaRational frameRate)
+{
+    using Result = ::media::Result<MediaRational>;
+    if (frameRate.num <= 0 || frameRate.den <= 0) {
+        return Result::failure(::media::ErrorInfo::notInitialized(
+            "Frame recovery requires authoritative source cadence"));
+    }
+    // The midpoint between one and two source periods is the last interval
+    // attributable to one frame when quantizing to nearest (ties to one).
+    const auto numerator = std::int64_t{3} * frameRate.den;
+    const auto denominator = std::int64_t{2} * frameRate.num;
+    const auto divisor = std::gcd(numerator, denominator);
+    if (numerator / divisor > std::numeric_limits<int>::max() ||
+        denominator / divisor > std::numeric_limits<int>::max()) {
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Frame recovery interval is not representable"));
+    }
+    return Result::success(MediaRational{static_cast<int>(numerator / divisor),
+                                         static_cast<int>(denominator / divisor)});
+}
+
 
 ::media::Result<MediaAvSyncPreparedDemuxTimestampFacts>
 preparedDemuxTimestampFacts(
@@ -136,8 +159,8 @@ preparedDemuxTimestampFacts(
     MediaPipelinePlannerOptions plannerOptions(false,
                                                video.resizeRequested(),
                                                true);
-    plannerOptions.synchronizedGenerationStart =
-        options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo;
+    // Every encoded RTP output may need an independent picture after branch pressure.
+    plannerOptions.requiresIndependentIntraFrame = true;
     plannerOptions.outputPath = outputUrl;
     plannerOptions.outputCodecName = video.codecName;
     plannerOptions.targetWidth = video.width.value_or(0);
@@ -639,7 +662,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     draft.videoPlan.sharedSource = sessionPlan.videoPlan.sharedSource;
     draft.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
         MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-    draft.videoPlan.maximumFrameDuplicationGap = MediaRational{source.frameRate.den, source.frameRate.num};
+    auto gap = singleFrameIntervalLimit(source.frameRate);
+    if (!gap) return Result::failure(gap.error());
+    draft.videoPlan.maximumFrameDuplicationGap = gap.value();
     auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output);
     if (!parameters) return Result::failure(parameters.error());
     draft.videoParameters = std::move(parameters).value();
@@ -1489,16 +1514,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             }
         }
         if (plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame) {
-            if (!sourceFrameRate.isKnown() || sourceFrameRate.num <= 0 ||
-                sourceFrameRate.den <= 0) {
-                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-                    ::media::ErrorInfo::notInitialized(
-                        "VideoOnly frame recovery requires authoritative source cadence"));
-            }
-            // GStreamer videorate max-duplication-time: a missing source
-            // interval must not become a batch of historical output frames.
-            plan.videoPlan.maximumFrameDuplicationGap = MediaRational{
-                sourceFrameRate.den, sourceFrameRate.num};
+            auto gap = singleFrameIntervalLimit(sourceFrameRate);
+            if (!gap) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(gap.error());
+            plan.videoPlan.maximumFrameDuplicationGap = gap.value();
             if (!publish) {
                 plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};

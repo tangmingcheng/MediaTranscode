@@ -444,7 +444,9 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
         if (!packetized) return processProgress(packetized);
         auto sealed = data.packetizedAccessUnit->seal(
             scheduled->stream() == MediaScheduledStream::Video && (packet->flags & AV_PKT_FLAG_KEY) != 0
-                ? MediaWireMediaBoundary::VideoRandomAccessUnitEnd : MediaWireMediaBoundary::None);
+                ? MediaWireMediaBoundary::VideoRandomAccessUnitEnd
+                : scheduled->stream() == MediaScheduledStream::Video
+                    ? MediaWireMediaBoundary::VideoMedia : MediaWireMediaBoundary::None);
         if (!sealed) return processProgress(sealed);
         auto datagrams = data.packetizedAccessUnit->datagrams();
         if (!datagrams) return processProgress(::media::Status::failure(datagrams.error()));

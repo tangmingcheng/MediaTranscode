@@ -232,6 +232,7 @@ try {
             if (!packet) return ::media::Status::failure(packet.error());
             if (s.activity && packet.value().payloadType == s.plan.depacketizer.payloadType)
                 s.activity->observe(observedAtNs);
+            packet.value().receivedAtNs = observedAtNs;
             if (auto status = s.protocol->observeRtp(std::move(packet).value(), observedAtNs); !status) return status;
             if (auto status = drain(s, evaluationAtNs); !status) return status;
             // A matching first RTP packet may remain in reorder; evidence must

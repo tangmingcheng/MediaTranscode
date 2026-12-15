@@ -564,6 +564,12 @@ void VideoEncodeNode::resetRuntimeState() noexcept
     MediaGraphExecutionContext& context)
 {
     AVFrame* frame = m_lineageState->pendingFrame.get();
+    if (m_recoveryRequest && m_recoveryRequest->exchange(false, std::memory_order_relaxed)) {
+        frame->pict_type = AV_PICTURE_TYPE_I;
+        frame->flags |= AV_FRAME_FLAG_KEY;
+        encodeLog(MediaGraphDiagnosticLevel::State, "output recovery requested intra frame pts=" +
+                  std::to_string(frame->pts));
+    }
     if (auto status = m_lineageState->encodedProgress.validateConfiguration(*codecContext()); !status)
         return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     if (m_lineageRegistry) {
@@ -723,6 +729,7 @@ void VideoEncodeNode::resetRuntimeState() noexcept
 
         const auto receiveBegin = mediaAccessUnitObservationNow();
         const int ret = m_codecApi->receivePacket(codecContext(), packet.get());
+        const auto encodedAt = std::chrono::steady_clock::now();
         const auto receiveEnd = mediaAccessUnitObservationNow();
         if (ret == AVERROR(EAGAIN)) {
             return ::media::Result<bool>::success(false);
@@ -822,7 +829,8 @@ void VideoEncodeNode::resetRuntimeState() noexcept
             }
         }
 
-        auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Video, std::nullopt);
+        auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(), std::move(packet), MediaStreamKind::Video,
+                                                    std::nullopt, std::nullopt, std::nullopt, encodedAt);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
         }
