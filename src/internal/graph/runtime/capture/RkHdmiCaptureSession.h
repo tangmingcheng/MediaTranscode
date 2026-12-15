@@ -29,6 +29,7 @@ public:
     const v4l2_pix_format_mplane& layout() const noexcept override { return m_video.layout; }
     const RkHdmiVideoSignal& video() const noexcept { return m_video; }
     std::optional<RkHdmiAudioSource> takeAudio() noexcept { return std::exchange(m_audio, std::nullopt); }
+    Result<void> verifySignal() const;
     Result<void> checkSourceEvents() const override;
 
 private:

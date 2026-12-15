@@ -4,6 +4,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
 #include "internal/graph/runtime/capture/V4l2VideoFrameAdapter.h"
+#include <chrono>
 #include <limits>
 
 namespace media::ffmpeg::graph {
@@ -25,11 +26,14 @@ public:
     Result<void> startVideo(std::uint32_t count) override
     {
         if (!m_device) return Result<void>::failure(ErrorInfo::invalidArgument("capture session already consumed"));
+        const auto* receiver = m_device.get();
         auto buffers = V4l2CaptureBuffers::prepare(std::move(m_device), count);
         if (!buffers) return Result<void>::failure(buffers.error());
         auto started = V4l2CaptureBuffers::start(std::move(buffers.value()));
         if (!started) return Result<void>::failure(started.error());
         m_pool = std::move(started.value());
+        m_receiver = receiver; // Borrowed from the streaming pool, which owns the session.
+        m_nextSignalCheck = Clock::now() + std::chrono::microseconds(m_videoDuration);
         return Result<void>::success();
     }
 
@@ -37,7 +41,19 @@ public:
     {
         if (!m_pool) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has not started"));
         auto frame = m_pool->dequeue();
-        if (!frame) return Result<FramePtr>::failure(frame.error());
+        const auto now = Clock::now();
+        const auto period = std::chrono::microseconds(m_videoDuration);
+        if (!frame) {
+            // The receiver can stop delivering frames without raising POLLPRI.
+            // A missed period triggers a wire query, never a synthetic loss event.
+            if (frame.error().code == ErrorCode::WouldBlock && now >= m_nextSignalCheck) {
+                auto status = m_receiver->verifySignal();
+                if (!status) return Result<FramePtr>::failure(status.error());
+                m_nextSignalCheck = now + period;
+            }
+            return Result<FramePtr>::failure(frame.error());
+        }
+        m_nextSignalCheck = now + period;
         const auto sequence = frame.value()->sequence();
         if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
             return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
@@ -95,7 +111,10 @@ private:
     std::int64_t m_lastPts{};
     std::uint64_t m_dequeued{};
     std::uint64_t m_sequenceBreaks{};
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point m_nextSignalCheck{};
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
+    const RkHdmiCaptureSession* m_receiver{};
 };
 
 } // namespace

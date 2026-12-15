@@ -53,6 +53,23 @@ Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const s
     return Prepared::success(std::move(session));
 }
 
+Result<void> RkHdmiCaptureSession::verifySignal() const
+{
+    auto current = probeRkHdmiVideoSignal(m_descriptor);
+    if (!current) return Result<void>::failure(current.error());
+    const auto& before = m_video.timings;
+    const auto& after = current.value().timings;
+    if (before.width != after.width || before.height != after.height ||
+        before.interlaced != after.interlaced || before.pixelclock != after.pixelclock ||
+        before.hfrontporch != after.hfrontporch || before.hsync != after.hsync ||
+        before.hbackporch != after.hbackporch || before.vfrontporch != after.vfrontporch ||
+        before.vsync != after.vsync || before.vbackporch != after.vbackporch ||
+        m_video.layout.pixelformat != current.value().layout.pixelformat)
+        return Result<void>::failure(ErrorInfo::hardwareUnavailable(
+            "HDMI input timing or pixel format changed; reopen capture"));
+    return Result<void>::success();
+}
+
 Result<void> RkHdmiCaptureSession::checkSourceEvents() const
 {
     v4l2_event event{};
@@ -77,8 +94,7 @@ Result<void> RkHdmiCaptureSession::checkSourceEvents() const
             return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_DQEVENT", error));
         }
         if (event.type == V4L2_EVENT_SOURCE_CHANGE) {
-            auto current = probeRkHdmiVideoSignal(m_descriptor);
-            if (!current) return Result<void>::failure(current.error());
+            if (auto status = verifySignal(); !status) return status;
             return Result<void>::failure(ErrorInfo::hardwareUnavailable(
                 "HDMI source changed; reopen capture with the newly detected timing"));
         }
