@@ -239,12 +239,12 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         case MediaNodeKind::ScheduledTsAccessUnitAdapter:
         case MediaNodeKind::MpegTsDatagramMaterializer:
         case MediaNodeKind::MpegTsRtpSdpPublisher:
+        case MediaNodeKind::FileMux:
+            break;
         case MediaNodeKind::FileOutput:
             if (!binding.plan.rtspPublication || node.options.value("format") != "rtsp" ||
                 node.options.value("url") != binding.plan.rtspPublication->url)
                 return invalid("A/V output resource must match the planned RTSP publication");
-            break;
-        case MediaNodeKind::FileMux:
             break;
         case MediaNodeKind::RawRtpInput:
         case MediaNodeKind::RtpControlOutput:

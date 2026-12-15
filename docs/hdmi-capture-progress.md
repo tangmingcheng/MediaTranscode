@@ -253,3 +253,5 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-15 从 Git 同步 97cddb15 至 /home/tang/MediaTranscode，复用 out/build/rk-release、系统 ALSA 和 /home/tang/ffmpeg-rkmpp-bfe755c0，八核构建 realtime CLI 完成 126/126。使用上项双轨 RTSP 命令，PID 2354828，44100 Hz 音频存在，启动 CPU 0.0%、RSS 9240 KiB。协议规划通过，图编译报 A/V domains must cover the complete graph with one output authority，返回 1。RTSP resource 与 mux 节点未加入输出域。无播放或漂移样本，fuser 返回 1，PCM 均 closed，无临时文件。
 
 2026-12-15 从 Git 同步 1af1bf7c，沿用上项 229 工程、构建目录、库前缀和 CLI 位置。为验证节点归属，八核重编完成 5/5。同一双轨 RTSP 命令 PID 2360493，AAC 44100 Hz 双声道、1024 个采样/帧，启动 CPU 0.0%、RSS 14396 KiB。图覆盖校验通过后，注册校验报 A/V registration has no processing ownership contract for this node kind，FileOutput 缺少输出归属规则。退出 1，fuser 返回 1，PCM 均 closed。无播放或漂移样本，无临时文件，8554 未见监听。
+
+2026-12-15 Git 872f7996 在上项相同环境中八核重编注册校验及 CLI 完成 3/3。同一命令 PID 2364814，启动 CPU 0.0%、RSS 13492 KiB，44100 Hz。因 switch 分组错误，其他输出节点也执行了 FileOutput 专属检查，报 A/V output resource must match the planned RTSP publication，退出 1。无运行期样本，fuser 返回 1，PCM 均 closed，无临时文件。
