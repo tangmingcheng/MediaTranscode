@@ -245,3 +245,5 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 ### 2026-12-15 合并主线后恢复构建
 
 229 正式工程上次 a76f42c8 构建日志停于 78/125，cc1plus 被终止，Ninja 报失败。核对源码换行后，从 Git 提交 00a938d3 同步相对 a76f42c8 的差异，验证 master 4fcdc2fd 合并结果。复用 /home/tang/MediaTranscode/out/build/rk-release、ALSA 缓存与 /home/tang/ffmpeg-rkmpp-bfe755c0，八核构建目标为该目录下的 media_transcode_realtime_video_cli。源机 xrandr 显示 HDMI-1 为 1920×1080 60 Hz，229 的 /dev/video11 查询时序返回 Link has been severed，power_present=0，未取得有效采集输入。
+
+2026-12-15 重新插拔后 power_present=1，时序 1920×1080p60、148.5 MHz，audio_present=1、audio_rate=44100。00a938d3 编译在纯视频 RTSP 初始化缺少前瞻字段处失败；从 Git 同步 b1eee184 修复该字段后，重编暴露双轨 RTSP 错用 TS 会话描述重载。同步 d9f363ac 修正分派，复用上项工程、构建目录和库前缀八核重编完成 9/9，realtime CLI 链接系统 ALSA 和 ffenv 的 libavformat.so.62。仅验证信号恢复与构建。
