@@ -411,3 +411,47 @@ VLC Live555 读取 578 字节，识别 video/H264 和 audio/MP4A-LATM，报 no d
 2026-12-15 Git 8d989477，D:/Code/MyCode/MediaTranscode，VS2026 Release 在 out/build/x64-release 全量重编报告定时器。沿用上项三条命令，文件名 win12 改为 win14。CLI PID 37484，FFmpeg PID 34932 完整 120 秒返回 0，VLC PID 7860 在 SDP 生成后启动。Live555 识别两轨后无数据，netstat -ano -p UDP 未见绑定。netsh interface ipv4 show excludedportrange protocol=udp 确认 62152–62155 位于系统排除范围 62140–62239。未改系统设置。CLI 提交 77687 包，26 包激活前超期，源结束后报告 MPEG-TS av_read_frame lost its input source (-5) 自行退出 1。CPU 整机均值 0.775%、峰值 3.02%，工作集 79380480 至 233353216 字节，队列峰值 253、末值 0。源时钟 52.38、78.08、119.20 秒 filtered_phase_ns=20409、filtered_frequency_ppm=0。未通过接收验收。
 
 2026-12-15 Windows 8d989477 沿用 win14 三条命令，仅将 --rtp-port 62152 改为 --rtp-port 45392，文件名 win14 改为 win15。CLI PID 17764，FFmpeg PID 37984 使用本机 test-continuous-120s.mp4 完整 120 秒返回 0，未经过 HDMI。VLC PID 33748 绑定 45392–45395，原生 snapshot 16:47:02 确认游戏画面，显示帧 1230→2290→3074→4569，播放音频块 942→1698→2261→3325，丢图 1、丢音频块 0。CLI 提交 77674 包，24 包激活前超期，首个 endpoint=3 sequence=1385。源结束报 MPEG-TS av_read_frame lost its input source (-5) 退出 1。CPU 整机均值 0.80%、峰值 2.90%，工作集 79495168 至 234455040 字节，峰值 234471424，队列峰值 254、末值 0。源时钟 43.09、60.58、86.28、119.18 秒 filtered_phase_ns=20409、filtered_frequency_ppm=0。确认回环双轨可播放，发送超期待查。
+
+### 2026-12-15 指定桌面视频与板端回环对照
+
+Git 8d989477，板端沿用双轨裸 RTP 命令，d=/dev/shm/hdmi-rtp.OIM94g，CLI PID 2883813。175 的 runuser PID 2166631、mpv PID 2166635，命令如下，时间戳 1797324647 至 1797324655，播放器退出 0，pgrep 未见残留。原文件为 2560×1440、AAC 44100 Hz、6.567 秒，未循环。
+
+```bash
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --no-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4
+```
+
+板端 python3 -c 参数如下，PID 2883767，仅收包计数，不保存媒体。
+
+```python
+import socket,select,time,struct,os
+socks={}
+for port in range(62152,62156):
+ s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+ s.bind(("127.0.0.1",port))
+ socks[s]=port
+print("bound",os.getpid(),flush=True)
+stats={}
+bins={}
+end=time.monotonic()+50
+while time.monotonic()<end:
+ for s in select.select(list(socks),[],[],0.2)[0]:
+  b=s.recv(65536)
+  if len(b)<8:continue
+  p=socks[s]
+  pt=b[1] if p%2 else b[1]&127
+  seq,ts=struct.unpack("!HI",b[2:8])
+  if not p%2:
+   bucket=bins.setdefault(int(time.time()),[0,0])
+   bucket[(p-62152)//2]+=len(b)
+  a=stats.setdefault((p,pt),[0,0,None,0,0])
+  a[0]+=1
+  a[1]+=len(b)
+  if not p%2:
+   if a[2]!=None and seq!=(a[2]+1)%65536:a[3]+=1
+   a[2]=seq
+   a[4]=ts
+print("rx_stats",stats,flush=True)
+for t,b in sorted(bins.items()):print("bin",t,*b)
+```
+
+1797324640 至 1797324661 视频约 363792 字节/秒，音频约 817 字节/秒，播放前后无明确变化。收到视频 2880、音频 1908、两轨 SR 各 11，与发送 4810 包一致，序号连续，超期 0。整机 CPU 均值 12.48%、峰值 15.10%，工作集 28749824 至 199270400 字节，队列峰值 209、末值 0，45.22 秒 filtered_phase_ns=0。kill -INT 2883813，退出 0，fuser 返回 1、PCM 均 closed。未确认内容对应关系，不作为音画验收。
