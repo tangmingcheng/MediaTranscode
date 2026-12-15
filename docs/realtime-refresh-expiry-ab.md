@@ -257,3 +257,11 @@ IDR 7 False [734.4, 365.9, 1550.9, 913.6, 461.6, 1652.3, 1087.4]
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":3.755,"rss":[2240512,30437376,30437376],"would_block":0,"expired_unsubmitted_datagrams":170,"submitted_after_deadline":0,"video_loss_recovery_requests":9,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[26,32],[34,27],[28,35],[35,29],[30,36],[37,31],[31,38]],"inputGap":0,"packets":73707,"maxRtp":1328,"miss":169,"bad":0,"cc":8,"span":119.74,"gap":297.58,"probePid":1796734,"probe":["hevc,1280,720,3506"],"probeExit":0,"decode":15,"pid":"1786654 cap 1786674 log 1786713","window":119.56,"shared":43515,"total":43515,"holes":169,"frames":3500,"worst":297.6,"p99":83.5,"kbps":6053,"vlc":"29396","pics":["A55E9865B0","488C3CA6B7","61709971F0"],"duration":"120.101"}
 ~~~
+
+### ab8-40-0-1 off eth0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.773,"rss":[2162688,30474240,30474240],"would_block":0,"expired_unsubmitted_datagrams":200,"submitted_after_deadline":1,"video_loss_recovery_requests":8,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[26,32],[34,27],[28,35],[35,29],[30,36],[37,31],[31,38]],"inputGap":0,"packets":74710,"maxRtp":1328,"miss":199,"bad":0,"cc":9,"span":119.759,"gap":323.35,"probePid":1796654,"probe":["hevc,1280,720,3514"],"probeExit":0,"decode":14,"pid":"1786493 cap 1786516 log 1786631","window":119.56,"shared":43515,"total":43515,"holes":199,"frames":3506,"worst":323.4,"p99":77.1,"kbps":6139,"vlc":"31140","pics":["2BC0DA33D9","B9EAC4E05A","90047F89DC"],"duration":"120.101"}
+~~~
