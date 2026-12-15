@@ -757,3 +757,11 @@ IDR 7 False [119.2, 104.2, 231.8, 99.8, 270.1, 361.7, 125.1]
 ~~~
 
 更正：第 10 轮暂停控制 PID 1694870 提前退出，未记录暂停，供源控制 306012。本轮不得用于受控恢复统计。第 22 轮使用与第 10 轮相同参数、端口和版本重新执行，SSRC 8153220/8153221。
+
+### ab8-22-0-0 218e65d5 eth0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":4.322,"rss":[1949696,29745152,29745152],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[17,31],[31,18],[25,32],[33,26],[27,34],[36,28],[29,37],[37,30],[30,38]],"inputGap":41,"packets":72239,"maxRtp":1328,"miss":0,"bad":0,"cc":0,"span":119.925,"gap":866.64,"probePid":1710929,"probe":["hevc,1280,720,3411"],"probeExit":0,"decode":0,"pid":"1703074 cap 1703076 log 1703081","window":0,"failure":[],"vlc":"20548","pics":["9E8AA95CF1","26A686658F","FB4D955087"],"duration":"120.091"}
+~~~
