@@ -39,10 +39,17 @@ namespace {
             channels.push_back(channel);
         }
     }
-    if (channels.empty()) {
+    std::size_t plannedTargets = 0;
+    for (const auto& edge : graph->edges()) {
+        if (edge.from.nodeId == nodeId && edge.from.portId == port->id) {
+            ++plannedTargets;
+        }
+    }
+    if (channels.size() != plannedTargets ||
+        (port->required && plannedTargets == 0)) {
         return ::media::Result<std::vector<MediaChannel*>>::failure(
             ::media::ErrorInfo::notInitialized(
-                "Activation release sequencer output has no planned target"));
+                "Activation release sequencer output does not match its planned targets"));
     }
     return ::media::Result<std::vector<MediaChannel*>>::success(
         std::move(channels));
