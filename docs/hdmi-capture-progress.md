@@ -455,3 +455,23 @@ for t,b in sorted(bins.items()):print("bin",t,*b)
 ```
 
 1797324640 至 1797324661 视频约 363792 字节/秒，音频约 817 字节/秒，播放前后无明确变化。收到视频 2880、音频 1908、两轨 SR 各 11，与发送 4810 包一致，序号连续，超期 0。整机 CPU 均值 12.48%、峰值 15.10%，工作集 28749824 至 199270400 字节，队列峰值 209、末值 0，45.22 秒 filtered_phase_ns=0。kill -INT 2883813，退出 0，fuser 返回 1、PCM 均 closed。未确认内容对应关系，不作为音画验收。
+
+同日独立输入诊断。175 同一 mpv 命令（runuser PID 2180007，mpv PID 2180014），1797324807 至 1797324819，退出 0，pgrep 无残留。runuser -u firefly -- env LC_ALL=C XDG_RUNTIME_DIR=/run/user/1000 pactl list short sinks 显示 hdmi0、hdmi1、all-outputs 均 RUNNING。229 不经转码，在 1797324798 至 1797324830 执行 v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=1800 --stream-to=-（PID 2895079），管道接 python3 -c（PID 2895080），参数如下。
+
+```python
+import sys,time,os
+print("sampler",os.getpid(),flush=True)
+last=None
+bins={}
+while True:
+ frame=sys.stdin.buffer.read(1920*1080*3)
+ if not frame:break
+ sample=frame[::3072]
+ b=bins.setdefault(int(time.time()),[0,0])
+ b[0]+=1
+ if last!=None and sample!=last:b[1]+=1
+ last=sample
+for t,b in sorted(bins.items()):print(t,*b)
+```
+
+BGR3、5760 字节/行、6220800 字节/帧。1800 帧每隔 3072 字节取样，全部相邻帧采样值相同。采样不能证明整帧逐字节相同。管道退出 0，fuser 返回 1，未落盘。未证实 175 播放内容到达 229，无转码或播放验收结论。
