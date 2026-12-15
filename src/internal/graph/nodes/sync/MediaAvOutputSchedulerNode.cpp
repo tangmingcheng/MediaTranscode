@@ -76,11 +76,15 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         "av_scheduler.sync_group");
     if (!groupName) return ::media::Status::failure(groupName.error());
     m_groupKey.emplace(std::move(groupName).value());
-    auto transportLead = requiredPositiveInt64NodeOption(
-        nodeOptions(context), "MediaAvOutputSchedulerNode",
-        "av_scheduler.transport_lead_ns");
-    if (!transportLead) return ::media::Status::failure(transportLead.error());
-    m_transportLead = MediaRunningTime::fromNanoseconds(transportLead.value());
+    const auto* options = nodeOptions(context);
+    constexpr auto transportKey = "av_scheduler.transport_lead_ns";
+    if (options && options->value(transportKey) == "0") {
+        m_transportLead = MediaRunningTime::fromNanoseconds(0);
+    } else {
+        auto transportLead = requiredPositiveInt64NodeOption(options, "MediaAvOutputSchedulerNode", transportKey);
+        if (!transportLead) return ::media::Status::failure(transportLead.error());
+        m_transportLead = MediaRunningTime::fromNanoseconds(transportLead.value());
+    }
     auto preparationLead = requiredPositiveInt64NodeOption(
         nodeOptions(context), "MediaAvOutputSchedulerNode", "av_scheduler.protocol_preparation_lead_ns");
     if (!preparationLead) return ::media::Status::failure(preparationLead.error());
