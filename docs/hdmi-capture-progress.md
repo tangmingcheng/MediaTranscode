@@ -475,3 +475,32 @@ for t,b in sorted(bins.items()):print(t,*b)
 ```
 
 BGR3、5760 字节/行、6220800 字节/帧。1800 帧每隔 3072 字节取样，全部相邻帧采样值相同。采样不能证明整帧逐字节相同。管道退出 0，fuser 返回 1，未落盘。未证实 175 播放内容到达 229，无转码或播放验收结论。
+
+2026-12-15 X11 前台及整帧复核。175 的 loginctl show-session c4 显示 :0 Active=yes、LockedHint=no，xset q 显示 Monitor is On。执行以下命令，runuser PID 2190614，mpv PID 2190618。
+
+```bash
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4
+```
+
+1797324927 至 1797324941，xprop -root _NET_ACTIVE_WINDOW 结合 xprop -id 和 xwininfo -id 确认前台从 Mate-terminal 切换为全屏可见 mpv，1920×1080。播放器报告 VO x11 2560×1440、AO pulse 44100 Hz 双声道，源端丢帧 282，EOF 退出 0，pgrep 无残留。仅用于定位输入，无播放质量结论。
+
+229 执行 v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=2100 --stream-to=-（PID 2903640），管道接 python3 -c（PID 2903641），参数如下。
+
+```python
+import sys,time,os
+print("sampler",os.getpid(),flush=True)
+last=None
+bins={}
+while True:
+ frame=sys.stdin.buffer.read(1920*1080*3)
+ if not frame:break
+ sample=frame
+ b=bins.setdefault(int(time.time()),[0,0])
+ b[0]+=1
+ if last!=None and sample!=last:b[1]+=1
+ last=sample
+print("last_bytes",len(last),"minmax",min(last),max(last))
+for t,b in sorted(bins.items()):print(t,*b)
+```
+
+1797324916 至 1797324955，BGR3 每帧 6220800 字节，2100 帧逐字节比较未发生变化，末帧字节范围 0 至 255。管道退出 0，fuser 返回 1，无录制文件。未经过 CLI，未证实桌面变化到达接收器。
