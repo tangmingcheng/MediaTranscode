@@ -178,3 +178,11 @@ IDR 7 False [158.8, 2442.1, 1859.8, 1619.3, 1120.4, 1014.1, 284.3]
 9 [0.9] 139.2 203.0 [2.0] []
 IDR 9 False [94.2, 208.5, 78.2, 317.6, 384.4, 153.1, 249.3, 202.0]
 ~~~
+
+### ab8-39-0-0 on eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.598,"rss":[4096,29786112,29786112],"would_block":0,"expired_unsubmitted_datagrams":146,"submitted_after_deadline":2,"video_loss_recovery_requests":8,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[[17,32],[33,18],[19,34],[35,20],[21,36],[37,22],[23,38],[39,24],[25,40],[41,26],[27,42],[43,28],[29,44],[45,30],[31,46]],"inputGap":28,"packets":71947,"maxRtp":1328,"miss":146,"bad":0,"cc":7,"span":119.836,"gap":1066.61,"probePid":1785370,"probe":["h264,1280,720,3408"],"probeExit":0,"decode":7,"pid":"1776380 cap 1776397 log 1776464","window":119.15,"shared":43474,"total":43474,"holes":146,"frames":3391,"worst":1066.6,"p99":92.8,"kbps":5884,"vlc":"34844","pics":["4C6064D881","B273F74165","DD9DCBCA65"],"duration":"120.103"}
+~~~
