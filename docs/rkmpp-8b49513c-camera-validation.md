@@ -312,3 +312,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":4.129,"rss":[1916928,30158848,30158848],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"inputGap":4,"packets":73596,"maxRtp":1328,"miss":0,"bad":0,"cc":0,"span":119.34,"gap":286.5,"probePid":1558943,"probe":["h264,1280,720,3498"],"probeExit":0,"decode":0,"pid":"1551307 cap 1551331 log 1551395","window":0,"failure":[],"vlc":"30620","pics":["AFE80EB7CA","5F3E655312","2509562B9D"],"duration":"120.117"}
 ~~~
+
+### ab8-3-0-1 8b49513c eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":false,"exit":1,"capture":0,"cpu":0.016,"rss":[1785856,14315520,14315520],"drops":["0"],"inputGap":0,"packets":0,"maxRtp":0,"miss":0,"bad":0,"cc":0,"span":0,"gap":0,"probePid":1552203,"probe":[],"probeExit":1,"decode":1,"pid":"1550922 cap 1550926 log 1550983","window":0,"failure":["[CLI] realtime video graph preflight failed: InvalidArgument: RTP ingress reorder observation exceeds the receive descriptor budget"],"vlc":"33380","pics":[],"duration":"120.117"}
+~~~
