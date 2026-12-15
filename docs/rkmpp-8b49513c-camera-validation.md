@@ -564,3 +564,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":4.06,"rss":[983040,29995008,29995008],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"video_loss_recovery_requests":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[17,31],[33,18],[19,34],[34,20],[21,35],[36,22],[23,37],[38,24],[25,39],[40,26],[27,41],[42,28],[29,43],[44,30],[30,45]],"inputGap":10,"packets":72857,"maxRtp":1328,"miss":0,"bad":0,"cc":0,"span":119.938,"gap":427.2,"probePid":1647113,"probe":["hevc,1280,720,3491"],"probeExit":0,"decode":0,"pid":"1639336 cap 1639338 log 1639347","window":0,"failure":[],"vlc":"6968","pics":["622D7B32DB","A90D3B4C3E","DF52968FF7"],"duration":"120.122"}
 ~~~
+
+### ab8-16-1-0 40c1b4b8 wlan0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":1.882,"rss":[286720,30670848,30670848],"would_block":76,"expired_unsubmitted_datagrams":120,"submitted_after_deadline":0,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[],"inputGap":0,"packets":73749,"maxRtp":1328,"miss":120,"bad":0,"cc":9,"span":119.961,"gap":274.63,"probePid":225191,"probe":["hevc,1280,720,3507"],"probeExit":0,"decode":2,"pid":"211663 cap 211692 log 211828","window":119.63,"shared":24368,"total":24368,"holes":120,"frames":3497,"worst":274.6,"p99":103.6,"kbps":6032,"vlc":"8504","pics":["E25D26FB0B","8B52423F74","4E92C5BAE2"],"duration":"120.13"}
+~~~
