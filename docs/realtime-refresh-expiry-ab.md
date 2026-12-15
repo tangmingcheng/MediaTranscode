@@ -36,3 +36,11 @@ for off in (11,21.65,32.3,43,53.65,64.3,75,85.65,96.3):
   for p in paused:os.kill(p,signal.SIGCONT)
  print(t,time.time())
 ~~~
+
+### ab8-33-0-0 off eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.899,"rss":[2707456,30199808,30199808],"would_block":0,"expired_unsubmitted_datagrams":192,"submitted_after_deadline":0,"video_loss_recovery_requests":6,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[13,42],[42,14],[25,43],[45,26],[27,46],[47,28],[29,48],[49,30],[31,50],[51,32],[33,52],[53,34],[35,54],[55,36],[37,56],[57,38]],"inputGap":9,"packets":73984,"maxRtp":1328,"miss":192,"bad":0,"cc":7,"span":120.061,"gap":397.38,"probePid":1765521,"probe":["h264,1280,720,3491"],"probeExit":0,"decode":7,"pid":"1757144 cap 1757146 log 1757148","window":119.62,"shared":43587,"total":43587,"holes":192,"frames":3480,"worst":397.4,"p99":95.8,"kbps":6058,"vlc":"32932","pics":["D56D6EF2DC","406BDDBFFA","535749FFB5"],"duration":"120.102"}
+~~~
