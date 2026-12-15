@@ -15,14 +15,15 @@ enum class MediaWireMediaBoundary : std::uint8_t {
     VideoRandomAccessUnitEnd,
     VideoRandomAccessUnitBegin,
     VideoRandomAccessUnitFragment,
-    VideoRandomAccessUnitComplete
+    VideoRandomAccessUnitComplete,
+    VideoMedia
 };
 
 inline MediaWireMediaBoundary mediaDatagramAccessUnitBoundary(
     MediaWireMediaBoundary finalBoundary, std::size_t index, std::size_t count) noexcept
 {
     if (finalBoundary != MediaWireMediaBoundary::VideoRandomAccessUnitEnd)
-        return MediaWireMediaBoundary::None;
+        return finalBoundary;
     if (count == 1) return MediaWireMediaBoundary::VideoRandomAccessUnitComplete;
     if (index == 0) return MediaWireMediaBoundary::VideoRandomAccessUnitBegin;
     if (index + 1 == count) return MediaWireMediaBoundary::VideoRandomAccessUnitEnd;

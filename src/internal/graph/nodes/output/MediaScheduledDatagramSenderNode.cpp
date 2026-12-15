@@ -117,6 +117,16 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     return ::media::Status::success();
 }
 
+::media::Status MediaScheduledDatagramSenderNode::bindVideoRecovery(
+    std::shared_ptr<std::atomic_bool> request)
+{
+    if (!request || m_videoRecovery || m_scopeWakeup)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "sender requires one prestart encoding group recovery signal"));
+    m_videoRecovery = std::move(request);
+    return ::media::Status::success();
+}
+
 ::media::Status MediaScheduledDatagramSenderNode::bindServiceScopeArbiter(
     std::shared_ptr<MediaDatagramServiceScopeArbiter> arbiter)
 {
@@ -181,6 +191,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_bytes = 0;
     m_wouldBlockEvents = 0;
     m_writableWaits = 0;
+    m_videoRecoveryRequests = 0;
     m_randomAccessPrefixSubmitted = false;
     m_lateSubmittedDatagrams = 0;
     m_expiryDecisions = {};
@@ -280,6 +291,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_session = std::move(session).value();
     m_serviceLedger = planBuffer.globalSequence();
     m_generation = plan.shaping.generation();
+    m_recoveryState = RecoveryState::Healthy;
     m_randomAccessPrefixSubmitted = false;
     m_serviceScopeId = plan.shaping.serviceScope().scopeId;
     m_executionMode = MediaDatagramTransmitExecutionMode::UserspaceNonblocking;
@@ -670,13 +682,27 @@ MediaScheduledDatagramSenderNode::videoReadyEvidence() const noexcept
     return m_videoReadyEvidence;
 }
 
-bool MediaScheduledDatagramSenderNode::resolveVideoRandomAccessFragment(
+bool MediaScheduledDatagramSenderNode::resolveVideoFragment(
     MediaWireMediaBoundary boundary, bool submitted) noexcept
 {
+    // Only the sender knows which video fragments actually missed service.
+    // Coalesce losses until a complete random access unit reaches the transport.
+    if (!submitted && boundary != MediaWireMediaBoundary::None && m_videoRecovery &&
+        m_recoveryState == RecoveryState::Healthy)
+        m_recoveryState = RecoveryState::AwaitingService;
+    bool complete = false;
     switch (boundary) {
+    case MediaWireMediaBoundary::VideoMedia:
+        if (submitted && m_recoveryState == RecoveryState::AwaitingService) {
+            m_recoveryState = RecoveryState::Requested;
+            ++m_videoRecoveryRequests;
+            m_videoRecovery->store(true, std::memory_order_relaxed);
+        }
+        break;
     case MediaWireMediaBoundary::VideoRandomAccessUnitComplete:
         m_randomAccessPrefixSubmitted = false;
-        return submitted;
+        complete = submitted;
+        break;
     case MediaWireMediaBoundary::VideoRandomAccessUnitBegin:
         m_randomAccessPrefixSubmitted = submitted;
         break;
@@ -684,11 +710,13 @@ bool MediaScheduledDatagramSenderNode::resolveVideoRandomAccessFragment(
         m_randomAccessPrefixSubmitted = m_randomAccessPrefixSubmitted && submitted;
         break;
     case MediaWireMediaBoundary::VideoRandomAccessUnitEnd:
-        return std::exchange(m_randomAccessPrefixSubmitted, false) && submitted;
+        complete = std::exchange(m_randomAccessPrefixSubmitted, false) && submitted;
+        break;
     case MediaWireMediaBoundary::None:
         break;
     }
-    return false;
+    if (complete) m_recoveryState = RecoveryState::Healthy;
+    return complete;
 }
 
 ::media::Status MediaScheduledDatagramSenderNode::recordSubmittedPrefix(
@@ -732,7 +760,7 @@ bool MediaScheduledDatagramSenderNode::resolveVideoRandomAccessFragment(
         auto endpointBytes = m_endpointBytes.find(datagram.endpointId());
         ++endpointDatagrams->second;
         endpointBytes->second += bytes;
-        if (resolveVideoRandomAccessFragment(datagram.m_layout.mediaBoundary, true)) {
+        if (resolveVideoFragment(datagram.m_layout.mediaBoundary, true)) {
             std::lock_guard lock(m_videoReadyMutex);
             if (!m_videoReadyEvidence) {
                 m_videoReadyEvidence = MediaVideoOutputReadyEvidence{
@@ -825,7 +853,7 @@ MediaScheduledDatagramSenderNode::discardExpiredDatagram()
     m_scopeMember->withdraw();
     auto resolved = m_pendingBatch->m_commitSlice->resolvePrefix(1, now.value(), nullptr);
     if (!resolved) return failTerminal(resolved.error());
-    resolveVideoRandomAccessFragment(m_pendingBatch->m_datagrams[m_nextDatagram].m_layout.mediaBoundary, false);
+    resolveVideoFragment(m_pendingBatch->m_datagrams[m_nextDatagram].m_layout.mediaBoundary, false);
     ++m_deadlineMisses;
     ++m_nextDatagram;
     m_groupPacingReservation.reset();
@@ -1106,6 +1134,7 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " committed_datagrams=" << m_datagrams
                    << " committed_payload_bytes=" << m_bytes
                    << " would_block=" << m_wouldBlockEvents
+                   << " video_loss_recovery_requests=" << m_videoRecoveryRequests
                    << " writable_waits=" << m_writableWaits
                    << " deadline_misses=" << m_deadlineMisses
                    << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)

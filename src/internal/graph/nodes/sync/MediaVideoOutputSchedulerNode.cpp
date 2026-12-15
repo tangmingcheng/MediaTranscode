@@ -512,6 +512,26 @@ void MediaVideoOutputSchedulerNode::recordEncodedReady(
     const MediaScheduledAccessUnit& unit,
     MediaRunningTime ready) noexcept
 {
+    // Keep both endpoints of the same interval. Scheduler completion is
+    // distinct from encoder completion, especially under graph backpressure.
+    const auto* packet = FFmpegPacketView::packetBuffer(unit.media());
+    if (packet && packet->encodedAt()) {
+        const TimingSample current{
+            unit.canonicalSequence().value(), unit.canonicalPresentation(),
+            unit.canonicalDispatch(), m_authority->timeAt(*packet->encodedAt()),
+            ready, unit.presentationOnMaster()};
+        if (m_previousTiming) {
+            const auto gap = current.mappedPts.checkedSubtract(m_previousTiming->mappedPts);
+            if (gap && gap.value().nanoseconds() > 0 &&
+                (!m_longestGap || gap.value().nanoseconds() > m_longestGap->nanoseconds)) {
+                m_longestGap = PresentationGap{
+                    *m_previousTiming, current, gap.value().nanoseconds()};
+            }
+        }
+        m_previousTiming = current;
+    } else {
+        m_previousTiming.reset();
+    }
     const auto afterEmit = ready.checkedSubtract(unit.emitOnMaster());
     if (!afterEmit ||
         afterEmit.value().nanoseconds() <=
@@ -572,6 +592,19 @@ void MediaVideoOutputSchedulerNode::emitDiagnostics(
             << m_worstEncodedDtsDeltaNanoseconds
             << " worst_packet_dts=" << m_worstEncodedDts
             << " worst_source_sequence=" << m_worstEncodedSequence;
+        if (m_longestGap) {
+            out << " longest_pts_gap_ns=" << m_longestGap->nanoseconds;
+            const auto appendSample = [&](const char* prefix, const TimingSample& sample) {
+                out << prefix << "sequence=" << sample.sequence
+                    << prefix << "packet_pts_ns=" << sample.packetPts.nanoseconds()
+                    << prefix << "packet_dts_ns=" << sample.packetDts.nanoseconds()
+                    << prefix << "encoded_ns=" << sample.encoded.nanoseconds()
+                    << prefix << "scheduled_ns=" << sample.scheduled.nanoseconds()
+                    << prefix << "mapped_pts_ns=" << sample.mappedPts.nanoseconds();
+            };
+            appendSample(" gap_before_", m_longestGap->before);
+            appendSample(" gap_after_", m_longestGap->after);
+        }
         mediaGraphDiagnosticLog(
             MediaGraphDiagnosticLevel::Summary,
             MediaGraphDiagnosticPhase::RuntimeNode,
@@ -609,6 +642,8 @@ void MediaVideoOutputSchedulerNode::resetState() noexcept
     m_masterRelease.reset();
     m_cadenceOffset = MediaRunningTime::fromNanoseconds(0);
     m_lastDispatch.reset();
+    m_previousTiming.reset();
+    m_longestGap.reset();
     m_nextSequence = 1;
     m_maximumEncodedReadyAfterEmitNanoseconds =
         (std::numeric_limits<std::int64_t>::min)();

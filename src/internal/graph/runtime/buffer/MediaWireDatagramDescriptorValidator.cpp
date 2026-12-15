@@ -12,6 +12,7 @@ MediaWireDatagramLayoutValidator::MediaWireDatagramLayoutValidator(
 {
     const auto zero = MediaRunningTime::fromNanoseconds(0);
     if ((descriptor.mediaBoundary != MediaWireMediaBoundary::None &&
+         descriptor.mediaBoundary != MediaWireMediaBoundary::VideoMedia &&
          descriptor.mediaBoundary != MediaWireMediaBoundary::VideoRandomAccessUnitBegin &&
          descriptor.mediaBoundary != MediaWireMediaBoundary::VideoRandomAccessUnitFragment &&
          descriptor.mediaBoundary != MediaWireMediaBoundary::VideoRandomAccessUnitEnd &&

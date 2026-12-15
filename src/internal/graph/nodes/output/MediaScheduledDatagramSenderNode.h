@@ -12,6 +12,7 @@
 #include "internal/graph/runtime/network/MediaDatagramTransmitSession.h"
 #include "internal/graph/runtime/threading/MediaNodeWakeup.h"
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -46,6 +47,7 @@ public:
     std::shared_ptr<MediaAvGenerationPurgeTarget> generationPurgeTarget() const noexcept
     { return m_generationPurge; }
     ::media::Result<MediaNodeProcessResult> process(MediaGraphExecutionContext& context) override;
+    ::media::Status bindVideoRecovery(std::shared_ptr<std::atomic_bool> request);
     ::media::Status bindServiceScopeArbiter(std::shared_ptr<MediaDatagramServiceScopeArbiter> arbiter);
     const std::shared_ptr<MediaDatagramServiceScopeArbiter>& serviceScopeArbiter() const noexcept { return m_scopeArbiter; }
     std::optional<MediaVideoOutputReadyEvidence> videoReadyEvidence() const noexcept;
@@ -86,7 +88,7 @@ private:
     ::media::Result<bool> activateNextWireBatch();
     bool allBatchInputsDrained(
         MediaGraphExecutionContext& context) const noexcept;
-    bool resolveVideoRandomAccessFragment(MediaWireMediaBoundary boundary, bool submitted) noexcept;
+    bool resolveVideoFragment(MediaWireMediaBoundary boundary, bool submitted) noexcept;
     ::media::Status recordSubmittedPrefix(
         std::size_t count,
         MediaRunningTime submitCompletedAt,
@@ -160,6 +162,10 @@ private:
     std::uint64_t m_bytes = 0;
     std::uint64_t m_wouldBlockEvents = 0;
     std::uint64_t m_writableWaits = 0;
+    enum class RecoveryState { Healthy, AwaitingService, Requested };
+    std::shared_ptr<std::atomic_bool> m_videoRecovery;
+    RecoveryState m_recoveryState = RecoveryState::Healthy;
+    std::uint64_t m_videoRecoveryRequests = 0;
     bool m_randomAccessPrefixSubmitted = false;
     std::uint64_t m_lateSubmittedDatagrams = 0;
     bool m_batchObservedWouldBlock = false;

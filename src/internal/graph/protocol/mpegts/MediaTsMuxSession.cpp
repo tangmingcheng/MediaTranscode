@@ -915,9 +915,10 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
         std::move(packetCursor), unit.emitOnMaster, unit.dispatchOnMaster,
         std::move(clock).value(), m_emissionPlan.packetSizeBytes(),
         m_plan.parameters().maximumPacketsPerDatagram,
-        unit.stream == MediaScheduledStream::Video && unit.randomAccess
+        unit.stream == MediaScheduledStream::Video && unit.videoPayload && unit.videoPayload->independentIdr()
             ? MediaWireMediaBoundary::VideoRandomAccessUnitEnd
-            : MediaWireMediaBoundary::None));
+            : unit.stream == MediaScheduledStream::Video
+                ? MediaWireMediaBoundary::VideoMedia : MediaWireMediaBoundary::None));
 }
 
 ::media::Result<MediaTsMuxSession::AdvanceResult>
