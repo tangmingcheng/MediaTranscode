@@ -825,3 +825,11 @@ IDR 8 False [116.6, 89.0, 75.9, 243.5, 230.4, 354.1, 116.3, 169.0]
 ~~~
 
 配对事件 1、2、4、5、6、7、9。分别以已显示的端点时间相减，旧版、新版中位数 1083.4、169 ms，新版较快 7 次。
+
+### ab8-27-0-0 218e65d5 eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.623,"rss":[1773568,31137792,31137792],"would_block":0,"expired_unsubmitted_datagrams":157,"submitted_after_deadline":1,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[[25,35],[36,26],[27,37],[38,28],[29,39],[40,30],[31,41],[42,32],[33,43],[44,34],[34,45]],"inputGap":9,"packets":73734,"maxRtp":1328,"miss":156,"bad":0,"cc":8,"span":119.969,"gap":326.35,"probePid":1736584,"probe":["h264,1280,720,3501"],"probeExit":0,"decode":0,"pid":"1720932 cap 1720934 log 1720997","window":119.69,"shared":43411,"total":43411,"holes":156,"frames":3492,"worst":326.4,"p99":108.7,"kbps":6032,"vlc":"28624","pics":["13260F7AA1","43585D4EA1","F187255062"],"duration":"120.105"}
+~~~
