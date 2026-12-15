@@ -380,3 +380,5 @@ print("rx_stats",stats,flush=True)
 ```
 
 首次音频间隔 152939 微秒，期间视频序号 6 至 14 连续，包长 790 至 10215 字节。首个超期 endpoint=3 sequence=17 的最迟启动 794535019 ns、实际激活 862579133 ns。接收视频 1155、音频 650、两轨 SR 各 4，合计 1813 与发送提交一致。视频序号跳变 0，音频 95 次，发送端 115 包激活前超期、WouldBlock=0。16:14:00.281 音频节点 26 报 RTCP sender report exceeded maximum lateness，迟到 44855407 ns，上限 42297898 ns，自行退出 1。整机 CPU 平均 12.95%、峰值 14.89%，工作集初始 28479488、峰值 229122048、末值 217886720 字节，队列峰值 218、末值 0，源时钟 18.96 秒 filtered_phase_ns=0。fuser 返回 1、PCM 均 closed，接收已结束。未接 VLC。
+
+2026-12-15 Git a11a0c26，/home/tang/MediaTranscode，ffenv /home/tang/ffmpeg-rkmpp-bfe755c0，八核重编串行额度排队，out/build/rk-release/media_transcode_realtime_video_cli 完成 30/30。沿用上一轮双轨裸 RTP 命令及接收代码，d=/dev/shm/hdmi-rtp.f8cpM7，CLI PID 2715479，接收 PID 2715439。约 25 秒后 kill -INT 2715479，退出 0。视频 1577、音频 1044，序号均连续，两轨 SR 各 6，合计 2633 包 9340475 字节与提交一致。音频曾间隔 56255 微秒。deadline_misses=0、WouldBlock=0、workerErrors=0。整机 CPU 平均 12.95%、峰值 15.51%，工作集 29319168 至 218136576 字节，队列峰值 209、末值 0，源时钟 25.01 秒 filtered_phase_ns=0、filtered_frequency_ppm=0。fuser 返回 1、PCM 均 closed。仅板内短时诊断，不能替代长时或 VLC 验收。
