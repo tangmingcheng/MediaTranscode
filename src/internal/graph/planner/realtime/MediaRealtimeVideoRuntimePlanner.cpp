@@ -363,7 +363,7 @@ MediaRealtimeVideoRuntimePlanner::plan(
         return ::media::Result<MediaRealtimeVideoRuntimePlan>::success({
             std::move(startup).value(),
             {sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode},
-            {false, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
+            {false, zero, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
             output.packetCopyNormalizationRequired, MediaRtspPublicationPlan{request.output.url},
             std::nullopt, outer.queues, std::move(edgePolicies), std::move(lineageEdgePolicies), outer.threadingPolicy});
     }
