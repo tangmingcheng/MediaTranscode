@@ -338,3 +338,45 @@ print("rx_stats",stats,flush=True)
 ```
 
 1080p60，音频存在。收到 H264 PT96 共 100 包 952827 字节、序号跳变 0，MP4A-LATM/44100/2 PT97 共 54 包 1026 字节、序号跳变 6，未收到 RTCP。发送端提交 154 包 953853 字节，8 包在批次激活前超期，无 WouldBlock。16:10:04.593 节点 26 报 RTCP sender report exceeded maximum lateness，deadline_ns=2141417776，late_ns=79607008，limit_ns=42297898，自行退出 1。整机 CPU 均值 12.59%、峰值 16.67%，工作集 29405184 至 192847872 字节，队列峰值 209、末值 0。源时钟 2.77 秒 filtered_phase_ns=1，无长期漂移依据。fuser 返回 1，PCM 均 closed，接收进程已结束。未验收播放。
+
+同版同命令 d=/dev/shm/hdmi-rtp.4A1hdB，CLI PID 2694127。接收 PID 2694013 使用 python3 -c 如下，只保留最近 14 个包头摘要，55 毫秒只用于筛选诊断输出。
+
+```python
+import socket,select,time,struct,os
+socks={}
+for port in range(62152,62156):
+ s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+ s.bind(("127.0.0.1",port))
+ socks[s]=port
+print("bound",os.getpid(),flush=True)
+stats={}
+from collections import deque
+history=deque(maxlen=14)
+last={}
+gaps=0
+end=time.monotonic()+30
+while time.monotonic()<end:
+ for s in select.select(list(socks),[],[],0.2)[0]:
+  b=s.recv(65536)
+  if len(b)<8:continue
+  p=socks[s]
+  pt=b[1] if p%2 else b[1]&127
+  seq,ts=struct.unpack("!HI",b[2:8])
+  now=time.monotonic_ns()
+  if p%2==0:
+   if p in last and now-last[p]>55000000 and gaps<6:
+    print("gap",p,(now-last[p])//1000,list(history),flush=True)
+    gaps+=1
+   last[p]=now
+   history.append((p,seq,ts,len(b),now//1000))
+  a=stats.setdefault((p,pt),[0,0,None,0,0])
+  a[0]+=1
+  a[1]+=len(b)
+  if not p%2:
+   if a[2]!=None and seq!=(a[2]+1)%65536:a[3]+=1
+   a[2]=seq
+   a[4]=ts
+print("rx_stats",stats,flush=True)
+```
+
+首次音频间隔 152939 微秒，期间视频序号 6 至 14 连续，包长 790 至 10215 字节。首个超期 endpoint=3 sequence=17 的最迟启动 794535019 ns、实际激活 862579133 ns。接收视频 1155、音频 650、两轨 SR 各 4，合计 1813 与发送提交一致。视频序号跳变 0，音频 95 次，发送端 115 包激活前超期、WouldBlock=0。16:14:00.281 音频节点 26 报 RTCP sender report exceeded maximum lateness，迟到 44855407 ns，上限 42297898 ns，自行退出 1。整机 CPU 平均 12.95%、峰值 14.89%，工作集初始 28479488、峰值 229122048、末值 217886720 字节，队列峰值 218、末值 0，源时钟 18.96 秒 filtered_phase_ns=0。fuser 返回 1、PCM 均 closed，接收已结束。未接 VLC。
