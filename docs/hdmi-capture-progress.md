@@ -241,3 +241,7 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-09 从 8cde5701 Git 归档同步差异，用解包时刻更新源文件时间戳。复用正式工程的 rk-release、ALSA 和 ffenv 前缀，8 核增量构建 4/4，确认 MediaRealtimeAvSyncPlanningFactsResolver.cpp 和 MediaRealtimeRtpTranscodePlanner.cpp 均重新生成对象并链接 CLI。相同双轨 RTSP 命令，PID 3317169，audio_present=1、44100 Hz，启动瞬间 RSS 13760 KiB、CPU 0.0%。通过先前 maximumGap 与 preroll 校验，在运行时规划报 NotInitialized: A/V protocol output requires deployment and resolved output audio facts，退出 1。未进入运行态，无队列或漂移样本，无 VLC 播放。fuser 返回 1，两路 PCM 均 closed，无本轮临时测试文件。
 
 2026-12-09 为验证协议层接管数据报部署约束，从 36b7e0dc Git 归档同步增量到 /home/tang/MediaTranscode。复用 out/build/rk-release 及其 ALSA 缓存，8 核编译完成 7/7，产物为该目录的 media_transcode_realtime_video_cli。ldd -r 解析到系统 libasound.so.2 及 /home/tang/ffmpeg-rkmpp-bfe755c0/lib/libavformat.so.62。该次只验证构建和动态链接。
+
+### 2026-12-15 合并主线后恢复构建
+
+229 正式工程上次 a76f42c8 构建日志停于 78/125，cc1plus 被终止，Ninja 报失败。核对源码换行后，从 Git 提交 00a938d3 同步相对 a76f42c8 的差异，验证 master 4fcdc2fd 合并结果。复用 /home/tang/MediaTranscode/out/build/rk-release、ALSA 缓存与 /home/tang/ffmpeg-rkmpp-bfe755c0，八核构建目标为该目录下的 media_transcode_realtime_video_cli。源机 xrandr 显示 HDMI-1 为 1920×1080 60 Hz，229 的 /dev/video11 查询时序返回 Link has been severed，power_present=0，未取得有效采集输入。
