@@ -405,3 +405,5 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 VLC Live555 读取 578 字节，识别 video/H264 和 audio/MP4A-LATM，报 no data received in 10s, aborting。未证实整个接收等待窗口均有发包。CLI 提交 17686 个数据报，endpoint=4 sequence=8227 激活前超期。16:25:45.772 音频节点 30 输入队列 0，RTCP 报告迟到 19033254 ns，限制 16691726 ns，自行退出 1。整机 CPU 均值 1.49%、峰值 3.73%，工作集初始 79368192、峰值 231440384、末值 230055936 字节，队列峰值 155、末值 0。源时钟 28.87 秒 filtered_phase_ns=20408，filtered_frequency_ppm=0。未通过验收。
+
+2026-12-15 Git 8d989477，/home/tang/MediaTranscode，ffenv /home/tang/ffmpeg-rkmpp-bfe755c0，八核重编 RTCP 定时器调度，out/build/rk-release/media_transcode_realtime_video_cli 完成 3/3。沿用双轨裸 RTP 命令和接收统计（准确脚本见 PID 2694013 项，仅将 end=time.monotonic()+30 改为 +135），d=/dev/shm/hdmi-rtp.0by8N7，接收 PID 2824575，CLI PID 2824734。120 次每秒采样后 kill -INT 2824734，退出 0。视频 8064 包、音频 5342 包，均无序号跳变，视频 SR 28、音频 SR 32，合计 13466 包 45035974 字节与发送提交一致，超期 0，workerErrors=0。整机 CPU 均值 12.94%、峰值 15.59%，工作集初始 28401664、末值及峰值 217362432 字节，队列峰值 211、末值 0。源时钟 24.03、86.70、116.01、125.10 秒 filtered_phase_ns=1，filtered_frequency_ppm=0。fuser 返回 1、PCM 均 closed，未接 VLC，仅板内发送及接收诊断。
