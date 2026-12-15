@@ -208,3 +208,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ## 同机同期配对
 
 轮次 n=1 至 6 对比 40c1b4b8，7 至 12 对比 218e65d5，每组第二个进程为 8b49513c。输出顺序为 H264、HEVC 依次覆盖 360p、720p、1080p。沿用 CLI 及 VLC 模板，id=ab8-n-i-j，j=0 旧、1 新，j=1 时输入、输出及 RC 端口均增加 10。SSRC=8153000+10n+2i+j。每对在同一设备同时运行并共享出口，.232 另有同时运行的回环对。对照测试使用已核验各自版本的 portable/bin，分别请求摄像机原始 RTP。载荷 SHA-256 前 20 位按多重集合求交（shared/total）。输入和输出视频共同时间窗 window 内统计 RTP 缺号 holes、视频 PES 数 frames、间隔 worst 与 p99 毫秒、RTP kbps。其他计数为整轮，gap 是整轮最大 PES 间隔，probe 是离线解码，decode 为错误日志行数。pid 依次为监测、可选 VLC 启动器和子进程、tcpdump、CLI。独立线程、网络竞争与输入差异仍可能影响结果。
+
+### ab8-1-0-0 40c1b4b8 eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.303,"rss":[1720320,29220864,29220864],"would_block":0,"expired_unsubmitted_datagrams":82,"submitted_after_deadline":10,"errors":0,"stalledIntervals":3,"drops":["0"],"inputGap":39,"packets":65585,"maxRtp":1328,"miss":82,"bad":0,"cc":18,"span":119.714,"gap":947.63,"probePid":1532328,"probe":["h264,640,360,3257"],"probeExit":0,"decode":0,"pid":"1517316 cap 1517318 log 1517323","window":119.62,"shared":24133,"total":24133,"holes":82,"frames":3254,"worst":947.6,"p99":100.2,"kbps":5329,"vlc":"24876","pics":["6FD5B116AF","0612AA7632","516BFAF158"],"duration":"120.109"}
+~~~
