@@ -249,3 +249,11 @@ IDR 7 False [114.7, 154.3, 364.9, 189.2, 336.9, 220.5, 257.0]
 9 [15.1] 1013.0 1102.5 [] []
 IDR 7 False [734.4, 365.9, 1550.9, 913.6, 461.6, 1652.3, 1087.4]
 ~~~
+
+### ab8-40-0-0 on eth0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.755,"rss":[2240512,30437376,30437376],"would_block":0,"expired_unsubmitted_datagrams":170,"submitted_after_deadline":0,"video_loss_recovery_requests":9,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[26,32],[34,27],[28,35],[35,29],[30,36],[37,31],[31,38]],"inputGap":0,"packets":73707,"maxRtp":1328,"miss":169,"bad":0,"cc":8,"span":119.74,"gap":297.58,"probePid":1796734,"probe":["hevc,1280,720,3506"],"probeExit":0,"decode":15,"pid":"1786654 cap 1786674 log 1786713","window":119.56,"shared":43515,"total":43515,"holes":169,"frames":3500,"worst":297.6,"p99":83.5,"kbps":6053,"vlc":"29396","pics":["A55E9865B0","488C3CA6B7","61709971F0"],"duration":"120.101"}
+~~~
