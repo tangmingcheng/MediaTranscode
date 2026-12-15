@@ -273,3 +273,16 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-15 板端 Git 3dbf5396，/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /dev/shm/hdmi.8fmq3I.yml PID 2443166，回环路径 hdmi 已配置。15:15:32 起两次 v4l2-ctl -d /dev/video11 --query-dv-timings 均返回 Link has been severed，audio_present=0，残留 rate=44100 不能证明音轨存在。上项相同 CLI 命令 PID 2443424、2443475 均预检报 HardwareUnavailable: HDMI input has no source power，退出 1。未进入 DAG，无持续资源和漂移样本。fuser 返回 1，PCM 均 closed，服务已回收、配置已移除。本次仅覆盖无信号启动，未覆盖运行中拔线。
 
 2026-12-15 重插后排查。175 执行 DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority xrandr --query，两个 HDMI 均报 connected 1080p60。随后对 /sys/class/drm/card0-HDMI-A-{1,2}/edid 分别执行 wc -c 和 sha256sum，HDMI-1 为 256 字节（56960c5f…），HDMI-2 为 0 字节。229 执行 v4l2-ctl -d /dev/video11 --get-edid=format=raw | sha256sum 得 40436466…，--get-ctrl=power_present 为 0，--query-dv-timings 返回 Link has been severed。未确认任何一路与接收器匹配。--all 保留的 1080p60 不代表当前锁定。只读轮询 PID 2451794 已结束，未启动媒体进程，无文件残留。
+
+### 2026-12-15 Windows 网络源双轨 RTSP 诊断
+
+72cbf7b0，源码 D:/Code/MyCode/MediaTranscode，VS2026 在 out/build/x64-release 全量重建共享启动释放改动，两个 CLI 均链接完成。MediaMTX 1.22.1 仅启用回环 TCP，路径 hdmi。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-mtx-1221.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-mtx-1221.yml
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=hdmi-local --rtsp-tcp rtsp://127.0.0.1:8554/hdmi
+```
+
+服务 PID 696。首次 CLI 先于源流启动，预检 failed to probe MPEG-TS input (native=-5)，退出 1。FFmpeg PID 35128 从 15:23:58 运行完整 120 秒，自行退出 0。15:24:08 CLI PID 36232 加入，初始 non-existing PPS 0 referenced，15:24:09 发布 H264、MPEG-4 Audio 两轨，服务提示 1472 > 1452 重新分包。VLC PID 36480 于 15:24:19 拉取两轨，原生 snapshot 15:24:47 确认游戏画面，显示帧 344→1632→2811→4775，播放音频块 302→1226→2074→3484，丢图 3、丢音频块 0。CLI 整机 CPU 均值 0.763%、峰值 4.645%，工作集 78544896→224010240→228335616 字节，峰值 228388864，队列峰值 264、末值 0，droppedBuffers=0，载荷申请归还各 127493。源时钟 27.96、53.25、95.39、109.44 秒 filtered_phase_ns 均为 20409、filtered_frequency_ppm=0。15:26:02 源结束后 CLI 自行报告 MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，服务报告连接被重置。未取得该次 CLI 退出码，未覆盖全长播放或 HDMI 实机验收。
