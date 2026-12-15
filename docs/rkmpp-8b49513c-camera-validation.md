@@ -368,3 +368,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":false,"exit":1,"capture":0,"cpu":0.029,"rss":[737280,14184448,14184448],"drops":["0"],"inputGap":0,"packets":0,"maxRtp":0,"miss":0,"bad":0,"cc":0,"span":0,"gap":0,"probePid":1574824,"probe":[],"probeExit":1,"decode":1,"pid":"1573741 cap 1573744 log 1573779","window":0,"failure":["[CLI] realtime video graph preflight failed: InvalidArgument: RTP ingress reorder observation exceeds the receive descriptor budget"],"vlc":"15876","pics":[],"duration":"120.126"}
 ~~~
+
+### ab8-4-1-0 40c1b4b8 wlan0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":1.969,"rss":[1331200,30638080,30638080],"would_block":16,"expired_unsubmitted_datagrams":41,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"inputGap":0,"packets":74386,"maxRtp":1328,"miss":41,"bad":0,"cc":2,"span":119.953,"gap":268.91,"probePid":123423,"probe":["hevc,1280,720,3524"],"probeExit":0,"decode":1,"pid":"110902 cap 110914 log 110934","window":119.72,"shared":24249,"total":24249,"holes":41,"frames":3516,"worst":268.9,"p99":99.9,"kbps":6101,"vlc":"2736","pics":["008240D093","733E3AEA64","BB039E2E94"],"duration":"120.126"}
+~~~
