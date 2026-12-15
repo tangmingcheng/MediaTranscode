@@ -232,3 +232,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":1.685,"rss":[1253376,29188096,29188096],"would_block":49,"expired_unsubmitted_datagrams":356,"submitted_after_deadline":4,"errors":0,"stalledIntervals":3,"drops":["0"],"inputGap":0,"packets":70110,"maxRtp":1328,"miss":356,"bad":0,"cc":21,"span":119.712,"gap":325.44,"probePid":35830,"probe":["h264,640,360,3408"],"probeExit":0,"decode":26,"pid":"21598 cap 21600 log 21601","window":119.62,"shared":24172,"total":24172,"holes":356,"frames":3405,"worst":325.4,"p99":99.8,"kbps":5723,"vlc":"18068","pics":["5F173B476E","71FC9DE200","8603DAA516"],"duration":"120.108"}
 ~~~
+
+### ab8-1-1-1 8b49513c wlan0 RTP H264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":1.756,"rss":[4096,30068736,30068736],"would_block":41,"expired_unsubmitted_datagrams":393,"submitted_after_deadline":2,"video_loss_recovery_requests":16,"errors":0,"stalledIntervals":3,"drops":["0"],"inputGap":0,"packets":69686,"maxRtp":1328,"miss":393,"bad":0,"cc":18,"span":119.715,"gap":324.56,"probePid":35859,"probe":["h264,640,360,3411"],"probeExit":0,"decode":25,"pid":"21917 cap 21919 log 22084","window":119.62,"shared":24172,"total":24172,"holes":393,"frames":3407,"worst":324.6,"p99":100,"kbps":5681,"vlc":"33572","pics":["0E47D3ADED","B2B4D3A5F0","6769CFE6B7"],"duration":"120.109"}
+~~~
