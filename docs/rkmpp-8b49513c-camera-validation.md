@@ -496,3 +496,7 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"pics":["6a0c25f9a6","37025e00a7","c4a9c93a60"],"trunc":1,"cpu":1.609,"rss":[851968,30105600,30105600],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"video_loss_recovery_requests":0,"errors":0,"stalledIntervals":1,"drops":["0"],"inputGap":0,"packets":9613,"maxRtp":25580,"miss":0,"bad":0,"cc":0,"span":120.209,"gap":433.29,"probePid":171543,"probe":["hevc,1920,1080,3540"],"probeExit":0,"decode":0,"pid":"157994 vlc 158018 child 158019 cap 158761 log 158830","window":119.73,"shared":24275,"total":24275,"holes":0,"frames":3525,"worst":433.3,"p99":51.6,"kbps":6104,"duration":"120.113"}
 ~~~
+
+### 交换端口复测
+
+第 15 至 17 轮依次对应第 3 至 5 轮，保留原 j 与版本关联，但 j=1 使用基础端口并先调用摄像机，j=0 端口增加 10 后调用。原第 3 至 5 轮 .229 新版预检均报 RTP ingress reorder observation exceeds the receive descriptor budget，无法计算共同窗口。旧版对应的单路数据保留。
