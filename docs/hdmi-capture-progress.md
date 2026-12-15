@@ -382,3 +382,16 @@ print("rx_stats",stats,flush=True)
 首次音频间隔 152939 微秒，期间视频序号 6 至 14 连续，包长 790 至 10215 字节。首个超期 endpoint=3 sequence=17 的最迟启动 794535019 ns、实际激活 862579133 ns。接收视频 1155、音频 650、两轨 SR 各 4，合计 1813 与发送提交一致。视频序号跳变 0，音频 95 次，发送端 115 包激活前超期、WouldBlock=0。16:14:00.281 音频节点 26 报 RTCP sender report exceeded maximum lateness，迟到 44855407 ns，上限 42297898 ns，自行退出 1。整机 CPU 平均 12.95%、峰值 14.89%，工作集初始 28479488、峰值 229122048、末值 217886720 字节，队列峰值 218、末值 0，源时钟 18.96 秒 filtered_phase_ns=0。fuser 返回 1、PCM 均 closed，接收已结束。未接 VLC。
 
 2026-12-15 Git a11a0c26，/home/tang/MediaTranscode，ffenv /home/tang/ffmpeg-rkmpp-bfe755c0，八核重编串行额度排队，out/build/rk-release/media_transcode_realtime_video_cli 完成 30/30。沿用上一轮双轨裸 RTP 命令及接收代码，d=/dev/shm/hdmi-rtp.f8cpM7，CLI PID 2715479，接收 PID 2715439。约 25 秒后 kill -INT 2715479，退出 0。视频 1577、音频 1044，序号均连续，两轨 SR 各 6，合计 2633 包 9340475 字节与提交一致。音频曾间隔 56255 微秒。deadline_misses=0、WouldBlock=0、workerErrors=0。整机 CPU 平均 12.95%、峰值 15.51%，工作集 29319168 至 218136576 字节，队列峰值 209、末值 0，源时钟 25.01 秒 filtered_phase_ns=0、filtered_frequency_ppm=0。fuser 返回 1、PCM 均 closed。仅板内短时诊断，不能替代长时或 VLC 验收。
+
+### 2026-12-15 Windows 双轨裸 RTP 对照
+
+Git a11a0c26，D:/Code/MyCode/MediaTranscode，VS2026 Release 在 out/build/x64-release 重新生成共享额度排队修改，配置及构建均返回 0。依次运行下列命令，PID 37492、35488、33576、23332。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62152 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-av-win11.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=hdmi-local D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-av-win11.sdp
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win11-vlc.log D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-av-win11.sdp
+```
+
+FFmpeg 120 秒自然结束返回 0。CLI 收到源中断报 MPEG-TS av_read_frame lost its input source (native=-5) 退出 1。整机 CPU 均值 1.25%、峰值 3.89%，工作集初始 79446016、峰值 233865216、末值 233840640 字节，队列峰值 254、末值 0，源时钟 25.57、69.78、105.77、119.15 秒 filtered_phase_ns=20409、filtered_frequency_ppm=0。78016 个数据报已提交，5 个批次激活前超期，首个 endpoint=4 sequence=8333，最迟启动 14520021410 ns、实际激活 14523780100 ns。VLC 初次 stopped，经 HTTP in_play 使用 file URI 重开后播放计数仍为 0，未观察到持续绑定接收端口，诊断日志未定位到原因。未通过播放验收。
