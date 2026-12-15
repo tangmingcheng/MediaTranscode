@@ -636,3 +636,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"pics":["2078434a2f","064fd32812","dcd0cbd9c1"],"trunc":1,"cpu":1.605,"rss":[1994752,30052352,30052352],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[],"inputGap":0,"packets":9398,"maxRtp":25580,"miss":0,"bad":0,"cc":0,"span":120.061,"gap":566.22,"probePid":250646,"probe":["h264,1920,1080,3463"],"probeExit":0,"decode":0,"pid":"237497 vlc 237500 child 237501 cap 237678 log 237680","window":119.6,"shared":24199,"total":24199,"holes":0,"frames":3449,"worst":566.2,"p99":77,"kbps":5999,"duration":"120.119"}
 ~~~
+
+### ab8-17-2-1 8b49513c lo RTP H264 720p25 转 MPEG-TS/RTP h264 1920×1080 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"pics":["895c61ad16","9318801d8f","f0ce447666"],"trunc":1,"cpu":1.619,"rss":[1982464,30851072,30851072],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"video_loss_recovery_requests":0,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[],"inputGap":0,"packets":9538,"maxRtp":25580,"miss":0,"bad":0,"cc":0,"span":120.103,"gap":565.81,"probePid":250732,"probe":["h264,1920,1080,3464"],"probeExit":0,"decode":0,"pid":"237504 vlc 237506 child 237507 cap 237679 log 237682","window":119.6,"shared":24199,"total":24199,"holes":0,"frames":3449,"worst":565.8,"p99":77.5,"kbps":5996,"duration":"120.122"}
+~~~
