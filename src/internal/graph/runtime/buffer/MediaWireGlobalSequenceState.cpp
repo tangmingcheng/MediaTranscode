@@ -492,7 +492,18 @@ MediaWireGlobalSequenceState::reserve(
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "wire global sequence reservation identity would overflow"));
     }
-    if ((m_commitBeforeNextReservation && !m_reservations.empty()) ||
+    // Serial producers retain their prepared transaction across WouldBlock.
+    // Order their retries under the ledger lock so a newly woken producer
+    // cannot repeatedly overtake another stream. Purge retires the generation.
+    if (m_commitBeforeNextReservation && !storage.admissionTicket) {
+        if (m_nextAdmissionTicket == (std::numeric_limits<std::uint64_t>::max)())
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "wire admission ticket would overflow"));
+        storage.admissionTicket = m_nextAdmissionTicket++;
+    }
+    const bool serial = m_commitBeforeNextReservation &&
+        (!m_reservations.empty() || storage.admissionTicket != m_nextReservationIdentity);
+    if (serial ||
         entries.size() >
             m_maximumOutstandingDatagrams - m_outstandingDatagrams ||
         totalWireBytes >
@@ -500,7 +511,6 @@ MediaWireGlobalSequenceState::reserve(
         m_reservationBlocked = true;
         // Capture the exact rejection predicates under the accounting lock.
         // The shared message alone cannot distinguish serialization from capacity.
-        const bool serial = m_commitBeforeNextReservation && !m_reservations.empty();
         const auto usedCount = m_outstandingDatagrams;
         const auto usedBytes = m_outstandingWireBytes;
         const auto projectedSequence = m_projectedNextGlobalSequence;
