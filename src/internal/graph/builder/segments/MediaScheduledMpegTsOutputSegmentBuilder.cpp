@@ -280,7 +280,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::build(
     const MediaScheduledMpegTsOutputSegmentOptions& options,
     const MediaRealtimeAvOutputSegmentPlan& plan)
 {
-    if (!options.expectVideo || !options.expectAudio ||
+    if (!plan.datagramTransport || !options.expectVideo || !options.expectAudio ||
         !plan.groupKey.valid() ||
         plan.outputAdapter != MediaAvSyncOutputAdapterKind::ProjectMpegTs ||
         !std::holds_alternative<MediaProjectMpegTsRuntimeOutputPlan>(
@@ -299,7 +299,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::build(
                    std::get<MediaProjectMpegTsRuntimeOutputPlan>(
                        plan.protocolOutput),
                    plan.edgePolicies,
-                   plan.datagramTransport});
+                   *plan.datagramTransport});
 }
 
 ::media::Result<MediaScheduledMpegTsOutputSegmentResult>

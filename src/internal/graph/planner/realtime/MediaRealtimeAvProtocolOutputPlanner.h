@@ -20,6 +20,7 @@ struct MediaRealtimeAvProtocolOutputRequest final {
     MediaOutputTransportKind transport;
     const std::optional<MediaAvSyncRtpOutputPlan>& rtp;
     const std::optional<MediaAvSyncProjectMpegTsOutputPlan>& mpegTs;
+    const std::optional<MediaRtspPublicationPlan>& publication;
     std::optional<MediaRunningTime> outputLead;
     MediaRational videoFrameRate;
     std::optional<int> audioSampleRate;
@@ -34,7 +35,7 @@ struct MediaRealtimeAvProtocolOutputPlan final {
     MediaRunningTime activationOutputLead;
     MediaEncodedAccessUnitSchedulingPlan scheduling;
     MediaRealtimeAvProtocolOutput protocolOutput;
-    MediaDatagramTransportPlanTemplate datagramTransport;
+    std::optional<MediaDatagramTransportPlanTemplate> datagramTransport;
 };
 
 class MediaRealtimeAvProtocolOutputPlanner final {

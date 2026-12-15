@@ -477,6 +477,20 @@ bool exactAudioVideoCodecEdges(
             {MediaNodeKind::FileOutput, 0, "output resource"}},
             "component A/V core output shape");
     }
+    if (const auto* rtsp = std::get_if<MediaScheduledRtspPublicationPlan>(&binding.outputProduct)) {
+        if (binding.datagramTransport || binding.plan.rtspPublication != rtsp->publication)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTSP output authority mismatch"));
+        return shape.requireExact({
+            {MediaNodeKind::FileMux, 1, "RTSP mux"},
+            {MediaNodeKind::FileOutput, 1, "RTSP resource"},
+            {MediaNodeKind::ScheduledDatagramSender, 0, "datagram sender"},
+            {MediaNodeKind::DatagramTransportPlanSource, 0, "datagram plan"},
+            {MediaNodeKind::RtpDatagramMaterializer, 0, "RTP materializer"},
+            {MediaNodeKind::MpegTsDatagramMaterializer, 0, "TS materializer"}},
+            "RTSP publication");
+    }
+    if (!binding.datagramTransport)
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized("Missing datagram transport"));
     if (auto legacy = rejectLegacyAuthorities(graph); !legacy) {
         return legacy;
     }
@@ -514,7 +528,7 @@ bool exactAudioVideoCodecEdges(
             "separate RTP output shape");
         if (!cardinality) return cardinality;
         if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-                graph, binding.datagramTransport,
+                graph, *binding.datagramTransport,
                 MediaProtocolOutputSessionKey(binding.groupKey.value()),
                 MediaTranscodeStreamSet::AudioVideo,
                 MediaNodeKind::RtpDatagramMaterializer, 2,
@@ -562,7 +576,7 @@ bool exactAudioVideoCodecEdges(
         "Project MPEG-TS output shape");
     if (!common) return common;
     if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-            graph, binding.datagramTransport,
+            graph, *binding.datagramTransport,
             MediaProtocolOutputSessionKey(binding.groupKey.value()),
             MediaTranscodeStreamSet::AudioVideo,
             MediaNodeKind::MpegTsDatagramMaterializer, 1,

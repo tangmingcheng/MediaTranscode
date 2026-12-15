@@ -104,7 +104,7 @@ struct MediaAvRuntimeDomainBinding final {
 struct MediaAvSyncRuntimeBinding final {
     std::vector<MediaAvRuntimeDomainBinding> domains;
     MediaAvSyncGroupKey outputGroupKey;
-    MediaDatagramTransportPlanTemplate datagramTransport;
+    std::optional<MediaDatagramTransportPlanTemplate> datagramTransport;
     MediaSynchronizedAudioExecutionProduct audioExecutionProduct;
     MediaAvSyncRuntimeOutputProduct outputProduct;
     MediaEncodedAccessUnitSchedulingPlan scheduling;

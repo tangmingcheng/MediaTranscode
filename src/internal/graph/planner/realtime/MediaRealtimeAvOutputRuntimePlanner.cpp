@@ -54,7 +54,7 @@ namespace media::ffmpeg::graph {
     if (!audioInput) return Result::failure(audioInput.error());
     auto protocol = MediaRealtimeAvProtocolOutputPlanner::plan(
         {request.groupKey, request.layout, request.transport,
-         synchronization.rtpOutput, synchronization.projectMpegTsOutput,
+         synchronization.rtpOutput, synchronization.projectMpegTsOutput, synchronization.rtspPublication,
          synchronization.startup.outputLeadNs, request.videoFrameRate,
          request.timing.outputSampleRate, request.timing.protocolBatchSamples,
          edges.value().synchronizedPacket.bufferPolicy.memoryBudget.maxBytes,

@@ -104,12 +104,22 @@ MediaRealtimeAvProtocolOutputPlanner::plan(
             ::media::ErrorInfo::notInitialized(
                 "A/V protocol output requires its group identity and prepared audio emission"));
     }
-    if (!request.datagramDeployment) {
-        return ::media::Result<MediaRealtimeAvProtocolOutputPlan>::failure(
-            request.transport == MediaOutputTransportKind::RtspPublish
-                ? ::media::ErrorInfo::unsupported("RTSP mux requires a scheduled publication runtime product")
-                : ::media::ErrorInfo::notInitialized("A/V datagram output requires its deployment envelope"));
+    using Result = ::media::Result<MediaRealtimeAvProtocolOutputPlan>;
+    if (request.transport == MediaOutputTransportKind::RtspPublish) {
+        if (!request.publication || !request.outputLead || request.datagramDeployment ||
+            request.rtp || request.mpegTs || request.layout != RealtimeOutputStreamLayout::SeparateStreams)
+            return Result::failure(::media::ErrorInfo::invalidArgument("Inconsistent RTSP publication facts"));
+        MediaRealtimeAvProtocolOutput publication = MediaScheduledRtspPublicationPlan{
+            *request.publication, *request.outputLead};
+        auto schedule = MediaEncodedAccessUnitSchedulingPlan::derive(publication, *request.outputLead);
+        if (!schedule) return Result::failure(schedule.error());
+        auto activation = schedule.value().activationLead(publication);
+        if (!activation) return Result::failure(activation.error());
+        return Result::success({MediaAvSyncOutputAdapterKind::RtspPublication, activation.value(),
+            schedule.value(), std::move(publication), std::nullopt});
     }
+    if (!request.datagramDeployment || request.publication)
+        return Result::failure(::media::ErrorInfo::notInitialized("A/V datagram output requires its deployment envelope"));
     const auto& deployment = *request.datagramDeployment;
     MediaAvSyncOutputAdapterKind adapter;
     std::optional<std::variant<MediaSeparateRtpOutputRuntimePlan,

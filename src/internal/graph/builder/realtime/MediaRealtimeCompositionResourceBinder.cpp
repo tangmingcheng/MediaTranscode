@@ -50,6 +50,7 @@ namespace media::ffmpeg::graph {
     if (!sourceResources) return Result::failure(sourceResources.error());
     auto& graph = topology.graph_;
     auto& options = topology.options_;
+    if (!options.outputRuntime.datagramTransport) return invalid("Composition requires datagram transport");
     if (auto status = options.outputRuntime.scheduling.validate(
             options.outputRuntime.protocolOutput, latency.targetResidence); !status)
         return Result::failure(status.error());
@@ -106,14 +107,14 @@ namespace media::ffmpeg::graph {
         auto config = MediaTsFfmpegStreamConfigMaterializer::video(ts->protocol.muxPlan(), *parameters.value());
         if (!config) return Result::failure(config.error());
         const auto& output = options.outputRuntime;
-        const auto& budget = output.datagramTransport.encode().deployment.latency;
+        const auto& budget = output.datagramTransport->encode().deployment.latency;
         if (budget.residenceOrigin == MediaWireResidenceOrigin::DeploymentLimit &&
             ts->protocol.muxPlan().transportDecodeLead() != budget.maximumResidence)
             return invalid("Explicit TS transport residence differs from the admitted lead");
-        auto transport = output.datagramTransport.activate(options.aggregate.initialGeneration);
+        auto transport = output.datagramTransport->activate(options.aggregate.initialGeneration);
         if (!transport) return Result::failure(transport.error());
         auto service = MediaTsPrefixServicePlan::create(*ts, transport.value().shaping,
-            output.datagramTransport.remoteEndpoints());
+            output.datagramTransport->remoteEndpoints());
         if (!service) return Result::failure(service.error());
         tsStartup = std::make_shared<const MediaTsEncodedStartupPlan>(MediaTsEncodedStartupPlan{
             ts->protocol.muxPlan(), std::move(config).value(), std::move(service).value(),
@@ -148,7 +149,7 @@ namespace media::ffmpeg::graph {
     auto admission = MediaRealtimeCompositionResourcePlanner::plan(graph, topology.projection_,topology.identity_,sourceResources.value(),
         topology.output_.activationOwner, topology.output_.audioAggregate, options.aggregate, resources.canvasStorage,
         retention.value(), resources.outputEmission, *options.outputRuntime.encoderFifoRetention,
-        options.outputRuntime.datagramTransport.encode().deployment.transportTiming);
+        options.outputRuntime.datagramTransport->encode().deployment.transportTiming);
     if (!admission) return Result::failure(admission.error());
     if (auto status = MediaTsFinalGraphStoragePlanner::apply(graph, {}); !status)
         return Result::failure(status.error());

@@ -22,7 +22,7 @@ struct MediaRealtimeAvOutputSegmentPlan final {
     MediaAvSyncOutputAdapterKind outputAdapter;
     const MediaEncodedAccessUnitSchedulingPlan& scheduling;
     const MediaRealtimeAvProtocolOutput& protocolOutput;
-    const MediaDatagramTransportPlanTemplate& datagramTransport;
+    const std::optional<MediaDatagramTransportPlanTemplate>& datagramTransport;
 };
 
 } // namespace media::ffmpeg::graph
