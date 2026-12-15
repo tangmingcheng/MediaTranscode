@@ -34,7 +34,7 @@ public:
     static ::media::Result<FileOutputSegment> buildFileMuxOutput(MediaGraph& graph,
                                                                  const FileOutputSegmentOptions& options);
 
-    static ::media::Status buildRtspPublication(MediaGraph& graph, const std::string& prefix,
+    static ::media::Result<FileOutputSegment> buildRtspPublication(MediaGraph& graph, const std::string& prefix,
                                                 const std::string& url, const MediaEncodedBranchEndpoints& video,
                                                 const MediaEncodedBranchEndpoints* audio,
                                                 const MediaRealtimeEdgePolicySet& edges);

@@ -43,8 +43,9 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     if (const auto* publication = std::get_if<MediaRtspPublicationPlan>(&runtime.outputAdapter)) {
         auto track = video;
         track.codec.port = "codec_parameters";
-        return MediaOutputSegmentBuilder::buildRtspPublication(
+        auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
             graph, prefix, publication->url, track, nullptr, runtime.edgePolicies);
+        return segment ? ::media::Status::success() : ::media::Status::failure(segment.error());
     }
     MediaRealtimeVideoSchedulerSegmentOptions options;
     options.prefix = prefix + ".output";
@@ -319,10 +320,12 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
             MediaEncodedBranchEndpoints publishedAudio;
             publishedAudio.codec = {audio->codec.node, "codec_parameters"};
             publishedAudio.packet = scheduled.value().audio;
-            auto status = MediaOutputSegmentBuilder::buildRtspPublication(
+            auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
                 graph, "realtime.av_sync", publication->url, publishedVideo, &publishedAudio,
                 avRuntime->outputEdgePolicies);
-            if (!status) return ::media::Result<MediaGraph>::failure(status.error());
+            if (!segment) return ::media::Result<MediaGraph>::failure(segment.error());
+            registration->processing.output.push_back(segment.value().fileOutput);
+            registration->processing.output.push_back(segment.value().mux);
         } else {
             return ::media::Result<MediaGraph>::failure(
                 ::media::ErrorInfo::unsupported(

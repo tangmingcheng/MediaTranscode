@@ -249,3 +249,5 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-15 重新插拔后 power_present=1，时序 1920×1080p60、148.5 MHz，audio_present=1、audio_rate=44100。00a938d3 编译在纯视频 RTSP 初始化缺少前瞻字段处失败；从 Git 同步 b1eee184 修复该字段后，重编暴露双轨 RTSP 错用 TS 会话描述重载。同步 d9f363ac 修正分派，复用上项工程、构建目录和库前缀八核重编完成 9/9，realtime CLI 链接系统 ALSA 和 ffenv 的 libavformat.so.62。仅验证信号恢复与构建。
 
 2026-12-15 d9f363ac 使用正式目录首次双轨 RTSP 预检项的完整命令。PID 2325392，audio_present=1、44100 Hz，选中 h264_rkmpp 1080p60 CBR 8 Mbps，启动采样 CPU 0.0%、RSS 9248 KiB。协议规划返回 Unsupported: RTSP mux requires a scheduled publication runtime product，退出 1，未产生播放、队列及漂移样本。fuser 返回 1，两路 PCM 均 closed，未创建临时文件。
+
+2026-12-15 从 Git 同步 97cddb15 至 /home/tang/MediaTranscode，复用 out/build/rk-release、系统 ALSA 和 /home/tang/ffmpeg-rkmpp-bfe755c0，八核构建 realtime CLI 完成 126/126。使用上项双轨 RTSP 命令，PID 2354828，44100 Hz 音频存在，启动 CPU 0.0%、RSS 9240 KiB。协议规划通过，图编译报 A/V domains must cover the complete graph with one output authority，返回 1。RTSP resource 与 mux 节点未加入输出域。无播放或漂移样本，fuser 返回 1，PCM 均 closed，无临时文件。

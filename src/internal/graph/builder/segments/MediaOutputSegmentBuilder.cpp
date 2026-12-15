@@ -197,7 +197,7 @@ const char* boolOption(bool value) noexcept
     return ::media::Result<FileOutputSegment>::success(segment);
 }
 
-::media::Status MediaOutputSegmentBuilder::buildRtspPublication(
+::media::Result<FileOutputSegment> MediaOutputSegmentBuilder::buildRtspPublication(
     MediaGraph& graph, const std::string& prefix, const std::string& url,
     const MediaEncodedBranchEndpoints& video, const MediaEncodedBranchEndpoints* audio,
     const MediaRealtimeEdgePolicySet& edges)
@@ -212,11 +212,13 @@ const char* boolOption(bool value) noexcept
     output.expectAudio = audio != nullptr;
     output.resourceEdge = edges.metadata;
     auto segment = buildFileMuxOutput(graph, output);
-    if (!segment) return ::media::Status::failure(segment.error());
+    if (!segment) return segment;
     const auto mux = segment.value().mux;
     auto connected = connectTrack(graph, mux, video, output.prefix + ".video", edges.metadata, edges.videoMux);
-    if (!connected || !audio) return connected;
-    return connectTrack(graph, mux, *audio, output.prefix + ".audio", edges.metadata, edges.audioMux);
+    if (connected && audio)
+        connected = connectTrack(graph, mux, *audio, output.prefix + ".audio", edges.metadata, edges.audioMux);
+    if (!connected) return ::media::Result<FileOutputSegment>::failure(connected.error());
+    return segment;
 }
 
 ::media::Status MediaOutputSegmentBuilder::connectTrack(
