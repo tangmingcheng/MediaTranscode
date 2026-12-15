@@ -755,3 +755,5 @@ IDR 7 False [119.2, 104.2, 231.8, 99.8, 270.1, 361.7, 125.1]
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":4.065,"rss":[1880064,29642752,29642752],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"video_loss_recovery_requests":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[9,67],[69,10],[66,70]],"inputGap":0,"packets":74472,"maxRtp":1328,"miss":0,"bad":0,"cc":0,"span":119.721,"gap":233.39,"probePid":1701772,"probe":["hevc,1280,720,3521"],"probeExit":0,"decode":0,"pid":"1693580 cap 1693582 log 1693584","window":119.62,"shared":43456,"total":43456,"holes":0,"frames":3518,"worst":233.4,"p99":66.7,"kbps":6109,"vlc":"18296","pics":["23318FC414","FF33D7947C","7527E41735"],"duration":"120.104"}
 ~~~
+
+更正：第 10 轮暂停控制 PID 1694870 提前退出，未记录暂停，供源控制 306012。本轮不得用于受控恢复统计。第 22 轮使用与第 10 轮相同参数、端口和版本重新执行，SSRC 8153220/8153221。
