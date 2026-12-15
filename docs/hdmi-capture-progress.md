@@ -286,3 +286,4 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 服务 PID 696。首次 CLI 先于源流启动，预检 failed to probe MPEG-TS input (native=-5)，退出 1。FFmpeg PID 35128 从 15:23:58 运行完整 120 秒，自行退出 0。15:24:08 CLI PID 36232 加入，初始 non-existing PPS 0 referenced，15:24:09 发布 H264、MPEG-4 Audio 两轨，服务提示 1472 > 1452 重新分包。VLC PID 36480 于 15:24:19 拉取两轨，原生 snapshot 15:24:47 确认游戏画面，显示帧 344→1632→2811→4775，播放音频块 302→1226→2074→3484，丢图 3、丢音频块 0。CLI 整机 CPU 均值 0.763%、峰值 4.645%，工作集 78544896→224010240→228335616 字节，峰值 228388864，队列峰值 264、末值 0，droppedBuffers=0，载荷申请归还各 127493。源时钟 27.96、53.25、95.39、109.44 秒 filtered_phase_ns 均为 20409、filtered_frequency_ppm=0。15:26:02 源结束后 CLI 自行报告 MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，服务报告连接被重置。未取得该次 CLI 退出码，未覆盖全长播放或 HDMI 实机验收。
+清理核验：按本轮进程身份关闭 VLC 和 MediaMTX，四个 PID 均已退出，已移除本轮服务程序、配置、压缩包和 VLC 快照，保留指定源。
