@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Copy an RKMPP release's executables and resolved ELF closure into a portable directory."""
 import argparse
-import ctypes
 import fnmatch
 import gzip
 import uuid
@@ -50,9 +49,9 @@ def system_library(name):
         "libnss_dns.so.*", "libnss_files.so.*", "libnss_compat.so.*", "libnss_hesiod.so.*"))
 
 
-def dependencies(elf, clean=False):
+def dependencies(elf, search=None):
     # Only use this on trusted, locally built ELF files. ldd may invoke a loader.
-    env = {"LD_LIBRARY_PATH": None} if clean else {}
+    env = {"LD_LIBRARY_PATH": search}
     output = run(["ldd", elf], environment=env)
     result = {}
     for line in output.splitlines():
@@ -97,7 +96,7 @@ def verify_runtime(root, building=False):
                 continue
             if run(["patchelf", "--print-rpath", elf]) != rpath:
                 raise ValueError("Unexpected runtime path: " + str(elf))
-            for name, actual in dependencies(elf, clean=True).items():
+            for name, actual in dependencies(elf).items():
                 if not system_library(name) and actual != (root / "lib" / name).resolve():
                     raise ValueError("Dependency escaped package: " + name + " -> " + str(actual))
     if not building:
@@ -153,6 +152,18 @@ def main():
     device_path = Path(device["path"]).resolve(strict=True)
     if digest(device_path) != device["sha256"]:
         raise ValueError("Device library differs from the SDK provenance")
+    directories = []
+    for name, item in metadata["pinned_runtime"].items():
+        origin = Path(item["path"]).resolve(strict=True)
+        if digest(origin) != item["sha256"]:
+            raise ValueError("SDK runtime changed: " + str(origin))
+        include(name, origin)
+        directory = str(origin.parent)
+        if ":" in directory or ";" in directory:
+            raise ValueError("Invalid loader directory: " + directory)
+        if directory not in directories:
+            directories.append(directory)
+    search = os.pathsep.join(directories)
     extra = [device_path]
     for specification in args.runtime_library:
         load_name, separator, location = specification.partition("=")
@@ -172,7 +183,7 @@ def main():
             if not name:
                 raise ValueError("Explicit runtime library has no SONAME: " + str(elf))
             include(name, elf)
-        for name, path in dependencies(elf).items():
+        for name, path in dependencies(elf, search).items():
             include(name, path)
     # Some installations materialize linker names and version aliases as copies.
     # Match only numeric versions of the same library family in its own directory.
@@ -209,9 +220,9 @@ def main():
         if len(matches) != 1:
             raise ValueError("Expected one FFmpeg runtime for " + library)
         path = matches.pop()
-        version_api = getattr(ctypes.CDLL(str(path)), component + "_version")
-        version_api.restype = ctypes.c_uint
-        version = version_api()
+        version = int(run([sys.executable, "-I", "-c",
+                           "import ctypes,sys; print(getattr(ctypes.CDLL(sys.argv[1]),sys.argv[2])())",
+                           path, component + "_version"], environment={"LD_LIBRARY_PATH": search}))
         major, minor, micro = version >> 16, (version >> 8) & 255, version & 255
         if libraries.get(f"{library}.so.{major}") != path:
             raise ValueError("FFmpeg version differs from SONAME: " + str(path))
