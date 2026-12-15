@@ -301,3 +301,40 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 2026-12-15 同版同命令 PID 2648463，MediaMTX /dev/shm/hdmi.CTBLDO.yml PID 2648096。16:05:54 双轨上线，175 执行 xrandr --output HDMI-1 --mode 1280x720 --rate 60 --pos 0x0，随后 xrandr --output HDMI-1 --mode 1920x1080 --rate 60 --pos 0x0，xrandr 确认 HDMI-1 切换并恢复，HDMI-2 保持 1080p。229 同上 51 次时序查询仍为 1920 宽、148500000 Hz。53.30 秒 filtered_phase_ns=7833，整机 CPU 均值 12.41%、峰值 19.69%，工作集初始 27488256、峰值 206143488、末值 49930240 字节，队列峰值 201、末值 0。16:06:46 关闭服务器，CLI 报 media delivery Broken pipe (-32) 退出 1，fuser 返回 1、PCM 均 closed，服务已回收、配置已删除。接收端时序变化仍未复现。
 
 2026-12-15 无 CLI 的双端时序对照。175 沿用 HDMI-2 的 xrandr 切换与恢复命令，grep -E 'Connector|Display mode' /sys/kernel/debug/dri/0/summary 确认 16:08:13 HDMI-A-2 为 1280x720p60，16:08:29 恢复 1920x1080p60。HDMI-A-1 保持 1080p60。229 从 16:08:09 至 16:08:41 执行 v4l2-ctl -d /dev/video11 --query-dv-timings 共 32 次，均为 1920 宽、148500000 Hz、60 fps。未启动媒体进程，无临时文件。源端模式变化未在接收器复现，不能据此认定 CLI 漏报。
+
+### 2026-12-15 裸 RTP 双轨回环超期
+
+Git 0660a3c7，d=/dev/shm/hdmi-rtp.rCuq3B。先执行 python3 -c，参数为下方代码，PID 2676124。确认绑定后启动 PID 2676206，每秒 ps -p 2676206 -o pid,pcpu,rss --no-headers。
+
+```bash
+./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62152 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+```
+
+```python
+import socket,select,time,struct,os
+socks={}
+for port in range(62152,62156):
+ s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+ s.bind(("127.0.0.1",port))
+ socks[s]=port
+print("bound",os.getpid(),flush=True)
+stats={}
+end=time.monotonic()+30
+while time.monotonic()<end:
+ for s in select.select(list(socks),[],[],0.2)[0]:
+  b=s.recv(65536)
+  if len(b)<8:continue
+  p=socks[s]
+  pt=b[1] if p%2 else b[1]&127
+  seq,ts=struct.unpack("!HI",b[2:8])
+  a=stats.setdefault((p,pt),[0,0,None,0,0])
+  a[0]+=1
+  a[1]+=len(b)
+  if not p%2:
+   if a[2]!=None and seq!=(a[2]+1)%65536:a[3]+=1
+   a[2]=seq
+   a[4]=ts
+print("rx_stats",stats,flush=True)
+```
+
+1080p60，音频存在。收到 H264 PT96 共 100 包 952827 字节、序号跳变 0，MP4A-LATM/44100/2 PT97 共 54 包 1026 字节、序号跳变 6，未收到 RTCP。发送端提交 154 包 953853 字节，8 包在批次激活前超期，无 WouldBlock。16:10:04.593 节点 26 报 RTCP sender report exceeded maximum lateness，deadline_ns=2141417776，late_ns=79607008，limit_ns=42297898，自行退出 1。整机 CPU 均值 12.59%、峰值 16.67%，工作集 29405184 至 192847872 字节，队列峰值 209、末值 0。源时钟 2.77 秒 filtered_phase_ns=1，无长期漂移依据。fuser 返回 1，PCM 均 closed，接收进程已结束。未验收播放。
