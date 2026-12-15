@@ -186,3 +186,9 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ## 第三方交付版本 40c1b4b8
 
 218e65d5 仅补测第一组，不作为交付基线。以下使用 .229 上 /home/tang/packages/media-transcode-beta-rkmpp-40c1b4b8-20261214/dist/media-transcode-beta-rkmpp-40c1b4b8-20261214-portable-aarch64.tar.gz，SHA-256 df060ea5de8e0f2dc4b705a422aa62a34062828cf3c938866ee04e8b480c7f1e。两机清单校验通过，.232 临时解包在 /tmp/mt40c1-20261215。只调用 realtime 视频 CLI。沿用相同命令模板，id=mt40-n-i，SSRC=8152000+10n+i。记录的回环 VLC 启动 PID 指 runuser。
+
+### mt40-1-0 CLI eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+诊断，未计通过。供源 120.113 秒。PID 1503977、cap 1503979、log 1503983，VLC 13068，离线解码 1511608。调用方停止 true，退出 0。CPU 整机 3.994%，RSS 起末峰 1818624/29405184/29405184 字节。
+
+输入净缺 0，输入最大包间隔及最长调度间隔对应的取包前媒体 PTS 差、取包时间差、映射后 PTS 差（ms，未报项省略） 272.59。出口 68459 包，视频跨度 119.895 秒，最大 RTP 1328 字节，最大 PES 间隔 163.59 ms。缺号/结构异常/视频 CC 跳变 67/0/14，抓包丢弃 0。遇阻/过期/迟交/刷新 0/67/6/旧版无此项。解码 h264,640,360,3367，错误日志 0 行。VLC 快照 8AF569FE20、9D2036BBBB、CAFB64C0B0。
