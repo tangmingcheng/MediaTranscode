@@ -330,7 +330,9 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
     MediaGraphExecutionContext& context)
 {
     auto& session = *m_generationSession->data;
-    if (session.wireMaterializer && !session.pendingAccessUnit) {
+    // A retained input has not yet acquired protocol state. Keep the RTCP
+    // timer live until packetization starts, including retries of a report.
+    if (session.wireMaterializer && !session.packetizedAccessUnit) {
         auto now = m_dependencies.authority->now();
         if (!now) return processProgress(::media::Status::failure(now.error()));
         if (session.pendingPreparation || now.value() >= session.wireMaterializer->nextReportDeadline()) {
@@ -395,6 +397,16 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
         scheduled->dispatchOnMaster() < scheduled->emitOnMaster()) {
         return ::media::Result<MediaNodeProcessResult>::failure(invalid(
             "RTP protocol materializer rejects access-unit generation, stream, packet, or timing"));
+    }
+    // Do not reserve a future media release across an earlier RTCP timer.
+    // Keep the AU in its existing slot and let the normal report path run.
+    if (session.wireMaterializer && !session.packetizedAccessUnit) {
+        const auto deadline = session.wireMaterializer->nextReportDeadline();
+        if (deadline <= scheduled->emitOnMaster()) {
+            return ::media::Result<MediaNodeProcessResult>::success({
+                MediaNodeProcessState::Waiting, m_dependencies.authority->deadlineWait(
+                    deadline, MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+        }
     }
     auto publication = m_dependencies.authority->reserveCommit(scheduled->generation());
     if (!publication) return publication.error().code == ::media::ErrorCode::Cancelled
