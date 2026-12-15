@@ -95,26 +95,10 @@ trusted="$delivery/unpacked-rk807/media-transcode-rkmpp-58412733-20261202-portab
 sdk_manifest_sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_manifest_sha256"])' "$trusted")
 ~~~
 
-58412733 打包时还须复现其已验收的 FFmpeg、MPP 与 RGA 库。下面从已验收 portable 记录读取库路径并核对每个源文件的哈希；将同一个 `LD_LIBRARY_PATH` 用于 SDK 迁移及包内第二阶段。新包 README 已记录本次目标机可直接执行的完整命令。已生成的 dist 可直接使用，再次打包同名目标会被拒绝。
+新版工具从 SDK 记录的编译器查询 C++ 运行库，并从已验证的 libavdevice 目录锁定 FFmpeg 七个组件。原构建机上直接执行 `./package_portable.sh`，无需手动设置库搜索路径。新增程序依赖的其他非系统库须可由加载器解析。遇到库哈希变化或同名异库时停止发布。
 
 ~~~bash
-verified_libs=$(python3 - "$trusted" <<'PY'
-import hashlib, json, sys
-from pathlib import Path
-libs = json.loads(Path(sys.argv[1]).read_text())["runtime_sources"].values()
-dirs = []
-for lib in libs:
-    path = Path(lib["path"])
-    if hashlib.sha256(path.read_bytes()).hexdigest() != lib["sha256"]:
-        raise SystemExit(f"运行库校验失败：{path}")
-    if str(path.parent) not in dirs:
-        dirs.append(str(path.parent))
-print(":".join(dirs))
-PY
-) && test -n "$verified_libs" && \
-  LD_LIBRARY_PATH="$verified_libs" ./tools/packaging/package_media_transcode_beta.sh \
-    --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256" && \
-  LD_LIBRARY_PATH="$verified_libs" "/home/tang/packages/media-transcode-beta-rkmpp-58412733-$(date +%Y%m%d)/package_portable.sh"
+./tools/packaging/package_media_transcode_beta.sh --from-sdk "$sdk" --sdk-manifest-sha256 "$sdk_manifest_sha256"
 ~~~
 
 ## 新候选包 58412733

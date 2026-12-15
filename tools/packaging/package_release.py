@@ -4,7 +4,6 @@ import argparse
 import hashlib
 from datetime import date
 import json
-import os
 from pathlib import Path
 import re
 import shlex
@@ -24,19 +23,15 @@ def install_package_tools(out):
     launcher = out / "package_portable.sh"
     shutil.copyfile(scripts / "package_portable.sh", launcher)
     launcher.chmod(0o755)
-    loader_path = os.environ.get("LD_LIBRARY_PATH")
-    loader_env = ("LD_LIBRARY_PATH=" + shlex.quote(os.pathsep.join(
-        str(Path(directory).absolute()) for directory in loader_path.split(os.pathsep)))
-        if loader_path else "-u LD_LIBRARY_PATH")
     (out / "README.md").write_text(
         "# RKMPP SDK\n\n"
         "启用目标机的媒体库环境，从 SDK 根目录运行示例。各说明包含参数和完整命令。\n\n"
         f"{example_index(out)}\n"
         "接入自己的 C/C++ 程序时使用 include/media_transcode_beta/realtime.h 和 "
         "lib/libmedia_transcode_beta.a。验收记录见 VALIDATION.md。\n\n"
-        "在发布目录使用与本次交付相同的库搜索路径生成可移植程序：\n\n"
-        f"```bash\nenv -u LD_PRELOAD -u LD_AUDIT {loader_env} ./package_portable.sh\n```\n\n"
-        "在同一打包环境中可直接执行 `./package_portable.sh`，从 bin/ 下全部 AArch64 ELF 程序生成 "
+        "在原构建机运行以下命令，脚本自动选择 SDK 记录的运行库，无需设置环境变量。\n\n"
+        "```bash\n./package_portable.sh\n```\n\n"
+        "从 bin/ 下全部 AArch64 ELF 程序生成 "
         "dist/ 下的可移植目录、.tar.gz 和 .tar.gz.sha256。依赖环境和额外动态加载库"
         "须与验收一致。可向 bin/ 加入业务程序，再次打包会在 dist/repack-*/ 下生成新包。\n",
         encoding="utf-8")
@@ -62,6 +57,29 @@ def record_device_library(metadata):
     path = (directories.pop() / "libavdevice.so").resolve(strict=True)
     require_elf(path)
     metadata["device_library"] = {"path": str(path), "sha256": digest(path)}
+
+
+def record_runtime(metadata):
+    record_device_library(metadata)
+    compiler = Path(metadata["compilers"]["CMAKE_CXX_COMPILER"])
+    if not compiler.is_absolute():
+        raise ValueError("Expected absolute SDK compiler path")
+    runtime = Path(run([compiler, "-print-file-name=libstdc++.so.6"]))
+    if not runtime.is_absolute():
+        raise ValueError("Cannot locate SDK C++ runtime")
+    prefix = Path(metadata["device_library"]["path"]).parent
+    pinned = {}
+    for path in [runtime] + [prefix / ("lib" + component + ".so") for component in
+                             ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]:
+        origin = path.resolve(strict=True)
+        require_elf(origin)
+        name = run(["patchelf", "--print-soname", origin])
+        if not name or name in pinned:
+            raise ValueError("Missing or duplicate SDK SONAME: " + str(origin))
+        pinned[name] = {"path": str(origin), "sha256": digest(origin)}
+    if metadata.get("pinned_runtime", pinned) != pinned:
+        raise ValueError("SDK runtime changed since release")
+    metadata["pinned_runtime"] = pinned
 
 
 def main():
@@ -117,7 +135,7 @@ def main():
             (out / "tools/packaging").mkdir(parents=True, exist_ok=True)
             install_package_tools(out)
             metadata["source_sdk_manifest_sha256"] = args.sdk_manifest_sha256
-            record_device_library(metadata)
+            record_runtime(metadata)
             (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
             finish(out)
         print(destination)
@@ -204,7 +222,7 @@ def main():
                     "input_sha256": {str(p): digest(p) for p in inputs},
                     "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
-        record_device_library(metadata)
+        record_runtime(metadata)
         (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         install_package_tools(out)
         progress("Verifying SDK and writing checksums")
