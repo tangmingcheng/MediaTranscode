@@ -186,3 +186,11 @@ IDR 9 False [94.2, 208.5, 78.2, 317.6, 384.4, 153.1, 249.3, 202.0]
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":3.598,"rss":[4096,29786112,29786112],"would_block":0,"expired_unsubmitted_datagrams":146,"submitted_after_deadline":2,"video_loss_recovery_requests":8,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[[17,32],[33,18],[19,34],[35,20],[21,36],[37,22],[23,38],[39,24],[25,40],[41,26],[27,42],[43,28],[29,44],[45,30],[31,46]],"inputGap":28,"packets":71947,"maxRtp":1328,"miss":146,"bad":0,"cc":7,"span":119.836,"gap":1066.61,"probePid":1785370,"probe":["h264,1280,720,3408"],"probeExit":0,"decode":7,"pid":"1776380 cap 1776397 log 1776464","window":119.15,"shared":43474,"total":43474,"holes":146,"frames":3391,"worst":1066.6,"p99":92.8,"kbps":5884,"vlc":"34844","pics":["4C6064D881","B273F74165","DD9DCBCA65"],"duration":"120.103"}
 ~~~
+
+### ab8-39-0-1 off eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.537,"rss":[2813952,29806592,29806592],"would_block":0,"expired_unsubmitted_datagrams":170,"submitted_after_deadline":0,"video_loss_recovery_requests":7,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[[17,32],[33,18],[19,34],[35,20],[21,36],[37,22],[23,38],[39,24],[25,40],[41,26],[27,42],[43,28],[29,44],[45,30],[31,46]],"inputGap":28,"packets":71649,"maxRtp":1328,"miss":170,"bad":0,"cc":7,"span":119.304,"gap":1066.62,"probePid":1785350,"probe":["h264,1280,720,3389"],"probeExit":0,"decode":7,"pid":"1776202 cap 1776220 log 1776282","window":119.15,"shared":43474,"total":43474,"holes":170,"frames":3385,"worst":1066.6,"p99":96.8,"kbps":5891,"vlc":"25236","pics":["1ED6D94D58","B19DBB2643","4AABC746D0"],"duration":"120.103"}
+~~~
