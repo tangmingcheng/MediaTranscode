@@ -395,3 +395,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --verbose=2 --file-
 ```
 
 FFmpeg 120 秒自然结束返回 0。CLI 收到源中断报 MPEG-TS av_read_frame lost its input source (native=-5) 退出 1。整机 CPU 均值 1.25%、峰值 3.89%，工作集初始 79446016、峰值 233865216、末值 233840640 字节，队列峰值 254、末值 0，源时钟 25.57、69.78、105.77、119.15 秒 filtered_phase_ns=20409、filtered_frequency_ppm=0。78016 个数据报已提交，5 个批次激活前超期，首个 endpoint=4 sequence=8333，最迟启动 14520021410 ns、实际激活 14523780100 ns。VLC 初次 stopped，经 HTTP in_play 使用 file URI 重开后播放计数仍为 0，未观察到持续绑定接收端口，诊断日志未定位到原因。未通过播放验收。
+
+2026-12-15 Windows 同版诊断，依次执行以下命令。首次 CLI PID 13268 早于源约 5 秒，预检 failed to probe MPEG-TS input (-5) 退出 1，VLC PID 34296 初次打开时 SDP 尚未生成。FFmpeg PID 36532 完整运行 120 秒退出 0。在同一源上重试 CLI PID 4672，VLC 经本机 HTTP in_play 重开 file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win12.sdp。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 62152 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win12.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=hdmi-local --verbose=2 --log-verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win12.log D:\Code\MyCode\MediaTranscode\out\acceptance\hdmi-win12.sdp
+```
+
+VLC Live555 读取 578 字节，识别 video/H264 和 audio/MP4A-LATM，报 no data received in 10s, aborting。未证实整个接收等待窗口均有发包。CLI 提交 17686 个数据报，endpoint=4 sequence=8227 激活前超期。16:25:45.772 音频节点 30 输入队列 0，RTCP 报告迟到 19033254 ns，限制 16691726 ns，自行退出 1。整机 CPU 均值 1.49%、峰值 3.73%，工作集初始 79368192、峰值 231440384、末值 230055936 字节，队列峰值 155、末值 0。源时钟 28.87 秒 filtered_phase_ns=20408，filtered_frequency_ppm=0。未通过验收。
