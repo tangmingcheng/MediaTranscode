@@ -700,3 +700,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":3.925,"rss":[663552,29872128,29872128],"would_block":0,"expired_unsubmitted_datagrams":159,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[19,32],[33,20],[21,34],[35,22],[23,36],[37,24],[25,38],[39,26],[27,40],[41,28],[29,42],[43,30],[31,44]],"inputGap":13,"packets":71414,"maxRtp":1328,"miss":159,"bad":0,"cc":8,"span":119.613,"gap":833.38,"probePid":1690952,"probe":["h264,1280,720,3374"],"probeExit":0,"decode":0,"pid":"1683156 cap 1683158 log 1683164","window":119.21,"shared":43512,"total":43518,"holes":159,"frames":3362,"worst":833.4,"p99":94.2,"kbps":5850,"vlc":"29772","pics":["927DAF9FAD","53C8721245","22D2FF2151"],"duration":"120.104"}
 ~~~
+
+### ab8-9-0-1 8b49513c eth0 RTP H264 720p25 转 MPEG-TS/RTP h264 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":4.043,"rss":[737280,30126080,30126080],"would_block":0,"expired_unsubmitted_datagrams":115,"submitted_after_deadline":0,"video_loss_recovery_requests":7,"errors":0,"stalledIntervals":3,"drops":["0"],"first200":[],"firstDisorder":[[19,31],[33,20],[21,34],[34,22],[23,35],[36,24],[25,37],[38,26],[27,39],[40,28],[30,41]],"inputGap":10,"packets":72317,"maxRtp":1328,"miss":114,"bad":0,"cc":7,"span":120.113,"gap":699.73,"probePid":1690988,"probe":["h264,1280,720,3430"],"probeExit":0,"decode":0,"pid":"1683185 cap 1683187 log 1683188","window":119.21,"shared":43512,"total":43521,"holes":114,"frames":3403,"worst":699.7,"p99":95,"kbps":5899,"vlc":"31428","pics":["70D7F40A25","3976E24BDE","DB608F69F6"],"duration":"120.101"}
+~~~
