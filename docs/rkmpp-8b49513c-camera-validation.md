@@ -739,3 +739,11 @@ IDR 7 False [119.2, 104.2, 231.8, 99.8, 270.1, 361.7, 125.1]
 ~~~
 
 第 9 轮可配对 2、3、4、5、7、8，旧版中位数 969.55 ms，新版 122.15 ms，新版 5 次更快。第 7 次有 fanout 压力且旧版更快。第 5 次新版未看到同时的刷新日志，不能逐个归因。入口不完全相同。
+
+### ab8-10-0-0 218e65d5 eth0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":4.095,"rss":[1196032,30064640,30064640],"would_block":0,"expired_unsubmitted_datagrams":0,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[19,31],[32,20],[21,33],[34,22],[23,35],[36,24],[25,37],[38,26],[27,39],[40,28],[29,41],[42,30],[30,43]],"inputGap":0,"packets":74134,"maxRtp":1328,"miss":0,"bad":0,"cc":0,"span":119.764,"gap":233.47,"probePid":1701501,"probe":["hevc,1280,720,3522"],"probeExit":0,"decode":0,"pid":"1693608 cap 1693610 log 1693627","window":119.62,"shared":43456,"total":43456,"holes":0,"frames":3516,"worst":233.5,"p99":68.7,"kbps":6088,"vlc":"27932","pics":["9349070C2D","EFA8FBEEA4","00DED21F31"],"duration":"120.105"}
+~~~
