@@ -660,3 +660,11 @@ VLC 示例按 id、RC、目的端口替换。离线对发端抓包检查 RTP 序
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":3.989,"rss":[1011712,29003776,29003776],"would_block":0,"expired_unsubmitted_datagrams":9,"submitted_after_deadline":0,"video_loss_recovery_requests":1,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[11,40],[40,12],[13,41],[42,14],[15,43],[43,16],[17,44],[45,18],[19,46],[47,20],[21,48],[49,22],[23,50],[51,24],[25,52],[53,26]],"inputGap":7,"packets":70578,"maxRtp":1328,"miss":9,"bad":0,"cc":2,"span":119.314,"gap":901.18,"probePid":1675979,"probe":["h264,640,360,3378"],"probeExit":0,"decode":0,"pid":"1668224 cap 1668226 log 1668227","window":119.2,"shared":43313,"total":43328,"holes":9,"frames":3374,"worst":901.2,"p99":93.3,"kbps":5803,"vlc":"6312","pics":["35AF3EA3D6","55FFE1559A","36F026142E"],"duration":"120.116"}
 ~~~
+
+### ab8-7-1-0 218e65d5 wlan0 RTP H264 720p25 转 MPEG-TS/RTP h264 640×360 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":1.971,"rss":[4096,29454336,29454336],"would_block":20,"expired_unsubmitted_datagrams":50,"submitted_after_deadline":1,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[],"inputGap":0,"packets":72045,"maxRtp":1328,"miss":50,"bad":0,"cc":3,"span":119.82,"gap":908.58,"probePid":274951,"probe":["h264,640,360,3434"],"probeExit":0,"decode":3,"pid":"261726 cap 261729 log 261737","window":119.71,"shared":43335,"total":43335,"holes":50,"frames":3430,"worst":908.6,"p99":86.2,"kbps":5909,"vlc":"33652","pics":["4A192E36E3","0A3AC07C53","ED5EEECD8E"],"duration":"120.115"}
+~~~
