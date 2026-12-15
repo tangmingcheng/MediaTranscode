@@ -783,3 +783,11 @@ IDR 7 False [119.2, 104.2, 231.8, 99.8, 270.1, 361.7, 125.1]
 ~~~json
 {"caller":true,"exit":0,"capture":0,"cpu":3.792,"rss":[1871872,30339072,30339072],"would_block":0,"expired_unsubmitted_datagrams":161,"submitted_after_deadline":0,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[20,46],[47,21],[22,48],[50,23],[24,51],[52,25],[26,53],[54,27],[28,55],[56,29],[30,57],[58,31],[33,59],[60,34],[35,61],[62,36]],"inputGap":2,"packets":71704,"maxRtp":1328,"miss":161,"bad":0,"cc":8,"span":119.792,"gap":749.54,"probePid":1720347,"probe":["hevc,1280,720,3410"],"probeExit":0,"decode":0,"pid":"1711628 cap 1711645 log 1711716","window":119.67,"shared":43598,"total":43598,"holes":161,"frames":3405,"worst":749.5,"p99":94.8,"kbps":5872,"vlc":"19656","pics":["B981A7280C","5233F7B096","7FFBE34FA2"],"duration":"120.094"}
 ~~~
+
+### ab8-28-0-1 8b49513c eth0 RTP H264 720p25 转 MPEG-TS/RTP hevc 1280×720 30fps 6Mbps CBR
+
+配对观测，非无损验收。
+
+~~~json
+{"caller":true,"exit":0,"capture":0,"cpu":3.934,"rss":[958464,29736960,29736960],"would_block":0,"expired_unsubmitted_datagrams":176,"submitted_after_deadline":0,"video_loss_recovery_requests":9,"errors":0,"stalledIntervals":2,"drops":["0"],"first200":[],"firstDisorder":[[20,46],[47,21],[22,48],[50,23],[24,51],[52,25],[26,53],[54,27],[28,55],[56,29],[30,57],[58,31],[33,59],[60,34],[35,61],[62,36]],"inputGap":2,"packets":71354,"maxRtp":1328,"miss":176,"bad":0,"cc":8,"span":119.789,"gap":773.79,"probePid":1719910,"probe":["hevc,1280,720,3412"],"probeExit":0,"decode":0,"pid":"1711973 cap 1711977 log 1711978","window":119.67,"shared":43598,"total":43598,"holes":176,"frames":3408,"worst":773.8,"p99":90,"kbps":5849,"vlc":"28620","pics":["FC5E61EC0F","621592FC84","BC341D22A5"],"duration":"120.094"}
+~~~
