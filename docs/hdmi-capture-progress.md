@@ -259,3 +259,5 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-15 Git b50e4b0a 在上项相同环境中八核重编节点分组修复及 CLI 完成 3/3。同一双轨命令 PID 2368640，44100 Hz，启动 CPU 0.0%、RSS 13504 KiB。编译出 26 个节点、37 条边和 37 条通道，同步域初始化报 A/V sync output authority is missing，退出 1。NTP 需求解析未识别 RTSP。fuser 返回 1，两路 PCM 均 closed，无临时文件或播放样本。
 
 2026-12-15 Git b15a3017 在正式工程按上项环境八核重编 NTP 归属及 CLI 完成 3/3。相同双轨 RTSP 命令 PID 2373829，44100 Hz，已进入运行时启动，报 Scheduled output router requires bounded FIFO blocking ordered outputs。双轨 mux 边使用可丢帧策略，与路由器预留要求冲突。退出 1，fuser 返回 1，PCM 均 closed，无持续资源、漂移或播放样本，无临时文件。
+
+2026-12-15 Git 06daba1d 原环境八核重编同步队列与 CLI 完成 3/3。相同命令 PID 2379328，audio_present=1、44100 Hz，启动 RSS 15176 KiB、CPU 0.0%。8554 未监听，进入运行期后 avformat_write_header (rtsp, session setup) 报 Connection refused (native=-111)，退出 1；峰值工作集 27873280 字节，载荷申请及归还各 14 次，编码包 0。fuser 返回 1，PCM 均 closed，无临时文件。此次仅验证 TCP 连接拒绝，未覆盖服务器认证拒绝及播放。
