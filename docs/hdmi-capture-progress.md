@@ -261,3 +261,5 @@ PID 3045745 在首个资源采样前返回 1，原因为 Unsupported: ALSA captu
 2026-12-15 Git b15a3017 在正式工程按上项环境八核重编 NTP 归属及 CLI 完成 3/3。相同双轨 RTSP 命令 PID 2373829，44100 Hz，已进入运行时启动，报 Scheduled output router requires bounded FIFO blocking ordered outputs。双轨 mux 边使用可丢帧策略，与路由器预留要求冲突。退出 1，fuser 返回 1，PCM 均 closed，无持续资源、漂移或播放样本，无临时文件。
 
 2026-12-15 Git 06daba1d 原环境八核重编同步队列与 CLI 完成 3/3。相同命令 PID 2379328，audio_present=1、44100 Hz，启动 RSS 15176 KiB、CPU 0.0%。8554 未监听，进入运行期后 avformat_write_header (rtsp, session setup) 报 Connection refused (native=-111)，退出 1；峰值工作集 27873280 字节，载荷申请及归还各 14 次，编码包 0。fuser 返回 1，PCM 均 closed，无临时文件。此次仅验证 TCP 连接拒绝，未覆盖服务器认证拒绝及播放。
+
+2026-12-15 06daba1d 使用上述双轨 CLI 命令，PID 2383122。服务端在 /home/tang/mediamtx-hdmi-v1.22.1 执行 MT_RTSPADDRESS=127.0.0.1:8554 MT_RTSPTRANSPORTS=tcp MT_RTMP=no MT_HLS=no MT_WEBRTC=no MT_SRT=no ./mediamtx mediamtx.yml，PID 2383086。启动日志显示环境变量未生效，短暂开启默认多协议监听。15:02:47 服务端报告 hdmi 两轨 MPEG-4 Audio、H264。15:02:48 节点 7 atomic_startup 报 audio sequence=96，已占 95/95 块、97280/97280 字节，新增 1024 字节失败。整机口径进程 CPU 平均 7.34%，工作集 27942912 至 141750272 字节，队列峰值 20，编码包 0，未验证播放与漂移。CLI 返回 1，服务已正常关闭并回收，fuser 返回 1，PCM 均 closed，无临时录制或日志。
