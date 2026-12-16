@@ -134,7 +134,8 @@ MediaResolvedAudioSource resolvedSource(const MediaInputAudioStreamInfo& input)
     std::optional<MediaSelectedAudioEncoder> encoder;
     if (target.value().branchMode() == MediaBranchMode::TranscodeFrame) {
         const auto& decision = target.value();
-        const bool probeRate = inputInfo.suppliedFrames && decision.codecName() == "aac" &&
+        const bool probeRate = options.outputRequirement.requireFrameTranscode &&
+            decision.codecName() == "aac" &&
             decision.rateControl() == MediaRateControlMode::Auto && !decision.bitrateKbps() &&
             !decision.minBitrateKbps() && !decision.maxBitrateKbps() && !decision.quality() &&
             decision.preset().empty();

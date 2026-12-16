@@ -74,7 +74,8 @@ MediaRealtimeAudioPlannerOptionsResolver::resolve(
         options.outputRequirement.codecName = "aac";
         options.outputRequirement.profile = MediaAudioProfile::knownAacLow();
     }
-    options.outputRequirement.requireFrameTranscode = request.composition.has_value();
+    // Wire planning requires emission bounds from an opened audio encoder.
+    options.outputRequirement.requireFrameTranscode = true;
     options.diagnosticLogEnabled =
         request.parameters.execution.diagnosticLogEnabled;
     return ::media::Result<MediaAudioPipelinePlannerOptions>::success(
