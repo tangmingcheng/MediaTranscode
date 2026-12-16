@@ -443,9 +443,11 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
                 ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
                 : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
                                              : m_expiryDecisions.reservationExpiredAfterBatchActivation);
-            if (++count == 1)
+            if (++count == 1) {
+                m_completedBatchObservation.log("preceding_expiry");
                 m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
                     m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+            }
         }
         m_groupDeadline = *expiry;
         return ::media::Result<bool>::success(false);
