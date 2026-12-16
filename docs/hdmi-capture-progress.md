@@ -504,3 +504,5 @@ for t,b in sorted(bins.items()):print(t,*b)
 ```
 
 1797324916 至 1797324955，BGR3 每帧 6220800 字节，2100 帧逐字节比较未发生变化，末帧字节范围 0 至 255。管道退出 0，fuser 返回 1，无录制文件。未经过 CLI，未证实桌面变化到达接收器。
+
+2026-12-16 用户从 175 端拔线后，09:18:35 在 229 运行 `v4l2-ctl -d /dev/video11 --query-dv-timings` 返回 Link has been severed，`v4l2-ctl -d /dev/video11 -L` 显示 power_present=0。175 的 `xrandr --query` 和 `grep . /sys/class/drm/*HDMI*/status` 仍报两个 connected。09:19:25 `wc -c /sys/class/drm/*HDMI*/edid` 分别为 256、0 字节，`dmesg | grep -i hdmi | tail -6` 显示 fdea0000.hdmi 的 DDC 读取失败。源端连接标志不能单独证明实际输出。只读查询，无媒体进程或临时文件。
