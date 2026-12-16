@@ -545,3 +545,5 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -c 'exec("import socket,
 ```
 
 229 PID 2431615 接收、2431619 转码，目录 /dev/shm/hdmi.g0HWdk。1080p60，40 秒主动 SIGINT 退出 0。视频 RTP/RTCP 2568/10，音频 1701/10，共 4289 与提交数一致。另有 1 包仲裁前过期，激活前过期 0。整机 CPU 中进程均值 13.04%、峰值 16.15%，10 至 40 秒 RSS 200444 KiB，filtered_phase_ns=22676，排队峰值 204、末值 0。ps 无残留，fuser 返回 1。仅诊断，未通过。
+
+2026-12-16 Windows 5ccd953b，沿用 win20 的三条命令，仅将文件名 win20 改为 win21。MPEG-TS/UDP H.264 1080p60 8 Mbps、AAC 44.1 kHz 双声道 128 kbps 转双轨 RTP 同规格 CBR。FFmpeg PID 17852 完整 120 秒退出 0，CLI PID 17296 源结束后 av_read_frame lost its input source (-5) 退出 1。提交 75588 个数据报，deadline_misses、expired_unsubmitted_datagrams、submitted_after_deadline 均为 0。整机 CPU 中 CLI 均值 0.927%、峰值 2.494%，工作集 79552512→232898560 字节，队列峰值 248、末值 0。源时钟 8.33 至 116.28 秒采样 filtered_phase_ns=20408、filtered_frequency_ppm=0。VLC PID 7408 显示帧 2→1534→3547→5731，播放音频块 105→1206→2650→4218，丢图 0→31→31→31。发送超期未复现，不据此认定端到端无丢图或 HDMI 验收通过。
