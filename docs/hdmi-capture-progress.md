@@ -1307,3 +1307,18 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-16，4dcab78f，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。本机 Git 4dcab78f 同步共享队列目标修订，/home/tang/ffmpeg-rkmpp-bfe755c0，原 out/build/rk-release 八核重编 media_transcode_realtime_video_cli 成功。runuser 3568282、xclock 3568295 连用到下一轮。CLI 3621471，SDP 经 SSH 还原并核对 SHA256，VLC 30388 时钟快照前进 15 秒，显示 290→1174→3479→4969，音频 528→1173→2833→3909，丢图 9→22，丢音频 1。两次采样均有序号缺口。133.600542 秒 8017 帧无断点，槽位峰值 1/4，CPU 整机平均占比 6.536%，工作集 28819456→31436800 B，队列 45→47→46→0 峰值 203，134 个相位样本 1 ns、频偏 0 ppm。43600 包已发，317 超期，其中 279 未发，270 预留超期（激活前 58、激活后无阻塞 212）。序号 9481 提交间隔 2915542 ns，9488 激活时已超期。相对第 86 轮超期减少，未通过。守护 3581234、sleep 3581312 切 DVI，CLI 时序查询 native=22 自退 1，设备释放。
+
+### 90　HDMI 纯视频 1080p60 转 H264 CBR 8Mbps 裸 RTP 排空目标修订后 VLC 出画仍有超期
+
+```sh
+v4l2-ctl -d /dev/video11 --query-dv-timings | head -7; for f in /sys/class/hdmirx/*/audio*; do echo "$f=$(cat "$f")"; done
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+base64 -w 64 "$d/output.sdp"; sha256sum "$d/output.sdp"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win90- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win90.sdp
+D:/Wireshark/tshark.exe -i 7 -f "src host 192.168.130.229 and udp dst port 45386" -a duration:5 -s 96 -d udp.port==45386,rtp -T fields -e rtp.seq -e rtp.timestamp -e rtp.marker -e rtp.payload
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+if [ "$(ps -p 3568295 -o ppid= | xargs)" = "$clk" ] && [ "$(readlink /proc/3568295/exe)" = /usr/bin/xclock ]; then kill -TERM 3568295; fi; wait "$clk"; if [ "$(ps -p 3581312 -o ppid= | xargs)" = "$guard" ] && [ "$(ps -p 3581312 -o comm=)" = sleep ]; then kill -TERM 3581312; fi; wait "$guard"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --prop | grep -E 'HDMI-1 connected|output_hdmi_dvi'; ps -p 3568295,3568282,3581312,3581234
+if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep -E 'runtime failed|HDMI capture dequeued|scheduled_datagram_sender stage=finished|final runtime report' "$d/cli.log" | cut -c1-580; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -4; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ls "$d"; grep 'final runtime report' "$d/cli.log" | grep -oEi '[a-z]*workingset[a-z]*=[0-9]+'
+```
+
+2026-12-16，4dcab78f，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。沿用第 89 轮时钟及 DVI 窗口。audio_present=0，漂移不适用。CLI 3632649，SDP 经 SSH 还原并核对 SHA256。VLC 17992 仅 H264 1080p60，三张快照可见时钟变化，显示 418→1573→2364→3171，丢图 41→82→82→82。5 秒采样 4 处序号缺口。86.383749 秒 5182 帧无断点，槽位峰值 1/4，CPU 整机平均占比 2.952%，工作集 24023040→26271744 B，队列 0→0→0 峰值 20，28198 包已发，933 超期，890 未发，874 预留超期（激活前 510、激活后无阻塞 364），20 个恢复请求。序号 888、897 同一截止时间，分属不同批次，前者批内超期，后者激活前超期。恢复 auto 1080p60，CLI 报 HDMI audio appeared 自退 1，设备释放。已出画，未通过。
