@@ -633,3 +633,13 @@ while time.monotonic()<end and os.path.isdir(root):
  time.sleep(.002)
 print("end",n)' "$p"
 ```
+
+2026-12-16 d911cec8，依据 Linux v5.10 include/net/sock.h 的 sock_writeable 半容量门限及 socket(7) 双倍记账，复用现有实测计费，在原最低要求以上按单次原子提交和内核上限规划，未调整系统。功能分支源码同步至 .229 /home/tang/MediaTranscode，ffenv /home/tang/ffmpeg-rkmpp-bfe755c0，out/build/rk-release 8 核增量生成同目录 CLI。Windows VS2026 out/build/x64-release 全量 854 步成功。
+
+```text
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.eYG0y1.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan33- --snapshot-format=jpg --snapshot-width=480 --snapshot-height=270 udp://@:45386
+```
+
+lan33 失败。CLI 2640319 启动约 3.53 s 后退出 1，atomic_startup code=12，PCM 第 608 块超过 607 块容量，视频 190 帧跨 3533359000 ns，峰值队列 19，进程平均单核 75.24%，RSS 28536832 → 1168924672 B。未编码，无漂移样本。VLC 31028 收 0 B，无快照。.174 runuser 2057334 / mpv 2057338 在 CLI 退出后播放 14 s 返回 0。不能判断发送缓冲效果。
