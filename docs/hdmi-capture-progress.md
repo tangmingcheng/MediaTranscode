@@ -657,3 +657,9 @@ lan35，沿用 lan33 的 CLI、VLC（前缀 hdmi-lan35-），仅桌面。v4l2-ct
 2026-12-16 lan38，功能分支 40d8a538 同步至 .229 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 8 核重编同目录 CLI，比较 FFmpeg AVBufferPool。沿用 lan35 命令，VLC 前缀 hdmi-lan38-。CLI 2685776 约 16 s，单核平均 118.03%，RSS 两次 231076 KiB，峰值 236621824 B，队列 42 → 0 峰值 192，18 个样本相位 5851 ns / 0 ppm，6672 包零阻塞零过期。VLC 19008 显示 694 丢 5，播放 535 丢 0。SIGINT 清理返回 0，设备释放。4 槽 895 帧跨 16316777 µs，约 54.79 fps，复制平均 9.94 ms，租用最长 50.451 ms，118 次超过帧周期，归还至下次读出最长 21.359 ms。缓冲池保留更多内存且未改善完整性，撤回该方案。
 
 2026-12-16 功能分支 2d7d745c 同步至 .229 /home/tang/MediaTranscode，撤回无收益的图像池后使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 8 核重编同目录 CLI 成功，CaptureInputNode.cpp 哈希恢复为 f4f804a458e6fbf73e04d2779326d5a97b75b02c。视频设备无占用，PCM closed。
+
+### 2026-12-16 HDMI DMA-BUF 互操作诊断（不计入链路验收）
+
+当前分支 b424ce06，.229 /home/tang/MediaTranscode，mtenv on、ffenv on（/home/tang/ffmpeg-rkmpp-bfe755c0）。在 out/build/rk-release 用 g++ -std=c++20 -O2 -x c++ - -o "$probe" $(pkg-config --cflags --libs libavcodec libavutil librga) 从标准输入编译一次性能力探针，probe=out/build/rk-release/hdmi-probe.5r2auJ。执行 `"$probe" & pid=$!; echo pid=$pid; for i in 1 2 3; do sleep 1; ps -p "$pid" -o pid,pcpu,rss || break; done; wait "$pid"; echo rc=$?; fuser /dev/video11; echo busy=$?`。无媒体文件或测试脚本落盘。
+
+PID 2697779，/dev/video11 实测 BGR3 1920×1080p60、行距 5760，4 个 MMAP 槽各 VIDIOC_EXPBUF 6221824 B，importbuffer_fd 返回 1–4。每帧 DQBUF 后由 av_hwframe_get_buffer 取得 RKMPP DRM_PRIME NV12（探针池 8，首帧 pitch 1920、色度偏移对应 1080 行、对象 5136384 B），imcvtcolor 同步转换后释放目标导入句柄、QBUF，再向 h264_rkmpp 送同一帧并收包，STREAMOFF 后排空。CBR 8000 kbps、GOP 60，360 帧跨 5983374 µs，360 包 2404408 B。出队后至归还累计 634926 µs，峰值 2660 µs，CPU 7 → 6.3%，RSS 8732 → 9652 KiB。退出 0，设备释放。启动 client 12 driver is not ready，退出 mpp_mem_pool_put invalid mem pool ptr caller mpp_frame_deinit，须核实生命周期。未经过 DAG、PCM 或网络，无 A/V 漂移与队列结论。
