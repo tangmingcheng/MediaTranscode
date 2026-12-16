@@ -533,3 +533,5 @@ date +%s; runuser -u firefly -- env XDG_RUNTIME_DIR=/run/user/1000 timeout 18 pa
 ```
 
 175 监视管道 PID 1888450、1888451，播放 PID 1888453、1888461，1797384330 至 1797384345，mpv 退出 0。PulseAudio hdmi1 监视器前七秒峰值为 25127、21615、14374、23589、27799、10173、1030，随后为零。229 PID 2379630、2379631，1797384328 至 1797384358，30 个一秒窗口峰值全为 0，退出 0。源端混音存在信号，无法证明物理接口送出。板端收到静音 PCM，不能归为无音轨。PCM closed，pgrep 无播放器或采集残留，无临时文件。
+
+2026-12-16 Windows 8d989477 本机网络回归，沿用 win15 三条命令，仅将 win15 换为 win19。FFmpeg PID 4212 完整 120 秒退出 0，CLI PID 30228 源结束报 av_read_frame lost its input source (-5) 退出 1。VLC PID 28736 显示帧 567→2131→3246→4315，播放音频块 490→1608→2406→3172，丢图 11→16。CLI CPU 整机均值 0.783%、峰值 3.867%，工作集 79462400→234274816 字节，峰值 234295296，排队峰值 254、末值 0。filtered_phase_ns=20409，filtered_frequency_ppm=0，末次源时钟 119.20 秒。提交 77750 包，25 包激活前过期。首个 endpoint=3 sequence=1378，latest_start_master_ns=4011717713，activation_started_master_ns=4012284700，晚 566987 ns，未发生 WouldBlock。缺少相邻批次时间，未定位等待阶段。
