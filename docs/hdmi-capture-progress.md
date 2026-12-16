@@ -1029,3 +1029,17 @@ date +%s.%N; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT
 ```
 
 SSH 5076，MediaMTX 3224674，CLI 3224700，VLC 27048，runuser/mpv 2984053/2984062 播放 14 s 正常结束。VLC 两张原生快照相隔 4.94 s，人物动作和场景有变化，显示 982→1274→2796，音频缓冲 823→1032→2126，丢图 0、丢音频缓冲 1。MediaMTX TCP 双轨，AAC 44100 Hz 双声道协商 128 kbps。采集跨度 61.933891 s 共 3717 帧，序号连续，缓冲峰值 1/4。单核平均 54.65%，RSS 28696→29736 KiB，工作集峰值 31268864 B，队列 49→49→0、峰值 208。47 个滤波相位样本 22676 ns、频偏零。SIGINT 只发给服务器，约 254 ms 内 CLI 自退 1，输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)。video11 空闲，PCM closed，8554 无监听。
+
+### 71　HDMI 1080p60 → H.264 CBR 8 Mbps + AAC Auto 128 kbps → RTSP/TCP 断连后重新发布
+
+2026-12-16，daabd0a4，.229，同一设备标识和 URL，重新启动服务及 CLI，桌面持续输出。
+
+```sh
+ssh -T -o ExitOnForwardFailure=yes -L 127.0.0.1:45386:127.0.0.1:8554 root@192.168.130.229 'bash -s'
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; m=/home/tang/mediamtx-hdmi-v1.22.1; sed -e '1iwriteQueueSize: 1024' -e 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan71- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:45386/hdmi
+ps -p $p,$srv -o pid,pcpu,rss,etimes; grep audio_plan "$d/cli.log" | head -1; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-63; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -2 "$d/mtx.log"
+date +%s.%N; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; for i in {1..50}; do kill -0 "$p" 2>/dev/null || break; sleep .1; done; date +%s.%N; if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo cli_rc=$?; fi; tail -4 "$d/cli.log" | cut -c1-240; grep 'final runtime report' "$d/cli.log" | cut -c1-620; grep 'HDMI capture dequeued' "$d/cli.log"; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -3; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ss -lnt | grep 8554; ls "$d"
+```
+
+SSH 34704，MediaMTX 3234026，CLI 3234054，VLC 5552。服务器确认 H.264 与 AAC 双轨，44100 Hz 双声道 128 kbps。VLC 显示 690→1272，音频缓冲 582→1000，采样丢图与丢音频缓冲均 0。采集跨度 34.816975 s 共 2090 帧无断点，缓冲峰值 1/4，单核平均 54.04%，RSS 28500→29028 KiB，队列 49→49→0，峰值 211。27 个滤波相位样本 22676 ns、频偏零。再次停服约 343 ms 内 CLI 自退 1，输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)。video11 空闲，PCM closed，8554 无监听。验证调用方重开，不代表自动重连。
