@@ -1057,3 +1057,15 @@ $p=Get-Process -Id 31604; if($p.Path -eq 'D:\Code\MyCode\MediaTranscode\out\acce
 2026-12-16，daabd0a4，MediaMTX v1.22.1 与第 52 轮同 SHA-256、同回环配置。第一次 CLI 未取得 PID 即预检失败，Could not detect TS packet size, defaulting to non-FEC/DVHS，failed to probe MPEG-TS input (native=-5)，未进入发布。FFmpeg 36616 保持发送，重复同一条 CLI 命令，PID 4860。13:25:26 双轨发布至 MediaMTX 31604，RTP 1472→1452 重分包，VLC 33812 于 13:25:38 拉流，显示 87→869，音频缓冲 153→714，丢图 6 未增长。输入 H.264 1080p60 8 Mbps CBR + AAC 44.1 kHz 双声道 128 kbps，输出同规格视频，AAC Auto 规划 133 kbps。
 
 13:26:00.393 停服，13:26:00.681 输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，CLI 自退 1。此时 FFmpeg 仍运行，随后完整播放 120 秒返回 0。全机平均 CPU 0.692%，峰值 3.342%，工作集 224628736→225361920→225370112 B，队列峰值 189 末值 0，申请归还各 38111，14 个滤波相位样本均为 20408 ns。仅验证运行断连，未覆盖完整时长拉流。
+
+### 73　Windows MPEG-TS/UDP → H.264 1080p60 CBR 8 Mbps + AAC Auto 135 kbps → RTSP/TCP 拒绝发布
+
+2026-12-16，daabd0a4，MediaMTX 1.22.1 同第 52 轮 SHA-256 与回环配置，仅配置 hdmi 路径。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win73.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win73.yml
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/denied --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+```
+
+MediaMTX 36536 记录 path 'denied' is not configured。FFmpeg 31440 完整播放 120 秒返回 0。CLI 10920 规划 AAC 44100 Hz 双声道 135 kbps，13:30:12.362 输出 retired，avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request (native=-808465656)，自退 1。只有一个 CPU 样本，工作集峰值 81022976 B，队列峰值 26 末值 0，载荷申请归还各 13。未进入媒体交付，无 VLC 或持续漂移数据。与第 72 轮均显示输出 stage=3，靠操作名、原因和原生错误码区分。
