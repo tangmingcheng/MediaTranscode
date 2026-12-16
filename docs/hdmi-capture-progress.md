@@ -841,3 +841,17 @@ m=/home/tang/mediamtx-hdmi-v1.22.1; sed -e '1iwriteQueueSize: 1024' -e 's/^rtspA
 ```
 
 MediaMTX 3037202 仅监听回环，12:29:13 确认双轨 MPEG-4 Audio、H264，报告 1472→1452 重封包。调用程序 3037420，start=0，随后 state=2、output_state=3。四次单核 CPU 50.64/53.29/52.55/53.66%，工作集 27217920→27488256 B 后持平，队列 49/49/50/49 峰值 208，编码包推送计数 1205→2627→4043→5464。13 条相位和频偏均 0，采集 951 帧序号连续，槽位峰值 1/4。stop=0，state=4，程序返回 0，video11 无占用、PCM closed。停止服务器返回 0。本轮只验证 C API 与服务端双轨发布，未接 VLC。
+
+### 57 · Beta C API HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC 自动码率 → MPEG-TS/UDP → Windows VLC
+
+2026-12-16，c6b5095f，板端 /dev/shm/hdmi.xbWTWA。v4l2-ctl -d /dev/video11 --query-dv-timings 读回 1920×1080 逐行 148500000 Hz、60 fps，audio_present=1、audio_rate=44100。沿用第 56 轮临时 C 调用程序，改用 MT_BETA_OUTPUT_MPEGTS_UDP、destination_address 为 192.168.96.122、destination_port 为 45386，每 4 秒采样一次共 16 次，再请求停止并释放。指定视频从 .175 临时传到 .174 内存，由桌面播放器打开。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan57- --snapshot-format=jpg udp://@:45386
+"$d/hdmi-beta" >"$d/api.log" 2>&1 & p=$!; echo $p; sleep 5; grep -E "^start=|^state=" "$d/api.log" | tail -8
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.vGSvYC.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+VLC 18476 先绑定，C 调用程序 3048292，start=0，随后 state=2、output_state=3。runuser/mpv 2719945/2719949，播放 14 s 返回 0，桌面继续。VLC 识别 PID 257 H264 1080p60 DX11 和 258 ADTS 双声道 44100 Hz。12:33:00.017、12:33:06.678 原生快照分别为游戏人物站立和挥动动作。显示帧 699→1658→2053→3259，音频缓冲 538→1247→1533→2399，丢图维持 5、丢音频缓冲 0。实际声音与动作偏差未测。
+
+采集时间戳跨度 63.834 s，3831 帧无序号断点，峰值 1/4。单核 CPU 58.23→68.83→67.97%，工作集 27508736→28790784 B 后持平，队列采样 43–45、峰值 201。65 条内部相位 22676 ns、频偏 0 ppm。发送 31828 数据报，would_block=0、deadline_misses=0。stop=0，程序返回 0，视频及 PCM 已释放。
