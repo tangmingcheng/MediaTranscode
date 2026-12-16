@@ -275,6 +275,8 @@ MediaRealtimeBetaRequestMapper::map(const mt_beta_realtime_config& config)
             return Result::failure(status.error());
         request.input.type = InputType::Hdmi;
         request.input.captureDeviceId = device;
+        // The input planner narrows this to video only when the receiver has no PCM.
+        request.parameters.execution.streamSet = ffmpeg::graph::MediaTranscodeStreamSet::AudioVideo;
         break;
     }
     case MT_BETA_INPUT_URL: {

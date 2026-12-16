@@ -68,7 +68,9 @@ MediaRealtimeAudioPlannerOptionsResolver::resolve(
     options.requestedMaxBitrateKbps = audio.maxBitrateKbps;
     options.requestedSampleRate = audio.sampleRate;
     options.requestedChannels = audio.channels;
-    if (MediaRealtimeRequestClassifier::muxedTransportOutput(request)) {
+    const bool captureNeedsNetworkCodec = request.input.type == RealtimeInputType::Hdmi &&
+        audio.codecName.empty();
+    if (MediaRealtimeRequestClassifier::muxedTransportOutput(request) || captureNeedsNetworkCodec) {
         options.outputRequirement.codecName = "aac";
         options.outputRequirement.profile = MediaAudioProfile::knownAacLow();
     }
