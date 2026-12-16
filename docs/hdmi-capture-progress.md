@@ -900,3 +900,14 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/Med
 生成 runuser/FFmpeg 2772601/2772606 返回 0。源文件七组视频标记起点 1、3、5、7、9、11、13 s，与音频差不超过 0.02 ms。播放 runuser/mpv 2777352/2777356 返回 0，但从 1797396145 至 1797396167 用时 22 s。VLC 5176 duplicate 统计 0，pl_stop 后离线 FFmpeg 返回 0，TS 时长 26.78 s，音频七次起点 9.813 至 21.811 s，中心视频黑场结束仅 21.072、23.189、25.205 s，不能配对。未取得可靠的 mpv 同步对照。
 
 CLI 3081568 采集 27.584 s 共 1656 帧无序号断点，占用峰值 1/4，单核均值 66.94%，RSS 两次 29172 KiB，队列 45→0 峰值 201，29 条相位 1 ns、频偏 0 ppm。发送 6310 数据报无阻塞或超期。观测后 SIGINT 返回 0，视频和 PCM 已释放。
+
+### 61 · HDMI 1080p60 BGR24 + 44100 Hz 双声道 PCM 采集层内容偏差
+
+2026-12-16，c6b5095f。在 .229 的 /dev/shm/hdmi.a0OFvS 临时链接 out/build/rk-release/libmedia_transcode_core.a，直接调用 MediaCaptureInput::open("/dev/video11")，startVideo(4)，首个有效视频帧时 startAudio，按设备 periodSamples 读 S16。以帧中心 BGR 三通道均大于 220 的上升沿为视频标记，以首声道绝对值超过 260、与上次越阈间隔超过 300 ms 的首个样本为音频标记。各自从帧 PTS 和样本偏移转换至单调微秒。仅记录时间戳，未进入 RGA、编码、网络或播放器接收端。
+
+```sh
+"$d/marks" >"$d/marks.log" 2>&1 & p=$!; echo $p; sleep 1; ps -p $p -o pid,pcpu,rss
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 ffplay -hide_banner -loglevel warning -nostats -autoexit -fs -f lavfi "color=black:s=1920x1080:r=60:d=14,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=14[out1]" & p=$!; echo $p; sleep 1; pgrep -P $p; wait $p; echo rc=$?
+```
+
+采集程序 3091692，runuser/FFplay 2794281/2794285。两者返回 0，FFplay 仍报 libGL failed to load driver: rockchip、EOF timestamp not reliable。采集 2093 帧无序号断点，槽位峰值 1/4，CPU 9.0→5.2→5.0%，RSS 均 13732 KiB，停止后 video11 空闲且 ALSA closed。七个音频起点从 584825433946 µs 起每隔 2000000 µs，视频减音频依次为 33.266、49.943、33.293、33.311、49.993、83.345、50.028 ms，中位数 49.943 ms。排除开始及恢复桌面两次亮度变化。偏差已存在于采集层输出，仍包含源端播放及采集时钟误差。与第 58 轮非同场，不能相减推断编码增量。
