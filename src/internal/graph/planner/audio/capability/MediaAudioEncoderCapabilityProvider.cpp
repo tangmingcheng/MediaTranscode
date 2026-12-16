@@ -70,7 +70,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
 }
 
 ::media::Status applyChannelLayout(AVCodecContext& context,
-                                   const MediaResolvedAudioTargetDecision& target, AudioBitrateSource bitrateSource)
+                                   const MediaResolvedAudioTargetDecision& target)
 {
 #if LIBAVUTIL_VERSION_MAJOR >= 57
     const int status = av_channel_layout_from_string(
