@@ -750,3 +750,15 @@ kill -INT 2888088
 ```
 
 arecord 2887059 实际为 PCM owner，运行 10 s 返回 0。CLI 2887073 在预检返回 1，IoFailure: open HDMI capture PCM hw:3,0: Device or resource busy (native=16)，未降级。重开 2888088，SDP PT 33 MP2T/90000，RTCP 45387。采集时戳跨度 19.084 s，1146 帧无序号断点，峰值占用 1/4。单核平均 67.12%，RSS 四次均 31352 KiB，队列 49→49→50→0，峰值 239，18 条相位及频偏均零。提交 2894 个数据报，would_block=0、deadline_misses=0。观测后 SIGINT 返回 0，video11 无占用，PCM closed。未接 VLC，仅证明故障处理及板端重开。
+
+### 49 · Windows MPEG-TS/UDP → H.264 1080p60 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/RTP
+
+2026-12-16，2664608c，回环。按 VLC、CLI、FFmpeg 启动，首次 CLI 在源就绪前 failed to probe MPEG-TS input (native=-5)，未取到该短进程 PID。源运行中以相同命令重启 CLI。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win49- --snapshot-format=jpg rtp://@127.0.0.1:45386
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win49.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+```
+
+FFmpeg 21308 播完指定源返回 0，CLI 9532 源时钟末次 98.874 s，源结束后自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。平均整机 CPU 0.854%，峰值 2.957%，工作集 228413440→228843520→229732352 B，峰值 230531072 B，队列峰值 252 末值 0，载荷申请归还各 80767。96 条相位 20409 ns、频偏 0 ppm。发送 68046 数据报，would_block、deadline_misses、droppedBuffers 均为 0。SDP MP2T/90000 PT 33，RTCP 45387。VLC 36544 的 HTTP 播放计数全零，原生快照 11:50:25.947 和 11:50:57.556 均为 1920×1080，可见不同游戏动作。未证实音频播放与完整时长，不作通过结论。
