@@ -400,7 +400,7 @@ preparedVideoSurfaceFacts(
     };
 
     if (source.suppliedFrameFormat) {
-        const auto* format = av_get_pix_fmt_name(*source.suppliedFrameFormat);
+        const auto* format = av_get_pix_fmt_name(source.suppliedSurfaceFormat.value_or(*source.suppliedFrameFormat));
         if (!format || source.width <= 0 || source.height <= 0 || !source.suppliedFrameBytes)
             return Result::failure(ErrorInfo::invalidArgument("capture surface lacks prepared format or geometry"));
         facts.push_back({source.width, source.height, format, source.frameRate,
@@ -1174,12 +1174,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         // The rate converter retains the previous input AVFrame across process calls.
         // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
         const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
-        const bool copyVideoToGraph = plan.resourceLedger->inputRetention &&
+        const bool independent = preparedResource->captureFacts()->hardwareSurfaceFormat.has_value();
+        const bool copyVideoToGraph = !independent && plan.resourceLedger->inputRetention &&
             plan.resourceLedger->inputRetention->video.maximumUnits > 0;
         // While a completion is copied into graph storage its device lease is
         // still live. The next completed batch needs independent slots until
         // the input worker can dequeue it, in addition to the rotating DMA set.
-        const auto downstreamLeases = copyVideoToGraph ? envelope->maximumPayloadsPerInputCompletion :
+        const auto downstreamLeases = (independent || copyVideoToGraph) ? envelope->maximumPayloadsPerInputCompletion :
             static_cast<std::uint64_t>(plan.queues.frame) + cadenceHistorySlots;
         const auto bufferCount = downstreamLeases + receiverSlots + envelope->maximumPayloadsPerInputCompletion;
         if (bufferCount > std::numeric_limits<int>::max())

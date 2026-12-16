@@ -761,13 +761,15 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
     if (request.input.type == RealtimeInputType::Hdmi) {
         using Scan = ::media::Result<MediaPreparedRealtimeInputScan>;
-        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
+        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId,
+            options.targetWidth, options.targetHeight);
         if (!device) return Scan::failure(device.error());
         const auto& facts = *device.value().captureFacts();
         MediaPreparedRealtimeInputScan scan;
         scan.streams.video.streamIndex = 0;
         scan.streams.video.codecName = "rawvideo";
         scan.streams.video.suppliedFrameFormat = facts.pixelFormat;
+        scan.streams.video.suppliedSurfaceFormat = facts.hardwareSurfaceFormat;
         scan.streams.video.suppliedFrameBytes = facts.videoImageBytes;
         scan.streams.video.width = facts.width;
         scan.streams.video.height = facts.height;

@@ -280,16 +280,23 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             const auto* codec = avcodec_find_encoder_by_name(encoder.ffmpegName.c_str());
             if (!encoder.available || !codec || !ffmpegCodecSupportsPixelFormat(codec, format)) continue;
             auto& domain = *encoder.inputFrame;
-            domain.deviceKind = MediaHardwareDeviceKind::None;
-            domain.deviceName.clear();
-            domain.frameKind = MediaHardwareFrameKind::Software;
-            domain.transferDirection = MediaHardwareTransferDirection::None;
-            domain.pixelFormat = name;
-            domain.surfacePixelFormat.clear();
-            domain.framesContextName.clear();
-            domain.requiresHardwareDeviceContext = false;
-            domain.requiresHardwareFramesContext = false;
-            domain.zeroCopyPreferred = false;
+            if (inputInfo.suppliedSurfaceFormat) {
+                const auto* surface = av_get_pix_fmt_name(*inputInfo.suppliedSurfaceFormat);
+                if (scale || !surface || domain.frameKind != MediaHardwareFrameKind::Hardware ||
+                    domain.pixelFormat != name || domain.surfacePixelFormat != surface ||
+                    domain.requiresHardwareDeviceContext || domain.requiresHardwareFramesContext) continue;
+            } else {
+                domain.deviceKind = MediaHardwareDeviceKind::None;
+                domain.deviceName.clear();
+                domain.frameKind = MediaHardwareFrameKind::Software;
+                domain.transferDirection = MediaHardwareTransferDirection::None;
+                domain.pixelFormat = name;
+                domain.surfacePixelFormat.clear();
+                domain.framesContextName.clear();
+                domain.requiresHardwareDeviceContext = false;
+                domain.requiresHardwareFramesContext = false;
+                domain.zeroCopyPreferred = false;
+            }
             MediaPipelineChainPlan chain;
             chain.label = encoder.ffmpegName;
             chain.available = true;
@@ -374,7 +381,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             preflight = MediaVideoEncoderCapabilityProbe::inspect(candidate.encoder,
                 {inputInfo.sampleAspectRatio.isKnown() ? inputInfo.sampleAspectRatio : MediaRational{0, 1},
                  inputInfo.sourceColorRange, nullptr, nullptr,
-                 mediaHardwareDeviceKindName(candidate.encoder.deviceKind()), std::nullopt});
+                 mediaHardwareDeviceKindName(candidate.encoder.deviceKind()), inputInfo.suppliedSurfaceFormat});
         }
         if (!preflight) {
             candidate.available = false;

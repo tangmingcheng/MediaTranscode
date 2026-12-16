@@ -75,11 +75,19 @@ MediaPreparedRealtimeInput::createRawRtp(MediaPreparedRawRtpInput prepared)
         MediaPreparedRealtimeInput(std::move(buffer).value()));
 }
 
-::media::Result<MediaPreparedRealtimeInput> MediaPreparedRealtimeInput::openCapture(const std::string& deviceId)
+::media::Result<MediaPreparedRealtimeInput> MediaPreparedRealtimeInput::openCapture(const std::string& deviceId, int outputWidth, int outputHeight)
 {
     using Prepared = ::media::Result<MediaPreparedRealtimeInput>;
     auto input = MediaCaptureInput::open(deviceId);
     if (!input) return Prepared::failure(input.error());
+    const auto& facts = input.value()->facts();
+    if (input.value()->offersIndependentHardwareFrames() &&
+        (!outputWidth || outputWidth == facts.width) && (!outputHeight || outputHeight == facts.height)) {
+        auto ready = input.value()->prepareIndependentHardwareFrames();
+        if (!ready) return Prepared::failure(ready.error());
+        if (!facts.hardwareSurfaceFormat)
+            return Prepared::failure(ErrorInfo::notInitialized("prepared capture lacks hardware surface layout"));
+    }
     MediaPreparedRealtimeInput prepared;
     prepared.m_captureBuffer = std::make_unique<MediaPreparedCaptureBuffer>(std::move(input.value()));
     return Prepared::success(std::move(prepared));

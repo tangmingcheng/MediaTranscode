@@ -37,6 +37,8 @@ struct MediaCaptureInputFacts {
     std::uint32_t deviceResidentVideoBuffers;
     std::uint32_t videoImageBytes;
     std::optional<MediaCaptureAudioFacts> audio;
+    // Independent hardware storage, with a software surface layout for accounting.
+    std::optional<AVPixelFormat> hardwareSurfaceFormat;
 };
 
 class MediaCaptureInput {
@@ -44,6 +46,11 @@ public:
     virtual ~MediaCaptureInput() = default;
     static Result<std::unique_ptr<MediaCaptureInput>> open(const std::string& deviceId);
     virtual const MediaCaptureInputFacts& facts() const noexcept = 0;
+    virtual bool offersIndependentHardwareFrames() const noexcept { return false; }
+    virtual Result<void> prepareIndependentHardwareFrames()
+    {
+        return Result<void>::failure(ErrorInfo::unsupported("capture device has no independent hardware frames"));
+    }
     virtual Result<void> startVideo(std::uint32_t plannedBufferCount) = 0;
     // Both tracks use the host monotonic epoch. PTS identifies the first
     // active pixel or first PCM sample. Duration uses the advertised time base.
