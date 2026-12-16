@@ -1110,3 +1110,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 2026-12-16，5566fb62。FFmpeg 2736 完整播放指定 120 秒源退出 0。CLI 36780 生成 578 字节 SDP 后，VLC 30456 用 file URI 首次启动即绑定 UDP 45386–45389，未调用 in_play。PT96 H264/90000、PT97 MP4A-LATM/44100/2。两张原生快照间隔 18.647 秒，动作不同。显示 170→698→1813→2218→4593→5740，音频缓冲 198→577→1378→1669→3374→4161，末次丢图 3、丢音频缓冲 0。仅证明本轮 URI 首开成功，未覆盖加入前画面。
 
 CLI 累计 CPU 采样 6.12→13.78→23.45 秒，工作集 229433344→230932480→231931904 B。114 个滤波相位样本均为 20408 ns，提交 76229 个数据报，无超期或阻塞，载荷申请归还各 97555。断源超时后自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。执行环境重置，未保留队列峰值，未计为完整链路验收。
+
+### 77　设备扩展边界与 Windows x64 公共布局核对
+
+2026-12-16，master 4fcdc2fd 与功能分支 180cef02，两个工作树的头文件均无未提交修改。分别对两个工作树的绝对路径执行以下命令，均返回 0，无对象文件。
+
+```powershell
+D:/VisualStudio2026/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/cl.exe /nologo /Zs /TP /d1reportAllClassLayout /I"D:/VisualStudio2026/VC/Tools/MSVC/14.51.36231/include" /I"C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt" <工作树>/include/media_transcode_beta/realtime.h
+```
+
+MSVC C++ 模式报告的 18 个原有 Beta 布局中，仅输入联合体新增偏移 0 的 hdmi 成员。去除新增类型和成员后两份报告逐字一致。联合体 32 B，输入 40 B，会话配置 144 B，input、output、deployment 偏移依次为 8、48、128 B。头文件差异只在原输入和输出枚举末尾各加值 4，旧值不变。此项未验证其他编译器或目标 ABI。
+
+从 RealtimeInputOptions 和 MediaRealtimeBetaRequestMapper 追踪至 MediaPreparedRealtimeInput::openCapture，设备标识透传，硬件帧选择读取适配器能力及输出尺寸。RK 接收器识别、V4L2 和 ALSA 配对局限于 runtime/capture，编码和网络层未见接收器型号分支。Linux 当前在 MediaCaptureInput::open 直接选择唯一适配器。第二种同契约设备需在此入口增加识别和注册，未实测多设备选择。运行时仅音频变化及末帧归还错误仍待验证。
