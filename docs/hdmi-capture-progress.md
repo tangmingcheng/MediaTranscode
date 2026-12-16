@@ -549,3 +549,14 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -c 'exec("import socket,
 2026-12-16 Windows 5ccd953b，沿用 win20 的三条命令，仅将文件名 win20 改为 win21。MPEG-TS/UDP H.264 1080p60 8 Mbps、AAC 44.1 kHz 双声道 128 kbps 转双轨 RTP 同规格 CBR。FFmpeg PID 17852 完整 120 秒退出 0，CLI PID 17296 源结束后 av_read_frame lost its input source (-5) 退出 1。提交 75588 个数据报，deadline_misses、expired_unsubmitted_datagrams、submitted_after_deadline 均为 0。整机 CPU 中 CLI 均值 0.927%、峰值 2.494%，工作集 79552512→232898560 字节，队列峰值 248、末值 0。源时钟 8.33 至 116.28 秒采样 filtered_phase_ns=20408、filtered_frequency_ppm=0。VLC PID 7408 显示帧 2→1534→3547→5731，播放音频块 105→1206→2650→4218，丢图 0→31→31→31。发送超期未复现，不据此认定端到端无丢图或 HDMI 验收通过。
 
 2026-12-16 5ccd953b HDMI BGR3 1080p60、PCM 44.1 kHz → 双轨 RTP H.264 1080p60 8 Mbps CBR、AAC 128 kbps CBR。沿用上节命令，接收器 +47 改为 +137，采样 {1..4} 改为 {1..13}，每次同时用 `grep -oE "queued=[0-9]+, peakQueued=[0-9]+" "$d/cli.log" | tail -1` 查看队列。/dev/shm/hdmi.5IUwvY，接收 PID 2449247，CLI PID 2449416。约 130 秒后 SIGINT 退出 0。视频 RTP/RTCP 8455/29、音频 5600/33，共 14117，与提交数一致，deadline_misses=0。整机 CPU 中进程均值 13.15%、峰值 15.43%，10 至 130 秒 RSS 均为 213148 KiB，排队 36 至 45、峰值 214、末值 0，workerErrors=0。131 次 filtered_phase_ns=22676、filtered_frequency_ppm=0。ps 无残留，fuser 返回 1，PCM closed。未复现上次仲裁前超期，不能据此排除偶发问题。未验证动态画面、实际声音和 VLC。
+
+2026-12-16 229 缓冲导出探测。依据 [VIDIOC_EXPBUF](https://docs.kernel.org/userspace-api/media/v4l/vidioc-expbuf.html) 及目标 aarch64 /usr/include/linux/videodev2.h，空闲 /dev/video11 为 1080p BGR3 单平面，执行如下。
+
+```bash
+python3 -c 'import os,fcntl,array;print(os.getpid());v=os.open("/dev/video11",os.O_RDWR|os.O_NONBLOCK);r=array.array("I",[3,9,1,0,0]);fcntl.ioctl(v,0xc0145608,r);print(r);e=array.array("I",[9,0,0,os.O_CLOEXEC]+[0]*12);fcntl.ioctl(v,0xc0405610,e);print(e[4],os.readlink("/proc/self/fd/"+str(e[4])),os.lseek(e[4],0,os.SEEK_END));os.close(e[4]);r=array.array("I",[0,9,1,0,0]);fcntl.ioctl(v,0xc0145608,r);print(r);os.close(v)'
+ffenv on
+ffmpeg -hide_banner -h encoder=h264_rkmpp
+ffmpeg -hide_banner -h filter=scale_rkrga
+```
+
+PID 2463631，REQBUFS 返回 3、capabilities=85，槽 0 平面 0 导出 fd 4，/dmabuf:2463631-python3，6221824 字节。close 后 REQBUFS(0) 返回 0 个，进程退出 0，fuser 返回 1。未采集内容、无临时文件。bfe755c0 的 h264_rkmpp 声明支持 bgr24 和 drm_prime，scale_rkrga 存在，两次查询都提示 mpp_platform: client 12 driver is not ready!。导出成功不证明导入或编码，生产仍使用 MMAP。
