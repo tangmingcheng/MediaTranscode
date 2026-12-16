@@ -790,3 +790,18 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 最初 VLC 30828 未见接收端口绑定，日志 0 B。用本机 VLC HTTP /requests/status.json?command=in_play&input=file%3A%2F%2F%2FD%3A%2FCode%2FMyCode%2FMediaTranscode%2Fout%2Facceptance%2Fhdmi-win51.sdp 重开同一文件后绑定 UDP 45386–45389。Live555 读取 578 B，PT 96 H264/90000 和 PT 97 MP4A-LATM/44100/2，两次 hasBeenSynchronizedUsingRTCP()。VLC 识别 1920×1080 60 fps 和 44100 Hz 立体声，11:57:09.900、11:57:23.502 原生快照动作不同。显示帧 649→1466→2298→3329→4405，播放音频缓冲 555→1141→1739→2479→3251，对应丢失计数均 0。接收端中途加入，未验证首次打开或全长播放。
 
 FFmpeg 34672 完整播放指定源退出 0。CLI 12012 末次源时钟 118.481 s，115 条相位 20408 ns、频偏 0 ppm。整机 CPU 均值 0.994%、峰值 3.743%，工作集 230211584→231796736→232308736→232779776 B，队列峰值 245，末值 0，载荷申请归还各 98295。77022 个数据报，would_block、deadline_misses、droppedBuffers 均零，未复现 RTCP 超期。源结束后 CLI 自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。
+
+### 52 · Windows MPEG-TS/UDP → H.264 1080p60 CBR 8000 kb/s + AAC CBR 128 kb/s → RTSP/TCP
+
+2026-12-16，2664608c。官方 MediaMTX v1.22.1 windows_amd64.zip 在内存校验 SHA-256 6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2。临时配置仅启用回环 RTSP/TCP，路径 hdmi，writeQueueSize 1024，关闭 RTMP、HLS、WebRTC、SRT、MoQ、API、metrics、playback、pprof。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win52.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win52.yml
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win52- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:8554/hdmi
+```
+
+MediaMTX 35680 在 127.0.0.1:8554 监听。并发启动 CLI 35380 和 FFmpeg 18064。12:04:23 双轨发布，服务将 1472 字节 RTP 包重新分包至 1452 上限。VLC 32384 于 12:04:37 加入，识别 H264 1080p60 DX11 与 AAC 44100 Hz 立体声。12:04:51.162、12:04:59.962 两张原生快照动作不同，显示 717→1239→2312→3523→4718→5990，音频缓冲 595→969→1739→2608→3466→4379，丢图 4 未增长，丢音频缓冲 0，未见服务慢读告警。未覆盖拉流前 14 秒。
+
+CLI 平均整机 CPU 0.664%、峰值 3.779%，工作集 227860480→227643392→228339712→228814848→229588992 B，队列峰值 259 末值 0，申请归还各 137365，droppedBuffers=0。43 条相位 20410 ns、频偏 0 ppm，末次源时钟 117.625 s。FFmpeg 完整播放 120 秒返回 0，CLI 随后自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。12:06:25 服务记录发布端连接被重置及读端关闭。
