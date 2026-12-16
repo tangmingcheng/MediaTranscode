@@ -22,6 +22,8 @@ public:
             : m_plan(plan), m_geometry(geometry) {}
         ::media::Status append(std::size_t bytes, MediaRunningTime deadline);
         ::media::Result<std::size_t> storageFootprint() const;
+        // Each closed partition is followed by the still-open partition.
+        std::size_t handoffs() const noexcept { return m_partitions; }
     private:
         ::media::Status accountPartition(const MediaWireDatagramPartitionLayout& layout);
         MediaDatagramBatchPlan m_plan;

@@ -196,6 +196,7 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         if (!appended) return Result::failure(appended.error());
     }
     std::uint64_t totalPayloadOctets = 0;
+    std::uint64_t packetBytes = 0;
     std::optional<MediaRtpTimestamp> previousTimestamp =
         m_state->projectedLastTimestamp;
     std::optional<MediaRunningTime> previousRelease =
@@ -230,6 +231,9 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
                 message.str()));
         }
         totalPayloadOctets += static_cast<std::uint64_t>(item.value().payloadOctets);
+        if (item.value().plan.bytes() > (std::numeric_limits<std::uint64_t>::max)() - packetBytes)
+            return Result::failure(::media::ErrorInfo::invalidArgument("RTP transaction size overflows"));
+        packetBytes += item.value().plan.bytes();
         auto appended = outputSizing.append(item.value().plan.bytes(), item.value().deadline);
         if (!appended) return Result::failure(appended.error());
         previousTimestamp = timestamp;
@@ -330,6 +334,15 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
         return Result::failure(::media::ErrorInfo::allocationFailed(
             "RTP wire service backlog reservation"));
     }
+    std::optional<std::uint64_t> minimumRate;
+    if (protocolBatch) {
+        minimumRate = protocolBatch->minimumPacingRate();
+    } else {
+        auto rate = m_state->rtpDeadline.atomicPacingRate(packetBytes, datagrams.size(),
+            outputSizing.handoffs(), rtcpPlan ? rtcpPlan->bytes() : 0, m_state->rtcpDeadline);
+        if (!rate) return Result::failure(rate.error());
+        minimumRate = rate.value();
+    }
     try {
         if (rtcpPlan) outputInputs.push_back({MediaByteSerializationView::fromPlan<&MediaRtcpSenderReportGenerator::writeInto>(std::cref(*rtcpPlan)), m_state->rtcpEndpointId,
             datagrams.timing(0).canonicalRelease, rtcpDeadline.value(), MediaWireMediaBoundary::None, reportDeadlineObservation});
@@ -339,7 +352,7 @@ MediaRtpWireDatagramMaterializer::prepareBatch(
                 protocolBatch ? std::optional<MediaWireProtocolDeadlineObservation>(MediaWireProtocolDeadlineObservation{
                     protocolBatch->datagrams()[index].canonicalDeadline(),
                     protocolBatch->datagrams()[index].completionLimit(), materializedAt, protocolBatch->publicationObservation(), false}) : std::nullopt,
-                protocolBatch ? protocolBatch->minimumPacingRate() : std::nullopt});
+                minimumRate});
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed("RTP output layout workspace"));
     }

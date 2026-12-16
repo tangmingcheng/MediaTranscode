@@ -1,6 +1,7 @@
 #include "internal/graph/planner/realtime/MediaDatagramShapingPlan.h"
 
 #include "internal/graph/model/MediaNumericIpAddress.h"
+#include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
 #include <algorithm>
@@ -225,6 +226,8 @@ MediaDatagramShapingPlan::decode(MediaDatagramShapingPlanEncoding encoding)
         encoding.backlog.maximumBytes == 0 ||
         encoding.backlog.targetResidence <= MediaRunningTime::fromNanoseconds(0) ||
         encoding.backlog.targetResidence > encoding.backlog.maximumResidence ||
+        encoding.backlog.maximumReleaseJitter <= MediaRunningTime::fromNanoseconds(0) ||
+        encoding.backlog.maximumReleaseJitter >= encoding.backlog.maximumResidence ||
         encoding.batch.maximumDatagrams == 0 ||
         encoding.batch.maximumBytes == 0 ||
         encoding.batch.maximumDatagrams > encoding.backlog.maximumDatagrams ||
@@ -423,6 +426,37 @@ MediaDatagramShapingPlan::plannedWireCost(
         MediaRunningTime::fromNanoseconds(pacingDurationNs.value())});
 }
 
+::media::Result<std::optional<std::uint64_t>>
+MediaDatagramWireDeadlinePlan::atomicPacingRate(
+    std::uint64_t payloadBytes, std::uint64_t datagrams,
+    std::uint64_t handoffs, std::uint64_t reportBytes,
+    const MediaDatagramWireDeadlinePlan& report) const
+{
+    using Result = ::media::Result<std::optional<std::uint64_t>>;
+    if (!handoffs) return Result::success(std::nullopt);
+    auto headers = MediaCheckedArithmetic::multiply(datagrams, wireHeaderBytes, "Atomic media headers");
+    if (!headers) return Result::failure(headers.error());
+    auto media = MediaCheckedArithmetic::add(payloadBytes, headers.value(), "Atomic media wire bytes");
+    if (!media) return Result::failure(media.error());
+    auto control = MediaCheckedArithmetic::add(reportBytes, reportBytes ? report.wireHeaderBytes : 0,
+        "Atomic control wire bytes");
+    if (!control) return Result::failure(control.error());
+    auto total = MediaCheckedArithmetic::add(media.value(), control.value(), "Atomic wire bytes");
+    if (!total) return Result::failure(total.error());
+
+    // The first partition is ready for publication. Reserve the planned release
+    // jitter for each subsequent handoff, without moving any packet deadline.
+    auto handoffCost = MediaCheckedArithmetic::multiply(handoffs,
+        static_cast<std::uint64_t>(releaseJitter.nanoseconds()), "Atomic batch release jitter");
+    if (!handoffCost) return Result::failure(handoffCost.error());
+    const auto target = static_cast<std::uint64_t>(targetResidence.nanoseconds());
+    auto rate = MediaDatagramPacingRatePlanner::drainRateForWireBytes(
+        total.value(), datagrams + (reportBytes ? 1U : 0U),
+        target - (std::min)(target, handoffCost.value()), peakWireBytesPerSecond);
+    if (!rate) return Result::failure(rate.error());
+    return Result::success(rate.value());
+}
+
 ::media::Result<MediaDatagramWireDeadlinePlan>
 MediaDatagramShapingPlan::wireDeadlinePlan(
     std::uint64_t endpointId) const noexcept
@@ -438,7 +472,12 @@ MediaDatagramShapingPlan::wireDeadlinePlan(
         (std::min)(plannedEndpoint->maximumResidence,
                    m_encoding.backlog.maximumResidence),
         m_encoding.backlog.residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate &&
-            plannedEndpoint->maximumResidence == m_encoding.backlog.maximumResidence});
+            plannedEndpoint->maximumResidence == m_encoding.backlog.maximumResidence,
+        static_cast<std::uint64_t>(plannedEndpoint->mtuEvidence.ipHeaderBytes) +
+            plannedEndpoint->mtuEvidence.transportHeaderBytes,
+        m_encoding.serviceCurve.maximumWireBytesPerSecond,
+        (std::min)(plannedEndpoint->maximumResidence, m_encoding.backlog.targetResidence),
+        m_encoding.backlog.maximumReleaseJitter});
 }
 
 } // namespace media::ffmpeg::graph
