@@ -515,3 +515,12 @@ date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthor
 ```
 
 229 PID 2360112、2360113，1797384050 至 1797384090，2100 帧中相邻整帧仅 1 次不同，管道退出 0，采样速率约 45 至 60 fps。175 PID 1863796、1863809，1797384053 至 1797384067，退出 0。不能证明视频动作到达 HDMI IN。fuser 返回 1，ps、pgrep 无残留，无落盘媒体。
+
+2026-12-16 重插后显示控制器复核。175 的 /sys/kernel/debug/dri/0/summary 两路均指向 0xf3006000，读取 crtc-{0,1}/crc/data 均返回无效参数。实际命令依次为 229、175。
+
+```bash
+set -o pipefail; date +%s; v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=2100 --stream-to=- 2> >(tr -d "<" >&2) | python3 -c 'import sys,os,time,itertools;print(os.getpid(),flush=True);it=iter(lambda:sys.stdin.buffer.read(6220800),b"");a,b=itertools.tee(it);next(b,None);import collections;print(collections.Counter(int(time.time()) for x,y in zip(a,b) if x!=y))' & p=$!; jobs -l; wait $p; echo rc=$?; date +%s; fuser /dev/video11; echo busy=$?
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4 & p=$!; echo $p; sleep 1; pgrep -a -P $p; for i in {1..80}; do grep -E "fb=[1-9]" /sys/kernel/debug/dri/0/state | xargs; sleep 0.12; done | sort | uniq -c; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+229 PID 2368546、2368548，1797384195 至 1797384234，2100 帧相邻差异计数为空。175 PID 1876948、1876952，1797384199 至 1797384213，80 次采样两路均引用 fb=285，不能据此判断缓冲内容是否改变。双方退出 0，fuser 返回 1，ps、pgrep 无残留，无临时文件。
