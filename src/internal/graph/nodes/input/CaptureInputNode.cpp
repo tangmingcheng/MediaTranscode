@@ -3,6 +3,7 @@
 #include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
 #include "internal/graph/runtime/buffer/MediaSourceClockStateBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
 
 namespace media::ffmpeg::graph {
@@ -83,11 +84,14 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         const auto kind = audio ? MediaStreamKind::Audio : MediaStreamKind::Video;
         auto reservation = context.reservePayload(nodeId(), kind, MediaPayloadKind::Frame);
         if (!reservation) return Step::failure(reservation.error());
+        using Clock = CaptureTiming::Clock;
+        const auto beforeRead = Clock::now();
         auto frame = audio ? m_session->readAudio(*m_audioBlock) : m_session->readVideo();
         if (!frame) {
             if (frame.error().code == ErrorCode::WouldBlock) continue;
             return Step::failure(frame.error());
         }
+        const auto afterRead = Clock::now();
         const auto timeBase = frame.value()->time_base;
         const auto& facts = m_session->facts();
         const auto expected = audio ? facts.audio->timestampTimeBase() : facts.timestampTimeBase;
@@ -106,16 +110,33 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (!audio) time.frameRate = {facts.frameRate.num, facts.frameRate.den};
         if (!audio && m_copyVideoToGraph) {
             const auto& source = *frame.value();
+            const auto beforeAllocation = Clock::now();
             FramePtr owned(av_frame_alloc());
             if (!owned) return Step::failure(ErrorInfo::allocationFailed("capture retention frame"));
             owned->format = source.format;
             owned->width = source.width;
             owned->height = source.height;
             int result = av_frame_get_buffer(owned.get(), 0);
+            const auto beforeCopy = Clock::now();
             if (result >= 0) result = av_frame_copy(owned.get(), &source);
             if (result >= 0) result = av_frame_copy_props(owned.get(), &source);
             if (result < 0) return Step::failure(ErrorInfo::ffmpegFailure("copy capture frame for retention", result));
+            const auto beforeRelease = Clock::now();
             frame.value() = std::move(owned);
+            const auto released = Clock::now();
+            auto& t = m_timing;
+            t.read += afterRead - beforeRead;
+            t.allocate += beforeCopy - beforeAllocation;
+            t.copy += beforeRelease - beforeCopy;
+            t.release += released - beforeRelease;
+            if (t.frames)
+                t.peakBetweenLeases = std::max(t.peakBetweenLeases, afterRead - t.lastRelease);
+            t.lastRelease = released;
+            ++t.frames;
+            const auto lease = released - afterRead;
+            t.peakLease = std::max(t.peakLease, lease);
+            if (lease > std::chrono::nanoseconds(av_rescale(1000000000, facts.frameRate.den, facts.frameRate.num)))
+                ++t.overPeriod;
         }
         auto footprint = MediaFramePayloadFootprint::logicalBytes(*frame.value(), kind);
         if (!footprint) return Step::failure(footprint.error());
@@ -148,6 +169,18 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
 {
     auto stopped = m_session ? m_session->stop() : Result<void>::success();
     m_session.reset();
+    const auto& t = m_timing;
+    if (t.frames) {
+        const auto us = [](auto duration) {
+            return std::to_string(std::chrono::duration_cast<std::chrono::microseconds>(duration).count());
+        };
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeNode,
+            "capture_retention frames=" + std::to_string(t.frames) +
+            " successful_read_total_us=" + us(t.read) + " allocate_total_us=" + us(t.allocate) +
+            " copy_total_us=" + us(t.copy) + " release_total_us=" + us(t.release) +
+            " peak_lease_us=" + us(t.peakLease) + " leases_over_period=" + std::to_string(t.overPeriod) +
+            " peak_between_leases_us=" + us(t.peakBetweenLeases));
+    }
     auto runtime = FFmpegNodeRuntime::stop(context);
     return stopped ? runtime : Status::failure(stopped.error());
 }

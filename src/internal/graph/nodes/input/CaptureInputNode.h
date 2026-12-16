@@ -27,6 +27,13 @@ private:
     bool m_audioFirst = false;
     MediaBufferRef m_format;
     MediaBufferRef m_sourceCodec;
+    struct CaptureTiming {
+        using Clock = std::chrono::steady_clock;
+        Clock::duration read{}, allocate{}, copy{}, release{}, peakLease{};
+        Clock::time_point lastRelease{};
+        Clock::duration peakBetweenLeases{};
+        std::uint64_t frames{}, overPeriod{};
+    } m_timing;
     std::chrono::nanoseconds m_framePeriod{};
     std::chrono::steady_clock::time_point m_pollDeadline;
 };
