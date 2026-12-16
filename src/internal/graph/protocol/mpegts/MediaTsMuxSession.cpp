@@ -557,6 +557,18 @@ MediaTsMuxSession::maintenanceObligations(
             m_failure ? *m_failure : invalid("MPEG-TS mux session is not open"));
     }
 
+    if (m_retiring) {
+        auto receipt = m_retiring->emission.waitForCommit(m_producerWakeup);
+        if (receipt) {
+            auto retired = retireEmission(m_retiring->emission, m_retiring->observation);
+            if (!retired) return advanceFailure(retired.error());
+            m_retiring.reset();
+        } else if (receipt.error().code != ::media::ErrorCode::WouldBlock) {
+            return advanceFailure(receipt.error());
+        } else if (!m_pendingEmission || m_pendingEmission->pendingBytes() == 0) {
+            return ::media::Result<AdvanceResult>::failure(receipt.error());
+        }
+    }
     if (m_pendingEmission) {
         return emitPendingThrough(masterNow);
     }
@@ -614,18 +626,6 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
         return advanceFailure(invalid("MPEG-TS mux session has no pending canonical emission"));
     if (m_preparationObservation && !m_preparationObservation->firstPoll)
         m_preparationObservation->firstPoll = mediaAccessUnitObservationNow();
-    if (m_retiring) {
-        auto receipt = m_retiring->emission.waitForCommit(m_producerWakeup);
-        if (receipt) {
-            auto retired = retireEmission(m_retiring->emission, m_retiring->observation);
-            if (!retired) return advanceFailure(retired.error());
-            m_retiring.reset();
-        } else if (receipt.error().code != ::media::ErrorCode::WouldBlock) {
-            return advanceFailure(receipt.error());
-        } else if (m_pendingEmission->pendingBytes() == 0) {
-            return ::media::Result<AdvanceResult>::failure(receipt.error());
-        }
-    }
     auto committed = m_pendingEmission->waitForCommit(m_producerWakeup);
     if (!committed && committed.error().code != ::media::ErrorCode::WouldBlock)
         return advanceFailure(committed.error());
@@ -929,7 +929,7 @@ MediaTsMuxSession::writeAccessUnit(
 {
     m_emissionDiagnostics.recordAccessUnitReady(
         actualMasterNow, unit.emitOnMaster, unit.dispatchOnMaster);
-    if (m_pendingEmission) {
+    if (hasPendingEmission()) {
         return advanceFailure(invalid(
             "MPEG-TS mux session rejects a second access unit while emission is pending"));
     }
@@ -1102,7 +1102,10 @@ void MediaTsMuxSession::logEmissionFinal(const char* exitReason)
 
 bool MediaTsMuxSession::hasPendingEmission() const noexcept
 {
-    return m_pendingEmission.has_value();
+    // A prefetched peer may take its turn while the preceding receipt is
+    // outstanding. If that peer is skipped, drain the receipt before the
+    // next input can reuse the same stream clock.
+    return m_pendingEmission.has_value() || (m_retiring && !m_following);
 }
 
 bool MediaTsMuxSession::hasScheduledBatch() const noexcept
