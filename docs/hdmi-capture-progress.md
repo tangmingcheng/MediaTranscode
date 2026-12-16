@@ -883,3 +883,20 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/Med
 ```
 
 VLC 24712，CLI 3071449，runuser/mpv 2758358/2758367。mpv 报 legacy VO 和 Too many packets in the demuxer packet queues，视频 51 包 158656512 B，音频 0。14 s 标记源未按时结束，观测中止后核对命令行与 PID，TERM 清理返回 143。VLC duplicate 模式播放统计 0，pl_stop 后离线读取 28.36 s，仅两个完整黑场结束事件，不能配对七组标记。CLI 采集 29.067 s 共 1745 帧无序号断点，槽位峰值 1/4，单核均值 64.74%，RSS 两次 29216 KiB，队列 44→0 峰值 203，30 条相位 22676 ns、频偏 0 ppm。发送 6504 数据报无超期，观测中止后 SIGINT 返回 0，视频与 PCM 已释放。
+
+### 60 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/UDP 预编码同步标记对照
+
+2026-12-16，c6b5095f，板端 /dev/shm/hdmi.cCam8o。输入同第 58 轮，.174 内存中先生成 1355876 B 的 MKV，再用 mpv X11 播放。
+
+```sh
+runuser -u firefly -- ffmpeg -nostdin -y -loglevel error -f lavfi -i "color=black:s=1920x1080:r=60:d=14,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=14[out1]" -c:v libx264 -preset ultrafast -g 60 -c:a pcm_s16le /dev/shm/hdmi.KP7oAv.mkv & g=$!; echo $g; sleep 1; pgrep -P $g; wait $g; echo gen=$?; ls -l /dev/shm/hdmi.KP7oAv.mkv
+ffmpeg -nostdin -hide_banner -i /dev/shm/hdmi.KP7oAv.mkv -vf "crop=320:320,blackdetect=d=0.3:pix_th=0.1" -af "silencedetect=n=-42dB:d=0.3" -f null - 2>&1 | grep -oE 'black_end:[0-9.]+|silence_end: [0-9.]+'; echo rc=${PIPESTATUS[0]}
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan60- --snapshot-format=jpg --sout "#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan60.ts}}" udp://@:45386
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.KP7oAv.mkv & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan60.ts -vf "crop=320:320,blackdetect=d=0.3:pix_th=0.1" -af "silencedetect=n=-42dB:d=0.3" -f null -
+```
+
+生成 runuser/FFmpeg 2772601/2772606 返回 0。源文件七组视频标记起点 1、3、5、7、9、11、13 s，与音频差不超过 0.02 ms。播放 runuser/mpv 2777352/2777356 返回 0，但从 1797396145 至 1797396167 用时 22 s。VLC 5176 duplicate 统计 0，pl_stop 后离线 FFmpeg 返回 0，TS 时长 26.78 s，音频七次起点 9.813 至 21.811 s，中心视频黑场结束仅 21.072、23.189、25.205 s，不能配对。未取得可靠的 mpv 同步对照。
+
+CLI 3081568 采集 27.584 s 共 1656 帧无序号断点，占用峰值 1/4，单核均值 66.94%，RSS 两次 29172 KiB，队列 45→0 峰值 201，29 条相位 1 ns、频偏 0 ppm。发送 6310 数据报无阻塞或超期。观测后 SIGINT 返回 0，视频和 PCM 已释放。
