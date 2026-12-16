@@ -1249,3 +1249,19 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-16，2b388de1，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。守护 3456158、sleep 3456171、runuser 3457417、xclock 3457421。audio_present=0，漂移不适用。CLI 3559459，VLC 29232 仅 PID257 H264 1080p60，snapshot 时钟前进约 12 秒，显示 327→1012，丢帧 5→5，原因未定。25.216864 秒 1512 帧无断点，槽位峰值 1/4，CPU 整机平均占比 3.783%，工作集 22499328→24821760 B，队列 0→1→0 峰值 28，9339 包无超期。恢复 auto 1080p60，CLI 报 HardwareUnavailable: HDMI audio appeared; reopen capture 自退 1，视频无人占用，PCM closed。
+
+### 86　HDMI 1080p60 转 H264 CBR 8Mbps AAC CBR 128kbps 裸 RTP 首屏延迟与发送超期
+
+```sh
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xclock -digital -update 1 -geometry 650x120+200+250 -fn 12x24 & clk=$!; echo $clk; sleep 1; pgrep -a -P "$clk"
+v4l2-ctl -d /dev/video11 --query-dv-timings | head -7; for f in /sys/class/hdmirx/*/audio*; do echo "$f=$(cat "$f")"; done
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+scp root@192.168.130.229:/dev/shm/hdmi.hyGumd/output.sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win86.sdp
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win86- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win86.sdp
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+D:/Wireshark/tshark.exe -i 7 -f "src host 192.168.130.229 and udp dst port 45386" -a duration:5 -s 96 -d udp.port==45386,rtp -T fields -e rtp.seq -e rtp.timestamp -e rtp.marker -e rtp.payload
+( xr() { runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 --set output_hdmi_dvi "$1"; }; trap 'xr auto' EXIT; xr force_dvi && sleep 180 ) & guard=$!; echo guard=$guard; sleep 5; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --prop | grep -m1 output_hdmi_dvi
+if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep -E 'runtime failed|HDMI capture dequeued|scheduled_datagram_sender stage=finished|final runtime report' "$d/cli.log" | cut -c1-400; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -4; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ls "$d"; grep 'final runtime report' "$d/cli.log" | grep -oEi '[a-z]*workingset[a-z]*=[0-9]+'
+```
+
+2026-12-16，2b388de1，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。桌面 runuser 3469866、xclock 3469870 连用至下一轮。CLI 3566034，VLC 17432，先有 AAC 44100 Hz 立体声播放 644→1040 而 H264 无图，后显示 2845→3767，音频 3385→4057，丢音频 1。两次快照时钟前进约 16 秒。两次 5 秒采样均有序号缺口，第二次 5 个 IDR 起片但无对应 marker。134.000532 秒 8041 帧无断点，槽位峰值 1/4，CPU 整机平均占比 6.965%，工作集 27734016→30085120 B，队列 44→44→0 峰值 203，134 个相位频偏样本为零。发送 43082，deadline_misses=1000，909 超期未发，882 次预留阶段过期（激活前 133、激活后无阻塞 749），91 迟发。积压峰值 225 包 336287 线字节，最长驻留 17567508 ns。未通过。守护 3482204、sleep 3482215 切 DVI，CLI 失锁 native=37 自退 1，设备释放。
