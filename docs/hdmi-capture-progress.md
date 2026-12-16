@@ -560,3 +560,13 @@ ffmpeg -hide_banner -h filter=scale_rkrga
 ```
 
 PID 2463631，REQBUFS 返回 3、capabilities=85，槽 0 平面 0 导出 fd 4，/dmabuf:2463631-python3，6221824 字节。close 后 REQBUFS(0) 返回 0 个，进程退出 0，fuser 返回 1。未采集内容、无临时文件。bfe755c0 的 h264_rkmpp 声明支持 bgr24 和 drm_prime，scale_rkrga 存在，两次查询都提示 mpp_platform: client 12 driver is not ready!。导出成功不证明导入或编码，生产仍使用 MMAP。
+
+2026-12-16 Git 5ccd953b，本机 VLC 接收 HDMI MPEG-TS/UDP 单播。依次执行（本机口令隐去）。
+
+```
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<本机临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan22- --snapshot-format=jpg udp://@:45386
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+VLC PID 33928 绑定 45386，HTTP status.json?command=snapshot 两次原生快照，09:52:08 画面为终端与磁盘提醒，终端地址显示 174。175 的 runuser 2009901、mpv 2009911 在 1797385920 至 1797385934 播放指定视频，退出 0。VLC 显示帧 376→1187→1569，播放音频块 308→888→1160，丢图 5，丢音频块 0。229 PID 2470699，/dev/shm/hdmi.E0UFO6，09:51:43 至 09:52:11 自行退出 1，随后 SIGINT 未命中。InvalidArgument: MPEG-TS output clock already has a pending transaction or exhausted revisions。11470 包提交，超期 123、未提交 113。进程 CPU 整机均值 14.41%、峰值 18.32%，工作集 28676096→137850880、峰值 198447104 字节，排队峰值 203 末值 0，filtered_phase_ns=1258、filtered_frequency_ppm=0。fuser 返回 1、PCM closed。未通过。
