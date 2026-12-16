@@ -1772,3 +1772,16 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ```
 
 2026-12-16，a639d256，Windows VS2026 Release 全量构建成功。CLI 17:15:36 预检 InvalidArgument，maximumGap 683477468 ns ≥ preroll 500000000 ns。未生成 SDP，未启动 VLC，无输出及稳态指标。CLI、FFmpeg、dumpcap 会话 39165、22394、29968 已结束，未取得系统 PID。
+
+### 113　复测 Windows MPEG-TS/UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps 裸 RTP 百兆启动与断源
+
+```sh
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -s 48 -f "src host 127.0.0.1 and (udp dst port 45386 or udp dst port 45388)" -a duration:152 -a filesize:8192 -w D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 100000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win113- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.sdp
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.pcapng -d udp.port==45386,rtp -d udp.port==45388,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win113.pcapng -d udp.port==45386,rtp -d udp.port==45388,rtp -Y "udp.dstport==45388 || rtp.marker==1" -T fields -e frame.time_relative -e udp.dstport -e rtp.timestamp
+```
+
+2026-12-16，3837bc4d，Windows VS2026 Release 全量构建成功。同日将本机 c1911525 至 3837bc4d 源码差异同步到 .229 /home/tang/MediaTranscode，修复发送驻留影响启动间隔后 mtenv on、ffenv on（/home/tang/ffmpeg-rkmpp-bfe755c0），8 核复用 out/build/rk-release 构建 media_transcode_realtime_video_cli 成功。Windows CLI 31560 通过第 112 轮失败的预检。FFmpeg 12492 连续 120 s 退出 0。VLC 38476 识别 1080p60、44100 Hz 双声道，四张抓图动作不同，显示 570→1790→3418→5277，丢图保持 5，播放音频 516→1391→2560→3894，丢音频 0。dumpcap 37116 抓取无丢弃，视频 72791、音频 5075 均零跳号，帧末与音频时间戳跨度 117.816656/117.818027 s，最大到达间隔 36.001/37.476 ms。20 次相位 20409 ns、频偏 0 ppm。平均整机 CPU 占比 1.064%，工作集 229281792→232001536 B，队列 61→55→62→0，峰值 370，stalledIntervals=6，图负载归零。提交 77943，阻塞、过期、超期和 droppedBuffers 均 0。断源后 CLI 自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。仅证明 Windows 回环，不代替板端同步验收。
