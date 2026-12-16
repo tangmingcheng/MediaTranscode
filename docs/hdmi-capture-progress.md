@@ -776,3 +776,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 CLI 35844 首次预检成功，FFmpeg 35292 播完指定源返回 0。VLC 18008 读取 PT 33 的 SDP 后未见端口绑定，经本机 HTTP /requests/status.json?command=in_play&input=rtp%3A%2F%2F%40127.0.0.1%3A45386 打开 RTP。VLC 返回 PID 257 H264 1920×1080 60 fps DX11、PID 258 ADTS 解码 f32le 44100 Hz 双声道。11:53:45.690 和 11:54:05.132 原生快照可见不同动作。HTTP 计数仍为零，未证实全程播放和声画同步。
 
 CLI 113 条内部相位均 20408 ns，频偏 0 ppm，末次源时钟 116.545 s。整机 CPU 平均 0.783%、峰值 3.039%，工作集 228044800→230162432→230678528→231784448 B，队列峰值 248、末值 0，载荷申请归还各 95590。发送 80547 数据报，would_block、deadline_misses、droppedBuffers 均为零。源结束后 CLI 自行返回 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。
+
+### 51 · Windows MPEG-TS/UDP → 1080p60 H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → 裸 RTP/RTCP
+
+2026-12-16，2664608c，FFmpeg 与 CLI 并发启动，生成 SDP 后启动 VLC 3.0.24。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win51.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win51- --snapshot-format=jpg --stats --verbose=2 --log-verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win51.log D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win51.sdp
+```
+
+最初 VLC 30828 未见接收端口绑定，日志 0 B。用本机 VLC HTTP /requests/status.json?command=in_play&input=file%3A%2F%2F%2FD%3A%2FCode%2FMyCode%2FMediaTranscode%2Fout%2Facceptance%2Fhdmi-win51.sdp 重开同一文件后绑定 UDP 45386–45389。Live555 读取 578 B，PT 96 H264/90000 和 PT 97 MP4A-LATM/44100/2，两次 hasBeenSynchronizedUsingRTCP()。VLC 识别 1920×1080 60 fps 和 44100 Hz 立体声，11:57:09.900、11:57:23.502 原生快照动作不同。显示帧 649→1466→2298→3329→4405，播放音频缓冲 555→1141→1739→2479→3251，对应丢失计数均 0。接收端中途加入，未验证首次打开或全长播放。
+
+FFmpeg 34672 完整播放指定源退出 0。CLI 12012 末次源时钟 118.481 s，115 条相位 20408 ns、频偏 0 ppm。整机 CPU 均值 0.994%、峰值 3.743%，工作集 230211584→231796736→232308736→232779776 B，队列峰值 245，末值 0，载荷申请归还各 98295。77022 个数据报，would_block、deadline_misses、droppedBuffers 均零，未复现 RTCP 超期。源结束后 CLI 自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。
