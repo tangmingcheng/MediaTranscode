@@ -48,7 +48,11 @@ RKMPP 使用相同 CLI 参数，换成包内可执行文件、现场地址和 Li
 
 输入侧只传类型和设备标识。保留示例音频编码参数时，CLI 根据接收器开流时的探测结果选择双轨或纯视频。静音 PCM 仍有音轨。音频探测或 PCM 打开失败会报错。失锁或检测到视频格式变化后，会话结束，待信号稳定后用同一标识重新启动。切换输出协议时替换末尾从 `--output-layout` 开始的选项。
 
-本例的回环 URL 仅供服务器所在主机访问。远端 VLC 使用可达的服务器地址或已建立的端口转发。裸 RTP 请将 CLI 生成的 SDP 交给接收端，使用 VLC 打开该文件，例如 `vlc file:///D:/Media/output.sdp`。
+本例的回环 URL 仅供服务器所在主机访问。远端 VLC 使用可达的服务器地址或已建立的端口转发。裸 RTP 请将本次会话生成的 SDP 交给接收端。Windows 上等文件写完后，用完整的文件 URI 启动 VLC。双轨会话需确保视频、音频各自的 RTP 和 RTCP 端口均可用。
+
+```powershell
+D:/VideoLAN/VLC/vlc.exe --no-one-instance file:///D:/Media/output.sdp
+```
 
 单路 Beta C API 使用 `MT_BETA_INPUT_HDMI` 和 `input.source.hdmi.device_id`。接收器确认有 PCM 时，planner 规划视频和 AAC，码率从预检打开的编码器读回。确认无音频时仅发布视频。启动返回值表示请求受理，实际发布状态请查看事件回调。发布时选择 `MT_BETA_OUTPUT_RTSP_PUBLISH`，将完整 URL 写入 `output.destination_address`，`output.destination_port` 设为 0。
 
