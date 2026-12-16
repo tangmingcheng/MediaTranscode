@@ -165,10 +165,11 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
     return Step::success(MediaNodeProcessResult::waitingUntilInputOrDeadline(m_pollDeadline));
 }
 
-::media::Status CaptureInputNode::stop(MediaGraphExecutionContext& context)
+::media::Status CaptureInputNode::closeCapture()
 {
-    auto stopped = m_session ? m_session->stop() : Result<void>::success();
-    m_session.reset();
+    auto session = std::move(m_session);
+    if (!session) return Status::success();
+    auto stopped = session->stop();
     const auto& t = m_timing;
     if (t.frames) {
         const auto us = [](auto duration) {
@@ -181,13 +182,25 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
             " peak_lease_us=" + us(t.peakLease) + " leases_over_period=" + std::to_string(t.overPeriod) +
             " peak_between_leases_us=" + us(t.peakBetweenLeases));
     }
+    return stopped ? Status::success() : Status::failure(stopped.error());
+}
+
+::media::Status CaptureInputNode::stop(MediaGraphExecutionContext& context)
+{
+    auto stopped = closeCapture();
     auto runtime = FFmpegNodeRuntime::stop(context);
-    return stopped ? runtime : Status::failure(stopped.error());
+    return stopped ? runtime : stopped;
 }
 
 void CaptureInputNode::abort(MediaGraphExecutionContext& context) noexcept
 {
-    m_session.reset();
+    try {
+        if (auto status = closeCapture(); !status)
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeLifecycle,
+                "capture abort cleanup failed: " + status.error().describe());
+    } catch (...) {
+        // The local session owner unwinds even if diagnostic formatting fails.
+    }
     FFmpegNodeRuntime::abort(context);
 }
 

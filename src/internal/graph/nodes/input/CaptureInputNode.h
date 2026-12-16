@@ -17,6 +17,7 @@ protected:
     ::media::Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
 
 private:
+    ::media::Status closeCapture();
     std::unique_ptr<MediaCaptureInput> m_session;
     std::uint32_t m_buffers;
     bool m_copyVideoToGraph;
