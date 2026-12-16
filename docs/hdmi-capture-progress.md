@@ -870,3 +870,16 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/Med
 VLC 18084，CLI 3062346，.174 runuser/ffplay 2743132/2743136。FFplay 报 libGL failed to create dri screen、failed to load driver: rockchip 和 EOF timestamp not reliable，返回 0。CLI 采集 25.067 s，1505 帧序号连续，峰值 1/4，单核均值 68.13%，RSS 两次 28824 KiB，队列 44→0 峰值 198，26 条相位和频偏均零。6810 数据报无阻塞或超期。观测后 SIGINT 返回 0，视频及 PCM 释放。
 
 VLC duplicate 模式播放计数为零，未生成快照。临时 TS 5231100 B，离线 FFmpeg 返回 0，读到 24.41 s、H264 1080p60 与 AAC LC 44100 Hz 双声道。配对前七组 black_end − silence_end 得 65.64、65.67、48.98、65.66、98.98、65.65、65.67 ms，中位 65.66 ms，音频先到。末次黑场结束是桌面恢复，未计入。首尾差约 0.03 ms 小于帧间隔，不能据此推断亚毫秒精度或长期漂移。包含桌面播放、物理采集、转码和 VLC 重封装，尚未定位偏差来源，不作为同步通过证据。
+
+### 59 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/UDP 桌面 mpv 直接读取 lavfi 失败
+
+2026-12-16，c6b5095f，板端 /dev/shm/hdmi.5tzuvF，输入同第 58 轮。实际命令如下。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan59- --snapshot-format=jpg --sout "#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan59.ts}}" udp://@:45386
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --no-input-terminal --fullscreen --vo=x11 --no-osc --no-osd-bar --msg-level=all=warn "av://lavfi:color=black:s=1920x1080:r=60:d=14,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=14[out1]" & p=$!; echo $p; sleep 1; pgrep -P $p; wait $p; echo rc=$?
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan59.ts -vf "crop=320:320,blackdetect=d=0.3:pix_th=0.1" -af "silencedetect=n=-42dB:d=0.3" -f null -
+```
+
+VLC 24712，CLI 3071449，runuser/mpv 2758358/2758367。mpv 报 legacy VO 和 Too many packets in the demuxer packet queues，视频 51 包 158656512 B，音频 0。14 s 标记源未按时结束，观测中止后核对命令行与 PID，TERM 清理返回 143。VLC duplicate 模式播放统计 0，pl_stop 后离线读取 28.36 s，仅两个完整黑场结束事件，不能配对七组标记。CLI 采集 29.067 s 共 1745 帧无序号断点，槽位峰值 1/4，单核均值 64.74%，RSS 两次 29216 KiB，队列 44→0 峰值 203，30 条相位 22676 ns、频偏 0 ppm。发送 6504 数据报无超期，观测中止后 SIGINT 返回 0，视频与 PCM 已释放。
