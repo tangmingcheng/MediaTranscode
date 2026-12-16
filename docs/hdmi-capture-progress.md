@@ -762,3 +762,17 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ```
 
 FFmpeg 21308 播完指定源返回 0，CLI 9532 源时钟末次 98.874 s，源结束后自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。平均整机 CPU 0.854%，峰值 2.957%，工作集 228413440→228843520→229732352 B，峰值 230531072 B，队列峰值 252 末值 0，载荷申请归还各 80767。96 条相位 20409 ns、频偏 0 ppm。发送 68046 数据报，would_block、deadline_misses、droppedBuffers 均为 0。SDP MP2T/90000 PT 33，RTCP 45387。VLC 36544 的 HTTP 播放计数全零，原生快照 11:50:25.947 和 11:50:57.556 均为 1920×1080，可见不同游戏动作。未证实音频播放与完整时长，不作通过结论。
+
+### 50 · Windows MPEG-TS/UDP → H.264 1080p60 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/RTP 双轨复查
+
+2026-12-16，2664608c。CLI 与 FFmpeg 并发启动，生成 SDP 后启动 VLC。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win50.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win50- --snapshot-format=jpg --stats D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win50.sdp
+```
+
+CLI 35844 首次预检成功，FFmpeg 35292 播完指定源返回 0。VLC 18008 读取 PT 33 的 SDP 后未见端口绑定，经本机 HTTP /requests/status.json?command=in_play&input=rtp%3A%2F%2F%40127.0.0.1%3A45386 打开 RTP。VLC 返回 PID 257 H264 1920×1080 60 fps DX11、PID 258 ADTS 解码 f32le 44100 Hz 双声道。11:53:45.690 和 11:54:05.132 原生快照可见不同动作。HTTP 计数仍为零，未证实全程播放和声画同步。
+
+CLI 113 条内部相位均 20408 ns，频偏 0 ppm，末次源时钟 116.545 s。整机 CPU 平均 0.783%、峰值 3.039%，工作集 228044800→230162432→230678528→231784448 B，队列峰值 248、末值 0，载荷申请归还各 95590。发送 80547 数据报，would_block、deadline_misses、droppedBuffers 均为零。源结束后 CLI 自行返回 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。
