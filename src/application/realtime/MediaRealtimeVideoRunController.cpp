@@ -797,6 +797,10 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 registerStatus.error(),
                 MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
         }
+        if (fixedOutput && !rtspPublication) {
+            auto recovery = MediaRealtimeOutputRunController::bindFixedDatagramRecovery(runtime);
+            if (!recovery) return returnFailure(recovery.error(), MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
+        }
         std::unique_ptr<MediaRealtimeOutputRunController> outputs;
         if (!fixedOutput && prepared.streamSet == MediaTranscodeStreamSet::VideoOnly) {
             if (!sessionFacts || !initialProducts) return returnFailure(
