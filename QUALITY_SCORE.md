@@ -1,5 +1,16 @@
 # MediaTranscode Quality Score
 
+## 2026-12-16 HDMI 实时转码阶段审查（b12b3b05）
+
+| 独立审查 | DAG 复用 /20 | 时钟 /20 | 故障 /20 | 资源 /20 | 平台 /10 | 验证 /10 | 合计 | 判定 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 采集 | 17 | 16 | 12 | 17 | 7 | 8 | 77 | FAIL |
+| 网络 | 18 | 16 | 12 | 15 | 6 | 7 | 74 | FAIL |
+
+- 采集缓冲归还和同步转换通过代码核对。RkHdmiCaptureSession 仅开流探测音频，不能依赖 [V4L2 事件](https://docs.kernel.org/userspace-api/media/v4l/vidioc-dqevent.html) 保证发现单独的音频变化。末帧 QBUF 错误传播待核验。
+- MediaRtcpSenderReportGenerator 固定生成 SR，需按 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4) 实测无 RTP 发送时的报告类型。RTSP 断连依赖 FFmpeg 写错误传播，跨环境证据不足。
+- 此为实现阶段风险评估，未完成纯视频和四种输出矩阵，不能替代最终 PR 双审。
+
 ## 2026-12-02 四源实时合屏独立评分　92/100
 
 冻结生产源码 `58412733`。Windows 与 RKMPP 的 realtime CLI 均通过四路 H.264/HEVC RTP 输入、3840×2160p30 H.264 VBR 8–12 Mbps、所选源 AAC 192 kbps 的 TS/RTP 输出、全失源及重入。RKMPP 公共 C 入口另通过 720p30 原始示例和 4K30 配置。三轮 RKMPP 测试和 WIN806 均使用两轮 120 秒连续源。分数沿用原六维权重，仅覆盖固定网格实时合屏。[验收矩阵](docs/realtime-composition-current-acceptance-matrix.md)
