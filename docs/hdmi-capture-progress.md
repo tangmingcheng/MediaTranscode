@@ -727,3 +727,14 @@ kill -INT 2868338
 SSH 9208，VLC 4428，runuser/mpv 2432135/2432139 播放 14 s 返回 0。MediaMTX 2868338 双轨 TCP，RSS 42432→46248→44508 KiB，仍重封包 1472→1452，本轮无慢读告警。VLC 快照 1920×1080，显示 699→1291→1966→2747，音频缓冲 589→1049→1534→2095，丢图/丢音频缓冲维持 2/1。单次对照不足以确立容量要求或证明声画同步。
 
 CLI 2868354 采集 60.884 s 共 3654 帧，序号连续，占用峰值 1/4，平均单核 56.67%，RSS 30140→32864→32864 KiB，队列 48→49→0 峰值 212，46 条相位及频偏均零。停止服务器返回 0，CLI 自动返回 1，保留 Failed reading RTSP data: End of file 和 av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，stage=3 failed→retired。11:43:10.531 写失败，10.761 记录采集关闭，video11 无占用，ALSA closed。
+
+### 47 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → RTSP 拒绝发布
+
+2026-12-16，2664608c，.229 读到 1920×1080p60、audio_present=1、audio_rate=44100。目录 /dev/shm/hdmi.UrWgcm。
+
+```sh
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; m=/home/tang/mediamtx-hdmi-v1.22.1; printf 'rtspAddress: 127.0.0.1:8554\nrtspTransports: [tcp]\nrtmp: false\nhls: false\nwebrtc: false\nsrt: false\npaths:\n  hdmi:\n    source: publisher\n' >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/denied --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+kill -INT 2881257
+```
+
+MediaMTX 2881257 报 path 'denied' is not configured。CLI 2881429 约 1 秒内自动返回 1，avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request (native=-808465656)。队列峰值 12，结束 0，工作集 28336128 B，CPU 无采样，无可用漂移或 VLC 播放阶段。video11 无占用，ALSA closed。临时配置漏写 moq: false，除回环 RTSP 外短暂监听 :8892 和 :8893，连接日志仅见回环 RTSP，未发布成功，已停止并确认无监听。后续复用禁用 MoQ 的 hdmi.yml。
