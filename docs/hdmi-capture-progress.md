@@ -1069,3 +1069,17 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 MediaMTX 36536 记录 path 'denied' is not configured。FFmpeg 31440 完整播放 120 秒返回 0。CLI 10920 规划 AAC 44100 Hz 双声道 135 kbps，13:30:12.362 输出 retired，avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request (native=-808465656)，自退 1。只有一个 CPU 样本，工作集峰值 81022976 B，队列峰值 26 末值 0，载荷申请归还各 13。未进入媒体交付，无 VLC 或持续漂移数据。与第 72 轮均显示输出 stage=3，靠操作名、原因和原生错误码区分。
+
+### 74　Windows MPEG-TS/UDP 回归
+
+```powershell
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst port 45387 or dst port 45389)" -s 96 -a duration:205 -a filesize:128 -w D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win74.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win74.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win74- --snapshot-format=jpg D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win74.sdp
+D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win74.pcapng -d udp.port==45387,rtcp -d udp.port==45389,rtcp -T fields -e frame.time_relative -e udp.dstport -e rtcp.pt -e rtcp.sender.packetcount
+```
+
+2026-12-16，daabd0a4，dumpcap 8640，FFmpeg 32644，CLI 35276，VLC 36932。指定 120 秒源完整返回 0，读超时 35 秒用于诊断空闲期。VLC 首开未绑定 UDP，经 HTTP /requests/status.json?command=in_play&input=file%3A%2F%2F%2FD%3A%2FCode%2FMyCode%2FMediaTranscode%2Fout%2Facceptance%2Fhdmi-win74.sdp 重开，采样显示 427 帧、播放 402 音频缓冲、丢 1 帧。CLI 全机平均 CPU 0.906%，峰值 3.552%，工作集 229416960→230850560→231538688→232812544 B，队列峰值 244 末值 0，载荷申请归还各 97640，114 个相位样本均为 20408 ns。提交 76527 数据报，超期零。断源超时后报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 自退 1。
+
+抓到 108 个控制包，抓包丢失 0。相对时间 115.292 至 147.555 s 视频计数 71461，115.319 至 147.988 s 音频计数 4989，多次报告计数不变仍为 PT 200 + 202。第 125.262 s 收端发出 RR + BYE，之后仍有上述 SR。复现 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4) 空闲报告类型问题，未通过。
