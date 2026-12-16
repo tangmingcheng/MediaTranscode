@@ -809,3 +809,13 @@ CLI 平均整机 CPU 0.664%、峰值 3.779%，工作集 227860480→227643392→
 ### 53 · 2026-12-16 CLI 帮助复核
 
 旧版实际执行 --help 漏列 rtsp。源码来自 D:/Code/MyCode/MediaTranscode 的 59b688b1，仅修改 tools/realtime_video_cli/main.cpp。Windows VS2026 使用项目 3rds/ffmpeg，在 out/build/x64-release 全量重建完成，D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --help 返回 0。板端 /home/tang/MediaTranscode 同步该提交差异，mtenv on、ffenv on，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，复用 out/build/rk-release 八核重编。两端源文件 Git 哈希 eac2ed25a2fe92f97d31d4cf228dd7a65980b3f4。板端 ./out/build/rk-release/media_transcode_realtime_video_cli --help 首次接 head -3 时返回 141，改用 sed -n '1,3p' 消费完整输出后返回 0。两端均列出 HDMI 设备标识及 RTSP 发布 URL。此项仅核对帮助。
+
+### 54 · HDMI PCM 未指定 AAC 目标码率的预检失败
+
+2026-12-16，59b688b1，板端回环，PID 2987997，/dev/shm/hdmi.wVM0fE。
+
+```sh
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+```
+
+h264_rkmpp 读回 1080p60 CBR 8000000 bps、GOP 60、DRM PRIME/NV12。CLI 预检返回 1，NotInitialized: audio encoder requires authoritative target bitrate。video11 无占用，PCM closed。未进入运行阶段，无 CPU、队列、漂移或 VLC 数据。单路 Beta C API 在 commonRequest 中继承 VideoOnly，未提供音频输出码率。此项为 CLI 双轨缺少码率的复现，不能作为 C API 实测。
