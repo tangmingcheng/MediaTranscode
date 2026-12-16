@@ -675,3 +675,15 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ```
 
 FFmpeg 18948 完整 120 s 退出 0，CLI 28860 源结束后 av_read_frame native=-5 退出 1，单核平均 19.93%，工作集 225865728 → 227512320 → 229523456 → 230580224 B，队列峰值 246 结束 0，相位采样 20410 ns / 0 ppm。发送 82589 包，零阻塞零过期。VLC 6008 显示 7053 丢 5，播放 5073 丢 0。两次缩略快照内容变化，底边细绿线在 Windows 回环亦出现，待原尺寸复核。
+
+### lan40 HDMI 1080p60 BGR3 → RGA NV12 DRM PRIME → H.264 8000 kbps CBR / AAC 128 kbps CBR → MPEG-TS/UDP
+
+f8b77e84，命令如下。
+
+```text
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan40- --snapshot-format=jpg udp://@:45386
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.3aSL6T.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+CLI 2750588 共 116 s，日志确认 video_encode.input_contract drm_prime=1，MPP stride 1920×1080。.174 runuser 2246090 / mpv 2246100 播放指定 MP4 15 s 退出 0。VLC 36036 显示 6554 丢 9，播放 4772 丢 0。三张原尺寸快照覆盖桌面和游戏，底三行未找到 G 同时超过 R、B 各 40 的像素，不作为颜色验收。单核平均 64.67%，RSS 30776 → 30776 → 32364 KiB，CmaFree 20504 → 20504 → 退出后 43488 KiB，FD 两次 65。队列 44 → 45 → 0 峰值 197，116 样本相位 22676 ns、0 ppm。提交 52372 包，无阻塞，但切换动态内容期间共 653 次超期，587 包激活前过期、63 包激活后过期、3 包晚交。首个超期序号 34881，批次 31/34，释放至截止 23.258 ms，激活时仅剩 1.026 ms。观测后 SIGINT，退出 1，Cancelled: FFmpegNodeRuntime output channel closed，未打印采集序号汇总，无法证明帧率。图载荷预留/释放均 228904，设备已释放，未见 invalid mem pool。未通过。
