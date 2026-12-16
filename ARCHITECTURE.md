@@ -623,7 +623,7 @@ r58逐节点账本证实VideoEncode abort释放4项，旧final在作用域RAII r
 
 CLI 的 `--input-type hdmi --input <设备标识>` 和 C API 的 `MT_BETA_INPUT_HDMI`、`source.hdmi.device_id` 将标识透传给 `MediaCaptureInput::open`。Linux 当前只接入 RK 板载接收器。新增设备在 `runtime/capture` 实现采集接口并在该入口选择适配器。识别设备后，失锁、设备占用和格式错误应直接上报，不能改选另一设备。CLI、C API、planner、编码与发布层不解析驱动名称或配对 ALSA 设备。
 
-- 适配器提供视频布局、时基、帧率、设备驻留槽位和可选 PCM 格式。两轨使用主机单调时钟，视频 PTS 对应首个有效像素，音频 PTS 对应块内首个样本。RK 在打开时读取接收器的音频存在标志与采样率。运行期间的视频事件及停帧复核不覆盖仅音频状态变化。
+- 适配器提供视频布局、时基、帧率、设备驻留槽位和可选 PCM 格式。两轨使用主机单调时钟，视频 PTS 对应首个有效像素，音频 PTS 对应块内首个样本。RK 在打开时读取接收器的音频存在标志与采样率。每次视频出队成功后复核音频状态。音轨出现、消失或采样率改变均终止会话，调用方可按原设备标识重开。若切换期间视频先失锁，则报告先观察到的时序错误。
 - `MediaPreparedRealtimeInput::openCapture` 按适配器能力及输出尺寸选择独立硬件帧。RK 的同尺寸 BGR24 路径在启动时导出 DMA-BUF，同步 RGA 转换后由独立的 NV12 DRM PRIME 帧承接下游引用。导出、导入或转换失败即报错。软件帧需在保留前复制，避免下游长期占用驱动槽位。
 - `V4l2CapturedFrame` 持有缓冲池引用，析构时归还槽位。归还与 STREAMOFF 共用互斥锁，停止后不再 QBUF。`CaptureInputNode` 在 stop 和 abort 中共用关闭路径。后续处理复用 DAG 的音视频处理、编码和网络输出。RTSP 发布与 HDMI 设备无关，错误区分会话建立和媒体发送阶段。
 
