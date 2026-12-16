@@ -588,3 +588,5 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ```
 
 FFmpeg 17052 完整 120 秒退出 0，CLI 32800 源结束报 av_read_frame lost its input source (-5) 退出 1。82799 包提交，零超期，无时钟事务错误。整机 CPU 中 CLI 均值 1.20%、峰值 3.49%，工作集 79638528→230842368 字节，排队峰值 262、末值 0，载荷预约释放均 98796。源时钟末次 119.28 秒，采样 filtered_phase_ns=20409、filtered_frequency_ppm=0。VLC 33912 原生快照 10:06:41 见游戏画面，显示 521→3229→5708→7054 帧，播放音频块 411→5073，丢图 5、丢音频块 0。未复现板端单播发送压力。
+
+2026-12-16 3450a0be，当前桌面静态对照。沿用 lan22 CLI、VLC 去除全部 --snapshot-* 参数，不启动 mpv。229 PID 2540121，/dev/shm/hdmi.eygAKZ，1797387014 至 1797387055，SIGINT 返回 0。VLC PID 33424 显示帧 661→1739、播放音频块 514→1287，丢图 10、丢音频块 0。CLI 整机 CPU 均值 14.30%、峰值 19.79%，工作集 28844032→137285632、峰值 207024128 字节，队列峰值 200、末值 0，42 次 filtered_phase_ns=14165、filtered_frequency_ppm=0。提交 16319、超期 237、未提交 229、WouldBlock 0。前后 grep ^Udp: /proc/net/snmp 的 SndbufErrors 均 10，tc -s qdisc show dev eth0 dropped 均 0。序号 694–727 共 34 包耗时 11.245 ms，累计物理服务 0.366 ms。序号 729 规划时刻 1783273579、物化 1783461415、激活 1783750753、最晚启动 1783763467、预约采样 1783782837 ns。序号 798 在物化时已晚于前缀截止点，不能只归因于网卡阻塞。fuser 返回 1、PCM closed，未通过。
