@@ -157,6 +157,7 @@ struct MediaDatagramWireDeadlinePlan final {
 struct MediaDatagramBacklogPlan final {
     std::uint64_t maximumDatagrams;
     std::uint64_t maximumBytes;
+    MediaRunningTime targetResidence;
     MediaRunningTime maximumResidence;
     MediaWireResidenceOrigin residenceOrigin;
     bool commitBeforeNextReservation;

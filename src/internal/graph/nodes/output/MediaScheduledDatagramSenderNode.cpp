@@ -278,7 +278,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         plan.shaping.generation(),
         plan.shaping.serviceCurve().pacingWireBytesPerSecond,
         plan.shaping.serviceCurve().maximumWireBytesPerSecond,
-        plan.shaping.backlog().maximumResidence};
+        plan.shaping.backlog().targetResidence};
     if (m_pacingController) {
         auto rebound = m_pacingController->rebind(std::move(pacingContract));
         if (!rebound) return rebound;

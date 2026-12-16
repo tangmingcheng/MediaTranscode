@@ -223,8 +223,8 @@ MediaDatagramShapingPlan::decode(MediaDatagramShapingPlanEncoding encoding)
          encoding.backlog.residenceOrigin != MediaWireResidenceOrigin::DeploymentLimit) ||
         encoding.backlog.maximumDatagrams == 0 ||
         encoding.backlog.maximumBytes == 0 ||
-        encoding.backlog.maximumResidence <=
-            MediaRunningTime::fromNanoseconds(0) ||
+        encoding.backlog.targetResidence <= MediaRunningTime::fromNanoseconds(0) ||
+        encoding.backlog.targetResidence > encoding.backlog.maximumResidence ||
         encoding.batch.maximumDatagrams == 0 ||
         encoding.batch.maximumBytes == 0 ||
         encoding.batch.maximumDatagrams > encoding.backlog.maximumDatagrams ||
