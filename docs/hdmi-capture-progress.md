@@ -955,3 +955,13 @@ b=out/build/rk-release; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 
 ```
 
 三个示例均成功链接，ldd -r 均解析 libasound.so.2，未见缺库或未解析符号。脚本帮助正常。此轮使用三份独立静态库，未验证合档发布流程，正式打包配置需显式记录 CMAKE_C_COMPILER。
+
+### 65　Windows MPEG-TS/UDP 回归
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win65- --snapshot-format=jpg udp://@127.0.0.1:45386
+```
+
+FFmpeg PID 35004，VLC PID 36364。未指定音频 RC 和码率，CLI 在 CUDA 解码预检后退出，NotInitialized: wire planning requires authoritative opened audio emission readback。未取得 CLI PID 和稳定运行指标，VLC 视频和音频计数均为 0。网络解码输入不满足采集 PCM 的 suppliedFrames 条件，不能以本轮证明自动规划通过。
