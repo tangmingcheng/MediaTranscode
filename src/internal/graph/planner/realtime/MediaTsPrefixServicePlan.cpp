@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
+#include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
 #include "internal/graph/protocol/rtp/MediaRtcpWireGeometry.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
@@ -237,21 +238,12 @@ std::size_t MediaTsPrefixServicePlan::possibleReports(std::size_t possiblePrefix
     if (!mediaBudget) return Result::failure(mediaBudget.error());
     if (mediaBudget.value() <= zero) return Result::success(m_peakRate);
 
-    // The sum of N individually rounded-up serialization times exceeds the
-    // rounded sum by at most N-1 ns. Reserve exactly that bound in the inverse.
-    const auto budgetNs = static_cast<std::uint64_t>(mediaBudget.value().nanoseconds());
-    if (budgetNs <= datagrams - 1) return Result::success(m_peakRate);
     auto headers = MediaCheckedArithmetic::multiply(datagrams, m_overhead, "TS tail wire headers");
     if (!headers) return Result::failure(headers.error());
     auto bytes = MediaCheckedArithmetic::add(payloadBytes, headers.value(), "TS tail wire bytes");
     if (!bytes) return Result::failure(bytes.error());
-    const auto mediaNs = budgetNs - (datagrams - 1);
-    auto peakTime = MediaCheckedArithmetic::ceilDurationNanoseconds(bytes.value(), m_peakRate,
-        "TS tail peak service");
-    if (!peakTime) return Result::failure(peakTime.error());
-    if (mediaNs <= static_cast<std::uint64_t>(peakTime.value())) return Result::success(m_peakRate);
-    return MediaCheckedArithmetic::ceilScale(bytes.value(), 1'000'000'000, mediaNs,
-        "TS tail pacing demand");
+    return MediaDatagramPacingRatePlanner::drainRateForWireBytes(
+        bytes.value(), datagrams, static_cast<std::uint64_t>(mediaBudget.value().nanoseconds()), m_peakRate);
 }
 
 std::size_t MediaTsPrefixServicePlan::materializationBatches(std::size_t datagrams) const noexcept
