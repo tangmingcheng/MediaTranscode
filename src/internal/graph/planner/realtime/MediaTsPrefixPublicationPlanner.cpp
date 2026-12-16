@@ -181,7 +181,12 @@ MediaTsPrefixPublicationPlanner::planBatch(
         return count == tail.datagramCount ? tail.payloadBytes : count * width;
     };
     const auto start = (std::max)(tail.release, publishedWork.availableAt);
-    auto budget = window.completionLimit.checkedSubtract(start);
+    // A published prefix is indivisible until its sender receipt arrives.
+    // Stop growing it at the next PCR/PSI release, keeping the hard limit
+    // for the in-flight datagram and the original maintenance deadlines.
+    const auto horizon = maintenance.empty() ? window.completionLimit :
+        (std::min)(window.completionLimit, maintenance.front().release);
+    auto budget = horizon.checkedSubtract(start);
     if (!budget) return Result::failure(budget.error());
     // The sender only sees this prefix. The remainder shares the original AU
     // deadline, even when maintenance constrains the current prefix.
