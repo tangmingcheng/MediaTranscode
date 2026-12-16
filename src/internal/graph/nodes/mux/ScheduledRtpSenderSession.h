@@ -148,6 +148,7 @@ private:
     MediaSharedNtpEpoch m_ntpEpoch;
     MediaRtpOutputClockMapper m_rtpMapper;
     MediaRtcpSenderReportSchedule m_senderReportSchedule;
+    MediaRtcpReportHistory m_reportHistory;
     std::string m_cname;
     std::uint64_t m_scheduleGeneration;
     std::uint32_t m_ssrc;

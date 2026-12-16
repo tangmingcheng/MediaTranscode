@@ -603,6 +603,7 @@ MediaRtpWireDatagramMaterializer::snapshot() const noexcept
         m_state->packetCount,
         m_state->octetCount,
         m_state->participated,
+        m_state->reportHistory,
         m_state->terminalCommitted,
         m_state->poisoned || m_state->reservationAbandoned,
         !m_state->poisoned});

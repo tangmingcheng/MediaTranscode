@@ -235,6 +235,7 @@ MediaMpegTsRtpWireDatagramMaterializer::create(
             config.initialPacketCount,
             config.initialOctetCount,
             config.previouslyParticipated,
+            config.reportHistory,
             config.maximumDatagramBytes,
             config.maximumOutstandingDatagrams,
             config.batchPlan,

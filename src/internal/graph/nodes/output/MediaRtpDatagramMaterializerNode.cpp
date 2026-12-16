@@ -301,6 +301,7 @@ std::string_view MediaRtpDatagramMaterializerNode::generationPurgeIdentity() con
             m_previousSender ? m_previousSender->packetCount : 0,
             m_previousSender ? m_previousSender->octetCount : 0,
             m_previousSender && m_previousSender->participated,
+            m_previousSender ? m_previousSender->reportHistory : MediaRtcpReportHistory{},
             m_outputPlan.packetization.maximumDatagramBytes(),
             transport->plan().shaping.backlog().maximumDatagrams,
             transport->plan().shaping.batch(),
