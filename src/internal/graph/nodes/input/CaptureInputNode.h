@@ -27,6 +27,10 @@ private:
     bool m_audioFirst = false;
     MediaBufferRef m_format;
     MediaBufferRef m_sourceCodec;
+    struct PoolDeleter {
+        void operator()(AVBufferPool* pool) const noexcept { av_buffer_pool_uninit(&pool); }
+    };
+    std::unique_ptr<AVBufferPool, PoolDeleter> m_retentionPool;
     struct CaptureTiming {
         using Clock = std::chrono::steady_clock;
         Clock::duration read{}, allocate{}, copy{}, release{}, peakLease{};
