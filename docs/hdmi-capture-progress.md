@@ -506,3 +506,12 @@ for t,b in sorted(bins.items()):print(t,*b)
 1797324916 至 1797324955，BGR3 每帧 6220800 字节，2100 帧逐字节比较未发生变化，末帧字节范围 0 至 255。管道退出 0，fuser 返回 1，无录制文件。未经过 CLI，未证实桌面变化到达接收器。
 
 2026-12-16 用户从 175 端拔线后，09:18:35 在 229 运行 `v4l2-ctl -d /dev/video11 --query-dv-timings` 返回 Link has been severed，`v4l2-ctl -d /dev/video11 -L` 显示 power_present=0。175 的 `xrandr --query` 和 `grep . /sys/class/drm/*HDMI*/status` 仍报两个 connected。09:19:25 `wc -c /sys/class/drm/*HDMI*/edid` 分别为 256、0 字节，`dmesg | grep -i hdmi | tail -6` 显示 fdea0000.hdmi 的 DDC 读取失败。源端连接标志不能单独证明实际输出。只读查询，无媒体进程或临时文件。
+
+2026-12-16 重插后 09:20:30，229 的 --query-dv-timings 和 --get-fmt-video 确认 1920×1080p60、148500000 Hz、BGR3。175 的 HDMI-A-2 EDID 仍为 0 字节。实际命令依次为 229 和 175。
+
+```bash
+set -o pipefail; date +%s; v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=2100 --stream-to=- 2> >(tr -d "<" >&2) | python3 -c 'import sys,os,time,itertools;print(os.getpid(),flush=True);it=iter(lambda:sys.stdin.buffer.read(6220800),b"");a,b=itertools.tee(it);next(b,None);print(sum(x!=y for x,y in zip(a,b)))' & p=$!; jobs -l; wait $p; echo rc=$?; date +%s; fuser /dev/video11; echo busy=$?
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+229 PID 2360112、2360113，1797384050 至 1797384090，2100 帧中相邻整帧仅 1 次不同，管道退出 0，采样速率约 45 至 60 fps。175 PID 1863796、1863809，1797384053 至 1797384067，退出 0。不能证明视频动作到达 HDMI IN。fuser 返回 1，ps、pgrep 无残留，无落盘媒体。
