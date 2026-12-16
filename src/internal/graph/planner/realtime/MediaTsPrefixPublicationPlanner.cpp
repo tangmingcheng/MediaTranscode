@@ -47,10 +47,13 @@ std::uint64_t releasesBefore(MediaRunningTime horizon, const MediaTsMaintenanceS
     // At each candidate all preceding periods of both clocks are charged.
     // Other boundaries can only improve the floor; they are not needed for
     // safety, and iterating every missed period would make CPU time unbounded.
-    auto best = rateAt(tail.deadline);
+    // Drain this AU within its planned share of service. The transport
+    // deadline still governs admission and expiry, even after the target.
+    const auto target = (std::min)(tail.pacingTarget, tail.deadline);
+    auto best = rateAt(target);
     if (!best) return best;
     for (const auto& obligation : maintenance) {
-        const auto count = releasesBefore(tail.deadline, obligation);
+        const auto count = releasesBefore(target, obligation);
         if (!count) continue;
         // The count proves this product and sum are strictly below the deadline.
         const auto last = MediaRunningTime::fromNanoseconds(obligation.release.nanoseconds() +

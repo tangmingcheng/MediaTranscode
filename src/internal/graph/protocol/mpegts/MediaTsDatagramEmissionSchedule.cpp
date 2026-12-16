@@ -12,6 +12,7 @@ public:
     struct ActiveAccessUnit final {
         MediaScheduledStream stream;
         MediaRunningTime emitOnMaster;
+        MediaRunningTime pacingTarget;
         MediaRunningTime completionDeadline;
         MediaRunningTime reservationStart;
         MediaRunningTime timelineAvailableAt;
@@ -347,9 +348,11 @@ MediaTsDatagramEmissionSchedule::beginAccessUnit(
                 << " wire_bytes=" << totalWire.value();
         return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
     }
+    auto target = emitOnMaster.checkedAdd(*plannedServiceWindow);
+    if (!target) return Result::failure(target.error());
     m_state->activeAccessUnit.emplace(
         MediaTsDatagramEmissionScheduleState::ActiveAccessUnit{
-            stream, emitOnMaster, dispatchOnMaster, serviceStart,
+            stream, emitOnMaster, target.value(), dispatchOnMaster, serviceStart,
             serviceStart,
             totalWire.value(), 0});
     if (stream == MediaScheduledStream::Video) m_state->awaitingVideoIdr = false;
@@ -405,7 +408,8 @@ MediaTsDatagramEmissionSchedule::previewAccessUnit(
         MediaTsDatagramReservationPreview{
             reservation.value().notBefore,
             reservation.value().completion,
-            m_state->activeAccessUnit->completionDeadline});
+            m_state->activeAccessUnit->completionDeadline,
+            m_state->activeAccessUnit->pacingTarget});
 }
 
 ::media::Status MediaTsDatagramEmissionSchedule::beginMaintenanceGroup(
