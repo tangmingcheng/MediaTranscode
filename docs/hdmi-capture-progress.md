@@ -1122,3 +1122,11 @@ D:/VisualStudio2026/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/cl.exe /nologo /Zs
 MSVC C++ 模式报告的 18 个原有 Beta 布局中，仅输入联合体新增偏移 0 的 hdmi 成员。去除新增类型和成员后两份报告逐字一致。联合体 32 B，输入 40 B，会话配置 144 B，input、output、deployment 偏移依次为 8、48、128 B。头文件差异只在原输入和输出枚举末尾各加值 4，旧值不变。此项未验证其他编译器或目标 ABI。
 
 从 RealtimeInputOptions 和 MediaRealtimeBetaRequestMapper 追踪至 MediaPreparedRealtimeInput::openCapture，设备标识透传，硬件帧选择读取适配器能力及输出尺寸。RK 接收器识别、V4L2 和 ALSA 配对局限于 runtime/capture，编码和网络层未见接收器型号分支。Linux 当前在 MediaCaptureInput::open 直接选择唯一适配器。第二种同契约设备需在此入口增加识别和注册，未实测多设备选择。运行时仅音频变化及末帧归还错误仍待验证。
+
+### 78　RK3588 AArch64 C11 公共布局对照
+
+2026-12-16，在 .229 的 /home/tang/MediaTranscode 启用 mtenv on、ffenv on。使用 aarch64-unknown-linux-gnu GCC 12.4.0，FFmpeg 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0。将板端 realtime.h 统一为 LF 后，git hash-object --stdin 得到 2e715dca；在内存中反向应用 HDMI 和 RTSP 声明差异后得到 24d35271。完整哈希分别匹配 41e06381 和 master 4fcdc2fd 的头文件。两版均以 gcc -std=c11 -Wall -Wextra -Werror -x c -S -o - - 从标准输入编译布局常量，未建立构建目录，汇编仅输出到内存。
+
+23 项常量的汇编一致。输入、配置、视频输出结构分别为 40、144、80 B，均按 8 B 对齐。输入联合体 32 B，三个原有成员相对输入结构的偏移均为 8 B。配置中的 input、output、deployment 偏移为 8、48、128 B。输出中的 protocol、destination_address、destination_port 偏移为 0、8、16 B。原输入及输出协议枚举各为 1、2、3。此项只验证所列 ABI 事实。
+
+同次检查 v4l2-ctl -d /dev/video11 --query-dv-timings 为 1920×1080p60，接收器 audio_present=1、audio_rate=44100，未满足纯视频条件。
