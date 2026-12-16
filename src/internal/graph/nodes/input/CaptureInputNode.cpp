@@ -5,10 +5,6 @@
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
-extern "C" {
-#include <libavutil/cpu.h>
-#include <libavutil/imgutils.h>
-}
 
 namespace media::ffmpeg::graph {
 
@@ -31,18 +27,6 @@ CaptureInputNode::CaptureInputNode(MediaNodeId id, std::unique_ptr<MediaCaptureI
     m_pollDeadline = std::chrono::steady_clock::now();
     if (auto base = FFmpegNodeRuntime::start(context); !base) return base;
     const auto& facts = m_session->facts();
-    if (m_copyVideoToGraph) {
-        const int bytes = av_image_get_buffer_size(facts.pixelFormat, facts.width, facts.height,
-                                                   av_cpu_max_align());
-        if (bytes <= 0)
-            return Status::failure(ErrorInfo::invalidArgument("invalid capture retention image layout"));
-        // Each checkout is covered by the graph payload reservation. Only the
-        // last AVBufferRef release makes storage available to another frame.
-        m_retentionPool.reset(av_buffer_pool_init(
-            static_cast<std::size_t>(bytes) + AV_INPUT_BUFFER_PADDING_SIZE, av_buffer_allocz));
-        if (!m_retentionPool)
-            return Status::failure(ErrorInfo::allocationFailed("capture retention image pool"));
-    }
     InputFormatContextPtr format(avformat_alloc_context());
     CodecContextPtr codec(avcodec_alloc_context3(nullptr));
     if (!format || !codec) return Status::failure(ErrorInfo::allocationFailed("capture stream metadata"));
@@ -132,13 +116,7 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
             owned->format = source.format;
             owned->width = source.width;
             owned->height = source.height;
-            if (source.width != facts.width || source.height != facts.height || source.format != facts.pixelFormat)
-                return Step::failure(ErrorInfo::invalidArgument("capture layout changed during retention"));
-            owned->buf[0] = av_buffer_pool_get(m_retentionPool.get());
-            if (!owned->buf[0])
-                return Step::failure(ErrorInfo::allocationFailed("capture retention image storage"));
-            int result = av_image_fill_arrays(owned->data, owned->linesize, owned->buf[0]->data,
-                facts.pixelFormat, facts.width, facts.height, av_cpu_max_align());
+            int result = av_frame_get_buffer(owned.get(), 0);
             const auto beforeCopy = Clock::now();
             if (result >= 0) result = av_frame_copy(owned.get(), &source);
             if (result >= 0) result = av_frame_copy_props(owned.get(), &source);
@@ -191,7 +169,6 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
 {
     auto stopped = m_session ? m_session->stop() : Result<void>::success();
     m_session.reset();
-    m_retentionPool.reset();
     const auto& t = m_timing;
     if (t.frames) {
         const auto us = [](auto duration) {
@@ -211,7 +188,6 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
 void CaptureInputNode::abort(MediaGraphExecutionContext& context) noexcept
 {
     m_session.reset();
-    m_retentionPool.reset();
     FFmpegNodeRuntime::abort(context);
 }
 
