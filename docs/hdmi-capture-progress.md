@@ -524,3 +524,12 @@ date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthor
 ```
 
 229 PID 2368546、2368548，1797384195 至 1797384234，2100 帧相邻差异计数为空。175 PID 1876948、1876952，1797384199 至 1797384213，80 次采样两路均引用 fb=285，不能据此判断缓冲内容是否改变。双方退出 0，fuser 返回 1，ps、pgrep 无残留，无临时文件。
+
+2026-12-16 HDMI 音频对照。175 的 pactl list sinks 显示两个 HDMI 均未静音、音量 100%。按顺序执行 229 和 175 命令。
+
+```bash
+set -o pipefail; date +%s; arecord -D hw:CARD=rockchiphdmiin,DEV=0 -t raw -f S16_LE -r 44100 -c 2 -d 30 | python3 -c 'import sys,array;print([max(map(abs,array.array("h",x))) for x in iter(lambda:sys.stdin.buffer.read(176400),b"")])' & a=$!; jobs -l; wait $a; echo rc=$?; date +%s; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status
+date +%s; runuser -u firefly -- env XDG_RUNTIME_DIR=/run/user/1000 timeout 18 parec --device=alsa_output.platform-hdmi1-sound.stereo-fallback.monitor --format=s16le --rate=44100 --channels=2 | python3 -c 'import sys,array;print([max(map(abs,array.array("h",x))) for x in iter(lambda:sys.stdin.buffer.read(176400),b"")])' & a=$!; jobs -l; date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /home/tang/Video_weapon_skin_shuishanhunyu.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv; wait $a; pgrep -x parec
+```
+
+175 监视管道 PID 1888450、1888451，播放 PID 1888453、1888461，1797384330 至 1797384345，mpv 退出 0。PulseAudio hdmi1 监视器前七秒峰值为 25127、21615、14374、23589、27799、10173、1030，随后为零。229 PID 2379630、2379631，1797384328 至 1797384358，30 个一秒窗口峰值全为 0，退出 0。源端混音存在信号，无法证明物理接口送出。板端收到静音 PCM，不能归为无音轨。PCM closed，pgrep 无播放器或采集残留，无临时文件。
