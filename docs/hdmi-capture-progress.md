@@ -831,3 +831,13 @@ cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /e
 ```
 
 /dev/shm/hdmi.hWZxwe，PID 3026206，CLI 报 audio_plan transcode_frame AAC 44100 Hz 双声道 1024 samples、bitrate_kbps=128。采集 16.800 s，1009 帧序号连续，槽位峰值 1/4。单核平均 59.23%，RSS 两次 29132 KiB，队列 49→50→0 峰值 231，16 条相位 22676 ns、频偏 0 ppm，发送 2538 数据报无超期。观测后 SIGINT 返回 0，视频和 PCM 已释放。仅复核缺少码率的预检及发送。
+
+### 56 · Beta C API HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC 自动码率 → RTSP/TCP
+
+2026-12-16，c6b5095f。/dev/shm/hdmi.ynYAli 中用临时 C 调用程序链接原构建目录的 Beta 静态库。零初始化 mt_beta_realtime_config，media_id 为 hdmi-beta，input.kind 为 MT_BETA_INPUT_HDMI，device_id 为 /dev/video11，出口 1000000000 bps，MT_BETA_OUTPUT_RTSP_PUBLISH，rtsp://127.0.0.1:8554/hdmi，端口字段 0，H264 1920×1080 60/1 GOP 60 CBR 8000000 bps。注册事件回调，start 后每 4 秒 get_snapshot 共四次，再 request_stop 和 release。未传音频参数。
+
+```sh
+m=/home/tang/mediamtx-hdmi-v1.22.1; sed -e '1iwriteQueueSize: 1024' -e 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; "$d/hdmi-beta" >"$d/api.log" 2>&1 & p=$!; echo $p; sleep 5; tail -5 "$d/mtx.log"; grep -E '^start=|^state=' "$d/api.log" | tail -6; wait $p; echo rc=$?; tail -8 "$d/api.log" | cut -c1-210; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status
+```
+
+MediaMTX 3037202 仅监听回环，12:29:13 确认双轨 MPEG-4 Audio、H264，报告 1472→1452 重封包。调用程序 3037420，start=0，随后 state=2、output_state=3。四次单核 CPU 50.64/53.29/52.55/53.66%，工作集 27217920→27488256 B 后持平，队列 49/49/50/49 峰值 208，编码包推送计数 1205→2627→4043→5464。13 条相位和频偏均 0，采集 951 帧序号连续，槽位峰值 1/4。stop=0，state=4，程序返回 0，video11 无占用、PCM closed。停止服务器返回 0。本轮只验证 C API 与服务端双轨发布，未接 VLC。
