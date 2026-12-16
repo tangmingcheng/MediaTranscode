@@ -945,3 +945,13 @@ g++ "$d/sdk.o" -L"$b" -lmedia_transcode_beta -lmedia_transcode_realtime_applicat
 ```
 
 首次返回 1，AlsaCapturePcm.cpp 引用的 snd_pcm_start、snd_strerror 未解析。仅增加缓存 ALSA_LIBRARY 后链接成功，ldd -r 解析到 libasound.so.2，未见缺库或未解析符号。未生成发布包。
+
+### 64　4bf7adec 三个 C 示例链接复核
+
+.229 在 /home/tang/MediaTranscode 使用 mtenv on、ffenv on，复用 c6b5095f 的静态库。执行如下。
+
+```bash
+b=out/build/rk-release; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -B tools/packaging/package_release.py --help | head -2; alsa=$(sed -n 's/^ALSA_LIBRARY:FILEPATH=//p' "$b/CMakeCache.txt"); for n in realtime_beta_c rkmpp_beta_minimal rkmpp_composition; do echo "$n"; gcc -std=c11 -Wall -Wextra -Werror -Iinclude -c "examples/$n.c" -o "$d/sdk.o" && g++ "$d/sdk.o" -L"$b" -lmedia_transcode_beta -lmedia_transcode_realtime_application -lmedia_transcode_core $(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample) /usr/local/lib/aarch64-linux-gnu/librga.so "$alsa" -pthread -ldl -o "$d/sdk" && ldd -r "$d/sdk" | grep -E "asound|undefined|not found" || break; done; ls "$d"
+```
+
+三个示例均成功链接，ldd -r 均解析 libasound.so.2，未见缺库或未解析符号。脚本帮助正常。此轮使用三份独立静态库，未验证合档发布流程，正式打包配置需显式记录 CMAKE_C_COMPILER。
