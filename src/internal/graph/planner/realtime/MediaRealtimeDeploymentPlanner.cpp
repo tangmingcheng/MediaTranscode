@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaWireBatchGeometry.h"
 #include "internal/graph/planner/realtime/MediaRealtimeDeploymentPlanner.h"
 
 #include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
@@ -819,12 +820,27 @@ MediaRealtimeDeploymentPlanner::planBase(
         auto atomicDuration = MediaCheckedArithmetic::ceilScale(wire.value().maximumAtomicWireBytes,
             NanosecondsPerSecond, provisionedWireCapacityBytesPerSecond, "encoded atomic work reservation");
         if (!atomicDuration) return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(atomicDuration.error());
-        if (atomicDuration.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
-            return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
-                ::media::ErrorInfo::invalidArgument("Encoded reservation exceeds the running-time range"));
+        // Publication is serial: the next prefix needs the previous sender
+        // receipt. Each additional release incurs the deployment's release
+        // jitter budget independently of the physical wire serialization.
+        // Use full batches for the automatic estimate, not as a guarantee:
+        // intervening PCR/PSI releases may split a batch during execution.
+        using Result = ::media::Result<MediaRealtimeDeploymentBasePlan>;
+        auto batch = wireBatchDatagrams(wire.value());
+        if (!batch) return Result::failure(batch.error());
+        const auto handoffs = (wire.value().maximumAtomicDatagrams - 1) / batch.value();
+        auto releaseCost = MediaCheckedArithmetic::multiply(handoffs,
+            static_cast<std::uint64_t>(latency.value().maximumReleaseJitter.nanoseconds()),
+            "TS serialized prefix release jitter");
+        if (!releaseCost) return Result::failure(releaseCost.error());
+        auto reservation = MediaCheckedArithmetic::add(atomicDuration.value(), releaseCost.value(),
+            "TS atomic reservation with serial prefix handoffs");
+        if (!reservation) return Result::failure(reservation.error());
+        if (reservation.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+            return Result::failure(::media::ErrorInfo::invalidArgument("Encoded reservation exceeds the running-time range"));
         transportTiming.value().encodedReservationLead = (std::max)(transportTiming.value().senderTransportLead,
-            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(atomicDuration.value())));
-        transportTiming.value().authority += "+prepared-atomic-ts-service";
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(reservation.value())));
+        transportTiming.value().authority += "+prepared-atomic-ts-service+serialized-prefix-release-jitter";
     }
     auto layout = protocolLayout(request);
     if (!layout) return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(layout.error());
