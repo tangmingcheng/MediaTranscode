@@ -324,7 +324,7 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
             socketPerEndpoint, route, wire.maximumUdpPayloadBytes, socketDatagrams.value());
     auto socketBuffer = capability
         ? MediaDatagramSocketBufferPlanner::plan(
-              capability.value())
+              capability.value(), wire.maximumAtomicDatagrams)
         : ::media::Result<MediaDatagramSocketBufferPlan>::failure(
               capability.error());
     auto socketBytes = socketBuffer

@@ -137,7 +137,8 @@ MediaDatagramSocketBufferPlatformCapabilityProbe::scan(
         maximum.value(),
         maximum.value() / 2U,
         "Linux socket(7) doubled SO_SNDBUF with kernel min/wmem_max and route MSG_MORE/SIOCOUTQ charge probe",
-        socketDatagrams * static_cast<std::uint64_t>(charge)});
+        socketDatagrams * static_cast<std::uint64_t>(charge),
+        static_cast<std::uint64_t>(charge)});
 }
 
 } // namespace media::ffmpeg::graph
