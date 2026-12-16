@@ -1176,7 +1176,10 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
         const bool copyVideoToGraph = plan.resourceLedger->inputRetention &&
             plan.resourceLedger->inputRetention->video.maximumUnits > 0;
-        const auto downstreamLeases = copyVideoToGraph ? 0ULL :
+        // While a completion is copied into graph storage its device lease is
+        // still live. The next completed batch needs independent slots until
+        // the input worker can dequeue it, in addition to the rotating DMA set.
+        const auto downstreamLeases = copyVideoToGraph ? envelope->maximumPayloadsPerInputCompletion :
             static_cast<std::uint64_t>(plan.queues.frame) + cadenceHistorySlots;
         const auto bufferCount = downstreamLeases + receiverSlots + envelope->maximumPayloadsPerInputCompletion;
         if (bufferCount > std::numeric_limits<int>::max())
