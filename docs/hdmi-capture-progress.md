@@ -610,3 +610,26 @@ PID 2561945、2561946 退出 0，1200 帧跨 19.9835 秒，序号连续，最大
 2026-12-16 543a26b3，同 lan24 的 CLI、VLC 和文件临时传输命令，快照前缀 hdmi-lan30-，临时名 /dev/shm/hdmi.VkAhLs.mp4，174 执行一次 date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.VkAhLs.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv。PID 1981536/1981540 退出 0。229 PID 2590207，/dev/shm/hdmi.pq0aM9，1797387907 至 1797387952，45 秒 SIGINT 返回 0。VLC 28064 原生快照 10:25:25、29 两张游戏画面下部均有条纹，显示 805→1032→1324 帧，音频块 614→776→985，丢图 4、丢音频块 0。整机 CPU 中 CLI 均值 14.65%、峰值 21.05%，工作集 28880896→161771520 字节、峰值 329277440，队列峰值 202 末值 0，46 次 filtered_phase_ns=6857、filtered_frequency_ppm=0。提交 22573 包、WouldBlock 16、超期 1504、未提交 1501、激活前过期 1425。TS peak_pending_bytes=1104312、maximum_mux_input_after_emit_ns=61787954，序号 5628 在提交前已晚于协议截止点。最迟成功包 21970 的 not_before=40144251653、submit_started=40176718343 ns，晚 32.47 ms。fuser 返回 1、PCM closed。动态复测失败。
 
 2026-12-16 Git 543a26b3，复核共享 TS 速率规划，Windows VS2026 在 out/build/x64-release 全量重编两个 CLI。沿用 win25 三条命令，仅快照前缀改 hdmi-win31-。FFmpeg PID 7256 完整 120 秒返回 0，CLI PID 21224 在源结束后报 av_read_frame lost its input source (-5) 退出 1。提交 83261 包，零超期，WouldBlock 0。整机 CPU 中 CLI 均值 1.42%、峰值 3.90%，工作集 79511552→230498304 字节，排队峰值 267、末值 0，末次源时钟 119.34 秒，采样 filtered_phase_ns=20409、filtered_frequency_ppm=0。VLC PID 3396 原生快照 10:27:26 显示游戏画面，显示 625→3060→5284→7053 帧，音频块 487→5073，丢图 5、丢音频块 0。未复现板端动态画面条纹。
+
+2026-12-16 543a26b3，沿用 lan30 CLI 和单次播放，临时文件名换为 /dev/shm/hdmi.4Pc2Sm.mp4，VLC 用 lan26 无快照命令。229 PID 2617802，/dev/shm/hdmi.A0uI83，1797388274 至 1797388335，61 秒 SIGINT 返回 0。174 PID 2019174、2019178 单次播放退出 0，VLC 16320 显示 1379→2777 帧，音频块 1062→2114，丢图 21、丢音频块 0。进程 CPU 整机均值 14.43%、峰值 24.47%，工作集 28807168→185925632 字节，峰值 708325376，队列峰值 210 末值 0，60 次 filtered_phase_ns=22530、filtered_frequency_ppm=0。提交 27616，超期 1629、未提交 1626、WouldBlock 54。fuser 返回 1、PCM closed。ss -unamp 确认 CLI UDP fd 24，以下内存采样 PID 2618919，SndbufErrors 全程 36→90，采样窗口 49→79。线程 2617841 在发送队列常见 0x1cb00 字节时多次等待 poll，观测最长 29.62 ms，对应 schedstat 等待 CPU 增量 19542 ns。为采样值，不能当作完整系统调用耗时。未通过。
+
+```bash
+python3 -c 'import os,time,sys,glob
+root="/proc/"+sys.argv[1]
+inode=os.readlink(root+"/fd/24")[8:-1]
+def errors():return int([l for l in open("/proc/net/snmp") if l.startswith("Udp:")][-1].split()[6])
+n=errors();end=time.monotonic()+24
+print(os.getpid(),inode,n,flush=True)
+while time.monotonic()<end and os.path.isdir(root):
+ m=errors()
+ if m>n:
+  n=m
+  q=[l.split()[4] for l in open("/proc/net/udp") if inode in l]
+  for t in glob.glob(root+"/task/*"):
+   if "poll" in open(t+"/wchan").read():
+    a=time.monotonic();s=open(t+"/schedstat").read().split()
+    while "poll" in open(t+"/wchan").read() and time.monotonic()<end:time.sleep(.001)
+    print(n,q,t,round(1000*(time.monotonic()-a),2),int(open(t+"/schedstat").read().split()[1])-int(s[1]),flush=True)
+ time.sleep(.002)
+print("end",n)' "$p"
+```
