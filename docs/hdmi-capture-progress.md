@@ -1414,3 +1414,13 @@ grep 'preceding_expiry' "$d/cli.log" | head -1 | tr ' ' '\n' | grep -E '^scope_w
 ```
 
 2026-12-16，0f410597，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。仅限诊断，CLI 3728970 亲和力 4–7，发送线程 3729074，runuser 3743111、xclock 3743115，VLC 31860 H264 1080p60 AAC 44100 Hz 双声道，时钟快照更新。显示 768→2026→3712→5590，音频 599→1503→2713→4061，丢图 2，音频无丢失。两次 5 秒采样分别缺 0、1 包。126.168190 秒 7571 帧无断点，槽位峰值 1/4，CPU 整机平均占比 3.926%，工作集 28729344→31363072 B，队列 44→45→44→0 峰值 204，126 个相位样本 1 ns、频偏零。已发 41197，128 超期，127 未发，126 预留超期（激活前 105、激活后无阻塞 21）。24083 共享出口等待请求 5583 ns，调用耗时 4275343 ns，超过目标 4273843 ns。随后同一截止时间的 24104 批内超期、24125 激活前超期。绑核未消除超期，跟踪实例已删除，切 DVI 后时序查询 native=22 自退 1，设备释放，恢复 auto。
+
+### 96　Windows MPEG-TS UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps 裸 RTP 至 VLC 共享出口短等待回归
+
+```sh
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win96.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win96.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win96- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win96.sdp
+```
+
+2026-12-16，097ea881，Windows VS2026 Release 全量构建成功。FFmpeg 30600 完整播放 120 秒源退出 0。CLI 26048，VLC 15436 通过 SDP 解码 H264 1080p60 和 AAC 44100 Hz 双声道。两次快照场景和动作不同。显示 430→2202→4412→6251，音频 381→1653→3238→4533，均零丢失。队列 55→48→50→44→0 峰值 258，平均 CPU 整机占比 0.988%，播放时工作集 229171200→231071744→232267776 B，116 个相位样本均 20409 ns，频偏零。发送 77937，短等待 2 次，零超期，零阻塞。断源后 CLI 自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，stalledIntervals=6，droppedBuffers=0，graphPayloadCurrentBytes=0。本次网络源回归通过，短等待样本少，不能单独证明改善。
