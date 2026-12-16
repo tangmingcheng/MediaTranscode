@@ -70,7 +70,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
 }
 
 ::media::Status applyChannelLayout(AVCodecContext& context,
-                                   const MediaResolvedAudioTargetDecision& target)
+                                   const MediaResolvedAudioTargetDecision& target, AudioBitrateSource bitrateSource)
 {
 #if LIBAVUTIL_VERSION_MAJOR >= 57
     const int status = av_channel_layout_from_string(
@@ -94,7 +94,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
 
 ::media::Result<MediaSelectedAudioEncoder> verifyCandidate(
     const AVCodec& encoder,
-    const MediaResolvedAudioTargetDecision& target)
+    const MediaResolvedAudioTargetDecision& target, AudioBitrateSource bitrateSource)
 {
     if (!encoder.name || !encoder.sample_fmts ||
         encoder.sample_fmts[0] == AV_SAMPLE_FMT_NONE) {
@@ -121,17 +121,23 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
     context->sample_fmt = sampleFormat;
     context->time_base = AVRational{1, target.sampleRate()};
     context->profile = target.profile().ffmpegProfileId();
-    auto targetRate = rateBits(target.bitrateKbps(), "target bitrate");
-    auto maximumRate = rateBits(
-        target.maxBitrateKbps() ? target.maxBitrateKbps()
-                                : target.bitrateKbps(),
-        "maximum bitrate");
-    if (!targetRate || !maximumRate) {
-        return ::media::Result<MediaSelectedAudioEncoder>::failure(
-            !targetRate ? targetRate.error() : maximumRate.error());
+    if (bitrateSource == AudioBitrateSource::Target) {
+        auto targetRate = rateBits(target.bitrateKbps(), "target bitrate");
+        auto maximumRate = rateBits(
+            target.maxBitrateKbps() ? target.maxBitrateKbps()
+                                    : target.bitrateKbps(),
+            "maximum bitrate");
+        if (!targetRate || !maximumRate) {
+            return ::media::Result<MediaSelectedAudioEncoder>::failure(
+                !targetRate ? targetRate.error() : maximumRate.error());
+        }
+        context->bit_rate = targetRate.value();
+        context->rc_max_rate = maximumRate.value();
+    } else {
+        // Let the encoder negotiate its rate from the prepared audio layout.
+        context->bit_rate = 0;
+        context->rc_max_rate = 0;
     }
-    context->bit_rate = targetRate.value();
-    context->rc_max_rate = maximumRate.value();
     if (auto status = applyChannelLayout(*context, target); !status) {
         return ::media::Result<MediaSelectedAudioEncoder>::failure(status.error());
     }
@@ -166,6 +172,14 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
         return ::media::Result<MediaSelectedAudioEncoder>::failure(
             ::media::ErrorInfo::notInitialized(
                 "opened audio encoder lacks effective rate and cadence readback"));
+    }
+    if (bitrateSource == AudioBitrateSource::EncoderReadback) {
+        if (context->bit_rate % BitsPerKilobit != 0 ||
+            context->bit_rate / BitsPerKilobit > (std::numeric_limits<int>::max)()) {
+            return ::media::Result<MediaSelectedAudioEncoder>::failure(
+                ::media::ErrorInfo::unsupported("opened audio encoder bitrate is not representable in kbps"));
+        }
+        verified.negotiatedBitrateKbps = static_cast<int>(context->bit_rate / BitsPerKilobit);
     }
     if (context->rc_buffer_size > 0) {
         if ((context->rc_buffer_size % 1000) != 0) {
@@ -212,7 +226,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
 } // namespace
 
 ::media::Result<MediaSelectedAudioEncoder> MediaAudioEncoderCapabilityProvider::verify(
-    const MediaResolvedAudioTargetDecision& target)
+    const MediaResolvedAudioTargetDecision& target, AudioBitrateSource bitrateSource)
 {
     if (target.branchMode() != MediaBranchMode::TranscodeFrame) {
         return ::media::Result<MediaSelectedAudioEncoder>::failure(
@@ -227,7 +241,7 @@ std::vector<const AVCodec*> encoderCandidates(const std::string& codecName)
     }
     std::optional<::media::ErrorInfo> lastError;
     for (const AVCodec* candidate : candidates) {
-        auto verified = verifyCandidate(*candidate, target);
+        auto verified = verifyCandidate(*candidate, target, bitrateSource);
         if (verified) return verified;
         lastError = verified.error();
     }

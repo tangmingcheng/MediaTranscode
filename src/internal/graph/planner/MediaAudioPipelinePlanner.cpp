@@ -133,7 +133,13 @@ MediaResolvedAudioSource resolvedSource(const MediaInputAudioStreamInfo& input)
     if (!target) return ::media::Result<MediaAudioPipelinePlan>::failure(target.error());
     std::optional<MediaSelectedAudioEncoder> encoder;
     if (target.value().branchMode() == MediaBranchMode::TranscodeFrame) {
-        auto selected = MediaAudioEncoderCapabilityProvider::verify(target.value());
+        const auto& decision = target.value();
+        const bool probeRate = inputInfo.suppliedFrames && decision.codecName() == "aac" &&
+            decision.rateControl() == MediaRateControlMode::Auto && !decision.bitrateKbps() &&
+            !decision.minBitrateKbps() && !decision.maxBitrateKbps() && !decision.quality() &&
+            decision.preset().empty();
+        auto selected = MediaAudioEncoderCapabilityProvider::verify(
+            decision, probeRate ? AudioBitrateSource::EncoderReadback : AudioBitrateSource::Target);
         if (!selected) return ::media::Result<MediaAudioPipelinePlan>::failure(selected.error());
         encoder = std::move(selected).value();
     }

@@ -72,6 +72,12 @@ namespace media::ffmpeg::graph {
     }
     plan.m_rateControl = target.rateControl();
     plan.m_bitrateKbps = target.bitrateKbps();
+    if (!copy && !plan.m_bitrateKbps) {
+        if (!selectedEncoder->negotiatedBitrateKbps || *selectedEncoder->negotiatedBitrateKbps <= 0)
+            return ::media::Result<MediaResolvedAudioOutputPlan>::failure(
+                ::media::ErrorInfo::notInitialized("audio transcode plan lacks negotiated bitrate"));
+        plan.m_bitrateKbps = selectedEncoder->negotiatedBitrateKbps;
+    }
     plan.m_minBitrateKbps = target.minBitrateKbps();
     plan.m_maxBitrateKbps = target.maxBitrateKbps();
     plan.m_bufferSizeKbits = copy
