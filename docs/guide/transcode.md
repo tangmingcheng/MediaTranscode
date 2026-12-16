@@ -58,7 +58,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance file:///D:/Media/output.sdp
 
 ## 参数单位与输出
 
-CLI 码率单位是 kbps，`--egress-capacity-bps` 是 bit/s。CBR 使用 `--bitrate`；VBR 必须同时提供 `--min-bitrate`、`--bitrate`、`--max-bitrate`。省略出口驻留上限时由 planner 计算；部署有明确上限才传 `--maximum-wire-residence-ms`。
+CLI 码率单位是 kbps，`--egress-capacity-bps` 是 bit/s。数据报输出应填写部署为这条路径分配的可用发送容量，并核对收发端协商速率和中间瓶颈。发送端为千兆、接收端为百兆时，即使视频平均只有 8 Mbps，按千兆发送大帧也可能引起交换机流控和队列丢弃。较低的发送上限会延长大帧排队时间。参见[实机对照第 109、110 轮](../hdmi-capture-progress.md)。CBR 使用 `--bitrate`；VBR 必须同时提供 `--min-bitrate`、`--bitrate`、`--max-bitrate`。省略出口驻留上限时由 planner 计算；部署有明确上限才传 `--maximum-wire-residence-ms`。
 
 | 输出 | 选项 | VLC 接收 |
 | --- | --- | --- |
