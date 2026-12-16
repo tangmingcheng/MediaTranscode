@@ -1345,3 +1345,13 @@ if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; 
 第 89、90 轮同一帧的相邻批次既有批内超期，也有下一批激活前超期。参考 [WebRTC 队列排空](https://webrtc.googlesource.com/src/+/refs/heads/main/modules/pacing/pacing_controller.cc) 与 [RFC 2212 第 3 节](https://www.rfc-editor.org/rfc/rfc2212.html) 的服务时间和附加时延分账。WebRTC 使用队列平均等待时间，未直接建模本项目一帧分多批交接的代价。RFC 的保证需要实际服务界限，当前用户态调度没有该保证。
 
 0f410597 沿用 TS 的分批交接预算模型。裸 RTP 一次发布一个访问单元，按实际封包字节、端点头部和分批游标计算。每次交接从排空目标中扣除已有的最大释放抖动估计，再复用逐包取整的速率计算。保留原峰值、截止时间和发送端超期计数。TS 仍由原前缀规划决定速率。没有新增线程、队列、载荷副本或对外输入。预算只用于规划，实际结果以同规格链路为准。
+
+### 92　Windows MPEG-TS UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps 裸 RTP 批次交接修订后仲裁前超期一包
+
+```sh
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win92.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win92.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win92- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win92.sdp
+```
+
+2026-12-16，0f410597，Windows VS2026 Release 全量构建成功。FFmpeg 23888 完整播放 120 秒源退出 0。CLI 27508，VLC 27712 经 SDP 解码 H264 1080p60 和 AAC 44100 Hz 双声道，两张快照场景不同。显示采样 572→1326→2124→4319，音频 516→1093→1666→3241，丢图 5→10→10→10，音频无丢失。队列 49→40→50→45→0 峰值 253，平均 CPU 整机占比 1.016%，工作集 230400000→231157760→231731200 B，116 个相位样本均 20409 ns、频偏零。发送 78011，仲裁前超期未发 1，预留超期 0，最大提交迟到 16767165 ns，未证明与丢图有因果关系。断源后 CLI 自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。未达到第 88 轮零超期结果。
