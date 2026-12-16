@@ -805,3 +805,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 MediaMTX 35680 在 127.0.0.1:8554 监听。并发启动 CLI 35380 和 FFmpeg 18064。12:04:23 双轨发布，服务将 1472 字节 RTP 包重新分包至 1452 上限。VLC 32384 于 12:04:37 加入，识别 H264 1080p60 DX11 与 AAC 44100 Hz 立体声。12:04:51.162、12:04:59.962 两张原生快照动作不同，显示 717→1239→2312→3523→4718→5990，音频缓冲 595→969→1739→2608→3466→4379，丢图 4 未增长，丢音频缓冲 0，未见服务慢读告警。未覆盖拉流前 14 秒。
 
 CLI 平均整机 CPU 0.664%、峰值 3.779%，工作集 227860480→227643392→228339712→228814848→229588992 B，队列峰值 259 末值 0，申请归还各 137365，droppedBuffers=0。43 条相位 20410 ns、频偏 0 ppm，末次源时钟 117.625 s。FFmpeg 完整播放 120 秒返回 0，CLI 随后自行报 MPEG-TS av_read_frame lost its input source: I/O error (native=-5) 返回 1。12:06:25 服务记录发布端连接被重置及读端关闭。
+
+### 53 · 2026-12-16 CLI 帮助复核
+
+旧版实际执行 --help 漏列 rtsp。源码来自 D:/Code/MyCode/MediaTranscode 的 59b688b1，仅修改 tools/realtime_video_cli/main.cpp。Windows VS2026 使用项目 3rds/ffmpeg，在 out/build/x64-release 全量重建完成，D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --help 返回 0。板端 /home/tang/MediaTranscode 同步该提交差异，mtenv on、ffenv on，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，复用 out/build/rk-release 八核重编。两端源文件 Git 哈希 eac2ed25a2fe92f97d31d4cf228dd7a65980b3f4。板端 ./out/build/rk-release/media_transcode_realtime_video_cli --help 首次接 head -3 时返回 141，改用 sed -n '1,3p' 消费完整输出后返回 0。两端均列出 HDMI 设备标识及 RTSP 发布 URL。此项仅核对帮助。
