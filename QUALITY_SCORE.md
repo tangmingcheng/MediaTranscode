@@ -1,5 +1,11 @@
 # MediaTranscode Quality Score
 
+## 2026-12-16 RTCP 专项复核（2214d71c）
+
+- **Windows MPEG-TS/RTP 正常断源**　wire_review 与 rtcp_recheck 均判定 PASS。两人核对源码及[第 79、80 轮记录](docs/hdmi-capture-progress.md)，未重新读取已清理的抓包。ProjectMpegTsMuxSessionAdapter 按传输时钟唤醒，MediaTsMuxSession 在没有新媒体时继续生成 PCR/PSI。第 80 轮断源窗口有 861 个 RTP 包和 6 个 SR，持续发送 SR 符合 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4)。wire_review 撤回此前针对该场景的无批次调度疑点。
+- **裸 RTP 空闲**　5566fb62 按实际提交的 RTP 和最近两次成功报告判断发送活动。第 75 轮两轨均转为空 RR。第 72、73 轮另已区分 Windows RTSP 发布被拒与传输断连。
+- 专项未覆盖长期背压、跨代恢复、发送端空闲 BYE 或 HDMI 局域网播放。下方保留原提交的历史评分，不据专项结果改分或判定 PR 通过。
+
 ## 2026-12-16 HDMI 实时转码阶段审查（b12b3b05）
 
 | 独立审查 | DAG 复用 /20 | 时钟 /20 | 故障 /20 | 资源 /20 | 平台 /10 | 验证 /10 | 合计 | 判定 |
