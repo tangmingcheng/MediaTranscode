@@ -1,5 +1,11 @@
 # RKMPP 两阶段打包与部署
 
+## HDMI 分支的部署前提
+
+- 工程仅启用 CXX，打包工具还需 C 编译器。启用 mtenv 后，在现有 Release 配置命令中加入 `-DCMAKE_C_COMPILER:FILEPATH="$(command -v gcc)"`。
+- 启用 ALSA 采集的静态 SDK 需在归档库之后链接构建缓存中的 `ALSA_LIBRARY`，运行环境须能解析其 SONAME。打包脚本记录该依赖的摘要。
+- RTSP 发布断连检测已在 .229 的 FFmpeg bfe755c0 验证。其他环境需核对 `tools/dependencies/ffmpeg-rtsp-publication-errors.patch` 对应的写错误传播行为，并实测断连。打包不会自动修补 FFmpeg。
+
 仅针对Linux aarch64/RKMPP。**先完成合屏功能验收，再执行打包**。功能状态见[合屏计划](docs/realtime-video-composition-plan.md)。
 
 发布路径沿用 `/home/tang/packages/media-transcode-beta-rkmpp-<提交号前8位>-<打包日期>/`。仓库入口和包内入口分别调用两个 Python 3 打包模块。
