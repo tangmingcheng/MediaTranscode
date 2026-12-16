@@ -1290,3 +1290,20 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-16，4dcab78f，Windows VS2026 Release 全量构建成功。FFmpeg 35872 完整播放 120 秒源并退出 0。CLI 8356，VLC 20520 通过本轮 SDP 识别 H264 1080p60 与 AAC 44100 Hz 双声道，四次快照确认场景变化。显示 406→2348→3470→4920→5650，音频 359→1752→2558→3599→4087，最后采样均零丢失。队列 50→47→50→43→0，峰值 251。CLI 平均占整机 0.823%，播放期间工作集 230604800→231260160→232353792 B。116 个相位样本均 20409 ns，频偏 0 ppm。77604 包无超期和阻塞。停止源后 CLI 超时自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，最终 stalledIntervals=6。此项仅覆盖 Windows 网络输入。
+
+### 89　HDMI 1080p60 转 H264 CBR 8Mbps AAC CBR 128kbps 裸 RTP 排空目标修订后仍有超期
+
+```sh
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xclock -digital -update 1 -geometry 650x120+200+250 -fn 12x24 & clk=$!; echo $clk; sleep 1; pgrep -a -P "$clk"
+v4l2-ctl -d /dev/video11 --query-dv-timings | head -7; for f in /sys/class/hdmirx/*/audio*; do echo "$f=$(cat "$f")"; done
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+base64 -w 64 "$d/output.sdp"; sha256sum "$d/output.sdp"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win89- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win89.sdp
+D:/Wireshark/tshark.exe -i 7 -f "src host 192.168.130.229 and udp dst port 45386" -a duration:5 -s 96 -d udp.port==45386,rtp -T fields -e rtp.seq -e rtp.timestamp -e rtp.marker -e rtp.payload
+D:/Wireshark/tshark.exe -i 7 -f "src host 192.168.130.229 and udp dst port 45386" -a duration:10 -s 64 -d udp.port==45386,rtp -T fields -e rtp.seq -e rtp.timestamp -e rtp.marker -e rtp.payload
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; grep -E 'target_residence|maximum_residence|datagram_expiry_trace|preceding_expiry' "$d/cli.log" | head -4 | cut -c1-780
+( xr() { runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 --set output_hdmi_dvi "$1"; }; trap 'xr auto' EXIT; xr force_dvi && sleep 180 ) & guard=$!; echo guard=$guard; sleep 5; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --prop | grep -m1 output_hdmi_dvi
+if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep -E 'runtime failed|HDMI capture dequeued|scheduled_datagram_sender stage=finished|final runtime report' "$d/cli.log" | cut -c1-580; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -4; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ls "$d"; grep 'final runtime report' "$d/cli.log" | grep -oEi '[a-z]*workingset[a-z]*=[0-9]+'
+```
+
+2026-12-16，4dcab78f，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。本机 Git 4dcab78f 同步共享队列目标修订，/home/tang/ffmpeg-rkmpp-bfe755c0，原 out/build/rk-release 八核重编 media_transcode_realtime_video_cli 成功。runuser 3568282、xclock 3568295 连用到下一轮。CLI 3621471，SDP 经 SSH 还原并核对 SHA256，VLC 30388 时钟快照前进 15 秒，显示 290→1174→3479→4969，音频 528→1173→2833→3909，丢图 9→22，丢音频 1。两次采样均有序号缺口。133.600542 秒 8017 帧无断点，槽位峰值 1/4，CPU 整机平均占比 6.536%，工作集 28819456→31436800 B，队列 45→47→46→0 峰值 203，134 个相位样本 1 ns、频偏 0 ppm。43600 包已发，317 超期，其中 279 未发，270 预留超期（激活前 58、激活后无阻塞 212）。序号 9481 提交间隔 2915542 ns，9488 激活时已超期。相对第 86 轮超期减少，未通过。守护 3581234、sleep 3581312 切 DVI，CLI 时序查询 native=22 自退 1，设备释放。
