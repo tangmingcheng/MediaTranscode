@@ -1207,3 +1207,16 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-16，5566fb62，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。守护进程 3405169、sleep 3405178，runuser/xclock 3409394/3409398。接收器 1080p60、audio_present=0、audio_rate=44100。CLI 3529561 仍传 AAC 参数，选择 realtime.video_only，PCM closed。VLC 34188 仅识别 H264 1920×1080 60 fps DX11 PID 257，HTTP 计数为零，两次原生快照间隔 13.313 s，桌面时钟变化。采集 87.084052 秒 5224 帧无断点，槽位峰值 1/4，整机 CPU 平均 3.601%，RSS 三次 24552 KiB，队列 0→0→0，峰值 31。31495 个数据报，超期和阻塞均零，纯视频无 A/V 漂移。恢复 auto 后两次读到 audio_present=1、44100 Hz、视频时序不变，CLI 仍运行纯视频，未报告音频变化。观测结束 SIGINT 返回 0，视频空闲、PCM closed。桌面已恢复，时钟与守护进程均退出。
+
+### 83　HDMI 1080p60 转 H264 CBR 8Mbps AAC CBR 128kbps MPEG-TS RTP 切换 DVI 时序查询错误
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win83- --snapshot-format=jpg rtp://@:45386
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+( xr() { runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 --set output_hdmi_dvi "$1"; }; trap 'xr auto' EXIT; xr force_dvi && sleep 180 ) & guard=$!; echo guard=$guard; sleep 5; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --prop | grep -m1 output_hdmi_dvi
+v4l2-ctl -d /dev/video11 --query-dv-timings | head -7; for f in /sys/class/hdmirx/*/audio*; do echo "$f=$(cat "$f")"; done
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep -E 'runtime failed|HDMI capture dequeued|scheduled_datagram_sender stage=finished|final runtime report' "$d/cli.log" | cut -c1-400; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -4; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ls "$d"
+```
+
+2026-12-16，2b388de1，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。从本机 Git 同步 RK 适配器修订至 .229，/home/tang/ffmpeg-rkmpp-bfe755c0，原 out/build/rk-release 八核重编 media_transcode_realtime_video_cli 成功。CLI 3541747，VLC 17420 识别 PID257 H264 1080p60、PID258 ADTS 44100 Hz 立体声。采集 14.883454 秒共 894 帧无断点，槽位峰值 1/4，CPU 整机平均 7.623%，工作集 27660288→30232576 B，队列 48→46→0 峰值 201，16 个相位频偏样本均零。6257 包无超期。.174 守护 3429364、sleep 3429373 切换 force_dvi，接收器确认无音频。CLI 先报 IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22) 自退 1，设备释放。未命中音频消失分支。下一轮在同一切换窗口重开。
