@@ -975,3 +975,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 Windows H.264 1080p60 8 Mbps CBR + AAC 44.1 kHz 双声道 128 kbps 经 MPEG-TS/UDP 转同规格 H.264 CBR + AAC CBR。120 秒源 FFmpeg PID 35804 自然返回 0，CLI PID 17728 在断源后报告 IoFailure: MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，退出 1。VLC PID 36736 两张原生快照间隔约 21 秒，画面不同，最终显示 7052 帧、播放 5073 音频缓冲、丢 7 帧。CLI 全机平均 CPU 1.296%，峰值 3.979%，工作集采样 226861056→227950592→229564416→230285312→230465536 字节，队列 51→49→0，峰值 254，背压 54，droppedBuffers=0，载荷申请和归还各 98598。116 个 filtered_phase_ns 均为 20410。显式 AAC 可播放，未证明自动码率或零丢帧。
+
+### 67　Windows MPEG-TS/UDP 回归
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win67- --snapshot-format=jpg udp://@127.0.0.1:45386
+```
+
+2026-12-16，daabd0a4 修复第 65 轮预检。Windows 在 out/build/x64-release 全量 Release 重建成功。同步本地提交的两个 planner 文件至 .229 /home/tang/MediaTranscode，使用 mtenv on、ffenv on（/home/tang/ffmpeg-rkmpp-bfe755c0），在 out/build/rk-release 以 8 核重编 media_transcode_realtime_video_cli 成功。依据 [FFmpeg AAC 初始化](https://ffmpeg.org/doxygen/trunk/aacenc_8c_source.html) 的声道布局协商，仅在无可用目标和源码率且未指定其他码控时读取编码器结果。
+
+Windows MPEG-TS/UDP H.264 1080p60 8 Mbps CBR + AAC 44.1 kHz 双声道 128 kbps 转同规格视频和 AAC Auto。FFmpeg PID 29728 播放指定 120 秒文件自然返回 0。CLI PID 30388 本轮规划 transcode_frame，源信息折算 131 kbps，未走无源码率协商。VLC PID 9404 两次原生快照间隔约 25 秒，画面变化，最终显示 6933 帧、播放 4987 音频缓冲，丢 7 帧。CLI 全机 CPU 平均 0.805%，峰值 5.211%，工作集采样 227082240→229228544→231211008→231264256→231444480 字节，队列 48→0，峰值 246，背压 54，droppedBuffers=0，载荷申请及归还各 96785。114 个 filtered_phase_ns 均为 20408。断源后 CLI 自行退出 1，IoFailure: MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。已复核预检与播放，未证明零丢帧。
