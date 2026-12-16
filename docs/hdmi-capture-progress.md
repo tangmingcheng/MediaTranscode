@@ -594,3 +594,11 @@ FFmpeg 17052 完整 120 秒退出 0，CLI 32800 源结束报 av_read_frame lost 
 2026-12-16 578423e8，依据 [FFmpeg mpegtsenc 周期检查](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegtsenc.c) 将不可抢占批次的增长范围限制到最近维护释放时刻，保留硬截止点。229 从 3450a0be 同步 planner 对象 ce998a5d，复用 /home/tang/MediaTranscode/out/build/rk-release、/home/tang/ffmpeg-rkmpp-bfe755c0 八核重编 media_transcode_realtime_video_cli。沿用上一项静态单播命令，PID 2552832，/dev/shm/hdmi.0DgzrA，约 9 秒自行退出 1，IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)。随后 v4l2-ctl -d /dev/video11 --query-dv-timings 为 1080p60、power_present=1，不能认定实际拔线。提交 3381 包，超期 20，序号 1243 物化 3449960725、截止 3450041076、激活 3450074768 ns。进程 CPU 整机均值 14.29%、峰值 19.90%，工作集 28811264→144699392 字节、峰值 416342016，排队峰值 203 末值 0，filtered_phase_ns=7116、filtered_frequency_ppm=0。VLC PID 10304 显示 405 帧、播放 328 音频块，丢图 5、丢音频块 0。fuser 返回 1、PCM closed，未完成对照。
 
 2026-12-16 578423e8 同一静态单播命令重开。229 PID 2557326，/dev/shm/hdmi.GI2aLz，约 3.5 秒自行退出 1，A/V sync code=12 operation=atomic_startup，音频第 608 块超出 607 块容量，已保留 621568 字节。视频 197 帧覆盖 3.533349 秒，首尾 PTS 575837616643000、575841149992000 ns，音频 575837643854875 至 575841161678005 ns，maximum_gap_ns=16368883、preroll_ns=500000000。未编码，未形成漂移采样，VLC PID 2004 收到 0 字节。整机 CPU 中 CLI 均值 8.90%、峰值 10.36%，工作集 28798976→1203978240 字节，排队峰值 19、末值 0，载荷预约释放均 2468。fuser 返回 1、PCM closed，时序读回 1080p60。未通过，失败早于 TS 发送阶段。
+
+2026-12-16 229 独立采集，先用 v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=6 --verbose --stream-to=/dev/null 确认 ts-monotonic、ts-src-eof，随后执行如下。
+
+```bash
+set -o pipefail; v4l2-ctl -d /dev/video11 --stream-mmap=6 --stream-count=1200 --verbose --stream-to=/dev/null 2>&1 | awk '/^cap dqbuf:/ {if(n){d=$9-t;if($5!=s+1)g++;if(d>0.033035){b++;if(b<8)print $5,d};if(d>m)m=d} else a=$9;t=$9;s=$5;n++} END{print n,t-a,g+0,b+0,m}' & q=$!; jobs -l; wait $q; echo rc=$?; fuser /dev/video11; echo busy=$?
+```
+
+PID 2561945、2561946 退出 0，1200 帧跨 19.9835 秒，序号连续，最大帧间隔 17.066 ms，无超过 33.035 ms 的样本，fuser 返回 1，无媒体落盘。此次没有同时运行转码，无法排除负载下的采集停顿。
