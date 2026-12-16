@@ -1013,3 +1013,19 @@ python3 -c 'import sys,struct; f=open(sys.argv[1],"rb"); h=f.read(24); assert h[
 ```
 
 CLI 3210238 采集 27.283588 s 共 1638 帧无断点，缓冲峰值 1/4。单核平均 53.48%，RSS 三次 29156 KiB，队列 44→45→0，峰值 205，28 个相位样本 22676 ns、频偏零。提交 2903 数据报，超期与阻塞均零。tcpdump 3210212 共 2889 个 RTP 包，内核抓包丢失零。初次解析偏移 60 仅识别 44 包，已废弃。按记录头 16 + Ethernet 14 + IPv4 20 + UDP 8 从偏移 58 读取，PT96 1737 包、PT97 1152 包，两轨各自序号连续。mpv 3210329 的 62152 视频套接字 drops 在第 18 至 28 秒从 237 增至 259，62154 音频始终为 0，同期系统 RcvbufErrors 1526→1548。确认本轮回环接收队列丢包。未验证局域网 VLC。观测后 CLI SIGINT 返回 0，三个 PID 已退出，video11 空闲、PCM closed。
+
+### 70　HDMI 1080p60 → H.264 CBR 8 Mbps + AAC Auto 128 kbps → RTSP/TCP 断连
+
+2026-12-16，daabd0a4，.229 ffenv on bfe755c0，接收器 1080p60，audio_present=1、44100 Hz。指定视频由 .175 临时复制到 .174 内存目录，桌面输出直连板载接收器。
+
+```sh
+scp -3 -P 10022 root@192.168.130.175:/home/tang/Video_weapon_skin_shuishanhunyu.mp4 root@192.168.130.174:/dev/shm/hdmi.5ChhZN.mp4
+ssh -T -o ExitOnForwardFailure=yes -L 127.0.0.1:45386:127.0.0.1:8554 root@192.168.130.229 'bash -s'
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; m=/home/tang/mediamtx-hdmi-v1.22.1; sed -e '1iwriteQueueSize: 1024' -e 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan70- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:45386/hdmi
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.5ChhZN.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+ps -p $p,$srv -o pid,pcpu,rss,etimes; grep audio_plan "$d/cli.log" | head -1; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-63; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -2 "$d/mtx.log"
+date +%s.%N; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; for i in {1..50}; do kill -0 "$p" 2>/dev/null || break; sleep .1; done; date +%s.%N; if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo cli_rc=$?; fi; tail -4 "$d/cli.log" | cut -c1-240; grep 'final runtime report' "$d/cli.log" | cut -c1-620; grep 'HDMI capture dequeued' "$d/cli.log"; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -3; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ss -lnt | grep 8554; ls "$d"
+```
+
+SSH 5076，MediaMTX 3224674，CLI 3224700，VLC 27048，runuser/mpv 2984053/2984062 播放 14 s 正常结束。VLC 两张原生快照相隔 4.94 s，人物动作和场景有变化，显示 982→1274→2796，音频缓冲 823→1032→2126，丢图 0、丢音频缓冲 1。MediaMTX TCP 双轨，AAC 44100 Hz 双声道协商 128 kbps。采集跨度 61.933891 s 共 3717 帧，序号连续，缓冲峰值 1/4。单核平均 54.65%，RSS 28696→29736 KiB，工作集峰值 31268864 B，队列 49→49→0、峰值 208。47 个滤波相位样本 22676 ns、频偏零。SIGINT 只发给服务器，约 254 ms 内 CLI 自退 1，输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)。video11 空闲，PCM closed，8554 无监听。
