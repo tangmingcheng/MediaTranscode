@@ -712,3 +712,18 @@ date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthor
 ```
 
 MediaMTX 2855346、CLI 2855532、SSH 11480、VLC 30716、runuser/mpv 2410909/2410913。mpv 14 s 正常结束后桌面继续。采集 63.10 s 共 3787 帧，序号无断点，峰值占 1/4。单核平均 54.90%，RSS 30796→32552→33340 KiB，队列 49→0 峰值 211，48 次内部相位与频偏均零。观测后 SIGINT 返回 0，设备释放。VLC 原生 1920×1080 快照为游戏人物与秋景，显示 849→1477→2074，音频缓冲 696→1173→1602，丢图 0、丢音频缓冲 1。MediaMTX 双轨发布与拉流，1472→1452 重封包，11:39:05 报 reader is too slow, discarding 159 frames。内部漂移不能证明听感同步，VLC 统计不能排除服务器丢帧。
+
+### 46 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → RTSP/TCP 队列对照与运行断连
+
+2026-12-16，2664608c。沿用第 45 轮源、SSH 命令及规格。仅在临时配置把 [MediaMTX 发送队列](https://mediamtx.org/docs/references/configuration-file) 从 512 增至 1024。目录 /dev/shm/hdmi.J0iPdu。
+
+```sh
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; m=/home/tang/mediamtx-hdmi-v1.22.1; sed -e '1iwriteQueueSize: 1024' -e 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan46- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:45386/hdmi
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.f6TZkf.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+kill -INT 2868338
+```
+
+SSH 9208，VLC 4428，runuser/mpv 2432135/2432139 播放 14 s 返回 0。MediaMTX 2868338 双轨 TCP，RSS 42432→46248→44508 KiB，仍重封包 1472→1452，本轮无慢读告警。VLC 快照 1920×1080，显示 699→1291→1966→2747，音频缓冲 589→1049→1534→2095，丢图/丢音频缓冲维持 2/1。单次对照不足以确立容量要求或证明声画同步。
+
+CLI 2868354 采集 60.884 s 共 3654 帧，序号连续，占用峰值 1/4，平均单核 56.67%，RSS 30140→32864→32864 KiB，队列 48→49→0 峰值 212，46 条相位及频偏均零。停止服务器返回 0，CLI 自动返回 1，保留 Failed reading RTSP data: End of file 和 av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，stage=3 failed→retired。11:43:10.531 写失败，10.761 记录采集关闭，video11 无占用，ALSA closed。
