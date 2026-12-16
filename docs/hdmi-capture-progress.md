@@ -1280,3 +1280,13 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-16，2b388de1，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。沿用第 86 轮时钟和 DVI 窗口。audio_present=0，漂移不适用。CLI 3579147，VLC 34424 仅 H264，三次快照无图、显示为零，5 秒采样 1568 包 5 个序号缺口。81.483323 秒 4888 帧无断点，槽位峰值 1/4，CPU 整机平均占比 2.941%，工作集 23027712→24784896 B，队列采样 0→0→0 峰值 20。发送 23130，deadline_misses=1203，1146 超期未发，1131 预留超期，激活前 576。序号 546 位于批次 9/10，激活开始 1318724764 ns，最晚起点 1319086127 ns，采样 1319105684 ns，无 WouldBlock。未通过。恢复 auto，CLI 报 HDMI audio appeared 自退 1，设备释放。
+
+### 88　Windows MPEG-TS UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps 裸 RTP 至 VLC 共享队列回归
+
+```sh
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win88.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win88.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win88- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win88.sdp
+```
+
+2026-12-16，4dcab78f，Windows VS2026 Release 全量构建成功。FFmpeg 35872 完整播放 120 秒源并退出 0。CLI 8356，VLC 20520 通过本轮 SDP 识别 H264 1080p60 与 AAC 44100 Hz 双声道，四次快照确认场景变化。显示 406→2348→3470→4920→5650，音频 359→1752→2558→3599→4087，最后采样均零丢失。队列 50→47→50→43→0，峰值 251。CLI 平均占整机 0.823%，播放期间工作集 230604800→231260160→232353792 B。116 个相位样本均 20409 ns，频偏 0 ppm。77604 包无超期和阻塞。停止源后 CLI 超时自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，最终 stalledIntervals=6。此项仅覆盖 Windows 网络输入。
