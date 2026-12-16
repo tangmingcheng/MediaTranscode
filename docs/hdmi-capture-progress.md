@@ -1043,3 +1043,17 @@ date +%s.%N; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT
 ```
 
 SSH 34704，MediaMTX 3234026，CLI 3234054，VLC 5552。服务器确认 H.264 与 AAC 双轨，44100 Hz 双声道 128 kbps。VLC 显示 690→1272，音频缓冲 582→1000，采样丢图与丢音频缓冲均 0。采集跨度 34.816975 s 共 2090 帧无断点，缓冲峰值 1/4，单核平均 54.04%，RSS 28500→29028 KiB，队列 49→49→0，峰值 211。27 个滤波相位样本 22676 ns、频偏零。再次停服约 343 ms 内 CLI 自退 1，输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)。video11 空闲，PCM closed，8554 无监听。验证调用方重开，不代表自动重连。
+
+### 72　Windows MPEG-TS/UDP → RTSP/TCP 运行断连
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win72.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win72.yml
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win72- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:8554/hdmi
+$p=Get-Process -Id 31604; if($p.Path -eq 'D:\Code\MyCode\MediaTranscode\out\acceptance\hdmi-win72.exe'){Get-Date -Format o; Stop-Process -Id 31604}
+```
+
+2026-12-16，daabd0a4，MediaMTX v1.22.1 与第 52 轮同 SHA-256、同回环配置。第一次 CLI 未取得 PID 即预检失败，Could not detect TS packet size, defaulting to non-FEC/DVHS，failed to probe MPEG-TS input (native=-5)，未进入发布。FFmpeg 36616 保持发送，重复同一条 CLI 命令，PID 4860。13:25:26 双轨发布至 MediaMTX 31604，RTP 1472→1452 重分包，VLC 33812 于 13:25:38 拉流，显示 87→869，音频缓冲 153→714，丢图 6 未增长。输入 H.264 1080p60 8 Mbps CBR + AAC 44.1 kHz 双声道 128 kbps，输出同规格视频，AAC Auto 规划 133 kbps。
+
+13:26:00.393 停服，13:26:00.681 输出 retired，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，CLI 自退 1。此时 FFmpeg 仍运行，随后完整播放 120 秒返回 0。全机平均 CPU 0.692%，峰值 3.342%，工作集 224628736→225361920→225370112 B，队列峰值 189 末值 0，申请归还各 38111，14 个滤波相位样本均为 20408 ns。仅验证运行断连，未覆盖完整时长拉流。
