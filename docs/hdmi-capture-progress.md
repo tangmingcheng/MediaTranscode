@@ -1451,3 +1451,13 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-16，097ea881，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。本机 Git 097ea881 同步至 .229，/home/tang/ffmpeg-rkmpp-bfe755c0，原 out/build/rk-release 八核重编 media_transcode_realtime_video_cli 成功。runuser 3849285、xclock 3849297。CLI 3790965 默认 0–7 核，发送线程 3791003。VLC 25532 H264 1080p60 AAC 44100 Hz 双声道，三次快照时钟可见变化和局部缺字。显示 811→2038→2690→4195，音频 825→1710→2181→3265，丢图 24、丢音频 60。两次 5 秒采样分别缺 6、10 包，结束附近另一次未抓到包。113.584213 秒 6816 帧无断点，槽位峰值 1/4，CPU 整机平均占比 7.141%，工作集 27299840→30236672 B，队列 44→46→44→0 峰值 206，114 个相位样本 22676 ns、频偏零。已发 37203，主动短等待 1261 次，225 超期，209 未发，203 预留超期（激活前 89、激活后无阻塞 114）。4997 前一批共享等待最大迟到 1417 ns，仍未避免超期。独立跟踪已清理，时序查询 native=22 自退 1，设备释放，恢复 auto。相比第 94 轮未发比例和平均 CPU 均未见改善，不支持保留主动等待。
+
+### 98　Windows MPEG-TS UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps MPEG-TS RTP 至 VLC 回退后回归
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win98- --snapshot-format=jpg rtp://@127.0.0.1:45386
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win98.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win98.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+```
+
+2026-12-16，e2a470a9，Windows VS2026 Release 全量构建成功。回退 097ea881 后源码与 0f410597 一致。FFmpeg 30704 完整播放 120 秒源退出 0。CLI 7344，VLC 30700 PID257 H264 1080p60、PID258 ADTS 44100 Hz 双声道，原生快照三次，场景有变化。HTTP 显示帧和音频缓冲计数始终为零，不据此判断丢图或可听性。队列 45→59→49→52→55→0 峰值 258，平均 CPU 整机占比 0.861%，工作集 227794944→229056512→230088704 B，116 个相位样本 20409 ns，频偏零。已发 84120 数据报，无超期和阻塞。断源后 CLI 自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，stalledIntervals=6，droppedBuffers=0，graphPayloadCurrentBytes=0。
