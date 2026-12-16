@@ -1762,3 +1762,13 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win
 ```
 
 2026-12-16，c1911525，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。接收网卡仍为 100 Mbps。桌面 .174 两次播放 127397/127401、130719/130723 正常结束。CLI 4081631（hdmi.ZPnIgN）1080p60 PCM 44100 Hz，77.650352 s 4660 帧无断序，池峰 1/4，队列 49→50→49→0 峰 388，单核均 61.88%，工作集 27.46→33.12→35.82 MB。61 次相位 1 ns、频偏 0 ppm。SDP SHA256 一致，VLC 9404 H264 1080p60、AAC 44100 Hz 双声道，显示 905→1197→2409→2659，音频 754→963→1834→2013，丢图 7→9→10→10，丢音频 0。快照显示桌面和指定视频不同动作。提交 36310，无超期或阻塞，最大驻留 181.006 ms。板端 tcpdump 4081584/4081586 共 32952 视频包无跳号，最大帧 955 包跨 173.807 ms，未见 ≥20 ms 同帧间隔。采样 4081583，PAUSE 1193、qdisc 1486、SndbufErrors 1580 未增。本机 dumpcap 33476 接收约 66.97 s，视频 29521、音频 2885，均无序号缺失。4019 个视频帧末标记与音频时间戳首尾跨度分别 66.966667、66.966349 s。帧末标记、音频到达间隔超过 100 ms 分别 10、9 次，最大 203.545、189.974 ms。两个时间基的增量接近，不能证明播放同步或确定丢图原因。HDMI-1 切换后 QUERY_DV_TIMINGS native=22 自退 1，视频释放、PCM closed，恢复 auto 1080p。
+
+### 112　记录 Windows MPEG-TS/UDP 转 H264 1080p60 CBR 8Mbps AAC CBR 128kbps 裸 RTP 100Mbps 预检失败
+
+```sh
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -s 48 -f "src host 127.0.0.1 and (udp dst port 45386 or udp dst port 45388)" -a duration:152 -a filesize:8192 -w D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win112.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 100000000 --output-layout separate --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win112.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 *> D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win112.log
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+```
+
+2026-12-16，a639d256，Windows VS2026 Release 全量构建成功。CLI 17:15:36 预检 InvalidArgument，maximumGap 683477468 ns ≥ preroll 500000000 ns。未生成 SDP，未启动 VLC，无输出及稳态指标。CLI、FFmpeg、dumpcap 会话 39165、22394、29968 已结束，未取得系统 PID。
