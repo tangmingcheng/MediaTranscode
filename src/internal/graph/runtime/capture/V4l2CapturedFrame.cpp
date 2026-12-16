@@ -59,7 +59,8 @@ Result<std::unique_ptr<V4l2CapturedFrame>> V4l2CaptureBuffers::dequeue()
     }
     for (std::size_t i = 0; i < slot.size(); ++i) {
         const auto& p = planes[i];
-        if (p.bytesused > slot[i].length || p.data_offset >= p.bytesused) {
+        if (p.bytesused > slot[i].length || p.data_offset >= p.bytesused ||
+            (slot[i].dmaFd >= 0 && p.data_offset != 0)) {
             return Frame::failure(ErrorInfo::ioFailure("invalid V4L2 captured plane byte range"));
         }
         frame->m_planes[i] = {static_cast<const std::byte*>(slot[i].address) + p.data_offset,

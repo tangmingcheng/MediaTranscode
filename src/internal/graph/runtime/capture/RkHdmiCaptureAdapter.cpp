@@ -4,6 +4,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
 #include "internal/graph/runtime/capture/V4l2VideoFrameAdapter.h"
+#include "internal/graph/runtime/capture/RgaCaptureFrames.h"
 #include <chrono>
 #include <limits>
 
@@ -23,12 +24,28 @@ public:
 
     const MediaCaptureInputFacts& facts() const noexcept override { return m_facts; }
 
+#ifdef MT_HAVE_RGA_CANVAS
+    bool offersIndependentHardwareFrames() const noexcept override
+    {
+        return m_facts.pixelFormat == AV_PIX_FMT_BGR24;
+    }
+
+    Result<void> prepareIndependentHardwareFrames() override
+    {
+        return m_transfer.emplace().prepare(m_facts);
+    }
+#endif
+
     Result<void> startVideo(std::uint32_t count) override
     {
         if (!m_device) return Result<void>::failure(ErrorInfo::invalidArgument("capture session already consumed"));
         const auto* receiver = m_device.get();
         auto buffers = V4l2CaptureBuffers::prepare(std::move(m_device), count);
         if (!buffers) return Result<void>::failure(buffers.error());
+        if (m_facts.hardwareSurfaceFormat) {
+            auto exported = buffers.value()->exportDmaBuffers();
+            if (!exported) return exported;
+        }
         auto started = V4l2CaptureBuffers::start(std::move(buffers.value()));
         if (!started) return Result<void>::failure(started.error());
         m_pool = std::move(started.value());
@@ -57,6 +74,9 @@ public:
         const auto sequence = frame.value()->sequence();
         if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
             return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
+#ifdef MT_HAVE_RGA_CANVAS
+        const int dma = m_transfer ? frame.value()->dmaBufDescriptor(0) : -1;
+#endif
         auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
         if (!wrapped) return wrapped;
         // Keep the raw driver stamp for capture diagnostics. Media PTS denotes
@@ -69,6 +89,9 @@ public:
         m_previousSequence = sequence;
         ++m_dequeued;
         wrapped.value()->duration = m_videoDuration;
+#ifdef MT_HAVE_RGA_CANVAS
+        if (m_transfer) return m_transfer->convert(*wrapped.value(), dma);
+#endif
         return wrapped;
     }
 
@@ -103,6 +126,9 @@ public:
 private:
     std::unique_ptr<RkHdmiCaptureSession> m_device;
     MediaCaptureInputFacts m_facts;
+#ifdef MT_HAVE_RGA_CANVAS
+    std::optional<RgaCaptureFrames> m_transfer;
+#endif
     std::optional<RkHdmiAudioSource> m_audio;
     std::int64_t m_videoDuration;
     std::int64_t m_activeScanUs;
