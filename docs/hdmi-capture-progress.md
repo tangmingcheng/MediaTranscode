@@ -819,3 +819,15 @@ cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /e
 ```
 
 h264_rkmpp 读回 1080p60 CBR 8000000 bps、GOP 60、DRM PRIME/NV12。CLI 预检返回 1，NotInitialized: audio encoder requires authoritative target bitrate。video11 无占用，PCM closed。未进入运行阶段，无 CPU、队列、漂移或 VLC 数据。单路 Beta C API 在 commonRequest 中继承 VideoOnly，未提供音频输出码率。此项为 CLI 双轨缺少码率的复现，不能作为 C API 实测。
+
+### 55 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC 自动码率 → MPEG-TS/UDP 回环
+
+2026-12-16，依据 [FFmpeg 原生 AAC 初始化](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aacenc.c) 的声道布局码率选择，在原有编码器预检读取有效码率。板端 `ffmpeg -hide_banner -f lavfi -i anullsrc=r=44100:cl=stereo -frames:a 2 -c:a aac -f null -` PID 2992914 返回 0，AAC LC 128 kb/s，仅作能力探测。自动模式只适用于未指定速率等控制的原始帧 AAC 目标，拒绝无效或无法无损转换为整数 kbps 的读回。无新公开字段、工作线程或额外队列。
+
+源码 D:/Code/MyCode/MediaTranscode c6b5095f，因第 54 轮预检失败重编。Windows VS2026 使用项目 3rds/ffmpeg，out/build/x64-release 全量构建成功。板端同步差异首次审批超时，核对未应用后重试，在 /home/tang/MediaTranscode 使用 mtenv on、ffenv on 和 /home/tang/ffmpeg-rkmpp-bfe755c0，八核重编 out/build/rk-release 成功，产物 media_transcode_realtime_video_cli、libmedia_transcode_beta.a。
+
+```sh
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+```
+
+/dev/shm/hdmi.hWZxwe，PID 3026206，CLI 报 audio_plan transcode_frame AAC 44100 Hz 双声道 1024 samples、bitrate_kbps=128。采集 16.800 s，1009 帧序号连续，槽位峰值 1/4。单核平均 59.23%，RSS 两次 29132 KiB，队列 49→50→0 峰值 231，16 条相位 22676 ns、频偏 0 ppm，发送 2538 数据报无超期。观测后 SIGINT 返回 0，视频和 PCM 已释放。仅复核缺少码率的预检及发送。
