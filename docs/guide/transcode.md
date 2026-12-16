@@ -46,7 +46,7 @@ RKMPP 使用相同 CLI 参数，换成包内可执行文件、现场地址和 Li
 ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi
 ```
 
-输入侧只传类型和设备标识。保留示例音频编码参数时，CLI 根据接收器开流时的探测结果选择双轨或纯视频。静音 PCM 仍有音轨。音频探测或 PCM 打开失败会报错。失锁或检测到视频格式变化后，会话结束，待信号稳定后用同一标识重新启动。切换输出协议时替换末尾从 `--output-layout` 开始的选项。
+输入侧只传类型和设备标识。保留示例音频编码参数时，CLI 根据接收器开流时的探测结果选择双轨或纯视频。静音 PCM 仍有音轨。音频探测或 PCM 打开失败会报错。失锁、视频格式变化、音轨出现或消失、采样率变化都会结束会话。切换期间若接收器先失锁或时序查询失败，CLI 会先报告对应的驱动错误。待信号稳定后，用同一设备标识重新启动。切换输出协议时替换末尾从 `--output-layout` 开始的选项。
 
 本例的回环 URL 仅供服务器所在主机访问。远端 VLC 使用可达的服务器地址或已建立的端口转发。裸 RTP 请将本次会话生成的 SDP 交给接收端。Windows 上等文件写完后，用完整的文件 URI 启动 VLC。双轨会话需确保视频、音频各自的 RTP 和 RTCP 端口均可用。
 
