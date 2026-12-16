@@ -1162,3 +1162,19 @@ D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-
 dumpcap 33160、VLC 32388 先启动，FFmpeg 38408 完整播放 120 秒返回 0，CLI 24832 读超时后自行退出 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。VLC HTTP 统计为零，但两张原生快照间隔 19.951 秒、画面不同，音频播放及丢失数未知。整机 CPU 平均 1.036%，峰值 3.896%，工作集 229945344→229871616→230076416→230756352 B。队列峰值 257、末值 0，载荷申请归还各 99139，116 个相位样本均 20409 ns。
 
 提交和捕获均为 84181 个数据报，无超期、阻塞或抓包丢失。SSRC 0x21ebaf29 在相对时间 120.084 至 151.916 秒仍有 1021 个 PT33 RTP 包，最大间隔约 94.1 ms，序号 0xa95a 至 0xad56。120.402 至 151.165 秒有 8 个同源 SR。44 字节截断仅能确认包头，无法确定 TS 内部填充类型。此场景存在发送活动，持续 SR 合理。未覆盖完全无协议批次时的调度，也未覆盖 HDMI 至局域网 VLC。
+
+### 80　Windows MPEG-TS/UDP → H.264 1080p60 CBR 8 Mbps + AAC CBR 128 kbps → MPEG-TS/RTP 断源维护流量
+
+2026-12-16，5566fb62。第 79 轮仅见 RTP 包头，本轮扩至 56 字节。
+
+```powershell
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_Loopback" -f "udp and (dst port 45387 or dst port 45386)" -s 56 -a duration:205 -a filesize:10000 -w D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win80.pcapng -q
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 35000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win80.sdp --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win80- --snapshot-format=jpg rtp://@127.0.0.1:45386
+D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win80.pcapng -Y "frame.time_relative >= 125" -T fields -e frame.time_relative -e udp.dstport -e udp.length -e udp.payload
+```
+
+dumpcap 4084、VLC 29168，FFmpeg 30668 完整播放 120 秒返回 0，CLI 29532 读超时后自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。VLC 原生快照间隔 21.830 秒，画面变化，HTTP 统计为零，不能据此判定音频和丢帧。整机 CPU 平均 1.185%，峰值 3.867%，工作集 228114432→229822464→230215680→231350272 B，队列峰值 261 末值 0，载荷申请归还各 99081，116 个滤波相位样本均 20409 ns。
+
+发送和捕获各 84122 包，无超期、阻塞或抓包丢失。相对时间 125.081 至 151.915 秒，SSRC 0x21ebaf29 的 861 个 RTP 包均为 UDP 长度 208，每包一个 TS。PID 257 共 323 个仅含适配字段的包（长度 183，PCR 标志置位），PID 0 和 256 各 269 个带起始标志的包，符合 PAT/PMT 维护特征。另有 6 个同源 SR。未采集表体。ProjectMpegTsMuxSessionAdapter::poll 所在路径按传输期限唤醒，MediaTsMuxSession 生成 PCR/PSI。断源期间仍有实际 RTP 发送，因此不应仅按上游断源改发 RR。完全无协议批次时的行为未实测。
