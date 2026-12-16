@@ -1178,3 +1178,16 @@ D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-
 dumpcap 4084、VLC 29168，FFmpeg 30668 完整播放 120 秒返回 0，CLI 29532 读超时后自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。VLC 原生快照间隔 21.830 秒，画面变化，HTTP 统计为零，不能据此判定音频和丢帧。整机 CPU 平均 1.185%，峰值 3.867%，工作集 228114432→229822464→230215680→231350272 B，队列峰值 261 末值 0，载荷申请归还各 99081，116 个滤波相位样本均 20409 ns。
 
 发送和捕获各 84122 包，无超期、阻塞或抓包丢失。相对时间 125.081 至 151.915 秒，SSRC 0x21ebaf29 的 861 个 RTP 包均为 UDP 长度 208，每包一个 TS。PID 257 共 323 个仅含适配字段的包（长度 183，PCR 标志置位），PID 0 和 256 各 269 个带起始标志的包，符合 PAT/PMT 维护特征。另有 6 个同源 SR。未采集表体。ProjectMpegTsMuxSessionAdapter::poll 所在路径按传输期限唤醒，MediaTsMuxSession 生成 PCR/PSI。断源期间仍有实际 RTP 发送，因此不应仅按上游断源改发 RR。完全无协议批次时的行为未实测。
+
+### 81　HDMI 1080p60 转 H264 CBR 8Mbps AAC CBR 128kbps MPEG-TS RTP 切换 720p 失锁诊断
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win81- --snapshot-format=jpg rtp://@:45386
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+for i in {1..12}; do date +%T; v4l2-ctl -d /dev/video11 --query-dv-timings 2>&1 | grep -E 'Active|Pixelclock|failed' | xargs; sleep 2; done
+( xr() { runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 "$@"; }; trap 'xr --mode 1920x1080 --rate 60' EXIT; xr --mode 1280x720 --rate 60 && sleep 12 ); runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --query | head -3
+if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep -E 'runtime failed|HDMI capture dequeued|scheduled_datagram_sender stage=finished|final runtime report' "$d/cli.log" | cut -c1-400; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | sort | uniq -c | tail -4; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status; ls "$d"
+```
+
+2026-12-16，5566fb62，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。CLI 3514049，VLC 3016。输入 1080p60，audio_present=1、44100 Hz。SDP PT33 MP2T/90000。VLC 原生快照确认桌面，HTTP 计数零，未证明声音。采集 36.150315 秒共 2170 帧，无序号断点，槽位峰值 1/4。整机平均 CPU 8.24%，RSS 两次 29728 KiB，队列 44→44→0，峰值 198，37 个相位样本 22676 ns、频偏零。提交 14979 包，无阻塞与超期。.174 HDMI-1 切换时 CLI 于 14:30:18 报 HardwareUnavailable: HDMI VIDIOC_QUERY_DV_TIMINGS: receiver cannot lock to the input signal (native=37)，自退 1，video11 空闲、PCM closed。14:30:19 至 29 六次读到 1280×720、74252000 Hz，14:30:31 起恢复 1080p60，桌面查询也确认恢复。覆盖切换期间失锁，未命中稳定时序差异分支。
