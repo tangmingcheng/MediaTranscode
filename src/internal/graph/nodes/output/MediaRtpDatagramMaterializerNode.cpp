@@ -398,14 +398,19 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
         return ::media::Result<MediaNodeProcessResult>::failure(invalid(
             "RTP protocol materializer rejects access-unit generation, stream, packet, or timing"));
     }
-    // Do not reserve a future media release across an earlier RTCP timer.
-    // Keep the AU in its existing slot and let the normal report path run.
-    if (session.wireMaterializer && !session.packetizedAccessUnit) {
-        const auto deadline = session.wireMaterializer->nextReportDeadline();
-        if (deadline <= scheduled->emitOnMaster()) {
+    // Global wire admission is serial. Retain the AU here until its planned
+    // release so future media cannot take a ticket ahead of a due peer.
+    if (!session.packetizedAccessUnit) {
+        const auto release = scheduled->emitOnMaster();
+        const bool reportFirst = session.wireMaterializer &&
+            session.wireMaterializer->nextReportDeadline() <= release;
+        const auto wake = reportFirst ? session.wireMaterializer->nextReportDeadline() : release;
+        auto now = m_dependencies.authority->now();
+        if (!now) return processProgress(::media::Status::failure(now.error()));
+        if (reportFirst || now.value() < wake) {
             return ::media::Result<MediaNodeProcessResult>::success({
                 MediaNodeProcessState::Waiting, m_dependencies.authority->deadlineWait(
-                    deadline, MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+                    wake, MediaNodeDeadlineWakePolicy::DeadlineOrCancellation)});
         }
     }
     auto publication = m_dependencies.authority->reserveCommit(scheduled->generation());
