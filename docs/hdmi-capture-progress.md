@@ -911,3 +911,26 @@ runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RU
 ```
 
 采集程序 3091692，runuser/FFplay 2794281/2794285。两者返回 0，FFplay 仍报 libGL failed to load driver: rockchip、EOF timestamp not reliable。采集 2093 帧无序号断点，槽位峰值 1/4，CPU 9.0→5.2→5.0%，RSS 均 13732 KiB，停止后 video11 空闲且 ALSA closed。七个音频起点从 584825433946 µs 起每隔 2000000 µs，视频减音频依次为 33.266、49.943、33.293、33.311、49.993、83.345、50.028 ms，中位数 49.943 ms。排除开始及恢复桌面两次亮度变化。偏差已存在于采集层输出，仍包含源端播放及采集时钟误差。与第 58 轮非同场，不能相减推断编码增量。
+
+### 62 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/UDP → VLC 同场内容偏差
+
+2026-12-16，c6b5095f，.229 在 /dev/shm/hdmi.w5Dmvf 临时链接 out/build/rk-release 的原 CLI 对象及静态库，FFmpeg /home/tang/ffmpeg-rkmpp-bfe755c0。用链接器 --wrap 在 wrapV4l2PackedVideoFrame 返回后只读中心像素，在 FFmpegFrameBuffer::bindCaptureClock 成功后取该帧实际 PTS 与 PCM 样本时间，阈值同第 61 轮。不改正式库和 CLI。输入及声画标记同第 58 轮。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan62- --snapshot-format=jpg --sout "#duplicate{dst=display,dst=std{access=file,mux=ts,dst=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan62.ts}}" udp://@:45386
+"$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 ffplay -hide_banner -loglevel warning -nostats -autoexit -fs -f lavfi "color=black:s=1920x1080:r=60:d=14,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=14[out1]" & p=$!; echo $p; sleep 1; pgrep -P $p; wait $p; echo rc=$?
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-lan62.ts -vf "crop=320:320,blackdetect=d=0.3:pix_th=0.1" -af "silencedetect=n=-42dB:d=0.3" -f null -
+```
+
+VLC 18048，诊断 CLI 3102613，runuser/FFplay 2812922/2812933。FFplay 仍报 libGL failed to load driver: rockchip、EOF timestamp not reliable，返回 0。采集 27.584 s 共 1656 帧无序号断点，占用峰值 1/4，单核平均 65.47%，RSS 两次 29072 KiB，队列 44→0 峰值 195，29 条相位和频偏均零。发送 7982 数据报无阻塞或超期。观测后 SIGINT 返回 0，video11 空闲，PCM closed。VLC duplicate 播放计数为零，pl_stop 后离线 FFmpeg 返回 0。
+
+七组同步标记按时间顺序配对，正值表示音频先到，单位 ms。采集点首个短音 PTS 585023772608 µs，间隔 2000000 µs。剔除进入和退出桌面标记画面的边界。
+
+| 测量位置 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 采集视频减 PCM | 62.884 | 29.566 | 62.913 | 79.596 | 79.617 | 29.629 | 29.644 |
+| VLC 临时 TS 视频减音频 | 62.8 | 29.474 | 62.809 | 79.468 | 79.466 | 29.473 | 29.478 |
+| 输出与采集的差 | -0.084 | -0.092 | -0.104 | -0.128 | -0.151 | -0.156 | -0.166 |
+
+同场观测差绝对值最大 0.166 ms。阈值、AAC 编码及时间戳量化均会影响读数。此次未见采集之后新增整帧偏差。不能证明显示器与扬声器的物理同步，亦不能区分桌面源与接收器时间戳误差。临时诊断版仅用于定位，不代替正式 CLI 验收。
