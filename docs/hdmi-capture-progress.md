@@ -934,3 +934,14 @@ VLC 18048，诊断 CLI 3102613，runuser/FFplay 2812922/2812933。FFplay 仍报 
 | 输出与采集的差 | -0.084 | -0.092 | -0.104 | -0.128 | -0.151 | -0.156 | -0.166 |
 
 同场观测差绝对值最大 0.166 ms。阈值、AAC 编码及时间戳量化均会影响读数。此次未见采集之后新增整帧偏差。不能证明显示器与扬声器的物理同步，亦不能区分桌面源与接收器时间戳误差。临时诊断版仅用于定位，不代替正式 CLI 验收。
+
+### 63　RK3588 静态 SDK 链接对照（非播放验收）
+
+.229 在 /home/tang/MediaTranscode 使用 c6b5095f 的 Release 库，mtenv on、ffenv on。打包脚本要求的 CMAKE_C_COMPILER 在现有缓存中缺失。独立复现示例链接如下。
+
+```bash
+b=out/build/rk-release; grep -E '^CMAKE_C_COMPILER:|^CMAKE_AR:|^CMAKE_RANLIB:' "$b/CMakeCache.txt"; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo $d; cc -std=c11 -Wall -Wextra -Werror -Iinclude -c examples/realtime_beta_c.c -o "$d/sdk.o" && g++ "$d/sdk.o" -L"$b" -lmedia_transcode_beta -lmedia_transcode_realtime_application -lmedia_transcode_core $(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample) /usr/local/lib/aarch64-linux-gnu/librga.so -pthread -ldl -o "$d/sdk" 2>"$d/link.log"; echo rc=$?; head -5 "$d/link.log"
+g++ "$d/sdk.o" -L"$b" -lmedia_transcode_beta -lmedia_transcode_realtime_application -lmedia_transcode_core $(pkg-config --libs libavfilter libavcodec libavformat libavutil libswscale libswresample) /usr/local/lib/aarch64-linux-gnu/librga.so /usr/lib/aarch64-linux-gnu/libasound.so.2 -pthread -ldl -o "$d/sdk" && ldd -r "$d/sdk" | grep -E "asound|undefined|not found"
+```
+
+首次返回 1，AlsaCapturePcm.cpp 引用的 snd_pcm_start、snd_strerror 未解析。仅增加缓存 ALSA_LIBRARY 后链接成功，ldd -r 解析到 libasound.so.2，未见缺库或未解析符号。未生成发布包。
