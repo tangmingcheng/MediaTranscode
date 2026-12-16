@@ -699,3 +699,16 @@ lan42 27e4f072，沿用 lan40 三条命令，VLC 前缀 hdmi-lan42-，.174 内�
 .174 runuser 2360000、mpv 2360004 播放 14 s 返回 0。CLI 2827426 运行 46 s，2795 帧跨 46567218 µs，序号连续。单核平均 68.67%，RSS 30972 → 32344 → 32344 KiB，队列 45 → 44 → 0 峰值 201，48 样本 22676 ns / 0 ppm。AU 窗口 59704893 ns，两轨初始窗口均 7948716 ns，积压最大驻留 20884062 ns，峰值待发 1155824 B，小于 lan42。提交 24886 包，零阻塞、零超期、未发布过期 AU 为 0。VLC 36140 显示 2428 丢 10，播放 1783 丢 0，原尺寸快照底三行强绿像素数 0/1/0。SIGINT 清理返回 0，设备释放。单轮诊断不能证明覆盖更大突发，声音内容与同步尚未验收。
 
 win44 2664608c Windows MPEG-TS/UDP 1080p60 H.264 8 Mbps、AAC 44.1 kHz 128 kbps 转同规格 CBR。沿用 win39 三条命令，前缀 hdmi-win44-，删除 --snapshot-width=480 --snapshot-height=270。FFmpeg 3056 完整 120 s 退出 0，CLI 28960 源结束后报 av_read_frame native=-5 退出 1。单核平均 20.82%，工作集 226623488 → 228331520 → 229761024 → 230408192 B，队列峰值 258 结束 0，116 个漂移样本，末值 20408 ns / 0 ppm。AU 窗口 120922548 ns，两轨初始服务窗口 7755676 ns。81922 包零阻塞零超期。VLC 4428 显示 6994 丢 5，播放 5030 丢 0，两次原尺寸快照底三行强绿像素均为 0。
+
+### 45 · 2026-12-16 HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → RTSP/TCP（读端丢帧，未通过）
+
+代码 2664608c。使用 scp -3 -P 10022 由 .175 的 /home/tang/Video_weapon_skin_shuishanhunyu.mp4 临时复制到 .174 内存。板端目录 /dev/shm/hdmi.0cn0tJ。命令如下。
+
+```sh
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"; grep -qx 'rtspAddress: 127.0.0.1:8554' "$d/mtx.yml" || exit; "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/mtx.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; date +%s; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+ssh -T -o ExitOnForwardFailure=yes -L 127.0.0.1:45386:127.0.0.1:8554 root@192.168.130.229 'bash -s'
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-lan45- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:45386/hdmi
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-config --no-resume-playback --fullscreen --vo=x11 --no-input-terminal --no-terminal /dev/shm/hdmi.FKqBOJ.mp4 & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x mpv
+```
+
+MediaMTX 2855346、CLI 2855532、SSH 11480、VLC 30716、runuser/mpv 2410909/2410913。mpv 14 s 正常结束后桌面继续。采集 63.10 s 共 3787 帧，序号无断点，峰值占 1/4。单核平均 54.90%，RSS 30796→32552→33340 KiB，队列 49→0 峰值 211，48 次内部相位与频偏均零。观测后 SIGINT 返回 0，设备释放。VLC 原生 1920×1080 快照为游戏人物与秋景，显示 849→1477→2074，音频缓冲 696→1173→1602，丢图 0、丢音频缓冲 1。MediaMTX 双轨发布与拉流，1472→1452 重封包，11:39:05 报 reader is too slow, discarding 159 frames。内部漂移不能证明听感同步，VLC 统计不能排除服务器丢帧。
