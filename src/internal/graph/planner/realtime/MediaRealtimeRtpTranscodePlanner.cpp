@@ -990,9 +990,17 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     const bool publish = options.output.transport == MediaOutputTransportKind::RtspPublish;
     std::optional<MediaRealtimeDeploymentBasePlan> datagram;
     std::optional<MediaRealtimeGraphResidence> residence;
+    auto cadence = MediaRunningTime::checkedFromTicks(1, sourceFrameRate.den, sourceFrameRate.num);
+    if (!cadence) return PlanResult::failure(cadence.error());
+    auto inputGap = cadence.value();
+    if (audioPlan && preparedResource && preparedResource->captureFacts()) {
+        const auto& pcm = preparedResource->captureFacts()->audio;
+        if (!pcm) return PlanResult::failure(ErrorInfo::notInitialized("capture startup requires PCM period timing"));
+        auto audioPeriod = MediaRunningTime::checkedFromTicks(pcm->periodSamples, 1, pcm->sampleRate);
+        if (!audioPeriod) return PlanResult::failure(audioPeriod.error());
+        inputGap = std::max(inputGap, audioPeriod.value());
+    }
     if (publish) {
-        auto cadence = MediaRunningTime::checkedFromTicks(1, sourceFrameRate.den, sourceFrameRate.num);
-        if (!cadence) return PlanResult::failure(cadence.error());
         const auto burstDuration = [](const auto& encoded) {
             return MediaCheckedArithmetic::ceilScale(encoded.maximumBurstPayloadBytes,
                 1'000'000'000ULL, encoded.sustainedPayloadBytesPerSecond, "RTSP encoded burst duration");
@@ -1009,21 +1017,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return PlanResult::failure(ErrorInfo::invalidArgument("RTSP burst duration is outside the graph clock range"));
         const auto packetResidence = options.deployment.maximumWireResidence.value_or(
             MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst)));
-        auto inputGap = cadence.value();
-        if (audioPlan && preparedResource && preparedResource->captureFacts()) {
-            const auto& pcm = preparedResource->captureFacts()->audio;
-            if (!pcm) return PlanResult::failure(ErrorInfo::notInitialized("capture startup requires PCM period timing"));
-            auto audioPeriod = MediaRunningTime::checkedFromTicks(pcm->periodSamples, 1, pcm->sampleRate);
-            if (!audioPeriod) return PlanResult::failure(audioPeriod.error());
-            inputGap = std::max(inputGap, audioPeriod.value());
-        }
         residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), inputGap};
     } else {
         auto base = MediaRealtimeDeploymentPlanner::planBase(options, emission.value());
         if (!base) return PlanResult::failure(base.error());
         datagram.emplace(std::move(base).value());
         residence = MediaRealtimeGraphResidence{datagram->transportTiming.encodedReservationLead,
-                     datagram->transportTiming.senderTransportLead, datagram->latency.maximumResidence};
+                     datagram->transportTiming.senderTransportLead, inputGap};
     }
     auto resourceLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(*residence, emission.value(),
         videoSurfaces.value(), videoPlan.selected.encoder.hardware());
