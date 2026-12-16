@@ -42,11 +42,16 @@ MediaDatagramSocketBufferPlanner::plan(
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "Linux UDP allocation charge is missing or exceeds socket capacity"));
         }
-        // TX completion may retain charged skbs after send returns. Reserve up to
-        // one atomic submission without weakening the residence and burst floor.
+        // Linux sock_writeable signals POLLOUT below half the effective
+        // SO_SNDBUF. Limit extra TX retention to one residence-plus-burst
+        // window so oversized access units encounter socket backpressure
+        // instead of transferring the entire userspace backlog to the qdisc.
         const auto retained = (std::min)(
             maximumAtomicDatagrams, capability.maximumEffectiveBytes / charge);
-        const auto target = (std::max)(requiredEffectiveBytes, retained * charge);
+        const auto extra = (std::min)(requiredEffectiveBytes,
+            capability.maximumEffectiveBytes - requiredEffectiveBytes);
+        const auto target = (std::clamp)(retained * charge, requiredEffectiveBytes,
+            requiredEffectiveBytes + extra);
         apiRequestedBytes = target / 2U + (target % 2U != 0 ? 1U : 0U);
         if (apiRequestedBytes >
             (std::numeric_limits<std::uint64_t>::max)() / 2U) {
