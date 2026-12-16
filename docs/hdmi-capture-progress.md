@@ -1816,3 +1816,111 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win
 ```
 
 2026-12-16，3837bc4d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。CLI 4154243，1080p60、44100 Hz 有音频，52.067 s 采集 3125 帧无跳号，缓冲峰值 1/4。runuser/timeout/paplay 204564/204568/204569，runuser/FFplay 207022/207026 返回 0，有 libGL 及 EOF 时戳警告。VLC 15492 快照黑场后返回桌面，显示 576→760→1734、丢图 18→18→20，播放音频 588→719→1420、丢音频保持 1。CLI 单核平均 57.03%，RSS 29980→30244 KiB，队列 51→49→0 峰值 347，42 次相位 1 ns、0 ppm。提交 15024，零超期和阻塞。切换后失锁 native=37 自退 1，video11 空闲、PCM closed，恢复 auto 1080p。dumpcap 38764 抓取 9800 包无丢弃，视频 8166、音频 1616 无跳号，各 9 个 SR。按 RFC 3550 §6.4.1 用 SR 的 NTP 加 RTP 差值除以轨道时钟频率，首包跨报告映射差小于 0.02 ms。以 NTP 秒 4006402244 为原点，16 至 28 秒每两秒标记前 0.3 秒起，同时间戳累计 UDP 长度首次超过 100 B（黑场 90、静音 27），视频减音频估算 -47.7、-94.6、-124.9、-88.5、-85.4、-82.3、-102.4 ms。包长仅供诊断，未解码，无法定责，未通过同步验收。
+
+### 116　同场对照 HDMI 1080p60 转 H264 CBR 8Mbps AAC CBR 128kbps 裸 RTP 的采集与发送时戳
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat >"$d/m.cpp" <<'EOF'
+#include "internal/graph/runtime/capture/V4l2VideoFrameAdapter.h"
+#include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
+#include <cstdio>
+using namespace media::ffmpeg::graph;
+using V=std::unique_ptr<V4l2CapturedFrame>;
+using R=media::Result<media::ffmpeg::FramePtr>;
+extern "C" R __real__ZN5media6ffmpeg5graph24wrapV4l2PackedVideoFrameESt10unique_ptrINS1_17V4l2CapturedFrameESt14default_deleteIS3_EE(V);
+extern "C" R __wrap__ZN5media6ffmpeg5graph24wrapV4l2PackedVideoFrameESt10unique_ptrINS1_17V4l2CapturedFrameESt14default_deleteIS3_EE(V c){
+ auto r=__real__ZN5media6ffmpeg5graph24wrapV4l2PackedVideoFrameESt10unique_ptrINS1_17V4l2CapturedFrameESt14default_deleteIS3_EE(std::move(c));
+ if(r&&r.value()->format==AV_PIX_FMT_BGR24){
+ auto f=r.value().get(); auto p=f->data[0]+f->height/2*f->linesize[0]+3*(f->width/2);
+ static bool last=false; bool w=p[0]>220&&p[1]>220&&p[2]>220;
+ if(w&&!last)fprintf(stderr,"MARKV %ld\n",long(f->pts)); last=w;}
+ return r;}
+extern "C" media::Status __real__ZN5media6ffmpeg5graph17FFmpegFrameBuffer16bindCaptureClockEm(FFmpegFrameBuffer*,uint64_t);
+extern "C" media::Status __wrap__ZN5media6ffmpeg5graph17FFmpegFrameBuffer16bindCaptureClockEm(FFmpegFrameBuffer*b,uint64_t g){
+ auto r=__real__ZN5media6ffmpeg5graph17FFmpegFrameBuffer16bindCaptureClockEm(b,g);auto f=b->frame();
+ if(r&&f&&f->nb_samples&&f->format==AV_SAMPLE_FMT_S16){
+ static long last=0;
+ for(int i=0;i<f->nb_samples;i++)if(abs(((int16_t*)f->data[0])[i*f->ch_layout.nb_channels])>260){
+ long t=av_rescale_q(f->pts,f->time_base,AV_TIME_BASE_Q)+av_rescale(i,1000000,f->sample_rate);
+ if(t-last>300000)fprintf(stderr,"MARKA %ld\n",t); last=t;}}
+ return r;}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG -I../../../src -I../../../include -I../../../3rds/include -I/home/tang/ffmpeg-rkmpp-bfe755c0/include "$d/m.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=_ZN5media6ffmpeg5graph24wrapV4l2PackedVideoFrameESt10unique_ptrINS1_17V4l2CapturedFrameESt14default_deleteIS3_EE,--wrap=_ZN5media6ffmpeg5graph17FFmpegFrameBuffer16bindCaptureClockEm libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?; ls -l "$d"
+"$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; cat "$d/output.sdp"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win116- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win116.sdp
+timeout 23 tcpdump -i eth0 -s 0 -c 11000 -w "$d/out.pcap" "dst host 192.168.96.122 and udp dst portrange 45386-45389" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 ffplay -hide_banner -loglevel warning -nostats -autoexit -fs -f lavfi "color=black:s=1920x1080:r=60:d=14,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=14[out1]" & p=$!; echo $p; sleep 1; pgrep -P $p; wait $p; echo rc=$?
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 --set output_hdmi_dvi force_dvi; sleep 5; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --output HDMI-1 --set output_hdmi_dvi auto; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 xrandr --prop | grep -E "HDMI-1 connected|output_hdmi_dvi"
+python3 - "$d/out.pcap" <<'PY'
+import struct,sys,subprocess
+f=open(sys.argv[1],'rb');f.read(24)
+tracks={96:{},97:{}};sr={96:[],97:[]};last={}
+ends=set()
+while h:=f.read(16):
+ b=f.read(struct.unpack('<4I',h)[2]);port=int.from_bytes(b[36:38],'big');p=b[42:]
+ if port in [45387,45389]:
+  if p[1]==200:
+   hi,lo,t=struct.unpack('!III',p[8:20]);sr[96+(port-45387)//2].append((hi+lo/2**32,t))
+  continue
+ k=p[1]&127;n,t=struct.unpack('!HI',p[2:8])
+ if k in last and n!=(last[k]+1)%65536:print('gap',k,n)
+ if k==96 and p[1]&128:ends.add(t)
+ last[k]=n;tracks[k].setdefault(t,[]).append(p[12:])
+def clock(k,t):
+ u,r=sr[k][-1];return u+((t-r+2**31)%2**32-2**31)/(90000 if k==96 else 44100)
+def decode(data,fmt,args):
+ cmd=['ffmpeg','-xerror','-v','error','-f',fmt,'-i','pipe:0']+args.split()+['pipe:1']
+ s=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE);print('PID',s.pid,cmd)
+ out=s.communicate(data)[0];assert s.returncode==0;return out
+import os
+print("pid",os.getpid())
+print('SR',sr[96][:1],sr[97][:1])
+video=bytearray();vt=[];start=b'\0\0\0\1'
+import base64,re
+sdp=open(sys.argv[1].replace("out.pcap","output.sdp")).read()
+params=re.search("sprop-parameter-sets=([^;\\s]+)",sdp)[1].split(",")
+for t,ps in tracks[96].items():
+ if t not in ends:print("incomplete",t, t==list(tracks[96])[-1]);continue
+ if not video:
+  if not any(p[0]&31==5 or (p[0]&31==28 and p[1]&159==133) for p in ps):continue
+  for z in params:video+=start+base64.b64decode(z)
+ for p in ps:
+  if p[0]&31==28:
+   if p[1]&128:video+=start+bytes([(p[0]&224)|(p[1]&31)])
+   video+=p[2:]
+  else:
+   assert p[0]&31<24,p[:4];video+=start+p
+ vt.append(clock(96,t))
+y=decode(video,'h264','-vf crop=2:2,format=gray -fps_mode passthrough -f rawvideo')[::4]
+print('frames',len(vt),len(y));assert len(vt)==len(y)
+v=[vt[i] for i,x in enumerate(y) if x>220 and i and y[i-1]<=220]
+audio=bytearray();at=[]
+for t,ps in tracks[97].items():
+ b=b''.join(ps);n=0
+ while b[n]==255:n+=1
+ size=n*255+b[n];assert size==len(b)-n-1
+ l=size+7;audio+=bytes([255,241,80,128|(l>>11),(l>>3)&255,((l&7)<<5)|31,252])+b[n+1:];at.append(clock(97,t))
+s=memoryview(decode(audio,'aac','-f s16le')).cast('h')[::2]
+print('audio',len(s),len(at));assert len(s)==1024*len(at)
+a=[];last=-20000
+for i,x in enumerate(s):
+ if abs(x)>260:
+  if i-last>13230:a.append(at[i//1024]+(i%1024)/44100)
+  last=i
+print('video',v);print('audio',a);print('ms',[round(1000*(min(v,key=lambda z:abs(z-t))-t),3) for t in a])
+PY
+```
+
+2026-12-16，3837bc4d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。本机 3837bc4d 源码，.229 复用 /home/tang/MediaTranscode/out/build/rk-release 对象、/home/tang/ffmpeg-rkmpp-bfe755c0，临时链接 /dev/shm/hdmi.8iJPFB/observe 作同场对照，未替换正式 CLI。CLI 4176391 HDMI 1080p60、44100 Hz 双声道，53.901 s 采集 3235 帧无跳号，槽位峰值 1/4。单核平均 57.51%，RSS 30392→30656 KiB，队列 49→48→0 峰值 356，43 次相位与频偏均 0，提交 15702，零阻塞、超期。VLC 38804 显示 793→1021→2266，丢图保持 3，播放音频 689→853→1746，丢音频保持 1。快照见黑场、白块、桌面。runuser/FFplay 225896/225900 返回 0，有 libGL 与 EOF 时间戳警告。HDMI-1 切换后 QUERY_DV_TIMINGS native=22 自退 1，video11 空闲，PCM closed，恢复 auto 1080p。
+
+timeout/tcpdump 4177652/4177654 捕获 4702 包，过滤器收到 4822，内核丢弃 0。离线 FFmpeg 4180706 未加载 SDP 参数集时无流。补入参数集后 4182150/4182197 用首个 SR 解码，末尾报 MB 错误。前两次内联 Python 未记录 PID。复核 4183201 只发现抓包最后时间戳 3106720472 缺帧尾。以下命令用末个 SR 映射，剔除该末帧后 FFmpeg 4183204/4183625 均返回 0，仍提示 mpp client 12 driver is not ready。1320 帧及 982 个 AAC 单元共 1005568 样本，首尾 SR 两次映射七组结果相差至多 0.001 ms。
+
+| 视频减音频（ms） | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 采集 |55.345|88.701|88.722|55.416|72.105|38.791|55.479|
+| 板端 RTP |39.074|72.408|72.407|39.074|55.741|22.408|39.074|
+| 差值 |−16.271|−16.293|−16.315|−16.342|−16.364|−16.383|−16.405|
+
+本轮发送端相对采集提前约一帧，未复现第 115 轮按包长估计的负偏差。两轮桌面音频状态不同，需要同条件复测。该观测版不替代正式验收。
