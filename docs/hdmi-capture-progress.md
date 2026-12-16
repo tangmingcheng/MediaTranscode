@@ -965,3 +965,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 FFmpeg PID 35004，VLC PID 36364。未指定音频 RC 和码率，CLI 在 CUDA 解码预检后退出，NotInitialized: wire planning requires authoritative opened audio emission readback。未取得 CLI PID 和稳定运行指标，VLC 视频和音频计数均为 0。网络解码输入不满足采集 PCM 的 suppliedFrames 条件，不能以本轮证明自动规划通过。
+
+### 66　Windows MPEG-TS/UDP 回归
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win66- --snapshot-format=jpg udp://@127.0.0.1:45386
+```
+
+Windows H.264 1080p60 8 Mbps CBR + AAC 44.1 kHz 双声道 128 kbps 经 MPEG-TS/UDP 转同规格 H.264 CBR + AAC CBR。120 秒源 FFmpeg PID 35804 自然返回 0，CLI PID 17728 在断源后报告 IoFailure: MPEG-TS av_read_frame lost its input source: I/O error (native=-5)，退出 1。VLC PID 36736 两张原生快照间隔约 21 秒，画面不同，最终显示 7052 帧、播放 5073 音频缓冲、丢 7 帧。CLI 全机平均 CPU 1.296%，峰值 3.979%，工作集采样 226861056→227950592→229564416→230285312→230465536 字节，队列 51→49→0，峰值 254，背压 54，droppedBuffers=0，载荷申请和归还各 98598。116 个 filtered_phase_ns 均为 20410。显式 AAC 可播放，未证明自动码率或零丢帧。
