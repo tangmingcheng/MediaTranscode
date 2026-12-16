@@ -8,7 +8,6 @@
 #include "internal/graph/runtime/diagnostics/MediaVideoOutputReadyEvidence.h"
 #include "internal/graph/protocol/MediaProtocolOutputRuntimeAuthority.h"
 #include "internal/graph/runtime/network/MediaDatagramPacingController.h"
-#include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
 #include "internal/graph/runtime/network/MediaDatagramTransmitSession.h"
 #include "internal/graph/runtime/threading/MediaNodeWakeup.h"
@@ -153,8 +152,6 @@ private:
     std::size_t m_groupBegin = 0;
     std::uint64_t m_groupEndpointId = 0;
     std::optional<MediaDatagramPacingReservation> m_groupPacingReservation;
-    std::optional<MediaDatagramScopeWaitBudget> m_scopeWaitBudget;
-    std::uint64_t m_activeScopeWaits = 0;
     MediaRunningTime m_groupReservedAt = MediaRunningTime::fromNanoseconds(0);
     MediaRunningTime m_groupNotBefore = MediaRunningTime::fromNanoseconds(0);
     MediaRunningTime m_groupDeadline = MediaRunningTime::fromNanoseconds(0);

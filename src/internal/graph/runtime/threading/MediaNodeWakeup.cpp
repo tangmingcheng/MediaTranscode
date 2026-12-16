@@ -298,35 +298,6 @@ void MediaNodeWakeup::notify() noexcept
 #endif
 }
 
-::media::Result<MediaNodeWakeup::WaitOutcome> MediaNodeWakeup::waitActive(
-    Sequence observedSequence, std::chrono::nanoseconds timeout,
-    MediaNodeWaitObservation* observation)
-{
-    using Result = ::media::Result<WaitOutcome>;
-    using Clock = std::chrono::steady_clock;
-    const auto start = Clock::now();
-    MediaNodeWaitObservationScope observed(observation);
-    for (;;) {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-#if defined(_WIN32)
-            if (m_platformError != 0)
-                return Result::failure(waitFailure("notification", m_platformError));
-#endif
-            if (m_interrupted) return Result::success(WaitOutcome::Interrupted);
-            if (m_sequence != observedSequence) return Result::success(WaitOutcome::Notified);
-        }
-        if (Clock::now() - start >= timeout) return Result::success(WaitOutcome::Deadline);
-#if defined(_WIN32)
-        YieldProcessor();
-#elif defined(__aarch64__)
-        __asm__ __volatile__("yield");
-#elif defined(__x86_64__) || defined(__i386__)
-        __builtin_ia32_pause();
-#endif
-    }
-}
-
 void MediaNodeWakeup::interrupt() noexcept
 {
     std::lock_guard<std::mutex> lock(m_mutex);
