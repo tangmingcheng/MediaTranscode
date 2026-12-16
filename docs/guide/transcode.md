@@ -50,7 +50,7 @@ RKMPP 使用相同 CLI 参数，换成包内可执行文件、现场地址和 Li
 
 本例的回环 URL 仅供服务器所在主机访问。远端 VLC 使用可达的服务器地址或已建立的端口转发。裸 RTP 请将 CLI 生成的 SDP 交给接收端，使用 VLC 打开该文件，例如 `vlc file:///D:/Media/output.sdp`。
 
-单路 Beta C API 使用 `MT_BETA_INPUT_HDMI` 和 `input.source.hdmi.device_id`，当前固定配置为纯视频。发布时选择 `MT_BETA_OUTPUT_RTSP_PUBLISH`，将完整 URL 写入 `output.destination_address`，`output.destination_port` 设为 0。
+单路 Beta C API 使用 `MT_BETA_INPUT_HDMI` 和 `input.source.hdmi.device_id`。接收器确认有 PCM 时，planner 规划视频和 AAC，码率从预检打开的编码器读回。确认无音频时仅发布视频。启动返回值表示请求受理，实际发布状态请查看事件回调。发布时选择 `MT_BETA_OUTPUT_RTSP_PUBLISH`，将完整 URL 写入 `output.destination_address`，`output.destination_port` 设为 0。
 
 ## 参数单位与输出
 

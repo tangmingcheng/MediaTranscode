@@ -143,6 +143,8 @@ typedef struct mt_beta_mpegts_udp_video_input {
 } mt_beta_mpegts_udp_video_input;
 
 typedef struct mt_beta_hdmi_input {
+    /* Adapter-specific identifier. Receiver-reported PCM adds an AAC track.
+     * Reopen the session after signal loss or a reported format change. */
     const char* device_id;
 } mt_beta_hdmi_input;
 
