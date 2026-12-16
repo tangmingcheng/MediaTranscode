@@ -738,3 +738,15 @@ kill -INT 2881257
 ```
 
 MediaMTX 2881257 报 path 'denied' is not configured。CLI 2881429 约 1 秒内自动返回 1，avformat_write_header (rtsp, session setup) failed: Server returned 400 Bad Request (native=-808465656)。队列峰值 12，结束 0，工作集 28336128 B，CPU 无采样，无可用漂移或 VLC 播放阶段。video11 无占用，ALSA closed。临时配置漏写 moq: false，除回环 RTSP 外短暂监听 :8892 和 :8893，连接日志仅见回环 RTSP，未发布成功，已停止并确认无监听。后续复用禁用 MoQ 的 hdmi.yml。
+
+### 48 · HDMI 1080p60 → H.264 CBR 8000 kb/s + AAC CBR 128 kb/s → MPEG-TS/RTP 回环，音频独占与恢复
+
+2026-12-16，2664608c，.229 的 audio_present=1、audio_rate=44100，/dev/shm/hdmi.m8VHaM。命令如下。
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; arecord -D hw:CARD=rockchiphdmiin,DEV=0 -t raw -f S16_LE -r 44100 -c 2 -d 10 >/dev/null & a=$!; echo $a; sleep 1; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status | head -2; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/busy.log" 2>&1 & b=$!; echo $b; wait "$b"; echo busy_rc=$?; tail -4 "$d/busy.log" | cut -c1-230; wait "$a"; echo arecord_rc=$?
+./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 127.0.0.1 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 1000000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 >"$d/cli.log" 2>&1 & p=$!; echo $p; for i in 1 2 3; do sleep 4; ps -p $p -o pid,pcpu,rss || break; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-65; grep -oE "filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+" "$d/cli.log" | tail -1; done; cat "$d/output.sdp"
+kill -INT 2888088
+```
+
+arecord 2887059 实际为 PCM owner，运行 10 s 返回 0。CLI 2887073 在预检返回 1，IoFailure: open HDMI capture PCM hw:3,0: Device or resource busy (native=16)，未降级。重开 2888088，SDP PT 33 MP2T/90000，RTCP 45387。采集时戳跨度 19.084 s，1146 帧无序号断点，峰值占用 1/4。单核平均 67.12%，RSS 四次均 31352 KiB，队列 49→49→50→0，峰值 239，18 条相位及频偏均零。提交 2894 个数据报，would_block=0、deadline_misses=0。观测后 SIGINT 返回 0，video11 无占用，PCM closed。未接 VLC，仅证明故障处理及板端重开。
