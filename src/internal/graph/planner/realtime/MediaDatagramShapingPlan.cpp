@@ -444,15 +444,12 @@ MediaDatagramWireDeadlinePlan::atomicPacingRate(
     auto total = MediaCheckedArithmetic::add(media.value(), control.value(), "Atomic wire bytes");
     if (!total) return Result::failure(total.error());
 
-    // The first partition is ready for publication. Reserve the planned release
-    // jitter for each subsequent handoff, without moving any packet deadline.
-    auto handoffCost = MediaCheckedArithmetic::multiply(handoffs,
-        static_cast<std::uint64_t>(releaseJitter.nanoseconds()), "Atomic batch release jitter");
-    if (!handoffCost) return Result::failure(handoffCost.error());
-    const auto target = static_cast<std::uint64_t>(targetResidence.nanoseconds());
+    auto budget = MediaDatagramPacingRatePlanner::serviceBudgetAfterHandoffs(
+        static_cast<std::uint64_t>(targetResidence.nanoseconds()), handoffs, releaseJitter);
+    if (!budget) return Result::failure(budget.error());
     auto rate = MediaDatagramPacingRatePlanner::drainRateForWireBytes(
         total.value(), datagrams + (reportBytes ? 1U : 0U),
-        target - (std::min)(target, handoffCost.value()), peakWireBytesPerSecond);
+        budget.value(), peakWireBytesPerSecond);
     if (!rate) return Result::failure(rate.error());
     return Result::success(rate.value());
 }

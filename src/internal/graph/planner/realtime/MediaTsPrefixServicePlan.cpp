@@ -116,7 +116,7 @@ namespace {
         emission.packetSizeBytes(), overhead.value(), reportDuration,
         Endpoint{mediaEndpointId, network.value(), endpoint->maximumDatagramBytes},
         controlEndpoint, static_cast<std::size_t>(shaping.batch().maximumDatagrams),
-        report ? std::optional{report->minimumReportInterval} : std::nullopt));
+        shaping.backlog().maximumReleaseJitter, report ? std::optional{report->minimumReportInterval} : std::nullopt));
 }
 
 ::media::Result<MediaTsReleaseRangeService> MediaTsPrefixServicePlan::minimumServiceForPes(
@@ -227,7 +227,13 @@ std::size_t MediaTsPrefixServicePlan::possibleReports(std::size_t possiblePrefix
     if (occupied < zero || maintenancePrefixes > (std::numeric_limits<std::size_t>::max)() - datagrams)
         return Result::failure(::media::ErrorInfo::invalidArgument("Invalid TS maintenance occupancy"));
     if (elapsed <= occupied) return Result::success(m_peakRate);
-    const auto available = MediaRunningTime::fromNanoseconds(elapsed.nanoseconds() - occupied.nanoseconds());
+    // Each subsequent prefix waits for a sender receipt. Recompute the
+    // remaining handoffs from the actual tail, even for oversized access units.
+    auto budget = MediaDatagramPacingRatePlanner::serviceBudgetAfterHandoffs(
+        static_cast<std::uint64_t>(elapsed.nanoseconds() - occupied.nanoseconds()),
+        materializationBatches(datagrams) - 1, m_releaseJitter);
+    if (!budget) return Result::failure(budget.error());
+    const auto available = MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(budget.value()));
 
     // Use the same RTCP release-range allowance and per-packet service model
     // as publication admission. Only the remaining interval can carry media.

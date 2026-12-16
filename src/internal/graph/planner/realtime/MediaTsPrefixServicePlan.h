@@ -69,11 +69,11 @@ private:
     MediaTsPrefixServicePlan(std::uint64_t peakRate, std::uint64_t pacingRate, std::size_t maximumPayload,
         std::size_t packetBytes, std::uint64_t overhead, MediaRunningTime reportDuration,
         Endpoint media, std::optional<Endpoint> control, std::size_t maximumBatchDatagrams,
-        std::optional<MediaRunningTime> minimumReportInterval)
+        MediaRunningTime releaseJitter, std::optional<MediaRunningTime> minimumReportInterval)
         : m_peakRate(peakRate), m_pacingRate(pacingRate), m_maximumPayload(maximumPayload), m_packetBytes(packetBytes),
           m_overhead(overhead), m_reportDuration(reportDuration), m_media(media),
           m_control(control), m_maximumBatchDatagrams(maximumBatchDatagrams),
-          m_minimumReportInterval(minimumReportInterval) {}
+          m_releaseJitter(releaseJitter), m_minimumReportInterval(minimumReportInterval) {}
     std::uint64_t m_peakRate;
     std::uint64_t m_pacingRate;
     std::size_t m_maximumPayload;
@@ -83,6 +83,7 @@ private:
     Endpoint m_media;
     std::optional<Endpoint> m_control;
     std::size_t m_maximumBatchDatagrams;
+    MediaRunningTime m_releaseJitter;
     std::optional<MediaRunningTime> m_minimumReportInterval;
 };
 

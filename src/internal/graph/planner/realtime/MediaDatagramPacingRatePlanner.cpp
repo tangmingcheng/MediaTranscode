@@ -52,6 +52,19 @@ MediaDatagramPacingRatePlanner::baselineWireBytesPerSecond(
 }
 
 ::media::Result<std::uint64_t>
+MediaDatagramPacingRatePlanner::serviceBudgetAfterHandoffs(
+    std::uint64_t budgetNs, std::uint64_t handoffs, MediaRunningTime releaseJitter)
+{
+    using Result = ::media::Result<std::uint64_t>;
+    // The first partition is ready for publication. Reserve the planned release
+    // jitter for each subsequent handoff, without moving any packet deadline.
+    auto handoffCost = MediaCheckedArithmetic::multiply(handoffs,
+        static_cast<std::uint64_t>(releaseJitter.nanoseconds()), "Atomic batch release jitter");
+    if (!handoffCost) return Result::failure(handoffCost.error());
+    return Result::success(budgetNs - (std::min)(budgetNs, handoffCost.value()));
+}
+
+::media::Result<std::uint64_t>
 MediaDatagramPacingRatePlanner::drainRateForWireBytes(
     std::uint64_t wireBytes, std::uint64_t datagrams,
     std::uint64_t budgetNs, std::uint64_t peakRate)
