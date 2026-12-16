@@ -26,19 +26,20 @@ MEDIA_TRANSCODE_BUILD_GRAPH_TOOLS=ON
 
 ## Realtime DAG Path
 
-The realtime CLI accepts URL/RTSP, separate H.264/AAC RTP, or MPEG-TS/UDP input. Input clock selection and output protocol selection are independent; every A/V input reaches the same canonical scheduler before exactly one output adapter is assembled.
+The realtime CLI accepts URL/RTSP, separate H.264/AAC RTP, MPEG-TS/UDP, or [HDMI capture](docs/guide/transcode.md#hdmi-输入) input. Input clock selection and output protocol selection are independent; every A/V input reaches the same canonical scheduler before exactly one output adapter is assembled.
 
 ```text
-URL/RTSP, separate RTP, or MPEG-TS/UDP input
+URL/RTSP, separate RTP, MPEG-TS/UDP, or HDMI input
     -> planner-owned input clock
     -> shared A/V startup, drift, recovery, and scheduler
-    -> separate RTP | MPEG-TS/UDP | MPEG-TS/RTP
+    -> separate RTP | MPEG-TS/UDP | MPEG-TS/RTP | RTSP publication
 ```
 
-`--output-layout` and the mandatory `--output-transport` select one of three exact modes:
+`--output-layout` and the mandatory `--output-transport` select one of four output modes.
 
 ```text
 --output-layout separate --output-transport rtp  per-media RTP/RTCP plus SDP
+--output-layout separate --output-transport rtsp publish to an existing RTSP server
 --output-layout mpegts  --output-transport udp  Project MPEG-TS in UDP datagrams
 --output-layout mpegts  --output-transport rtp  Project MPEG-TS over RTP/AVP plus SDP
 ```
