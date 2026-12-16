@@ -35,6 +35,9 @@ public:
         MediaNodeDeadlineWakePolicy wakePolicy,
         std::optional<std::chrono::nanoseconds> timeout,
         MediaNodeWaitObservation* observation);
+    ::media::Result<WaitOutcome> waitActive(
+        Sequence observedSequence, std::chrono::nanoseconds timeout,
+        MediaNodeWaitObservation* observation);
     void interrupt() noexcept;
     void reset() noexcept;
 

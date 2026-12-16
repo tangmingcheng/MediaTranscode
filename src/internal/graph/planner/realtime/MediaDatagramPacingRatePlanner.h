@@ -8,6 +8,24 @@
 
 namespace media::ffmpeg::graph {
 
+// Only the shared service curve may consume this credit. Local pacing,
+// queue backpressure and socket readiness always use blocking waits.
+class MediaDatagramScopeWaitBudget final {
+public:
+    explicit MediaDatagramScopeWaitBudget(MediaRunningTime peakSerialization) noexcept
+        : m_remainingNs(peakSerialization.nanoseconds()) {}
+
+    bool consume(std::int64_t remainingNs) noexcept
+    {
+        if (remainingNs <= 0 || remainingNs > m_remainingNs) return false;
+        m_remainingNs -= remainingNs;
+        return true;
+    }
+
+private:
+    std::int64_t m_remainingNs;
+};
+
 class MediaDatagramPacingRatePlanner final {
 public:
     static ::media::Result<std::uint64_t> baselineWireBytesPerSecond(

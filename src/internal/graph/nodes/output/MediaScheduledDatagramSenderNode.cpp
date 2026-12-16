@@ -196,6 +196,8 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     m_lateSubmittedDatagrams = 0;
     m_expiryDecisions = {};
     m_deadlineMisses = 0;
+    m_activeScopeWaits = 0;
+    m_scopeWaitBudget.reset();
     m_pressureFailures = 0;
     m_partialSubmittedFailures = 0;
     m_ambiguousSubmittedFailures = 0;
@@ -374,9 +376,16 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
                 deadline.nanoseconds(), now.value().nanoseconds(), *sampledSteady,
                 remaining, {}, std::nullopt, std::nullopt, std::nullopt});
         }
-        auto waited = m_wakeup.wait(
-            sequence, MediaNodeDeadlineWakePolicy::InputOrDeadline,
-            std::chrono::nanoseconds(remaining), capture.pending ? &capture.pending->wait : nullptr);
+        if (scope && !m_scopeWaitBudget)
+            return ::media::Result<bool>::failure(::media::ErrorInfo::internalError(
+                "Shared datagram wait requires an active pacing reservation"));
+        const bool active = scope && m_scopeWaitBudget->consume(remaining);
+        if (active) ++m_activeScopeWaits;
+        const auto timeout = std::chrono::nanoseconds(remaining);
+        auto* observation = capture.pending ? &capture.pending->wait : nullptr;
+        auto waited = active
+            ? m_wakeup.waitActive(sequence, timeout, observation)
+            : m_wakeup.wait(sequence, MediaNodeDeadlineWakePolicy::InputOrDeadline, timeout, observation);
         if (capture.pending && waited) capture.pending->outcome = waited.value();
         if (!waited) return ::media::Result<bool>::failure(waited.error());
         if (waited.value() == MediaNodeWakeup::WaitOutcome::Interrupted) {
@@ -454,6 +463,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     }
     m_groupReservedAt = queue.value().sampledAt;
     m_groupPacingReservation = std::get<MediaDatagramPacingReservation>(pacing.value());
+    m_scopeWaitBudget.emplace(m_groupPacingReservation->serviceDuration);
     m_groupNotBefore = m_groupPacingReservation->notBefore;
     m_groupDeadline = m_groupPacingReservation->notAfter;
     if (m_groupNotBefore > m_groupDeadline) {
@@ -1141,6 +1151,7 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " would_block=" << m_wouldBlockEvents
                    << " video_loss_recovery_requests=" << m_videoRecoveryRequests
                    << " writable_waits=" << m_writableWaits
+                   << " active_scope_waits=" << m_activeScopeWaits
                    << " deadline_misses=" << m_deadlineMisses
                    << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)
                    << " expiry_decisions_reservation=" << m_expiryDecisions.reservation
