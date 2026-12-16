@@ -2,6 +2,7 @@
 
 #ifdef __linux__
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include "internal/graph/runtime/capture/RkHdmiAudioProbe.h"
 #include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
 #include "internal/graph/runtime/capture/V4l2VideoFrameAdapter.h"
 #include "internal/graph/runtime/capture/RgaCaptureFrames.h"
@@ -71,6 +72,17 @@ public:
             return Result<FramePtr>::failure(frame.error());
         }
         m_nextSignalCheck = now + period;
+        // Audio can change without a video source event. Sample once per
+        // delivered frame, never on repeated nonblocking dequeue attempts.
+        auto rate = probeRkHdmiAudioRate(m_receiver->descriptor());
+        if (!rate) return Result<FramePtr>::failure(rate.error());
+        if (rate.value().has_value() != m_facts.audio.has_value())
+            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+                rate.value() ? "HDMI audio appeared; reopen capture"
+                             : "HDMI audio disappeared; reopen capture"));
+        if (rate.value() && *rate.value() != m_facts.audio->sampleRate)
+            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+                "HDMI audio sample rate changed; reopen capture"));
         const auto sequence = frame.value()->sequence();
         if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
             return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
