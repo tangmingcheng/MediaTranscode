@@ -8,7 +8,7 @@
 |---|---|---|
 | MPEG-TS/UDP | 第 57 轮 C API 播放，第 62 轮 CLI 同场声画标记对照 | 第 85 轮 VLC 时钟更新，丢图 5→5，发送无超期 |
 | MPEG-TS/RTP | 第 99 轮花屏，第 100 轮板端缺 351 包，第 101 轮激活前过期 34 包。第 102 轮调整分批预算后 VLC 动态画面更新，两端采样无跳号，仍需复测 | 第 84 轮 VLC 单轨时钟更新，恢复音频后自动退出 |
-| 裸 RTP | 第 86、89、94 轮 VLC 出画，超期未发 909→279→148 包，未通过 | 第 87、90、93 轮从无图变为出画，超期未发 1146→890→87 包，未通过 |
+| 裸 RTP | 第 105 轮过期未发 3519 包，第 106 轮自动驻留规划修改后板端采样无缺口、无超期，VLC 丢图 25、丢音频 1 | 第 107 轮无超期但板端缺 148 包，第 108 轮限制内核缓冲后过期 88 包，已撤销该试验，未通过 |
 | RTSP/TCP | 第 70、71 轮双轨播放、停服和同址重开。第 70 轮丢 1 个音频缓冲 | 第 91 轮 VLC 单轨播放，丢图 1 帧，音频恢复后发布和读取会话均释放 |
 
 - 纯视频以接收器报告 `audio_present=0` 为准。静音 PCM 保留音轨，显式关闭音频不能作为纯视频探测证据。
@@ -1666,3 +1666,5 @@ grep 'scheduled_datagram_sender stage=finished' "$d/cli.log" | tr ' ' '\n' | gre
 ```
 
 2026-12-16，08bb8a7d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。本机 Git 08bb8a7d 同步至原工程，/home/tang/ffmpeg-rkmpp-bfe755c0，out/build/rk-release 八核重编 media_transcode_realtime_video_cli 成功。试验 Linux v5.10 include/net/sock.h 的 sock_writeable 半容量门限，保留驻留加突发最低要求，额外留存限一个窗口。ss 仅报告端口和队列，未给出缓冲上限。HDMI-1 守护 55311/55320，开流及播放中 audio_present=0，漂移不适用。桌面 .174 两次独立播放 58277/58281、62067/62071 正常结束。CLI 4026070（hdmi.vTyqjN）1080p60，88.700849 s 5321 帧无断序，池峰 1/4，队列采样均 0 峰 33，单核均 24.89%，工作集 22.99→30.04 MB。SDP SHA256 一致，VLC 27144 仅 H264 1080p60，显示 807→1022→2570→2819，丢图 19 未增，音频 0，快照可辨多个动作和桌面。tcpdump 4026062/4026064 共 33748 视频包，唯一缺口 9518→9607 缺 88 包，捕获丢弃零。qdisc 1200 未增，SndbufErrors 1290→1294。发送提交 34061，阻塞及等可写各 4 次，恢复 1 次，88 包超期未发，预留激活前 78、阻塞后 9，最大驻留 125.112 ms，峰 943 包。恢复 auto 1080p 后静音 PCM 65450/65454/65455 退出 124，CLI 报 HDMI audio appeared 自退 1，视频释放、PCM closed。两轮帧大小不同，不能推定缓冲缩小解决丢包。未通过。
+
+2026-12-16，c1911525 撤销第 108 轮缓冲限制，Git 源码与 c1d711e2 一致。同步至 .229 /home/tang/MediaTranscode，mtenv on、ffenv on，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，在 out/build/rk-release 八核重编同目录 media_transcode_realtime_video_cli 成功。未将回退构建计作验收。
