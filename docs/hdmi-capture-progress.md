@@ -643,3 +643,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 lan33 失败。CLI 2640319 启动约 3.53 s 后退出 1，atomic_startup code=12，PCM 第 608 块超过 607 块容量，视频 190 帧跨 3533359000 ns，峰值队列 19，进程平均单核 75.24%，RSS 28536832 → 1168924672 B。未编码，无漂移样本。VLC 31028 收 0 B，无快照。.174 runuser 2057334 / mpv 2057338 在 CLI 退出后播放 14 s 返回 0。不能判断发送缓冲效果。
+
+### lan34 动态 HDMI 1080p60 → H.264 8000 kbps CBR / AAC 128 kbps CBR → MPEG-TS/UDP 诊断
+
+沿用 lan33 d911cec8 的三条命令，替换 eYG0y1 为 G922R6、lan33 为 lan34。指定视频来自 .175，.174 runuser 2079110 / mpv 2079114 播放 14 s 返回 0。板端 CLI 2652644 共 34 s，VLC 31484 原生快照从桌面切入游戏，底边细绿线待查，显示 1717 帧丢 12 帧，播放 1274 音频块丢 0，尚未确认听感同步。发送 18651 包，would_block、deadline_misses、expired 均 0，系统 SndbufErrors 90 → 90。单核平均 117.41%，RSS 178420 → 181276 → 175304 KiB，启动峰值 748965888 B，队列 51 → 49 → 0，峰值 202，33 个漂移样本相位 17263 ns、频差 0 ppm。桌面继续输出，观测后 SIGINT 清理返回 0，视频无占用、ALSA closed。仅诊断，启动间歇失败仍需处理。
