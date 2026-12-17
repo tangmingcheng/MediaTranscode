@@ -2204,3 +2204,7 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ```
 
 2026-12-17，cacb9b0c，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。回环沉默服务器 3482323，CLI 3482494。服务器在 1797472942.216 收到 OPTIONS，CLI 第 4 秒请求停止，直到服务器 18 s 后关闭才退出 1（1797472960.246），avformat_write_header native=-1094995529。单核 CPU 15.22%，工作集 22261760→23416832 B，队列 4→0 峰值 15，video11 空闲。纯视频握手故障，未进入播放。
+
+### 130　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 130
+
+2026-12-17，c312b24c，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 4189342 收到 OPTIONS，CLI 4189346 在 1797484437.104 请求停止，4437.431 退出 1，服务器 4451.108 才关闭。等待降至约 327 ms，但仍误报 Invalid data native=-1094995529。单核 CPU 15.19%，工作集 22147072→23359488 B，队列 4→0 峰值 16，video11 空闲，纯视频无漂移。
