@@ -2224,3 +2224,7 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ### 134　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 双协议协商 134
 
 2026-12-17，4e62d582，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 。CLI 同第 129 轮，服务器改为 ../mediamtx-hdmi-v1.22.1/mediamtx $d/server.yml（hdmi.yml 开 debug，RTSP/RTP/RTCP 绑定 127.0.0.1 的 8554/8000/8001，rtspTransports 为 udp 和 tcp）。服务器 45345，CLI 45361，4s CPU 16.2%，RSS 23080 KiB，队列 0/峰值 11，无漂移读数。SETUP RTP/AVP/TCP interleaved=0-1，发布成功，SIGINT 后 255ms caller_stop 退出 0，video11 释放。仅协议验证。
+
+### 135　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 双协议协商 135
+
+2026-12-17，4e62d582，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 。CLI 同第 129 轮，服务器改为 ../mediamtx-hdmi-v1.22.1/mediamtx $d/server.yml（hdmi.yml 开 debug，RTSP/RTP/RTCP 绑定 127.0.0.1 的 8554/8000/8001，rtspTransports 为 udp 和 tcp）。服务器 47392，CLI 47411。发布 4s 后 kill -STOP 47392，ss -nt dst 127.0.0.1:8554 发送积压 656460→2690157 B 后停滞，6–15s CPU 15–16.8%，RSS 22652→23708 KiB，队列 4/峰值 14，无漂移读数。kill -INT 47411 后 2s 内进程已退出 0 caller_stop，队列归零，再 kill -CONT 47392 并关闭服务器，video11 释放。证明阻塞可取消，未证明自动超时。
