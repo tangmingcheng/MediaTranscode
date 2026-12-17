@@ -2208,3 +2208,7 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ### 130　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 130
 
 2026-12-17，c312b24c，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 4189342 收到 OPTIONS，CLI 4189346 在 1797484437.104 请求停止，4437.431 退出 1，服务器 4451.108 才关闭。等待降至约 327 ms，但仍误报 Invalid data native=-1094995529。单核 CPU 15.19%，工作集 22147072→23359488 B，队列 4→0 峰值 16，video11 空闲，纯视频无漂移。
+
+### 131　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 131
+
+2026-12-17，fed03a29，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 2542，CLI 2697。1797484566.680 请求停止，4567.039 退出 1，服务器 4580.715 关闭。约 359 ms 即释放，Cancelled: RTSP session setup interrupted，保留 native=-1094995529，workerErrors=0，CLI 仍将取消作为失败。单核 CPU 14.34%，工作集 22142976→23359488 B，队列 4→0 峰值 16，video11 空闲，纯视频无漂移。
