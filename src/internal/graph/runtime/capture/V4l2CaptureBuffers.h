@@ -55,7 +55,11 @@ public:
     // Consumes the prepared pool; on any partial startup failure it is destroyed.
     static Result<std::shared_ptr<V4l2CaptureBuffers>> start(std::unique_ptr<V4l2CaptureBuffers> prepared);
     Result<std::unique_ptr<V4l2CapturedFrame>> dequeue();
-    int stopStreaming() noexcept;
+    struct StopResult {
+        int returnError{};
+        int streamOffError{};
+    };
+    StopResult stopStreaming() noexcept;
     Result<void> exportDmaBuffers();
     std::uint32_t peakLeasedSlots() const noexcept { return m_peakLeasedSlots; }
     std::size_t count() const noexcept { return m_slots.size(); }

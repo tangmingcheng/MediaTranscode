@@ -83,19 +83,21 @@ Result<void> V4l2CaptureBuffers::exportDmaBuffers()
     return Result<void>::success();
 }
 
-int V4l2CaptureBuffers::stopStreaming() noexcept
+V4l2CaptureBuffers::StopResult V4l2CaptureBuffers::stopStreaming() noexcept
 {
     std::lock_guard lock(m_queueMutex);
     m_stopRequested = true;
-    if (!m_streaming) return 0;
+    // returnSlot shares this lock and cannot queue again after stopRequested.
+    const int returnError = m_returnError.load();
+    if (!m_streaming) return {returnError, 0};
     auto type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     int result;
     do {
         result = ::ioctl(m_session->descriptor(), VIDIOC_STREAMOFF, &type);
     } while (result < 0 && errno == EINTR);
-    if (result < 0) return errno;
+    if (result < 0) return {returnError, errno};
     m_streaming = false;
-    return 0;
+    return {returnError, 0};
 }
 
 void V4l2CaptureBuffers::returnSlot(std::uint32_t index) noexcept

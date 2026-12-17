@@ -110,7 +110,7 @@ public:
     Result<void> stop() override
     {
         m_audio.reset();
-        const int error = m_pool ? m_pool->stopStreaming() : 0;
+        const auto stopped = m_pool ? m_pool->stopStreaming() : V4l2CaptureBuffers::StopResult{};
         if (m_previousSequence)
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeNode,
                 "HDMI capture dequeued=" + std::to_string(m_dequeued) +
@@ -119,7 +119,15 @@ public:
                 " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
                 " last_sequence=" + std::to_string(*m_previousSequence) +
                 " first_pts_us=" + std::to_string(m_firstPts) + " last_pts_us=" + std::to_string(m_lastPts));
-        if (error) return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_STREAMOFF", error));
+        if (stopped.returnError) {
+            std::string detail = "returning V4L2 frame to driver (VIDIOC_QBUF)";
+            if (stopped.streamOffError)
+                detail += "; HDMI VIDIOC_STREAMOFF also failed (native=" +
+                    std::to_string(stopped.streamOffError) + ")";
+            return Result<void>::failure(ErrorInfo::ioFailure(detail, stopped.returnError));
+        }
+        if (stopped.streamOffError)
+            return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_STREAMOFF", stopped.streamOffError));
         return Result<void>::success();
     }
 
