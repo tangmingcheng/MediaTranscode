@@ -375,13 +375,17 @@ void FFmpegFileMuxSession::abort() noexcept
     if (m_outputContextOwner && std::string_view(m_outputContext->oformat->name) == "rtsp") {
         m_outputContext->interrupt_callback = AVIOInterruptCB{
             [](void* opaque) noexcept -> int {
-                return static_cast<FFmpegFileMuxSession*>(opaque)->interrupted();
+                auto& session = *static_cast<FFmpegFileMuxSession*>(opaque);
+                if (!session.interrupted()) return 0;
+                session.m_ioInterrupted.store(true);
+                return 1;
             }, this};
     }
     const int ret = avformat_write_header(m_outputContext, nullptr);
-    if (ret == AVERROR_EXIT && interrupted())
-        return preserve(::media::Status::failure(
-            ::media::ErrorInfo::cancelled("Mux session setup interrupted")));
+    // RTSP can translate an interrupted OPTIONS read to AVERROR_INVALIDDATA.
+    if (ret < 0 && m_ioInterrupted.load())
+        return preserve(::media::Status::failure(::media::ErrorInfo::make(
+            ::media::ErrorCode::Cancelled, "RTSP session setup interrupted", ret)));
     return ret < 0
         ? preserve(muxFailure(*m_outputContext->oformat, ret, "avformat_write_header", "session setup"))
         : (m_headerWritten = true, ::media::Status::success());
@@ -426,7 +430,11 @@ void FFmpegFileMuxSession::abort() noexcept
     }
     av_packet_rescale_ts(packet.get(), sourceTimeBase, muxTimeBase);
     packet->stream_index = targetIndex;
+    m_ioInterrupted.store(false);
     const int writeRet = av_interleaved_write_frame(m_outputContext, packet.get());
+    if (writeRet < 0 && m_ioInterrupted.load())
+        return ::media::Status::failure(::media::ErrorInfo::make(
+            ::media::ErrorCode::Cancelled, "RTSP media delivery interrupted", writeRet));
     return writeRet < 0
         ? muxFailure(*m_outputContext->oformat, writeRet, "av_interleaved_write_frame", "media delivery")
         : ::media::Status::success();

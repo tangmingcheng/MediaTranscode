@@ -50,6 +50,7 @@ private:
     AVFormatContext* m_outputContext = nullptr;
     bool m_expectVideo = false;
     bool m_expectAudio = false;
+    std::atomic_bool m_ioInterrupted{false};
     bool m_headerWritten = false;
     bool m_trailerAttempted = false;
     int finalizeMuxer() noexcept;
