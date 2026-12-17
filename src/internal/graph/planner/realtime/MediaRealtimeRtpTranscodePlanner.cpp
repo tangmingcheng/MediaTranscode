@@ -1417,7 +1417,8 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                   selectedTsProgram)
             : nullptr;
         const MediaAvOutputTimingFacts outputTiming = publish
-            ? MediaAvOutputTimingFacts{MediaAvRtspSynchronizationFacts{{options.output.url}, residence->packetResidence}}
+            ? MediaAvOutputTimingFacts{MediaAvRtspSynchronizationFacts{
+                MediaRtspPublicationPlan::interleavedTcp(options.output.url), residence->packetResidence}}
             : MediaAvOutputTimingFacts{std::cref(*plan.deployment)};
         auto outputSynchronization = MediaAvOutputSynchronizationPlanner::plan(
             {options.mediaId, options.output.streamLayout, options.output.transport,

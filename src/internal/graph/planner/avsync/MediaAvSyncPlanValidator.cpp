@@ -504,7 +504,7 @@ template<class Plan> ::media::Status validateDemuxInput(const Plan& plan)
 ::media::Status validateOutput(const MediaAvSyncPlanView& plan)
 {
     if (plan.rtspPublication) {
-        if (plan.rtspPublication->url.empty() || plan.rtpOutput || plan.projectMpegTsOutput)
+        if (!plan.rtspPublication->valid() || plan.rtpOutput || plan.projectMpegTsOutput)
             return invalid("RTSP publication requires one output authority and a URL");
         return ::media::Status::success();
     }

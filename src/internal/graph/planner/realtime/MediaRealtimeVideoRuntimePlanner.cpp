@@ -364,7 +364,7 @@ MediaRealtimeVideoRuntimePlanner::plan(
             std::move(startup).value(),
             {sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode},
             {false, zero, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
-            output.packetCopyNormalizationRequired, MediaRtspPublicationPlan{request.output.url, MediaRtspPublicationPlan::Transport::InterleavedTcp},
+            output.packetCopyNormalizationRequired, MediaRtspPublicationPlan::interleavedTcp(request.output.url),
             std::nullopt, outer.queues, std::move(edgePolicies), std::move(lineageEdgePolicies), outer.threadingPolicy});
     }
     std::optional<MediaRealtimeVideoOutputAdapterPlan> adapter;
