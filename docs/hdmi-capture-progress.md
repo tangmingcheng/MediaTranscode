@@ -2212,3 +2212,7 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ### 131　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 131
 
 2026-12-17，fed03a29，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 2542，CLI 2697。1797484566.680 请求停止，4567.039 退出 1，服务器 4580.715 关闭。约 359 ms 即释放，Cancelled: RTSP session setup interrupted，保留 native=-1094995529，workerErrors=0，CLI 仍将取消作为失败。单核 CPU 14.34%，工作集 22142976→23359488 B，队列 4→0 峰值 16，video11 空闲，纯视频无漂移。
+
+### 132　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 132
+
+2026-12-17，f7b278ff，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 PID 7658，CLI PID 7667，end_reason=caller_stop，stopped successfully，queued=0，峰值 15，整机平均 CPU 1.83%，工作集 21921792→23154688 B。两进程已退出，video11 无占用。本轮未取回退出码、停止耗时及漂移读数，不作播放验收。
