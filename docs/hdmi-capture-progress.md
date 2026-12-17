@@ -2273,3 +2273,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-17，781a54ac，.174 HDMI-1 桌面 runuser 1425179，子进程 PID 输出被截断，libGL 与 EOF 警告，FFplay 返回 0，pgrep 无残留。.229 同第 138 轮设备、构建和双协议服务器配置，1080p60，audio_present=1 44100 Hz。MediaMTX 105211，CLI 105262，VLC 9196。13:47:04 两个 SETUP 均 RTP/AVP/TCP mode=record interleaved=0-1、2-3。13:47:18 VLC 经 TCP 读取 MPEG-4 Audio 与 H264，显示 1228→1932→3343，音频 946→1452→2464，丢图保持 1，丢音频 0。13:47:40 和 13:47:52 原生快照白条右移。采集 109.301s 共 6559 帧无跳号，槽峰 1/4，单核平均 53.26%，RSS 27248→27248→27248→28880 KiB，队列 49→47→49→48→49→0 峰值 211。81 次滤波相位 22676 ns、频偏 0 ppm，不能据此证明长期物理同步。FFplay 结束后桌面仍输出音视频，kill -INT 105211 模拟断连，13:48:53 CLI 自退 1，av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)。video11 空闲、PCM closed，Stop-Process -Id 9196。
+
+### 140　复测 HDMI 1080p60 PCM 44100Hz 转裸 RTP H264 1080p60 CBR 8Mbps AAC CBR 128kbps 至 VLC 的音画偏差
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; base64 -w 60 "$d/output.sdp"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win140- --snapshot-format=jpg file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win140.sdp
+timeout 78 tcpdump -i eth0 -s 0 -c 48000 -w "$d/out.pcap" "dst host 192.168.96.122 and udp dst portrange 45386-45389" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 ffplay -hide_banner -loglevel warning -nostats -autoexit -fs -f lavfi "color=black:s=1920x1080:r=60:d=60,drawbox=x=640:y=220:w=640:h=640:color=white:t=fill:enable='lt(mod(t+1,2),0.15)'[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=60[out1]" & p=$!; echo $p; sleep 1; pgrep -P $p; wait $p; echo rc=$?
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+```
+
+2026-12-17，合并版 1ffdcfe2 与 781a54ac 的生产源码相同，复用 .229 13:41:22 正式 CLI，ffenv on。/dev/shm/hdmi.OGJnzV，CLI 591519，VLC 26132，timeout/tcpdump 594528/594530，.174 runuser/FFplay 2158993/2158997。HDMI 1080p60，PCM 44100 Hz。FFplay 有 libGL、EOF 警告，退出 0，桌面仍在输出。采集 163.601s，9817 帧无跳号，槽峰 1/4，单核平均 56.37%，RSS 30116→30052→30316 KiB，队列 49→48→49→0 峰值 342，未发超期 0，127 次相位 22676 ns、0 ppm。VLC 显示 2268→2983→3819→6768，丢图 2 不变，音频 1721→2234→2835→4952，无丢音，快照见黑场及桌面。观测结束 kill -INT 591519，caller_stop 退出 0，video11 空闲、PCM closed，Stop-Process -Id 26132。
+
+78s 抓包 7.7 MiB，12527 包，内核丢弃 0，timeout 124。沿用第 116 轮离线 Python、FFmpeg 命令，仅末尾打印改为统计。两次 Python/视频/音频 PID 为 601527/601528/602028 和 603037/603038/603251。MPP client 12 driver is not ready 提示，解码退出 0。剔除不完整末帧，4620 帧、3331 AAC 单元，视频/音频 SR 17/20，映射残差各小于 0.006/0.019 ms。30 次短音与前 30 次闪白一一匹配，额外亮边在最后一次短音后 1.193s，未配对。视频减音频均值 +48.643 ms，中位 +42.532 ms，标准差 16.657 ms，范围 +25.865 至 +75.866 ms。每十组均值 +40.865、+55.865、+49.199 ms。声音先到，未见单向累积；仅测发送内容，不能推定 VLC 物理呈现或归因转码。
