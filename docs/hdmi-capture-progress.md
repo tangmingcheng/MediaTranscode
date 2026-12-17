@@ -2196,3 +2196,11 @@ for i in 1 2 3; do "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo 
 ```
 
 2026-12-17，cacb9b0c，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。从本机同步 03d7e1da 至 cacb9b0c 的差异以修复 RTSP 异常释放。复用 out/build/rk-release，FFmpeg /home/tang/ffmpeg-rkmpp-bfe755c0，满核重编 media_transcode_realtime_video_cli 并用新核心静态库重链 /dev/shm/hdmi.JCa8VV/observe。C API 3477179，MediaMTX 3477180/3477722/3478208 均确认发布并提示 RTP 1472>1452 重封装。三次 start=0，断连 state=5。释放后套接字 1→1→1→1，修复前为 1→2→3→4。RSS 9200→22968→23520→24248 KiB，单核 CPU 14.5→9.2→8.3%。进程返回 0，video11 空闲。证实本轮未累积套接字，不能证明长期内存稳定，未覆盖服务器沉默，无 VLC 和漂移统计。
+
+### 129　复现 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 服务器沉默阻塞停止
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,time; s=socket.socket();s.settimeout(12);s.bind(("127.0.0.1",8554));s.listen();c,_=s.accept();print("accepted",time.time(),c.recv(1024)[:7]);time.sleep(18);print("closing",time.time());c.close()' & srv=$!; echo server=$srv; sleep 1; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 4; tail -2 "$d/cli.log" | cut -c1-160; ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; date +%s.%N; if [ "$(readlink /proc/$p/exe)" = "$PWD/out/build/rk-release/media_transcode_realtime_video_cli" ]; then kill -INT "$p"; fi; wait "$p"; echo cli=$?; date +%s.%N; wait "$srv"; tail -4 "$d/cli.log" | cut -c1-240; fuser /dev/video11
+```
+
+2026-12-17，cacb9b0c，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。回环沉默服务器 3482323，CLI 3482494。服务器在 1797472942.216 收到 OPTIONS，CLI 第 4 秒请求停止，直到服务器 18 s 后关闭才退出 1（1797472960.246），avformat_write_header native=-1094995529。单核 CPU 15.22%，工作集 22261760→23416832 B，队列 4→0 峰值 15，video11 空闲。纯视频握手故障，未进入播放。
