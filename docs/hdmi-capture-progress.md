@@ -2108,3 +2108,34 @@ EOF
 ```
 
 2026-12-17，3837bc4d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。源自 .229 out/build/rk-release 已构建对象，FFmpeg /home/tang/ffmpeg-rkmpp-bfe755c0，临时链接 /dev/shm/hdmi.WgZZkb/observe 复核末帧错误。PID 3448465，回环诊断无 VLC，纯视频 600 帧无跳号，峰值 1/4，单核均值 27.47%，工作集 23453696→25321472 B，队列峰值 28 末值 0。模拟第 604 次 QBUF EIO 并发 SIGINT 后仍有下一次 dequeue，节点报 returning V4L2 frame to driver native=5，STREAMOFF 返回 0。CLI 退出 1 最终报 Cancelled: graph payload credit waiters were cancelled。未证明无后续 dequeue 的清理路径，video11 空闲、PCM closed。
+
+### 126　复核 HDMI 1080p60 转 H264 CBR 8Mbps UDP 回环缓冲归还与停流双错误
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat >"$d/f.cpp" <<'EOF'
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <cstdio>
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
+extern "C" int __real_ioctl(int,unsigned long,...);
+extern "C" int __wrap_ioctl(int fd,unsigned long op,void *arg){
+ static int count;
+ if(op==VIDIOC_QBUF && ++count==604){
+  fprintf(stderr,"INJECT QBUF EIO count=%d\n",count);
+  kill(getpid(),SIGINT);usleep(200000);errno=EIO;return -1;
+ }
+ static bool failed=false;
+ if(op==VIDIOC_STREAMOFF&&!failed){failed=true;fprintf(stderr,"INJECT STREAMOFF EBUSY\n");errno=EBUSY;return -1;}
+ int r=__real_ioctl(fd,op,arg);
+ if(op==VIDIOC_STREAMOFF)fprintf(stderr,"STREAMOFF rc=%d\n",r);
+ return r;
+}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG "$d/f.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=ioctl libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?
+"$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; wait "$p"; echo rc=$?; grep -Ei 'INJECT|STREAMOFF|returning V4L2|QBUF|runtime failed|final runtime report|HDMI capture dequeued|cleanup failed' "$d/cli.log" | tail -9 | cut -c1-600; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status
+```
+
+2026-12-17，03d7e1da，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。从本机同步 3837bc4d 至 03d7e1da 源码差异修复缓冲归还错误，复用 out/build/rk-release、/home/tang/ffmpeg-rkmpp-bfe755c0，满核重编 media_transcode_realtime_video_cli 成功。以该目录对象临时链接 /dev/shm/hdmi.BNAOLh/observe。PID 3456856 纯视频回环诊断，无 VLC。600 帧无跳号，峰值 1/4，单核均值 27.68%，工作集 23580672→25473024 B，队列峰值 28 末值 0。模拟 QBUF EIO 与首次 STREAMOFF EBUSY，清理日志同时保留 native=5 和 native=16，真实 STREAMOFF 重试成功，video11 空闲、PCM closed。节点仍执行了一次出队检查，SIGINT 竞争下 CLI 退出 1 最终仍为 Cancelled，不能证明主错误在上层保留。
