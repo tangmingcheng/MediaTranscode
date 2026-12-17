@@ -51,7 +51,7 @@ MediaTsPendingEmission::MediaTsPendingEmission(
     if (!preview) return Result::failure(preview.error());
     if (preview.value().accessUnitDeadline != m_completionDeadline)
         return Result::failure(::media::ErrorInfo::invalidArgument("TS unpublished AU lost its original deadline"));
-    return Result::success(MediaTsUnpublishedTail{preview.value().notBefore, m_completionDeadline,
+    return Result::success(MediaTsUnpublishedTail{preview.value().notBefore, m_completionDeadline, preview.value().pacingTarget,
         m_remainingPackets * m_packetSizeBytes,
         m_remainingPackets / m_maximumPacketsPerDatagram + (m_remainingPackets % m_maximumPacketsPerDatagram != 0)});
 }

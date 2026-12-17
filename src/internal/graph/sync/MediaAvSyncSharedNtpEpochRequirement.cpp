@@ -9,7 +9,7 @@ MediaAvSyncSharedNtpEpochRequirement::resolve(
     const MediaAvSyncPlan& plan)
 {
     if (plan.domainRole == MediaAvSyncDomainRole::SourceContribution) {
-        if (plan.rtpOutput || plan.projectMpegTsOutput ||
+        if (plan.rtpOutput || plan.projectMpegTsOutput || plan.rtspPublication ||
             plan.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports) {
             return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
                 "Source NTP mapping requires its RTP input clock and no output authority"));
@@ -20,6 +20,13 @@ MediaAvSyncSharedNtpEpochRequirement::resolve(
         plan.domainRole != MediaAvSyncDomainRole::ContinuousOutput) {
         return ::media::Result<bool>::failure(::media::ErrorInfo::notInitialized(
             "A/V NTP requirement needs an explicit planned domain role"));
+    }
+    if (plan.rtspPublication) {
+        if (plan.rtpOutput || plan.projectMpegTsOutput || plan.rtspPublication->url.empty())
+            return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
+                "RTSP publication requires exclusive mux ownership of RTCP timing"));
+        // The FFmpeg RTSP muxer owns both RTP sessions and their sender reports.
+        return ::media::Result<bool>::success(false);
     }
     if (plan.rtpOutput) {
         if (plan.projectMpegTsOutput ||

@@ -25,6 +25,13 @@ struct MediaEncodedAccessUnitSchedulingPlan final {
                 return checked(output.video.senderLead, targetResidence);
             } else if constexpr (std::is_same_v<Output, MediaProjectMpegTsRuntimeOutputPlan>) {
                 return checked(output.protocol.muxPlan().transportDecodeLead(), targetResidence);
+            } else if constexpr (std::is_same_v<Output, MediaScheduledRtspPublicationPlan>) {
+                if (!output.publication.valid() || output.muxPreparationLead.nanoseconds() <= 0 ||
+                    output.muxPreparationLead != targetResidence)
+                    return Result::failure(::media::ErrorInfo::invalidArgument(
+                        "RTSP scheduling requires the admitted mux residence and URL"));
+                // FFmpeg owns transport. The scheduler releases once, at mux preparation time.
+                return Result::success({MediaRunningTime::fromNanoseconds(0), output.muxPreparationLead});
             } else {
                 return Result::failure(::media::ErrorInfo::invalidArgument(
                     "Encoded output requires a protocol scheduling product"));

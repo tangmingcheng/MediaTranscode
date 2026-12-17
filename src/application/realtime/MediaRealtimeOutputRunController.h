@@ -32,6 +32,7 @@ public:
         std::uint64_t initialOutputId);
     ~MediaRealtimeOutputRunController();
 
+    static ::media::Status bindFixedDatagramRecovery(MediaGraphRuntime& runtime);
     ::media::Status startInitial();
     ::media::Status poll();
     void aggregate(MediaGraphRuntimeReport& report) const;

@@ -1,0 +1,105 @@
+#include "internal/graph/runtime/capture/RkHdmiCaptureSession.h"
+
+#ifdef __linux__
+#include "internal/graph/runtime/capture/RkHdmiAudioDevice.h"
+#include "internal/graph/runtime/capture/RkHdmiAudioProbe.h"
+
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+namespace media::ffmpeg::graph {
+
+RkHdmiCaptureSession::~RkHdmiCaptureSession()
+{
+    if (m_descriptor >= 0) ::close(m_descriptor);
+}
+
+Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const std::string& devicePath)
+{
+    using Prepared = Result<std::unique_ptr<RkHdmiCaptureSession>>;
+    if (devicePath.empty() || devicePath.find('\0') != std::string::npos) {
+        return Prepared::failure(ErrorInfo::invalidArgument("HDMI capture requires a valid device path"));
+    }
+    auto session = std::unique_ptr<RkHdmiCaptureSession>(new RkHdmiCaptureSession);
+    session->m_descriptor = ::open(devicePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (session->m_descriptor < 0) {
+        const int error = errno;
+        return Prepared::failure(ErrorInfo::ioFailure("cannot open HDMI capture device " + devicePath, error));
+    }
+    // Subscribe first so a change during probing cannot silently invalidate the initial facts.
+    v4l2_event_subscription subscription{};
+    subscription.type = V4L2_EVENT_SOURCE_CHANGE;
+    if (::ioctl(session->m_descriptor, VIDIOC_SUBSCRIBE_EVENT, &subscription) < 0) {
+        const int error = errno;
+        return Prepared::failure(ErrorInfo::ioFailure("HDMI VIDIOC_SUBSCRIBE_EVENT", error));
+    }
+    auto video = probeRkHdmiVideoSignal(session->m_descriptor);
+    if (!video) return Prepared::failure(video.error());
+    auto audio = probeRkHdmiAudioRate(session->m_descriptor);
+    if (!audio) return Prepared::failure(audio.error());
+    session->m_video = video.value();
+    if (audio.value()) {
+        auto pcm = resolveRkHdmiCapturePcm();
+        if (!pcm) return Prepared::failure(pcm.error());
+        auto opened = AlsaCapturePcm::open(pcm.value(), *audio.value());
+        if (!opened) return Prepared::failure(opened.error());
+        session->m_audio = RkHdmiAudioSource{*audio.value(), std::move(opened.value())};
+    }
+    auto status = session->checkSourceEvents();
+    if (!status) return Prepared::failure(status.error());
+    return Prepared::success(std::move(session));
+}
+
+Result<void> RkHdmiCaptureSession::verifySignal() const
+{
+    auto current = probeRkHdmiVideoSignal(m_descriptor);
+    if (!current) return Result<void>::failure(current.error());
+    const auto& before = m_video.timings;
+    const auto& after = current.value().timings;
+    if (before.width != after.width || before.height != after.height ||
+        before.interlaced != after.interlaced || before.pixelclock != after.pixelclock ||
+        before.hfrontporch != after.hfrontporch || before.hsync != after.hsync ||
+        before.hbackporch != after.hbackporch || before.vfrontporch != after.vfrontporch ||
+        before.vsync != after.vsync || before.vbackporch != after.vbackporch ||
+        m_video.layout.pixelformat != current.value().layout.pixelformat)
+        return Result<void>::failure(ErrorInfo::hardwareUnavailable(
+            "HDMI input timing or pixel format changed; reopen capture"));
+    return Result<void>::success();
+}
+
+Result<void> RkHdmiCaptureSession::checkSourceEvents() const
+{
+    v4l2_event event{};
+    for (;;) {
+        pollfd readiness{m_descriptor, POLLPRI, 0};
+        const int ready = ::poll(&readiness, 1, 0);
+        if (ready < 0) {
+            const int error = errno;
+            if (error == EINTR) continue;
+            return Result<void>::failure(ErrorInfo::ioFailure("poll HDMI source events", error));
+        }
+        if (readiness.revents & (POLLNVAL | POLLHUP)) {
+            return Result<void>::failure(ErrorInfo::hardwareUnavailable("HDMI capture descriptor disconnected"));
+        }
+        // A capture queue may report POLLERR before STREAMON. Only POLLPRI
+        // signals that a subscribed device event can be dequeued.
+        if (!(readiness.revents & POLLPRI)) return Result<void>::success();
+        if (::ioctl(m_descriptor, VIDIOC_DQEVENT, &event) < 0) {
+            const int error = errno;
+            if (error == EINTR) continue;
+            if (error == EAGAIN) return Result<void>::success();
+            return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_DQEVENT", error));
+        }
+        if (event.type == V4L2_EVENT_SOURCE_CHANGE) {
+            if (auto status = verifySignal(); !status) return status;
+            return Result<void>::failure(ErrorInfo::hardwareUnavailable(
+                "HDMI source changed; reopen capture with the newly detected timing"));
+        }
+    }
+}
+
+} // namespace media::ffmpeg::graph
+#endif

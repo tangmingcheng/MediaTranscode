@@ -144,7 +144,11 @@ MediaRtcpSenderReportSchedule::prepare(
     const auto lateness = latenessResult.value();
     if (m_maximumLateness && lateness > *m_maximumLateness) {
         return PrepareResult::failure(
-            invalidSchedule("RTCP sender report exceeded maximum lateness"));
+            invalidSchedule("RTCP sender report exceeded maximum lateness: deadline_ns=" +
+                            std::to_string(m_nextDeadline.nanoseconds()) +
+                            " now_ns=" + std::to_string(now.nanoseconds()) +
+                            " late_ns=" + std::to_string(lateness.nanoseconds()) +
+                            " limit_ns=" + std::to_string(m_maximumLateness->nanoseconds())));
     }
 
     const auto nextState = nextRandomState(m_randomState);

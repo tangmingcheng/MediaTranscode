@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaWireBatchGeometry.h"
 #include "internal/graph/planner/realtime/MediaRealtimeDeploymentPlanner.h"
 
 #include "internal/graph/planner/realtime/MediaDatagramPacingRatePlanner.h"
@@ -685,11 +686,20 @@ template <typename Emission>
             wire.burstWireBytes, NanosecondsPerSecond, baseline.value(),
             "automatic prepared wire burst residence");
         if (!drain) return Result::failure(drain.error());
-        if (drain.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        // A burst can arrive immediately after a non-preemptible packet starts.
+        // Budget both serialized intervals at the same planned service rate.
+        auto inFlight = MediaCheckedArithmetic::ceilScale(
+            wire.maximumWireDatagramBytes, NanosecondsPerSecond, baseline.value(),
+            "automatic maximum datagram serialization");
+        if (!inFlight) return Result::failure(inFlight.error());
+        auto residence = MediaCheckedArithmetic::add(drain.value(), inFlight.value(),
+            "automatic wire residence including in-flight datagram");
+        if (!residence) return Result::failure(residence.error());
+        if (residence.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "automatic wire residence exceeds running-time range"));
         configuredResidence = MediaRunningTime::fromNanoseconds(
-            static_cast<std::int64_t>(drain.value()));
+            static_cast<std::int64_t>(residence.value()));
     }
     const auto maximumResidence = *configuredResidence;
     auto requiredPacingRate =
@@ -805,17 +815,40 @@ MediaRealtimeDeploymentPlanner::planBase(
         return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
             transportTiming.error());
     }
-    if (request.output.streamLayout == RealtimeOutputStreamLayout::MuxedTransportStream &&
-        latency.value().residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate) {
+    if (latency.value().residenceOrigin == MediaWireResidenceOrigin::PreparedTrafficEstimate) {
         auto atomicDuration = MediaCheckedArithmetic::ceilScale(wire.value().maximumAtomicWireBytes,
             NanosecondsPerSecond, provisionedWireCapacityBytesPerSecond, "encoded atomic work reservation");
         if (!atomicDuration) return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(atomicDuration.error());
-        if (atomicDuration.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
-            return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
-                ::media::ErrorInfo::invalidArgument("Encoded reservation exceeds the running-time range"));
+        // Each additional partition needs a sender activation. The admitted
+        // access unit bounds serial work, not burst credit or sustained rate.
+        // Use full batches for the automatic estimate, not as a guarantee:
+        // intervening PCR/PSI releases may split a batch during execution.
+        using Result = ::media::Result<MediaRealtimeDeploymentBasePlan>;
+        auto batch = wireBatchDatagrams(wire.value());
+        if (!batch) return Result::failure(batch.error());
+        const auto handoffs = (wire.value().maximumAtomicDatagrams - 1) / batch.value();
+        auto releaseCost = MediaCheckedArithmetic::multiply(handoffs,
+            static_cast<std::uint64_t>(latency.value().maximumReleaseJitter.nanoseconds()),
+            "Datagram partition release jitter");
+        if (!releaseCost) return Result::failure(releaseCost.error());
+        auto reservation = MediaCheckedArithmetic::add(atomicDuration.value(), releaseCost.value(),
+            "Datagram atomic reservation with serial partition handoffs");
+        if (!reservation) return Result::failure(reservation.error());
+        if (reservation.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+            return Result::failure(::media::ErrorInfo::invalidArgument("Encoded reservation exceeds the running-time range"));
         transportTiming.value().encodedReservationLead = (std::max)(transportTiming.value().senderTransportLead,
-            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(atomicDuration.value())));
-        transportTiming.value().authority += "+prepared-atomic-ts-service";
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(reservation.value())));
+        if (request.output.streamLayout == RealtimeOutputStreamLayout::SeparateStreams) {
+            // Raw RTP publishes the whole access unit to the wire queue at once.
+            // Preserve the burst-based drain target and the configured rate.
+            latency.value().maximumResidence = transportTiming.value().encodedReservationLead;
+            latency.value().authority += "+prepared-atomic-rtp-service+serialized-partition-release-jitter";
+            transportTiming = MediaRealtimeTransportTimingPlanner::plan(latency.value());
+            if (!transportTiming) return Result::failure(transportTiming.error());
+        } else {
+            // TS retains its unsent tail in the mux outside wire residence.
+            transportTiming.value().authority += "+prepared-atomic-ts-service+serialized-prefix-release-jitter";
+        }
     }
     auto layout = protocolLayout(request);
     if (!layout) return ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(layout.error());

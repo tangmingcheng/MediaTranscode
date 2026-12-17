@@ -77,6 +77,10 @@ struct MediaInputVideoStreamInfo {
     std::optional<AVColorRange> sourceColorRange;
     MediaRational frameRate;
     MediaRational sampleAspectRatio;
+    // Present when the input provides AVFrames directly (no decoder stage).
+    std::optional<AVPixelFormat> suppliedFrameFormat;
+    std::optional<std::uint64_t> suppliedFrameBytes;
+    std::optional<AVPixelFormat> suppliedSurfaceFormat;
 };
 
 enum class MediaVideoNoOutputPolicy { Consume };

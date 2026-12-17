@@ -19,6 +19,7 @@ struct MediaSelectedAudioEncoder final {
     std::optional<int> initialPaddingSamples;
     int delaySamples = 0;
     std::optional<int> bufferSizeKbits;
+    std::optional<int> negotiatedBitrateKbps;
     std::optional<MediaPreparedAudioEncoderEmissionEnvelope> preparedEmission;
 };
 

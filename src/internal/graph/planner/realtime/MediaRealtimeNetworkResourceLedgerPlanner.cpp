@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaWireBatchGeometry.h"
 #include "internal/graph/nodes/output/MediaWireCommitPreparation.h"
 #include "internal/graph/nodes/output/MediaRtpWirePreparationWorkspace.h"
 #include "internal/graph/nodes/output/MediaMpegTsUdpWirePreparationWorkspace.h"
@@ -215,8 +216,9 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
     const auto batchBytes = (std::min)(
         serviceBacklogBytes.value(),
         (std::max)(wire.burstWireBytes, wire.maximumWireDatagramBytes));
-    const auto batchDatagrams = ceilDivide(
-        batchBytes, wire.maximumWireDatagramBytes);
+    auto batch = wireBatchDatagrams(wire);
+    if (!batch) return Result::failure(batch.error());
+    const auto batchDatagrams = batch.value();
     const auto socketPerEndpoint = (std::max)(
         wire.maximumWireDatagramBytes, serviceBacklogBytes.value());
     // An endpoint may be the sole destination of the next atomic protocol
@@ -324,7 +326,7 @@ MediaRealtimeNetworkResourceLedgerPlanner::plan(
             socketPerEndpoint, route, wire.maximumUdpPayloadBytes, socketDatagrams.value());
     auto socketBuffer = capability
         ? MediaDatagramSocketBufferPlanner::plan(
-              capability.value())
+              capability.value(), wire.maximumAtomicDatagrams)
         : ::media::Result<MediaDatagramSocketBufferPlan>::failure(
               capability.error());
     auto socketBytes = socketBuffer

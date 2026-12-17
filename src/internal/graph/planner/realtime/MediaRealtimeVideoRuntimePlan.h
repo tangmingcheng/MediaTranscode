@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
 
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <variant>
+#include <optional>
 
 namespace media::ffmpeg::graph {
 
@@ -46,7 +48,8 @@ struct MediaRealtimeVideoSchedulingPlan final {
 
 using MediaRealtimeVideoOutputAdapterPlan = std::variant<
     MediaVideoOnlySeparateRtpOutputRuntimePlan,
-    MediaProjectMpegTsRuntimeOutputPlan>;
+    MediaProjectMpegTsRuntimeOutputPlan,
+    MediaRtspPublicationPlan>;
 
 struct MediaRealtimeVideoRuntimePlan final {
     MediaRealtimeVideoStartupPlan startup;
@@ -55,7 +58,7 @@ struct MediaRealtimeVideoRuntimePlan final {
     MediaProtocolOutputSessionKey sessionKey;
     bool packetCopyNormalizationRequired;
     MediaRealtimeVideoOutputAdapterPlan outputAdapter;
-    MediaDatagramTransportPlanTemplate datagramTransport;
+    std::optional<MediaDatagramTransportPlanTemplate> datagramTransport;
     MediaGraphQueueParameters queues;
     MediaRealtimeEdgePolicySet edgePolicies;
     MediaVideoLineageEdgePolicySet lineageEdgePolicies;

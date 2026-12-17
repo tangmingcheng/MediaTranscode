@@ -1,4 +1,6 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
+#include "internal/graph/model/MediaAvSyncCaptureClockPlan.h"
 
 #include "internal/graph/model/MediaTranscodeStreamSet.h"
 #include "internal/graph/model/MediaVideoStartupReadiness.h"
@@ -213,6 +215,7 @@ enum class MediaAvSyncDomainRole : std::uint8_t {
 };
 
 struct MediaAvSyncFixedFields {
+    std::optional<MediaAvSyncCaptureClockPlan> captureClock;
     std::optional<MediaTranscodeStreamSet> members;
     std::optional<MediaAvSyncDomainRole> domainRole;
     std::optional<MediaAvSourceLifecyclePlan> sourceLifecycle;
@@ -228,6 +231,7 @@ struct MediaAvSyncFixedFields {
     std::optional<MediaAvSyncRtpInputPlan> rtpInput;
     std::optional<MediaAvSyncMpegTsInputPlan> mpegTsInput;
     std::optional<MediaAvSyncDemuxTimestampInputPlan> demuxTimestampInput;
+    std::optional<MediaRtspPublicationPlan> rtspPublication;
     std::optional<MediaAvSyncRtpOutputPlan> rtpOutput;
     std::optional<MediaAvSyncProjectMpegTsOutputPlan> projectMpegTsOutput;
     MediaAvSyncMetricsPolicy metrics;

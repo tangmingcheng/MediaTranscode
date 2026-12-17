@@ -144,7 +144,7 @@ try {
         request.activationOutputLead);
     if (!startup) return Result::failure(startup.error());
     auto sync = MediaAvSyncPlanner::prepareFixed(request.sourceRequest, nullptr,
-        MediaAvSourceContributionDomain{}, nullptr, std::move(startup).value(),
+        MediaAvSourceContributionDomain{}, nullptr, std::nullopt, std::move(startup).value(),
         audio.branchMode, hasAudio ? std::optional{request.outputAudio.sampleRate()} : std::nullopt);
     if (!sync) return Result::failure(sync.error());
     MediaRealtimeRtpTranscodePlanningDraft inputDraft;

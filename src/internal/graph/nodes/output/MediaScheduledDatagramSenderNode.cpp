@@ -278,7 +278,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         plan.shaping.generation(),
         plan.shaping.serviceCurve().pacingWireBytesPerSecond,
         plan.shaping.serviceCurve().maximumWireBytesPerSecond,
-        plan.shaping.backlog().maximumResidence};
+        plan.shaping.backlog().targetResidence};
     if (m_pacingController) {
         auto rebound = m_pacingController->rebind(std::move(pacingContract));
         if (!rebound) return rebound;
@@ -329,7 +329,7 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
     return ::media::Status::success();
 }
 
-::media::Status MediaScheduledDatagramSenderNode::waitUntil(
+::media::Result<bool> MediaScheduledDatagramSenderNode::waitUntil(
     MediaRunningTime deadline, MediaDatagramTimerPhase phase)
 {
     const bool scope = phase == MediaDatagramTimerPhase::SharedScope;
@@ -356,16 +356,16 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         scope ? m_batchObservation.scopeWaits : m_batchObservation.waits};
     while (true) {
         const auto sequence = m_wakeup.sequence();
-        if (token.stop_requested()) return ::media::Status::success();
+        if (token.stop_requested()) return ::media::Result<bool>::success(false);
         auto now = m_clock->now();
         const auto sampledSteady = observe ? std::optional<std::int64_t>(mediaSteadyClockNowNs()) : std::nullopt;
         capture.complete(now ? std::optional<std::int64_t>(now.value().nanoseconds()) : std::nullopt,
             sampledSteady);
-        if (!now) return ::media::Status::failure(now.error());
+        if (!now) return ::media::Result<bool>::failure(now.error());
         if (!started) started = now.value();
         if (now.value() >= deadline) {
             completed = now.value();
-            return ::media::Status::success();
+            return ::media::Result<bool>::success(true);
         }
         const auto remaining = deadline.nanoseconds() - now.value().nanoseconds();
         if (observe) {
@@ -378,9 +378,10 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
             sequence, MediaNodeDeadlineWakePolicy::InputOrDeadline,
             std::chrono::nanoseconds(remaining), capture.pending ? &capture.pending->wait : nullptr);
         if (capture.pending && waited) capture.pending->outcome = waited.value();
-        if (!waited) return ::media::Status::failure(waited.error());
+        if (!waited) return ::media::Result<bool>::failure(waited.error());
         if (waited.value() == MediaNodeWakeup::WaitOutcome::Interrupted) {
-            return ::media::Status::failure(::media::ErrorInfo::cancelled(
+            if (token.stop_requested()) return ::media::Result<bool>::success(false);
+            return ::media::Result<bool>::failure(::media::ErrorInfo::cancelled(
                 "scheduled datagram sender reservation wait was interrupted"));
         }
     }
@@ -442,9 +443,11 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
                 ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
                 : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
                                              : m_expiryDecisions.reservationExpiredAfterBatchActivation);
-            if (++count == 1)
+            if (++count == 1) {
+                m_completedBatchObservation.log("preceding_expiry");
                 m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
                     m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+            }
         }
         m_groupDeadline = *expiry;
         return ::media::Result<bool>::success(false);
@@ -836,7 +839,7 @@ MediaScheduledDatagramSenderNode::discardExpiredDatagram()
 {
     auto waited = waitUntil(m_groupDeadline, MediaDatagramTimerPhase::LocalReservation);
     if (!waited) return failTerminal(waited.error());
-    if (m_generationPurge->pending()) return processWaiting();
+    if (!waited.value() || m_generationPurge->pending()) return processWaiting();
     auto publication = m_clock->reserveCommit(*m_generation);
     if (!publication) {
         if (publication.error().code == ::media::ErrorCode::WouldBlock ||
@@ -917,7 +920,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
             if (m_state == SubmitState::DiscardExpired) return discardExpiredDatagram();
             auto waited = waitUntil(m_groupNotBefore, MediaDatagramTimerPhase::LocalReservation);
             if (!waited) return failTerminal(waited.error());
-            if (m_generationPurge->pending()) return processWaiting();
+            if (!waited.value() || m_generationPurge->pending()) return processWaiting();
             m_state = SubmitState::TrySubmit;
         }
 
@@ -998,7 +1001,7 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                     // timer wait. Every wake still rechecks time and arbitration.
                     auto waited = waitUntil(*acquired.value().notBefore, MediaDatagramTimerPhase::SharedScope);
                     if (!waited) return failTerminal(waited.error());
-                    if (m_generationPurge->pending()) return processWaiting();
+                    if (!waited.value() || m_generationPurge->pending()) return processWaiting();
                     sameInvocationRetry = true;
                     continue;
                 }
@@ -1125,8 +1128,10 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
         m_worstSuccessfulSubmit->log(m_pacingController->telemetry());
     try {
         std::ostringstream diagnostic;
-        diagnostic << "scheduled_datagram_sender stage=" << stage
-                   << " generation=" << m_generation.value_or(0)
+        diagnostic << "scheduled_datagram_sender stage=" << stage;
+        if (m_terminalFailure)
+            diagnostic << " terminal_error=\"" << m_terminalFailure->describe() << "\"";
+        diagnostic << " generation=" << m_generation.value_or(0)
                    << " service_scope=" << m_serviceScopeId
                    << " execution_mode="
                    << static_cast<int>(m_executionMode)

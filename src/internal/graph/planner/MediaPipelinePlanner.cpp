@@ -4,6 +4,11 @@
 #include "internal/graph/planner/MediaPipelineCapabilityScanner.h"
 #include "internal/graph/planner/video/MediaVideoOutputPlanner.h"
 #include "internal/graph/planner/MediaPipelineScorer.h"
+#include "internal/graph/planner/capability/MediaVideoEncoderCapabilityProbe.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegCodecPixelFormatCapability.h"
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 #include "internal/graph/planner/capability/MediaHardwareCapabilityProbe.h"
 #include "internal/graph/planner/capability/MediaVideoCapabilityScanner.h"
 #include "internal/graph/utils/MediaCodecNameUtils.h"
@@ -233,7 +238,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
 
     const bool resizeRequested = options.targetWidth > 0 || options.targetHeight > 0;
     const bool canCopyPackets =
-        options.allowPacketCopy &&
+        options.allowPacketCopy && !inputInfo.suppliedFrameFormat &&
         !resizeRequested &&
         !options.filterRequired &&
         plan.inputCodecName == plan.outputCodecName;
@@ -257,10 +262,71 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         return ::media::Result<MediaPipelinePlan>::success(std::move(plan));
     }
 
-    auto candidates = MediaPipelineCapabilityScanner::enumerateVideoTranscodeCandidates(
-        plan.inputCodecName,
-        plan.outputCodecName,
-        options);
+    std::vector<MediaPipelineChainPlan> candidates;
+    if (inputInfo.suppliedFrameFormat) {
+        const auto format = *inputInfo.suppliedFrameFormat;
+        const auto* name = av_get_pix_fmt_name(format);
+        const MediaSize sourceSize{inputInfo.width, inputInfo.height};
+        const MediaSize outputSize = resizeRequested
+            ? MediaSize{options.targetWidth, options.targetHeight} : sourceSize;
+        const bool scale = sourceSize != outputSize;
+        if (!name || !sourceSize.isValid() || !outputSize.isValid())
+            return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::invalidArgument(
+                "supplied video frames require known geometry and pixel format"));
+        if (scale && !MediaHardwareCapabilityProbe::filterExists("scale"))
+            return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::unsupported(
+                "host frame resizing requires the FFmpeg scale filter"));
+        for (auto& encoder : MediaVideoOutputPlanner::planCandidates(plan.outputCodecName, outputSize)) {
+            const auto* codec = avcodec_find_encoder_by_name(encoder.ffmpegName.c_str());
+            if (!encoder.available || !codec || !ffmpegCodecSupportsPixelFormat(codec, format)) continue;
+            auto& domain = *encoder.inputFrame;
+            if (inputInfo.suppliedSurfaceFormat) {
+                const auto* surface = av_get_pix_fmt_name(*inputInfo.suppliedSurfaceFormat);
+                if (scale || !surface || domain.frameKind != MediaHardwareFrameKind::Hardware ||
+                    domain.pixelFormat != name || domain.surfacePixelFormat != surface ||
+                    domain.requiresHardwareDeviceContext || domain.requiresHardwareFramesContext) continue;
+            } else {
+                domain.deviceKind = MediaHardwareDeviceKind::None;
+                domain.deviceName.clear();
+                domain.frameKind = MediaHardwareFrameKind::Software;
+                domain.transferDirection = MediaHardwareTransferDirection::None;
+                domain.pixelFormat = name;
+                domain.surfacePixelFormat.clear();
+                domain.framesContextName.clear();
+                domain.requiresHardwareDeviceContext = false;
+                domain.requiresHardwareFramesContext = false;
+                domain.zeroCopyPreferred = false;
+            }
+            MediaPipelineChainPlan chain;
+            chain.label = encoder.ffmpegName;
+            chain.available = true;
+            chain.score = encoder.priority;
+            chain.filterImplementation = MediaVideoFilterImplementation::None;
+            chain.transferDirection = MediaHardwareTransferDirection::None;
+            if (scale) {
+                chain.filterActive = true;
+                chain.filterImplementation = MediaVideoFilterImplementation::Generic;
+                chain.filter.role = MediaPipelineStageRole::Filter;
+                chain.filter.available = true;
+                chain.filter.ffmpegName = "scale";
+                chain.filter.filterName = "scale=w=" + std::to_string(outputSize.width) +
+                                          ":h=" + std::to_string(outputSize.height);
+                chain.filter.inputFrame = domain;
+                chain.filter.inputFrame->size = sourceSize;
+                chain.filter.outputFrame = domain;
+                auto execution = MediaVideoFilterExecutionPlanner::forNegotiatedOutput(
+                    chain.filter.filterName, MediaVideoFrameLineageProduct::CanonicalInterval);
+                if (!execution) return ::media::Result<MediaPipelinePlan>::failure(execution.error());
+                chain.filterExecution = std::move(execution).value();
+                chain.label = "scale+" + chain.label;
+            }
+            chain.encoder = std::move(encoder);
+            candidates.push_back(std::move(chain));
+        }
+    } else {
+        candidates = MediaPipelineCapabilityScanner::enumerateVideoTranscodeCandidates(
+            plan.inputCodecName, plan.outputCodecName, options);
+    }
     if (runningDecoder) {
         std::erase_if(candidates, [&](const MediaPipelineChainPlan& candidate) {
             const auto& decoder = candidate.decoder;
@@ -282,7 +348,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         });
         for (auto& candidate : candidates) candidate.decoder = *runningDecoder;
     }
-    plan.candidates = MediaPipelineScorer::scoreAndSortChains(std::move(candidates), options);
+    plan.candidates = inputInfo.suppliedFrameFormat ? std::move(candidates) : MediaPipelineScorer::scoreAndSortChains(std::move(candidates), options);
 
     if (plan.candidates.empty()) {
         return ::media::Result<MediaPipelinePlan>::failure(
@@ -307,8 +373,16 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         }
         candidate.encoder.encoderRateControl = intent.value().open.rateControl;
         candidate.encoder.encoderOpenContract = intent.value().open;
-        auto preflight = MediaPipelinePlanner::preflightSelectedCandidate(
+        auto preflight = inputInfo.suppliedFrameFormat
+            ? MediaVideoOutputPlanner::materializeExecutionContract(candidate)
+            : MediaPipelinePlanner::preflightSelectedCandidate(
             candidate, options, outputProbe ? *outputProbe : hardwareProbe);
+        if (preflight && inputInfo.suppliedFrameFormat) {
+            preflight = MediaVideoEncoderCapabilityProbe::inspect(candidate.encoder,
+                {inputInfo.sampleAspectRatio.isKnown() ? inputInfo.sampleAspectRatio : MediaRational{0, 1},
+                 inputInfo.sourceColorRange, nullptr, nullptr,
+                 mediaHardwareDeviceKindName(candidate.encoder.deviceKind()), inputInfo.suppliedSurfaceFormat});
+        }
         if (!preflight) {
             candidate.available = false;
             candidate.reason = preflight.error().message;

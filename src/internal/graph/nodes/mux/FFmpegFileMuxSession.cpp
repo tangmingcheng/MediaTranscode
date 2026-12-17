@@ -5,6 +5,7 @@
 #include "internal/graph/runtime/buffer/FFmpegFormatContextBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
+#include "internal/graph/sync/MediaScheduledAccessUnit.h"
 
 extern "C" {
 #include <libavcodec/codec_par.h>
@@ -12,10 +13,24 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace media::ffmpeg::graph {
 namespace {
+
+::media::Status muxFailure(const AVOutputFormat& format, int code,
+                           const char* operation, const char* phase)
+{
+    std::string detail(operation);
+    detail += " (";
+    detail += format.name;
+    detail += ", ";
+    detail += phase;
+    detail += ')';
+    return FFmpegGraphError::statusFromCode(code, std::move(detail));
+}
 
 AVRational toAVRational(MediaRational value) noexcept
 {
@@ -112,7 +127,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
                 "FFmpegFileMuxSession output context transfer failed")));
     }
     auto configs = registerPendingStreamConfigs();
-    return configs ? writePendingPacketsIfReady() : configs;
+    return configs ? writeHeaderIfReady() : configs;
 }
 
 ::media::Status FFmpegFileMuxSession::bindStreamConfig(MediaGraphExecutionContext&,
@@ -137,7 +152,7 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
         return ::media::Status::success();
     }
     auto registered = registerStreamFromConfig(buffer);
-    return registered ? writePendingPacketsIfReady() : registered;
+    return registered ? writeHeaderIfReady() : registered;
 }
 
 ::media::Status FFmpegFileMuxSession::write(MediaGraphExecutionContext&,
@@ -149,19 +164,16 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession cannot write after finish")));
     }
-    if (!FFmpegPacketView::isPacket(buffer)) {
+    if (!FFmpegPacketView::muxPacket(buffer)) {
         return preserve(::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession requires packet input")));
     }
-    auto header = writeHeaderIfReady();
-    if (!header) return header;
     if (!m_headerWritten) {
-        m_pendingPackets.push_back(buffer);
-        return ::media::Status::success();
+        return preserve(::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "FFmpeg mux packet arrived before resource and stream bindings completed")));
     }
-    auto pending = writePendingPacketsIfReady();
-    return pending ? preserve(writePacketNow(buffer)) : pending;
+    return preserve(writePacketNow(buffer));
 }
 
 ::media::Result<MediaMuxSessionPollResult> FFmpegFileMuxSession::poll(
@@ -186,7 +198,7 @@ bool FFmpegFileMuxSession::bindingsReady() const noexcept
 ::media::Status FFmpegFileMuxSession::flush(MediaGraphExecutionContext&)
 {
     if (m_terminalFailure) return terminalStatus();
-    return writePendingPacketsIfReady();
+    return writeHeaderIfReady();
 }
 
 ::media::Status FFmpegFileMuxSession::finish(MediaGraphExecutionContext&,
@@ -226,8 +238,6 @@ bool FFmpegFileMuxSession::bindingsReady() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "FFmpegFileMuxSession cannot finish before expected streams are registered")));
     }
-    auto pending = writePendingPacketsIfReady();
-    if (!pending) return pending;
     auto trailer = writeTrailerIfNeeded();
     if (!trailer) return trailer;
     m_finished = true;
@@ -362,28 +372,29 @@ void FFmpegFileMuxSession::abort() noexcept
     if (!m_outputContext || m_outputContext->nb_streams == 0 || !expectedStreamsRegistered()) {
         return ::media::Status::success();
     }
-    const int ret = avformat_write_header(m_outputContext, nullptr);
-    return ret < 0
-        ? preserve(FFmpegGraphError::statusFromCode(ret, "avformat_write_header"))
-        : (m_headerWritten = true, ::media::Status::success());
-}
-
-::media::Status FFmpegFileMuxSession::writePendingPacketsIfReady()
-{
-    auto header = writeHeaderIfReady();
-    if (!header || !m_headerWritten || m_pendingPackets.empty()) return header;
-    auto pending = std::move(m_pendingPackets);
-    m_pendingPackets.clear();
-    for (const auto& buffer : pending) {
-        auto status = writePacketNow(buffer);
-        if (!status) return preserve(status);
+    if (m_outputContextOwner && std::string_view(m_outputContext->oformat->name) == "rtsp") {
+        m_outputContext->interrupt_callback = AVIOInterruptCB{
+            [](void* opaque) noexcept -> int {
+                auto& session = *static_cast<FFmpegFileMuxSession*>(opaque);
+                if (!session.interrupted()) return 0;
+                session.m_ioInterrupted.store(true);
+                return 1;
+            }, this};
     }
-    return ::media::Status::success();
+    const int ret = avformat_write_header(m_outputContext, nullptr);
+    // RTSP can translate an interrupted OPTIONS read to AVERROR_INVALIDDATA.
+    if (ret < 0 && m_ioInterrupted.load())
+        return preserve(::media::Status::failure(::media::ErrorInfo::make(
+            ::media::ErrorCode::Cancelled, "RTSP session setup interrupted", ret)));
+    return ret < 0
+        ? preserve(muxFailure(*m_outputContext->oformat, ret, "avformat_write_header", "session setup"))
+        : (m_headerWritten = true, ::media::Status::success());
 }
 
 ::media::Status FFmpegFileMuxSession::writePacketNow(const MediaBufferRef& buffer)
 {
-    const AVPacket* source = FFmpegPacketView::packet(buffer);
+    const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
+    const AVPacket* source = FFmpegPacketView::muxPacket(buffer);
     if (!m_outputContext || !source) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
@@ -398,7 +409,7 @@ void FFmpegFileMuxSession::abort() noexcept
                 "FFmpegFileMuxSession packet stream is not registered"));
     }
     AVStream* muxStream = m_outputContext->streams[targetIndex];
-    const AVRational sourceTimeBase = packetTimeBase(buffer);
+    const AVRational sourceTimeBase = scheduled ? AVRational{1, 1000000000} : packetTimeBase(buffer);
     const AVRational muxTimeBase = muxStream ? muxStream->time_base : AVRational{0, 1};
     if (!known(sourceTimeBase) || !known(muxTimeBase)) {
         return ::media::Status::failure(
@@ -412,21 +423,36 @@ void FFmpegFileMuxSession::abort() noexcept
     }
     const int refRet = av_packet_ref(packet.get(), source);
     if (refRet < 0) return FFmpegGraphError::statusFromCode(refRet, "av_packet_ref");
+    if (scheduled) {
+        packet->pts = scheduled->presentationOnMaster().nanoseconds();
+        packet->dts = scheduled->dispatchOnMaster().nanoseconds();
+        packet->duration = scheduled->canonicalDuration().nanoseconds();
+    }
     av_packet_rescale_ts(packet.get(), sourceTimeBase, muxTimeBase);
     packet->stream_index = targetIndex;
+    m_ioInterrupted.store(false);
     const int writeRet = av_interleaved_write_frame(m_outputContext, packet.get());
+    if (writeRet < 0 && m_ioInterrupted.load())
+        return ::media::Status::failure(::media::ErrorInfo::make(
+            ::media::ErrorCode::Cancelled, "RTSP media delivery interrupted", writeRet));
     return writeRet < 0
-        ? FFmpegGraphError::statusFromCode(writeRet, "av_interleaved_write_frame")
+        ? muxFailure(*m_outputContext->oformat, writeRet, "av_interleaved_write_frame", "media delivery")
         : ::media::Status::success();
 }
 
 ::media::Status FFmpegFileMuxSession::writeTrailerIfNeeded()
 {
-    if (m_trailerWritten) return ::media::Status::success();
-    const int ret = av_write_trailer(m_outputContext);
-    if (ret < 0) return preserve(FFmpegGraphError::statusFromCode(ret, "av_write_trailer"));
-    m_trailerWritten = true;
+    const int ret = finalizeMuxer();
+    if (ret < 0) return preserve(muxFailure(*m_outputContext->oformat, ret, "av_write_trailer", "session completion"));
     return ::media::Status::success();
+}
+
+int FFmpegFileMuxSession::finalizeMuxer() noexcept
+{
+    if (!m_outputContext || !m_headerWritten || m_trailerAttempted) return 0;
+    // Even a failed trailer consumes the muxer's private state.
+    m_trailerAttempted = true;
+    return av_write_trailer(m_outputContext);
 }
 
 ::media::Status FFmpegFileMuxSession::preserve(::media::Status status)
@@ -448,8 +474,13 @@ bool FFmpegFileMuxSession::expectedStreamsRegistered() const noexcept
 
 void FFmpegFileMuxSession::release() noexcept
 {
+    // RTSP owns its sockets outside AVIOContext. Only its trailer closes
+    // the transport and nested RTP muxers after a successful header.
+    // Cleanup must not replace the error that caused the abort.
+    if (m_outputContextOwner && m_outputContextOwner->oformat &&
+        std::string_view(m_outputContextOwner->oformat->name) == "rtsp")
+        finalizeMuxer();
     m_pendingStreamConfigs.clear();
-    m_pendingPackets.clear();
     m_outputContext = nullptr;
     m_outputContextOwner.reset();
 }

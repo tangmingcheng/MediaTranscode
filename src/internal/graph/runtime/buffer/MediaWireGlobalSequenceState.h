@@ -69,6 +69,7 @@ struct MediaWireGlobalSequenceReservationEntry final {
 struct MediaWireGlobalSequencePreparedStorage final {
     MediaFixedCapacityStorage<std::uint64_t> wireBytes;
     MediaFixedCapacityStorage<MediaRunningTime> materializedAt;
+    std::uint64_t admissionTicket = 0;
 };
 class MediaWireGlobalSequenceState;
 
@@ -237,6 +238,7 @@ private:
     std::uint64_t m_nextGlobalSequence;
     std::uint64_t m_projectedNextGlobalSequence;
     std::uint64_t m_nextReservationIdentity = 1;
+    std::uint64_t m_nextAdmissionTicket = 1;
     std::size_t m_outstandingDatagrams = 0;
     std::uint64_t m_outstandingWireBytes = 0;
     std::uint64_t m_highWaterDatagrams = 0;

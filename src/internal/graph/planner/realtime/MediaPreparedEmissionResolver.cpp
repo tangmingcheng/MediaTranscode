@@ -14,7 +14,7 @@ resolveAudioFrames(const MediaAudioPipelinePlan& audio)
 {
     using Result =
         ::media::Result<MediaPreparedAudioFrameFootprintEnvelope>;
-    if (!audio.selectedDecoder || !audio.selectedResampler ||
+    if ((!audio.selectedDecoder && !audio.suppliedFrames) || !audio.selectedResampler ||
         !audio.resolvedOutput || !audio.preparedEmission) {
         return Result::failure(::media::ErrorInfo::notInitialized(
             "audio frame planning requires opened decoder, resampler, and encoder products"));
@@ -30,7 +30,7 @@ resolveAudioFrames(const MediaAudioPipelinePlan& audio)
     return Result::success(MediaPreparedAudioFrameFootprintEnvelope{
         source.value().decodedBytes, source.value().resampledBytes, encoder.value(),
         (std::max)({source.value().decodedBytes, source.value().resampledBytes, encoder.value()}),
-        "opened-decoder-readback+prepared-resampler-ratio-delay+opened-encoder-readback"});
+        audio.suppliedFrames ? "capture-pcm+prepared-resampler-ratio-delay+opened-encoder-readback" : "opened-decoder-readback+prepared-resampler-ratio-delay+opened-encoder-readback"});
 }
 
 } // namespace

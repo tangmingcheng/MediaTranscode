@@ -245,6 +245,21 @@ MediaRealtimeAvSyncNodeConfigurator::configureCanonicalInput(
             graph, node, "canonical_input.source_identity",
             video ? assembly.video.sourceIdentity
                   : assembly.audio->sourceIdentity); !status) return status;
+    if (std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing)) {
+        if (plan.synchronization.sourceClockMode != MediaAvSyncSourceClockMode::CaptureMonotonic)
+            return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+                "Capture frames require the monotonic device clock"));
+        if (auto status = setOption(graph, node, "canonical_input.decode_order", "presentation"); !status)
+            return status;
+        if (!video) {
+            if (!plan.sourceTiming.inputAudioSampleRate || *plan.sourceTiming.inputAudioSampleRate <= 0)
+                return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+                    "Capture PCM requires the prepared sample rate"));
+            if (auto status = setOption(graph, node, "canonical_input.audio_sample_rate",
+                    std::to_string(*plan.sourceTiming.inputAudioSampleRate)); !status) return status;
+        }
+        return setOption(graph, node, "canonical_input.duration_source", "capture_frame");
+    }
     const auto* canonicalVideo = std::get_if<MediaCanonicalVideoAssemblyTiming>(
         &assembly.video.timing);
     if (video && !canonicalVideo)

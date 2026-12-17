@@ -8,10 +8,20 @@
 #include "internal/graph/planner/realtime/MediaRealtimeDeploymentEnvelope.h"
 #include "media_transcode/Result.h"
 
+#include <functional>
+#include <variant>
 #include <optional>
 #include <string>
 
 namespace media::ffmpeg::graph {
+
+struct MediaAvRtspSynchronizationFacts final {
+    MediaRtspPublicationPlan publication;
+    MediaRunningTime outputLead;
+};
+
+using MediaAvOutputTimingFacts = std::variant<
+    std::reference_wrapper<const MediaRealtimeDeploymentEnvelope>, MediaAvRtspSynchronizationFacts>;
 
 struct MediaAvOutputSynchronizationRequest final {
     const std::string& mediaId;
@@ -19,7 +29,7 @@ struct MediaAvOutputSynchronizationRequest final {
     std::optional<MediaOutputTransportKind> transport;
     const MediaFrameRateParameters& videoFrameRate;
     int audioSampleRate;
-    const MediaRealtimeDeploymentEnvelope& deployment;
+    MediaAvOutputTimingFacts timing;
     const MediaProjectMpegTsResolvedPipelineFacts* mpegTsFacts;
 };
 

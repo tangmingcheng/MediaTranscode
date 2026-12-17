@@ -302,12 +302,24 @@ bool validRtpStream(
     if (!audioInput) return ::media::Status::failure(audioInput.error());
     if (runtime.canonicalAudioInputPolicy != audioInput.value())
         return invalidOutput("canonical audio input handoff");
-    if (auto status = runtime.scheduling.validate(runtime.protocolOutput,
-            runtime.datagramTransport.encode().deployment.latency.targetResidence); !status) return status;
+    if (runtime.outputAdapter == MediaAvSyncOutputAdapterKind::RtspPublication) {
+        const auto* publication = std::get_if<MediaScheduledRtspPublicationPlan>(&runtime.protocolOutput);
+        if (!publication || runtime.datagramTransport || outer.outputTransport != MediaOutputTransportKind::RtspPublish ||
+            runtime.synchronization.rtspPublication != publication->publication ||
+            runtime.synchronization.startup.outputLeadNs != publication->muxPreparationLead ||
+            runtime.audioPipeline.branchMode != MediaBranchMode::TranscodeFrame)
+            return invalidOutput("RTSP encoder and synchronization authority");
+    } else {
+        if (!runtime.datagramTransport) return invalidOutput("missing datagram transport");
+        if (auto status = runtime.scheduling.validate(runtime.protocolOutput,
+                runtime.datagramTransport->encode().deployment.latency.targetResidence); !status) return status;
+    }
     auto activation = runtime.scheduling.activationLead(runtime.protocolOutput);
     if (!activation || activation.value() != runtime.activationOutputLead)
         return invalidOutput("encoded output activation lead");
     switch (runtime.outputAdapter) {
+    case MediaAvSyncOutputAdapterKind::RtspPublication:
+        return ::media::Status::success();
     case MediaAvSyncOutputAdapterKind::ScheduledSeparateRtp:
         return validateSeparateRtpOutput(outer, runtime);
     case MediaAvSyncOutputAdapterKind::ProjectMpegTs:

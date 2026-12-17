@@ -66,6 +66,8 @@ struct MediaAvSyncPlanView final {
     const std::optional<MediaAvSyncRtpInputPlan>& rtpInput;
     const std::optional<MediaAvSyncMpegTsInputPlan>& mpegTsInput;
     const std::optional<MediaAvSyncDemuxTimestampInputPlan>& demuxTimestampInput;
+    const std::optional<MediaAvSyncCaptureClockPlan>& captureClock;
+    const std::optional<MediaRtspPublicationPlan>& rtspPublication;
     const std::optional<MediaAvSyncRtpOutputPlan>& rtpOutput;
     const std::optional<MediaAvSyncProjectMpegTsOutputPlan>& projectMpegTsOutput;
     const MediaAvSyncMetricsPolicy& metrics;
@@ -81,7 +83,7 @@ struct MediaAvSyncPlanView final {
             canonicalTimeBaseDenominator(plan.canonicalTimeBaseDenominator), startup(startupPolicy),
             audioServo(servo), video(plan.video), recovery(plan.recovery), rtpInput(plan.rtpInput),
             mpegTsInput(plan.mpegTsInput), demuxTimestampInput(plan.demuxTimestampInput),
-            rtpOutput(plan.rtpOutput), projectMpegTsOutput(plan.projectMpegTsOutput), metrics(plan.metrics) {}
+            captureClock(plan.captureClock), rtspPublication(plan.rtspPublication), rtpOutput(plan.rtpOutput), projectMpegTsOutput(plan.projectMpegTsOutput), metrics(plan.metrics) {}
     MediaAvSyncPlanView(MediaAvSyncFixedPlan&&, const MediaAvSyncStartupCapacity&) = delete;
     MediaAvSyncPlanView(const MediaAvSyncFixedPlan&&, const MediaAvSyncStartupCapacity&) = delete;
     MediaAvSyncPlanView(MediaAvSyncFixedFields&&, MediaAvSyncStartupPolicyView, MediaAvSyncAudioServoPolicy) = delete;

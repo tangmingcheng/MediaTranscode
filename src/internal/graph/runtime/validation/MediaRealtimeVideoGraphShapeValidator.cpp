@@ -3,6 +3,7 @@
 
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/model/MediaMuxSessionKind.h"
+#include "internal/graph/model/MediaOutputResourceKind.h"
 #include "internal/graph/model/MediaTranscodeParameters.h"
 #include "internal/graph/model/MediaTranscodeStreamSetCodec.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
@@ -506,7 +507,7 @@ const MediaEdge* exactEdge(
         "VideoOnly scheduled RTP output");
     if (!cardinality) return cardinality;
     if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-            graph, runtime.datagramTransport, runtime.sessionKey,
+            graph, *runtime.datagramTransport, runtime.sessionKey,
             MediaTranscodeStreamSet::VideoOnly,
             MediaNodeKind::RtpDatagramMaterializer, 1,
             runtime.edgePolicies); !datagram) {
@@ -601,7 +602,7 @@ const MediaEdge* exactEdge(
         "VideoOnly Project MPEG-TS output");
     if (!cardinality) return cardinality;
     if (auto datagram = MediaDatagramOutputGraphShapeValidator::validate(
-            graph, runtime.datagramTransport, runtime.sessionKey,
+            graph, *runtime.datagramTransport, runtime.sessionKey,
             MediaTranscodeStreamSet::VideoOnly,
             MediaNodeKind::MpegTsDatagramMaterializer, 1,
             runtime.edgePolicies); !datagram) {
@@ -778,6 +779,45 @@ const MediaEdge* exactEdge(
         : invalid("MPEG-TS RTP transport edges differ from runtime product");
 }
 
+::media::Status validateRtspPublication(
+    const MediaGraph& graph, const MediaRealtimeVideoRuntimePlan& runtime,
+    const MediaRtspPublicationPlan& publication)
+{
+    const MediaAvSyncGraphShape shape(graph);
+    const auto resources = shape.nodes(MediaNodeKind::FileOutput);
+    const auto muxers = shape.nodes(MediaNodeKind::FileMux);
+    const auto encoders = shape.nodes(MediaNodeKind::VideoEncode);
+    const auto distributors = shape.nodes(MediaNodeKind::EncodedVideoOutputFanout);
+    if (resources.size() != 1 || muxers.size() != 1 ||
+        encoders.size() != 1 || !distributors.empty())
+        return invalid("RTSP publication requires one resource, muxer and directly connected encoder");
+    const auto& resource = *resources.front();
+    const auto& mux = *muxers.front();
+    const auto resourceKind = parseMediaOutputResourceKindOption(
+        resource.options.value(MediaTranscodeOptionKey::OutputResourceKind));
+    const auto sessionKind = parseMediaMuxSessionKindOption(
+        mux.options.value(MediaTranscodeOptionKey::MuxSessionKind));
+    if (!resourceKind || resourceKind.value() != MediaOutputResourceKind::FFmpegFormatContext ||
+        !sessionKind || sessionKind.value() != MediaMuxSessionKind::FFmpegFile ||
+        resource.options.value("format") != "rtsp" || resource.options.value("url") != publication.url ||
+        resource.options.value("rtsp_transport") != publication.transportName() ||
+        mux.options.value(MediaTranscodeOptionKey::MuxExpectVideo) != "1" ||
+        mux.options.value(MediaTranscodeOptionKey::MuxExpectAudio) != "0")
+        return invalid("RTSP resource or stream bindings differ from publication plan");
+    for (const auto name : {"resource", "codec", "packet"}) {
+        const auto* port = mux.findInputPort(name);
+        if (!port || !MediaGraphShapeQuery::singleIncomingEdge(graph, port->id))
+            return invalid("RTSP muxer requires exactly one resource, codec and packet input");
+    }
+    if (!exactEdge(graph, resource, "resource", mux, "resource",
+                   runtime.edgePolicies.metadata) ||
+        !exactCodecEdge(graph, *mux.findInputPort("codec"), MediaNodeKind::VideoEncode,
+                        MediaStreamKind::Video, runtime.edgePolicies.metadata) ||
+        !exactEdge(graph, *encoders.front(), "packet", mux, "packet", runtime.edgePolicies.videoMux))
+        return invalid("RTSP encoder-to-mux edges differ from publication plan");
+    return ::media::Status::success();
+}
+
 ::media::Status validateVideoGraph(
     const MediaGraph& graph,
     const MediaRealtimeVideoRuntimePlan& runtime,
@@ -811,6 +851,11 @@ const MediaEdge* exactEdge(
             }
         }
     }
+    if (const auto* publication = std::get_if<MediaRtspPublicationPlan>(&runtime.outputAdapter)) {
+        if (runtime.datagramTransport || scheduler) return invalid("RTSP publication has a datagram scheduler or transport");
+        return validateRtspPublication(graph, runtime, *publication);
+    }
+    if (!runtime.datagramTransport) return invalid("missing datagram transport");
     if (!scheduler) return invalid("missing video scheduler");
     if (auto valid = validateScheduler(graph, *scheduler, runtime); !valid) {
         return valid;

@@ -10,6 +10,7 @@
 #include "internal/graph/runtime/context/MediaGraphExecutionContext.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
+#include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include <string>
 #include <utility>
 
@@ -155,7 +156,7 @@ MediaLockedPacketGateNode::onProcess(MediaGraphExecutionContext& context)
         MediaBufferRef pending = std::move(m_pendingInput);
         return processInput(context, std::move(pending));
     }
-    auto packet = tryPopInputOptional(context, "packet");
+    auto packet = tryPopInputOptional(context, mediaPort());
     if (!packet) {
         return ::media::Result<MediaNodeProcessResult>::failure(packet.error());
     }
@@ -517,6 +518,11 @@ MediaLockedPacketGateNode::classifyLockedGeneration(
     return disposition;
 }
 
+const char* MediaLockedPacketGateNode::mediaPort() const noexcept
+{
+    return m_syncGroup->plan().sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic ? "frame" : "packet";
+}
+
 ::media::Result<std::uint64_t>
 MediaLockedPacketGateNode::packetGeneration(const MediaBufferRef& buffer) const
 {
@@ -524,6 +530,13 @@ MediaLockedPacketGateNode::packetGeneration(const MediaBufferRef& buffer) const
         !m_syncGroup->plan().startup.videoIdentity)
         return ::media::Result<std::uint64_t>::failure(invalidGateEvidence(
             "Locked packet gate requires its planned startup media contract"));
+    if (m_syncGroup->plan().sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic) {
+        const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(buffer.get());
+        if (!frame || !frame->captureTiming() || frame->streamKind() != m_streamKind ||
+            frame->captureTiming()->generation != m_initialGeneration || hasFlag(frame->flags(), MediaBufferFlag::Discontinuity))
+            return ::media::Result<std::uint64_t>::failure(invalidGateEvidence("Invalid capture frame generation"));
+        return ::media::Result<std::uint64_t>::success(frame->captureTiming()->generation);
+    }
     const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
     const bool sourceAccessUnit = m_streamKind == MediaStreamKind::Video &&
         *m_syncGroup->plan().startup.videoReadiness ==
@@ -561,7 +574,7 @@ MediaLockedPacketGateNode::packetGeneration(const MediaBufferRef& buffer) const
     MediaGraphExecutionContext& context,
     MediaBufferRef buffer)
 {
-    auto emitted = emitOutput(context, "packet", buffer);
+    auto emitted = emitOutput(context, mediaPort(), buffer);
     if (!emitted && emitted.error().code == ::media::ErrorCode::WouldBlock &&
         !retainsPendingOutput(buffer)) {
         return retainPendingInput(std::move(buffer));
@@ -616,7 +629,7 @@ MediaLockedPacketGateNode::processInput(
             {
                 control.value().publicationAuthority.reset();
                 auto emitted = emitOutput(
-                    context, "packet", buffer);
+                    context, mediaPort(), buffer);
                 return control.value().control.flow ==
                         MediaControlBufferFlow::Terminal
                     ? processFinished(std::move(emitted))

@@ -86,37 +86,38 @@ MediaRealtimeAvSyncComponentBoundsPlanner::planSource(
             ::media::ErrorInfo::invalidArgument(
                 "source audio correction requires frame transcode"));
     }
-    if (!audio.selectedDecoder || !audio.selectedResampler ||
+    if (audio.selectedDecoder.has_value() == audio.suppliedFrames.has_value() || !audio.selectedResampler ||
         !audio.resolvedOutput ||
         audio.resolvedOutput->sampleRate() <= 0) {
         return ::media::Result<MediaSynchronizedAudioSourceBounds>::failure(
             ::media::ErrorInfo::notInitialized(
                 "synchronized audio components did not publish timing bounds"));
     }
-    const auto& decoder = *audio.selectedDecoder;
+    const auto source = audio.suppliedFrames ? *audio.suppliedFrames
+        : MediaAudioFrameGeometry::fromDecoder(*audio.selectedDecoder);
     const auto& resampler = *audio.selectedResampler;
     const int outputRate = audio.resolvedOutput->sampleRate();
-    if (decoder.outputSampleRate != resampler.inputSampleRate ||
-        decoder.maximumOutputBlockInputSamples !=
+    if (source.sampleRate != resampler.inputSampleRate ||
+        source.maximumBlockSamples !=
             resampler.maximumInputBlockSamples ||
         resampler.outputSampleRate != outputRate) {
         return ::media::Result<MediaSynchronizedAudioSourceBounds>::failure(
             ::media::ErrorInfo::invalidArgument(
-                "selected decoder, resampler, and encoder sample domains conflict"));
+                "source frames, resampler, and encoder sample domains conflict"));
     }
     auto decoderDelay = checkedOutputSamples(
-        decoder.delayOutputSamples, decoder.outputSampleRate, outputRate,
+        audio.selectedDecoder ? audio.selectedDecoder->delayOutputSamples : 0, source.sampleRate, outputRate,
         "decoder delay");
     auto decoderBlock = checkedOutputSamples(
-        decoder.maximumOutputBlockInputSamples, decoder.outputSampleRate,
+        source.maximumBlockSamples, source.sampleRate,
         outputRate, "decoder output block");
     if (!decoderDelay || !decoderBlock) {
         return ::media::Result<MediaSynchronizedAudioSourceBounds>::failure(
             decoderDelay ? decoderBlock.error() : decoderDelay.error());
     }
     const auto resamplerBlock = resampler.maximumOutputBlockSamples;
-    auto decode = checkedCapacitySamples(
-        queues.packet, decoderBlock.value(), "decode queue");
+    auto decode = audio.selectedDecoder ? checkedCapacitySamples(
+        queues.packet, decoderBlock.value(), "decode queue") : ::media::Result<std::int64_t>::success(0);
     auto resample = checkedCapacitySamples(
         queues.frame, decoderBlock.value(), "resample queue");
     auto mailbox = checkedCapacitySamples(

@@ -191,7 +191,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     if (auto status = MediaRealtimeCompositionPreparationState::validateInputs(captures, control); !status)
         return PreparedResult::failure(status.error());
     auto videoParameters = MediaRealtimeVideoParametersPlanner::plan(
-        request.parameters.video, request.output.streamLayout);
+        request.parameters.video, request.output);
     if (!videoParameters) return PreparedResult::failure(videoParameters.error());
     auto video = std::move(videoParameters).value();
     const MediaRational cadence{*video.frameRate.numerator, *video.frameRate.denominator};
@@ -251,7 +251,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
         *encoder.encodedPacketLayout, *audio.value().resolvedOutput};
     auto outputSync = MediaAvOutputSynchronizationPlanner::plan({request.mediaId,
         request.output.streamLayout, request.output.transport, video.frameRate,
-        audio.value().resolvedOutput->sampleRate(), deployment.value(),
+        audio.value().resolvedOutput->sampleRate(), std::cref(deployment.value()),
         *request.output.streamLayout == RealtimeOutputStreamLayout::MuxedTransportStream ? &mpegTs : nullptr});
     if (!outputSync) return PreparedResult::failure(outputSync.error());
     if (!outputSync.value().startup.outputLeadNs)
@@ -276,7 +276,7 @@ PreparedResult MediaRealtimeCompositionPreparer::prepare(
     const MediaRealtimeAvOutputRuntimeRequest outputRequest{outputGroupKey,
         *audio.value().resolvedOutput, outputLedger.value(), std::nullopt, timing.value(),
         audio.value().resolvedOutput->codecFrameSamples(),
-        *request.output.streamLayout, *request.output.transport, cadence, deployment.value(), emission.value()};
+        *request.output.streamLayout, *request.output.transport, cadence, &deployment.value(), emission.value()};
     MediaAvSyncPlan outputSynchronization = std::move(outputSync).value();
     auto output = MediaRealtimeAvOutputRuntimePlanner::plan(outputRequest,
         std::move(outputSynchronization), outputDraft);

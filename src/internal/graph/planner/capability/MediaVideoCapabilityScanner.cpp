@@ -194,6 +194,7 @@ MediaPipelineStagePlan makeCodecStage(MediaPipelineStageRole role,
     if (role == MediaPipelineStageRole::Decoder) {
         stage.outputFrame = std::move(contract);
     } else {
+        stage.encoderBackend = deviceKind;
         contract.requiresHardwareDeviceContext = contract.requiresHardwareFramesContext;
         stage.inputFrame = std::move(contract);
     }

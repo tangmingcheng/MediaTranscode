@@ -12,7 +12,8 @@ namespace {
     const MediaEdge& edge,
     const MediaRealtimeGraphResourceLedgerPlan& ledger)
 {
-    if (producerKind == MediaNodeKind::RawRtpInput ||
+    if (producerKind == MediaNodeKind::CaptureInput ||
+        producerKind == MediaNodeKind::RawRtpInput ||
         producerKind == MediaNodeKind::RtpPacketClockBinder ||
         producerKind == MediaNodeKind::Demux ||
         producerKind == MediaNodeKind::MpegTsDemux ||
@@ -23,6 +24,11 @@ namespace {
                 ::media::ErrorInfo::unsupported(
                     "producer registry lacks a prepared input allocation envelope"));
         }
+        if (producerKind == MediaNodeKind::CaptureInput &&
+            (ledger.preparedInputPayload->source != MediaPreparedInputPayloadSource::CaptureFrame ||
+             edge.payloadKind != MediaPayloadKind::Frame))
+            return ::media::Result<std::uint64_t>::failure(
+                ::media::ErrorInfo::invalidArgument("capture producer requires a prepared frame envelope"));
         const auto expectedSource = (producerKind == MediaNodeKind::RawRtpInput ||
                                      producerKind == MediaNodeKind::RtpPacketClockBinder)
             ? MediaPreparedInputPayloadSource::RawRtpAccessUnit
@@ -86,7 +92,8 @@ std::string allocationAuthority(
     const MediaRealtimeGraphResourceLedgerPlan& ledger,
     bool deviceBacked)
 {
-    if ((producerKind == MediaNodeKind::RawRtpInput ||
+    if ((producerKind == MediaNodeKind::CaptureInput ||
+         producerKind == MediaNodeKind::RawRtpInput ||
          producerKind == MediaNodeKind::RtpPacketClockBinder ||
          producerKind == MediaNodeKind::Demux ||
          producerKind == MediaNodeKind::MpegTsDemux ||

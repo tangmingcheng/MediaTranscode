@@ -80,6 +80,7 @@ private:
     bool preparationActive = false;
     bool awaitingParticipation = false;
     bool participated;
+    MediaRtcpReportHistory reportHistory;
     bool terminalCommitted = false;
     bool projectedTerminal = false;
     bool poisoned = false;

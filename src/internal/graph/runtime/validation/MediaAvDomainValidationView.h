@@ -12,7 +12,7 @@ struct MediaAvDomainValidationView final {
     const MediaAvSyncPlan& plan;
     const MediaAvRuntimeDomainRole& role;
     const MediaRealtimeEdgePolicySet& edgePolicies;
-    const MediaDatagramTransportPlanTemplate& datagramTransport;
+    const std::optional<MediaDatagramTransportPlanTemplate>& datagramTransport;
     MediaSynchronizedAudioExecutionProduct audioExecutionProduct;
     const MediaAvSyncRuntimeOutputProduct& outputProduct;
     std::span<const MediaNodeId> members;

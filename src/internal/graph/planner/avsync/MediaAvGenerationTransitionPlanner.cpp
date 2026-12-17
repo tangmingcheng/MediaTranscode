@@ -22,7 +22,8 @@ template<class Visitor> void visitProcessingChildren(
         visit(MediaDemuxAudioClockBinderGenerationIdentity);
     }
     visit("startup_generation_state");
-    visit("video_decode");
+    const bool hasInputDecoder = sourceClockMode != MediaAvSyncSourceClockMode::CaptureMonotonic;
+    if (hasInputDecoder) visit("video_decode");
     visit("video_preparation");
     visit("hardware_transfer");
     if (videoReadiness == MediaVideoStartupReadiness::IntervalCoverage)
@@ -32,7 +33,7 @@ template<class Visitor> void visitProcessingChildren(
     if (videoFilterActive) visit("video_filter");
     if (domain == ProcessingDomain::SharedSourceOutput) visit("video_encode");
     if (audioBranchMode == MediaBranchMode::TranscodeFrame) {
-        visit(MediaAudioDecodeLineageIdentity);
+        if (hasInputDecoder) visit(MediaAudioDecodeLineageIdentity);
         visit(MediaAudioStartupTrimLineageIdentity);
         visit(MediaAudioResampleLineageIdentity);
         if (domain == ProcessingDomain::SharedSourceOutput) {
@@ -143,7 +144,7 @@ MediaAvGenerationTransitionPlanner::planSourceContribution(
 }
 
 MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
-    const std::variant<MediaSeparateRtpOutputRuntimePlan, MediaProjectMpegTsRuntimeOutputPlan>& output,
+    const MediaRealtimeAvProtocolOutput& output,
     MediaAvSyncSourceClockMode sourceClockMode,
     MediaBranchMode audioBranchMode,
     bool videoFilterActive,
@@ -155,6 +156,8 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     transition.participants.push_back({
         MediaAvGenerationParticipant::Scheduler,
         {"scheduler_generation_state"}});
+    if (std::holds_alternative<MediaScheduledRtspPublicationPlan>(output))
+        return transition;
     transition.participants.push_back({
         MediaAvGenerationParticipant::DatagramTransportPlan,
         {"datagram_transport_plan_generation_state"}});
@@ -164,10 +167,10 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     if (std::holds_alternative<MediaSeparateRtpOutputRuntimePlan>(output)) {
         transition.participants.push_back({
             MediaAvGenerationParticipant::RtpVideoOutput,
-            {"rtp_video_output_generation_state", "rtp_video_materializer_generation_state"}});
+            {"rtp_video_materializer_generation_state"}});
         transition.participants.push_back({
             MediaAvGenerationParticipant::RtpAudioOutput,
-            {"rtp_audio_output_generation_state", "rtp_audio_materializer_generation_state"}});
+            {"rtp_audio_materializer_generation_state"}});
     } else {
         transition.participants.push_back({
             MediaAvGenerationParticipant::ProjectMpegTsOutput,

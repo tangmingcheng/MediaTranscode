@@ -5,6 +5,7 @@
 #include "media_transcode/Result.h"
 
 #include <optional>
+#include <atomic>
 
 namespace media::ffmpeg::graph {
 
@@ -23,6 +24,9 @@ class MediaMuxSession {
 public:
     virtual ~MediaMuxSession() = default;
 
+    // The owning node retains the flag until after session destruction.
+    void bindInterrupt(const std::atomic_bool& flag) noexcept { m_interrupt = &flag; }
+
     virtual ::media::Status bindResource(MediaGraphExecutionContext& context,
                                          const MediaBufferRef& buffer) = 0;
     virtual ::media::Status bindStreamConfig(MediaGraphExecutionContext& context,
@@ -39,6 +43,12 @@ public:
     virtual ::media::Status finish(MediaGraphExecutionContext& context,
         MediaMuxCompletionIntent intent) = 0;
     virtual void abort() noexcept = 0;
+
+protected:
+    bool interrupted() const noexcept { return m_interrupt && m_interrupt->load(); }
+
+private:
+    const std::atomic_bool* m_interrupt = nullptr;
 };
 
 } // namespace media::ffmpeg::graph

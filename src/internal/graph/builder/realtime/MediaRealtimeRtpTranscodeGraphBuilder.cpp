@@ -19,6 +19,7 @@
 #include "internal/graph/builder/segments/MediaScheduledMpegTsOutputSegmentBuilder.h"
 #include "internal/graph/builder/segments/MediaScheduledRtpOutputSegmentBuilder.h"
 #include "internal/graph/builder/segments/MediaVideoBranchSegmentBuilder.h"
+#include "internal/graph/builder/segments/MediaVideoBranchOptionsMapper.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/planner/realtime/MediaFinalGraphResourceLedgerCompiler.h"
 
@@ -39,6 +40,13 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     const MediaEncodedBranchEndpoints& video,
     const MediaRealtimeVideoRuntimePlan& runtime)
 {
+    if (const auto* publication = std::get_if<MediaRtspPublicationPlan>(&runtime.outputAdapter)) {
+        auto track = video;
+        track.codec.port = "codec_parameters";
+        auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
+            graph, prefix, *publication, track, nullptr, runtime.edgePolicies);
+        return segment ? ::media::Status::success() : ::media::Status::failure(segment.error());
+    }
     MediaRealtimeVideoSchedulerSegmentOptions options;
     options.prefix = prefix + ".output";
     options.encodedVideo = video.packet;
@@ -75,11 +83,9 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     }
     MediaNodeId target = MediaNodeId::invalid();
     for (const MediaNode& node : graph.nodes()) {
-        const bool matches = rawRtpStream
-            ? node.kind == MediaNodeKind::RawRtpInput &&
-                node.options.has("rtp.stream_kind") &&
-                node.options.value("rtp.stream_kind") == *rawRtpStream
-            : node.kind == MediaNodeKind::RealtimeInput;
+        const bool matches = acceptsPreparedInput(node.kind, expectedKind) &&
+            (!rawRtpStream || (node.options.has("rtp.stream_kind") &&
+                node.options.value("rtp.stream_kind") == *rawRtpStream));
         if (!matches) continue;
         if (target.isValid()) {
             return ::media::Result<MediaNodeId>::failure(
@@ -147,6 +153,10 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     const bool audioBranchEnabled = avRuntime != nullptr;
     registration.reset();
     if (avRuntime) {
+        if (!synchronizedInput) {
+            return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::notInitialized(
+                "Synchronized realtime graph requires a prepared input clock and epoch endpoints"));
+        }
         registration.emplace();
         registration->input = synchronizedInput->registration;
         registration->processing.source = inputs.value().sourceMembers;
@@ -187,11 +197,19 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
                  .requireVideoKeyFrame;
     }
     videoOptions.formatSourceNode = inputs.value().videoFormat.node;
-    videoOptions.formatSourcePort = "format";
+    videoOptions.formatSourcePort = inputs.value().videoFormat.port;
     videoOptions.packetSourceNode = inputs.value().videoPacket.node;
     videoOptions.packetSourcePort = inputs.value().videoPacket.port;
     videoOptions.normalizePacketCopy = videoPacketNormalization;
-    auto video = MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
+    auto video = [&]() {
+        if (!inputs.value().videoFrame.valid())
+            return MediaVideoBranchSegmentBuilder::build(graph, videoOptions);
+        auto branch = makeVideoTranscodeBranchOptions(videoOptions);
+        branch.lineageEdgePolicies = videoOptions.lineageEdgePolicies;
+        branch.sharedDecode = MediaSharedVideoDecodeEndpoints{inputs.value().videoFrame,
+            inputs.value().videoSourceCodec};
+        return MediaVideoTranscodeBranchBuilder::build(graph, branch);
+    }();
     if (!video) {
         return ::media::Result<MediaGraph>::failure(video.error());
     }
@@ -216,7 +234,8 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
         audioOptions.edgePolicies.audioPacket =
             edgePolicies.startupAudioRelease;
         audioOptions.formatSourceNode = inputs.value().audioFormat.node;
-        audioOptions.formatSourcePort = "format";
+        audioOptions.formatSourcePort = inputs.value().audioFormat.port;
+        audioOptions.frameSource = inputs.value().audioFrame;
         audioOptions.packetSourceNode = inputs.value().audioPacket.node;
         audioOptions.packetSourcePort = inputs.value().audioPacket.port;
         audioOptions.normalizeInputPackets = false;
@@ -234,7 +253,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     }
 
     if (avRuntime) {
-        if (!synchronizedInput || !audio) {
+        if (!audio) {
             return ::media::Result<MediaGraph>::failure(
                 ::media::ErrorInfo::notInitialized(
                     "Synchronized realtime output requires complete A/V endpoints"));
@@ -290,18 +309,36 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
                 output.value().outputMembers.begin(), output.value().outputMembers.end());
             if (output.value().rtpSdpPublisher.isValid())
                 registration->rtpSdpPublisher = output.value().rtpSdpPublisher;
+        } else if (avRuntime->outputAdapter == MediaAvSyncOutputAdapterKind::RtspPublication) {
+            const auto& publication = avRuntime->synchronization.rtspPublication;
+            if (!publication)
+                return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::notInitialized(
+                    "RTSP output requires the planned publication URL"));
+            MediaEncodedBranchEndpoints publishedVideo;
+            publishedVideo.codec = {video.value().codec.node, "codec_parameters"};
+            publishedVideo.packet = scheduled.value().video;
+            MediaEncodedBranchEndpoints publishedAudio;
+            publishedAudio.codec = {audio->codec.node, "codec_parameters"};
+            publishedAudio.packet = scheduled.value().audio;
+            auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
+                graph, "realtime.av_sync", *publication, publishedVideo, &publishedAudio,
+                avRuntime->outputEdgePolicies);
+            if (!segment) return ::media::Result<MediaGraph>::failure(segment.error());
+            registration->processing.output.push_back(segment.value().fileOutput);
+            registration->processing.output.push_back(segment.value().mux);
         } else {
             return ::media::Result<MediaGraph>::failure(
                 ::media::ErrorInfo::unsupported(
                     "Synchronized realtime output requires a production adapter"));
         }
     } else if (videoRuntime) {
-        if (!videoOptions.plan.encodedOutputFanout) return ::media::Result<MediaGraph>::failure(
-            ::media::ErrorInfo::notInitialized("Initial video output lacks an encoding group fanout plan"));
-        auto encoded = MediaRealtimeVideoEncodingGroupBuilder::appendFanout(graph,
-            "realtime.video", video.value(), *videoOptions.plan.encodedOutputFanout,
-            videoRuntime->edgePolicies.synchronizedPacket);
-        if (!encoded) return ::media::Result<MediaGraph>::failure(encoded.error());
+        auto encoded = std::move(video);
+        if (videoOptions.plan.encodedOutputFanout) {
+            encoded = MediaRealtimeVideoEncodingGroupBuilder::appendFanout(graph,
+                "realtime.video", encoded.value(), *videoOptions.plan.encodedOutputFanout,
+                videoRuntime->edgePolicies.synchronizedPacket);
+            if (!encoded) return ::media::Result<MediaGraph>::failure(encoded.error());
+        }
         if (auto status = appendVideoProtocolOutput(
                 graph, "realtime.video_only", encoded.value(), *videoRuntime); !status) {
             return ::media::Result<MediaGraph>::failure(status.error());
@@ -534,6 +571,13 @@ MediaRealtimeRtpTranscodeGraphBuilder::initialOutputTopology(const MediaGraph& g
     };
     topology.sharedNodeIds = dependencies(topology.sourceFanout);
     topology.encodingNodeIds = dependencies(packetFanout);
+    for (const auto id : topology.encodingNodeIds) {
+        const auto* node = graph.findNode(id);
+        if (node && node->kind == MediaNodeKind::CodecResolver &&
+            node->options.value("codec_resolver.mode") == "frame_input") {
+            topology.sharedNodeIds.push_back(id);
+        }
+    }
     std::erase_if(topology.encodingNodeIds, [&](MediaNodeId node) {
         return std::find(topology.sharedNodeIds.begin(), topology.sharedNodeIds.end(), node) != topology.sharedNodeIds.end();
     });

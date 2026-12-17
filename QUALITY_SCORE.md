@@ -1,5 +1,31 @@
 # MediaTranscode Quality Score
 
+## 2026-12-17 HDMI 与 RTSP 代码复审（781a54ac）
+
+|专项|DAG /20|时钟 /20|故障 /20|资源 /20|平台 /10|验证 /10|合计|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|hdmi_pr_capture 采集|18|16|18|19|9|8|88|
+|hdmi_pr_transport 传输|18|17|17|18|8|8|86|
+
+两人代码复审 PASS。第 126、128、132、135 轮分别验证归还与停流双错误、断连套接字回收、握手及写阻塞主动取消。尚未证明无后续出队时 CLI 主错误、长期物理同步或运行期自动超时。第 136 轮旧版双轨预检失败，复审时两端新版双轨 TCP 与 VLC 复测尚缺，整体验收未通过。
+
+## 2026-12-16 RTCP 专项复核（2214d71c）
+
+- **Windows MPEG-TS/RTP 正常断源**　wire_review 与 rtcp_recheck 均判定 PASS。两人核对源码及[第 79、80 轮记录](docs/hdmi-capture-progress.md)，未重新读取已清理的抓包。ProjectMpegTsMuxSessionAdapter 按传输时钟唤醒，MediaTsMuxSession 在没有新媒体时继续生成 PCR/PSI。第 80 轮断源窗口有 861 个 RTP 包和 6 个 SR，持续发送 SR 符合 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4)。wire_review 撤回此前针对该场景的无批次调度疑点。
+- **裸 RTP 空闲**　5566fb62 按实际提交的 RTP 和最近两次成功报告判断发送活动。第 75 轮两轨均转为空 RR。第 72、73 轮另已区分 Windows RTSP 发布被拒与传输断连。
+- 专项未覆盖长期背压、跨代恢复、发送端空闲 BYE 或 HDMI 局域网播放。下方保留原提交的历史评分，不据专项结果改分或判定 PR 通过。
+
+## 2026-12-16 HDMI 实时转码阶段审查（b12b3b05）
+
+| 独立审查 | DAG 复用 /20 | 时钟 /20 | 故障 /20 | 资源 /20 | 平台 /10 | 验证 /10 | 合计 | 判定 |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 采集 | 17 | 16 | 12 | 17 | 7 | 8 | 77 | FAIL |
+| 网络 | 18 | 16 | 12 | 15 | 6 | 7 | 74 | FAIL |
+
+- 采集缓冲归还和同步转换通过代码核对。RkHdmiCaptureSession 仅开流探测音频，不能依赖 [V4L2 事件](https://docs.kernel.org/userspace-api/media/v4l/vidioc-dqevent.html) 保证发现单独的音频变化。末帧 QBUF 错误传播待核验。
+- MediaRtcpSenderReportGenerator 固定生成 SR，需按 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4) 实测无 RTP 发送时的报告类型。RTSP 断连依赖 FFmpeg 写错误传播，跨环境证据不足。
+- 此为实现阶段风险评估，未完成纯视频和四种输出矩阵，不能替代最终 PR 双审。
+
 ## 2026-12-02 四源实时合屏独立评分　92/100
 
 冻结生产源码 `58412733`。Windows 与 RKMPP 的 realtime CLI 均通过四路 H.264/HEVC RTP 输入、3840×2160p30 H.264 VBR 8–12 Mbps、所选源 AAC 192 kbps 的 TS/RTP 输出、全失源及重入。RKMPP 公共 C 入口另通过 720p30 原始示例和 4K30 配置。三轮 RKMPP 测试和 WIN806 均使用两轮 120 秒连续源。分数沿用原六维权重，仅覆盖固定网格实时合屏。[验收矩阵](docs/realtime-composition-current-acceptance-matrix.md)

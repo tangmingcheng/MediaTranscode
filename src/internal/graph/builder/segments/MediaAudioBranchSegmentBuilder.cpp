@@ -76,7 +76,7 @@ MediaAudioBranchSegmentBuilder::build(
     }
 
     if (!options.formatSourceNode.isValid() || options.formatSourcePort.empty() ||
-        !options.packetSourceNode.isValid() || options.packetSourcePort.empty() ||
+        (!options.frameSource.valid() && (!options.packetSourceNode.isValid() || options.packetSourcePort.empty())) ||
         options.queues.metadata == 0 || options.queues.packet == 0 ||
         options.queues.frame == 0) {
         return ::media::Result<MediaEncodedBranchEndpoints>::failure(

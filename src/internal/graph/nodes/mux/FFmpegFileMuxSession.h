@@ -39,7 +39,6 @@ private:
     ::media::Status registerStreamFromCodecContext(const MediaBufferRef& buffer);
     ::media::Status registerStreamFromCodecParameters(const MediaBufferRef& buffer);
     ::media::Status writeHeaderIfReady();
-    ::media::Status writePendingPacketsIfReady();
     ::media::Status writePacketNow(const MediaBufferRef& buffer);
     ::media::Status writeTrailerIfNeeded();
     ::media::Status preserve(::media::Status status);
@@ -51,14 +50,15 @@ private:
     AVFormatContext* m_outputContext = nullptr;
     bool m_expectVideo = false;
     bool m_expectAudio = false;
+    std::atomic_bool m_ioInterrupted{false};
     bool m_headerWritten = false;
-    bool m_trailerWritten = false;
+    bool m_trailerAttempted = false;
+    int finalizeMuxer() noexcept;
     bool m_finished = false;
     bool m_preparationCancelled = false;
     int m_videoStreamIndex = invalidMediaStreamIndex;
     int m_audioStreamIndex = invalidMediaStreamIndex;
     std::vector<MediaBufferRef> m_pendingStreamConfigs;
-    std::vector<MediaBufferRef> m_pendingPackets;
     std::optional<::media::ErrorInfo> m_terminalFailure;
 };
 

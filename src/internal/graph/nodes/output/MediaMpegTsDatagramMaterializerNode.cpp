@@ -207,6 +207,7 @@ MediaNodeKind MediaMpegTsDatagramMaterializerNode::staticKind() noexcept
             rtp->baseTimestamp(), previous ? previous->nextRtpSequence : rtp->initialSequenceNumber(),
             previous ? previous->packetCount : 0, previous ? previous->octetCount : 0,
             previous && previous->participated,
+            previous ? previous->reportHistory : MediaRtcpReportHistory{},
             rtp->tsPacketsPerPayload(), rtp->maximumDatagramBytes(),
             shaping.backlog().maximumDatagrams,
             shaping.batch(),

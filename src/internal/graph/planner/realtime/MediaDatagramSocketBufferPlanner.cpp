@@ -8,11 +8,12 @@ namespace media::ffmpeg::graph {
 
 ::media::Result<MediaDatagramSocketBufferPlan>
 MediaDatagramSocketBufferPlanner::plan(
-    const MediaDatagramSocketBufferPlatformCapability& capability) noexcept
+    const MediaDatagramSocketBufferPlatformCapability& capability,
+    std::uint64_t maximumAtomicDatagrams) noexcept
 {
     using Result = ::media::Result<MediaDatagramSocketBufferPlan>;
     const auto minimumRequiredEffectiveBytes = capability.requiredEffectiveBytes;
-    if (minimumRequiredEffectiveBytes == 0 || capability.authority.empty() ||
+    if (maximumAtomicDatagrams == 0 || minimumRequiredEffectiveBytes == 0 || capability.authority.empty() ||
         capability.minimumEffectiveBytes == 0 ||
         capability.maximumEffectiveBytes < capability.minimumEffectiveBytes ||
         capability.maximumApiRequestedBytes == 0 ||
@@ -35,9 +36,18 @@ MediaDatagramSocketBufferPlanner::plan(
         apiRequestedBytes = requiredEffectiveBytes;
         effectiveBytes = requiredEffectiveBytes;
         break;
-    case MediaDatagramSocketBufferAccounting::LinuxDoubled:
-        apiRequestedBytes = requiredEffectiveBytes / 2U +
-            (requiredEffectiveBytes % 2U != 0 ? 1U : 0U);
+    case MediaDatagramSocketBufferAccounting::LinuxDoubled: {
+        const auto charge = capability.linuxDatagramChargeBytes;
+        if (charge == 0 || charge > capability.maximumEffectiveBytes) {
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "Linux UDP allocation charge is missing or exceeds socket capacity"));
+        }
+        // TX completion may retain charged skbs after send returns. Reserve up to
+        // one atomic submission without weakening the residence and burst floor.
+        const auto retained = (std::min)(
+            maximumAtomicDatagrams, capability.maximumEffectiveBytes / charge);
+        const auto target = (std::max)(requiredEffectiveBytes, retained * charge);
+        apiRequestedBytes = target / 2U + (target % 2U != 0 ? 1U : 0U);
         if (apiRequestedBytes >
             (std::numeric_limits<std::uint64_t>::max)() / 2U) {
             return Result::failure(::media::ErrorInfo::invalidArgument(
@@ -45,6 +55,7 @@ MediaDatagramSocketBufferPlanner::plan(
         }
         effectiveBytes = apiRequestedBytes * 2U;
         break;
+    }
     default:
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Datagram socket buffer accounting must be explicit"));

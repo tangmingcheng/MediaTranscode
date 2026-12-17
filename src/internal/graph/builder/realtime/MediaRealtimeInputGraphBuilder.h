@@ -12,6 +12,8 @@ struct MediaRealtimeInputGraph final {
     MediaEndpoint audioFormat;
     MediaEndpoint videoPacket;
     MediaEndpoint videoFrame;
+    MediaEndpoint videoSourceCodec;
+    MediaEndpoint audioFrame;
     MediaEndpoint audioPacket;
     std::optional<MediaRealtimeAvSyncInputEndpoints> synchronized;
     std::vector<MediaNodeId> sourceMembers;

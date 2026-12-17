@@ -134,7 +134,8 @@ try {
         return Result::failure(::media::ErrorInfo::invalidArgument("Composition workspace requires exact budgeted source products"));
     if (auto status = MediaStandardContainerStorageReadback::validatePreparationMoves(); !status)
         return Result::failure(status.error());
-    auto outputRetention = MediaRealtimeCompositionResourcePlanner::outputResidence(emission, output.datagramTransport.encode().deployment.transportTiming);
+    if (!output.datagramTransport) return Result::failure(::media::ErrorInfo::notInitialized("Composition requires datagram transport"));
+    auto outputRetention = MediaRealtimeCompositionResourcePlanner::outputResidence(emission, output.datagramTransport->encode().deployment.transportTiming);
     if (!outputRetention) return Result::failure(outputRetention.error());
     std::size_t backing = 0;
     for (const auto& candidate : capacities) {

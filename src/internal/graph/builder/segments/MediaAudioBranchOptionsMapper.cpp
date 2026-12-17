@@ -31,6 +31,7 @@ MediaAudioEncodeBranchOptions makeAudioEncodeBranchOptions(const MediaAudioBranc
     encodeOptions.formatSourcePort = options.formatSourcePort;
     encodeOptions.packetSourceNode = options.packetSourceNode;
     encodeOptions.packetSourcePort = options.packetSourcePort;
+    encodeOptions.frameSource = options.frameSource;
     encodeOptions.normalizePackets = options.normalizeInputPackets;
     encodeOptions.correctionMode = options.correctionMode;
     encodeOptions.lineageMode = options.lineageMode;

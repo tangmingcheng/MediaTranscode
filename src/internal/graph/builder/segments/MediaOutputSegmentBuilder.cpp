@@ -2,7 +2,6 @@
 
 #include "internal/graph/builder/MediaGraphBuildSupport.h"
 #include "internal/graph/builder/segments/MediaProjectMpegTsMuxSegmentBuilder.h"
-#include "internal/graph/planner/MediaBlockingEdgePolicyPlanner.h"
 
 namespace media::ffmpeg::graph {
 namespace {
@@ -23,7 +22,7 @@ const char* boolOption(bool value) noexcept
         return ::media::Result<FileOutputSegment>::failure(
             ::media::ErrorInfo::invalidArgument("MediaOutputSegmentBuilder requires outputUrl"));
     }
-    if (options.queues.metadata == 0) {
+    if (options.resourceEdge.queuePolicy.capacity == 0) {
         return ::media::Result<FileOutputSegment>::failure(
             ::media::ErrorInfo::invalidArgument("MediaOutputSegmentBuilder metadata queue capacity must be greater than 0"));
     }
@@ -191,11 +190,51 @@ const char* boolOption(bool value) noexcept
                                                             segment.mux,
                                                             "resource",
                                                             options.prefix + ".output.resource -> mux.resource",
-                                                            MediaBlockingEdgePolicyPlanner::planQueue(options.queues.metadata)); !status) {
+                                                            options.resourceEdge); !status) {
         return ::media::Result<FileOutputSegment>::failure(status.error());
     }
 
     return ::media::Result<FileOutputSegment>::success(segment);
+}
+
+::media::Result<FileOutputSegment> MediaOutputSegmentBuilder::buildRtspPublication(
+    MediaGraph& graph, const std::string& prefix, const MediaRtspPublicationPlan& publication,
+    const MediaEncodedBranchEndpoints& video, const MediaEncodedBranchEndpoints* audio,
+    const MediaRealtimeEdgePolicySet& edges)
+{
+    FileOutputSegmentOptions output;
+    output.prefix = prefix + ".rtsp_output";
+    output.outputUrl = publication.url;
+    output.outputFormat = "rtsp";
+    output.outputResourceKind = MediaOutputResourceKind::FFmpegFormatContext;
+    output.muxSessionKind = MediaMuxSessionKind::FFmpegFile;
+    output.expectVideo = true;
+    output.expectAudio = audio != nullptr;
+    output.resourceEdge = edges.metadata;
+    auto segment = buildFileMuxOutput(graph, output);
+    if (!segment) return segment;
+    if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, output.prefix, segment.value().fileOutput,
+            "rtsp_transport", publication.transportName()); !status)
+        return ::media::Result<FileOutputSegment>::failure(status.error());
+    const auto mux = segment.value().mux;
+    auto connected = connectTrack(graph, mux, video, output.prefix + ".video", edges.metadata, edges.videoMux);
+    if (connected && audio)
+        connected = connectTrack(graph, mux, *audio, output.prefix + ".audio", edges.metadata, edges.audioMux);
+    if (!connected) return ::media::Result<FileOutputSegment>::failure(connected.error());
+    return segment;
+}
+
+::media::Status MediaOutputSegmentBuilder::connectTrack(
+    MediaGraph& graph, MediaNodeId mux, const MediaEncodedBranchEndpoints& track,
+    const std::string& label, const MediaEdgePolicy& metadata, const MediaEdgePolicy& packets)
+{
+    constexpr const char* owner = "MediaOutputSegmentBuilder";
+    auto codec = MediaGraphBuildSupport::connectChecked(graph, owner, track.codec.node,
+        track.codec.port, mux, "codec", label + ".codec -> mux.codec", metadata);
+    if (!codec) return ::media::Status::failure(codec.error());
+    auto packet = MediaGraphBuildSupport::connectChecked(graph, owner, track.packet.node,
+        track.packet.port, mux, "packet", label + ".packet -> mux.packet", packets);
+    return packet ? ::media::Status::success() : ::media::Status::failure(packet.error());
 }
 
 } // namespace media::ffmpeg::graph

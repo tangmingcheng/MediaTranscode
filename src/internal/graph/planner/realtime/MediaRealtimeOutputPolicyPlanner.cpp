@@ -76,6 +76,17 @@ std::optional<int> resolvedAudioBitrateKbps(
     const MediaRealtimeRtpTranscodeRequest& request)
 {
     MediaRealtimeOutputUrls urls;
+    if (request.output.transport == MediaOutputTransportKind::RtspPublish) {
+        if (!isRtspUrl(request.output.url) || !request.output.host.empty() ||
+            request.output.basePort || !request.output.sdpPath.empty() ||
+            request.output.streamLayout != RealtimeOutputStreamLayout::SeparateStreams) {
+            return ::media::Result<MediaRealtimeOutputUrls>::failure(
+                ::media::ErrorInfo::invalidArgument(
+                    "RTSP publication requires separate tracks and one rtsp:// destination URL"));
+        }
+        urls.video = request.output.url;
+        return ::media::Result<MediaRealtimeOutputUrls>::success(std::move(urls));
+    }
     if (MediaRealtimeRequestClassifier::udpOutput(request)) {
         if (!MediaRealtimeRequestClassifier::muxedTransportOutput(request)) {
             return ::media::Result<MediaRealtimeOutputUrls>::failure(
@@ -245,6 +256,10 @@ std::optional<int> resolvedAudioBitrateKbps(
         return ::media::Status::success();
     }
 
+    if (!MediaRealtimeRequestClassifier::rtpAvpOutput(request) || !request.output.basePort) {
+        return ::media::Status::failure(::media::ErrorInfo::unsupported(
+            "Separate RTP datagram planning requires an RTP endpoint"));
+    }
     if (!videoParameters.bitrateKbps) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument("Realtime output policy requires resolved video bitrate and packet size"));

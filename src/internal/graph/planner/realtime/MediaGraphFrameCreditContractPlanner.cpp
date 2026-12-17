@@ -18,9 +18,11 @@ namespace media::ffmpeg::graph {
                 "hardware transfer frame credit lacks planner direction"));
         }
         const auto direction = node.options.value("transfer.direction");
-        if (direction == "none") {
+        const bool frameInput = node.options.has("decoder.pipeline.ffmpeg") &&
+            node.options.value("decoder.pipeline.ffmpeg").empty();
+        if (direction == "none" && !frameInput) {
             prefix = "decoder.pipeline.output";
-        } else if (direction == "download") {
+        } else if (direction == "download" || direction == "none") {
             if (!node.options.has("pipeline.filter_active")) {
                 return Result::failure(::media::ErrorInfo::notInitialized(
                     "hardware transfer frame credit lacks filter topology fact"));
@@ -58,6 +60,13 @@ namespace media::ffmpeg::graph {
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "Aggregate producer bound differs from its prepared frame product"));
         return contract;
+    }
+    if (node.kind == MediaNodeKind::CaptureInput) {
+        if (stream != MediaStreamKind::Audio && stream != MediaStreamKind::Video)
+            return Result::failure(::media::ErrorInfo::invalidArgument("capture frame credit requires a media stream"));
+        return Result::success(MediaFrameCreditContract{
+            MediaFrameCreditAllocationScope::EngineLogicalBytes, maximumLogicalBytes, 1,
+            "prepared-capture-frame-footprint"});
     }
     if (node.kind == MediaNodeKind::AudioDecode ||
         node.kind == MediaNodeKind::AudioStartupTrim ||

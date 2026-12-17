@@ -14,9 +14,9 @@
 #include "internal/graph/utils/MediaCodecNameUtils.h"
 #include "internal/graph/utils/MediaUrlUtils.h"
 
+#include "internal/graph/runtime/ffmpeg/FFmpegDescriptorMapper.h"
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <sstream>
 #include <string_view>
 #include <type_traits>
@@ -55,32 +55,10 @@ constexpr std::int64_t Millisecond = 1'000'000;
             return program.videoPacketDuration;
         },
         selectedProgram);
-    if (evidence.streamIndex != videoStreamIndex ||
-        evidence.packetDuration <= 0 ||
-        evidence.timeBase.num <= 0 || evidence.timeBase.den <= 0 ||
-        evidence.packetDuration >
-            (std::numeric_limits<std::int64_t>::max)() /
-                evidence.timeBase.num) {
-        return ::media::Result<MediaRational>::failure(
-            ::media::ErrorInfo::notInitialized(
-                "MPEG-TS video frame rate requires matching positive packet-duration evidence"));
-    }
-    const std::int64_t numerator = evidence.timeBase.den;
-    const std::int64_t denominator =
-        evidence.packetDuration * evidence.timeBase.num;
-    const std::int64_t divisor = std::gcd(numerator, denominator);
-    const std::int64_t reducedNumerator = numerator / divisor;
-    const std::int64_t reducedDenominator = denominator / divisor;
-    if (reducedNumerator <= 0 || reducedDenominator <= 0 ||
-        reducedNumerator > (std::numeric_limits<int>::max)() ||
-        reducedDenominator > (std::numeric_limits<int>::max)()) {
-        return ::media::Result<MediaRational>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS packet-duration frame rate exceeds planner range"));
-    }
-    return ::media::Result<MediaRational>::success(MediaRational{
-        static_cast<int>(reducedNumerator),
-        static_cast<int>(reducedDenominator)});
+    if (evidence.streamIndex != videoStreamIndex)
+        return ::media::Result<MediaRational>::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS packet-duration evidence belongs to a different video stream"));
+    return evidence.packetRate();
 }
 
 struct MediaRtpInputClockTransportPolicy final {
@@ -753,6 +731,10 @@ void MediaRealtimeInputPlanner::applyNodePlans(
     const MediaRealtimeRawInputPlan* raw,
     MediaRealtimeRtpTranscodePlanningDraft& plan)
 {
+    if (request.input.type == RealtimeInputType::Hdmi) {
+        plan.input.mediaId = request.mediaId;
+        return;
+    }
     fillNodePlan(request,
                  raw ? std::string_view{raw->videoUrl} : std::string_view{request.input.url},
                  raw ? std::string_view{raw->videoSdp} : std::string_view{},
@@ -777,6 +759,43 @@ void MediaRealtimeInputPlanner::applyNodePlans(
 {
     if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
+    if (request.input.type == RealtimeInputType::Hdmi) {
+        using Scan = ::media::Result<MediaPreparedRealtimeInputScan>;
+        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId,
+            options.targetWidth, options.targetHeight);
+        if (!device) return Scan::failure(device.error());
+        const auto& facts = *device.value().captureFacts();
+        MediaPreparedRealtimeInputScan scan;
+        scan.streams.video.streamIndex = 0;
+        scan.streams.video.codecName = "rawvideo";
+        scan.streams.video.suppliedFrameFormat = facts.pixelFormat;
+        scan.streams.video.suppliedSurfaceFormat = facts.hardwareSurfaceFormat;
+        scan.streams.video.suppliedFrameBytes = facts.videoImageBytes;
+        scan.streams.video.width = facts.width;
+        scan.streams.video.height = facts.height;
+        scan.streams.video.frameRate = {facts.frameRate.num, facts.frameRate.den};
+        scan.streams.hasAudio = facts.audio.has_value();
+        if (facts.audio) {
+            AVCodecParameters parameters{};
+            facts.audio->describe(parameters);
+            const auto descriptor = FFmpegDescriptorMapper::fromCodecParameters(&parameters);
+            av_channel_layout_uninit(&parameters.ch_layout);
+            const auto codec = parameters.codec_id;
+            if (codec == AV_CODEC_ID_NONE)
+                return Scan::failure(::media::ErrorInfo::unsupported("capture sample format has no PCM codec descriptor"));
+            scan.streams.audio.streamIndex = scan.streams.video.streamIndex + 1;
+            scan.streams.audio.codecName = avcodec_get_name(codec);
+            scan.streams.audio.profile = MediaAudioProfile::notApplicable();
+            scan.streams.audio.channelLayout = descriptor.audio.channelLayout;
+            scan.streams.audio.sampleRate = facts.audio->sampleRate;
+            scan.streams.audio.channels = facts.audio->channels;
+            scan.streams.audio.suppliedFrames = MediaAudioFrameGeometry{descriptor.audio.sampleFormat,
+                descriptor.audio.channelLayout, facts.audio->sampleRate, facts.audio->channels, facts.audio->periodSamples};
+            scan.streams.audio.sampleFormat = av_get_sample_fmt_name(facts.audio->format);
+        }
+        scan.prepared = std::move(device.value());
+        return Scan::success(std::move(scan));
+    }
     if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
         if (io && !io->openMpegTs) {
             return ::media::Result<MediaPreparedRealtimeInputScan>::failure(

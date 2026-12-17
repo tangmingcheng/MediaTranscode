@@ -4,6 +4,8 @@
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/sync/MediaProtocolOutputGenerationState.h"
 
+#include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <string>
@@ -160,6 +162,13 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
         }
         return terminalResult();
     }
+    if (m_phase == Phase::Streaming && buffer->streamKind() == MediaStreamKind::Video &&
+        m_firstVideoKeyWriteNs.load(std::memory_order_relaxed) == 0) {
+        const auto* packet = FFmpegPacketView::muxPacket(buffer);
+        if (packet && (packet->flags & AV_PKT_FLAG_KEY))
+            m_firstVideoKeyWriteNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
     if (m_phase == Phase::AcquiringBindings &&
         allBindingChannelsSatisfied() && m_session->bindingsReady()) {
         m_phase = Phase::Streaming;
@@ -188,10 +197,15 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
 ::media::Status FileMuxNode::stop(MediaGraphExecutionContext& context)
 {
     if (m_generationPurge) m_generationPurge->stop();
-    ::media::Status status = m_terminalFailure
+    // The worker has already acknowledged coordinated cancellation. Do not
+    // finish an interrupted session or report its cancellation as a stop error.
+    const bool cancelled = m_interrupted.load() && m_terminalFailure &&
+        m_terminalFailure->code == ::media::ErrorCode::Cancelled;
+    ::media::Status status = m_terminalFailure && !cancelled
         ? ::media::Status::failure(*m_terminalFailure) : ::media::Status::success();
+    if (cancelled && m_session) m_session->abort();
     // Stopping never starts a mux or turns incomplete preparation into EOF.
-    if (status && m_session)
+    else if (status && m_session)
         status = remember(m_session->finish(context, MediaMuxCompletionIntent::RequestedStop));
     if (status) status = FFmpegNodeRuntime::stop(context);
     releaseSession();
@@ -237,6 +251,7 @@ void FileMuxNode::abort(MediaGraphExecutionContext& context) noexcept
             ::media::ErrorInfo::allocationFailed(
                 "FileMuxNode session factory returned null")));
     }
+    m_session->bindInterrupt(m_interrupted);
     return ::media::Status::success();
 }
 

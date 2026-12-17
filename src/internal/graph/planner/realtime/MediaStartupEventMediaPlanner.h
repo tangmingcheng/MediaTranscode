@@ -12,7 +12,8 @@ struct MediaStartupEventMediaBound final {
     MediaStartupEventMediaForm form;
     MediaPayloadKind videoPayload;
     std::optional<std::uint64_t> videoUnits;
-    std::optional<std::uint64_t> audioPacketUnits;
+    std::optional<std::uint64_t> audioUnits;
+    std::optional<MediaPayloadKind> audioPayload;
     std::uint64_t wrapperSlots;
 };
 

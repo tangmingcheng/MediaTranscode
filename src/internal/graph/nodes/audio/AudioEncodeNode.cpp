@@ -12,6 +12,7 @@
 #include "internal/graph/runtime/buffer/MediaBoundCanonicalAudioBuffer.h"
 #include "internal/graph/runtime/buffer/MediaEncodedAudioLineageBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
+#include "internal/graph/runtime/buffer/FFmpegCodecParametersBuffer.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
 #include "internal/graph/sync/lineage/MediaAudioLineageIdentities.h"
@@ -166,7 +167,8 @@ AudioEncodeNode::generationPurgeTarget() const noexcept
 
 bool AudioEncodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const noexcept
 {
-    if (dynamic_cast<const FFmpegCodecContextBuffer*>(buffer.get())) {
+    if (dynamic_cast<const FFmpegCodecContextBuffer*>(buffer.get()) ||
+        dynamic_cast<const FFmpegCodecParametersBuffer*>(buffer.get())) {
         return true;
     }
     const auto* encoded = dynamic_cast<const MediaEncodedAudioLineageBuffer*>(buffer.get());

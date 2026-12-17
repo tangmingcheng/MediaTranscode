@@ -6,10 +6,12 @@
 
 namespace media::ffmpeg::graph {
 
+enum class AudioBitrateSource { Target, EncoderReadback };
+
 class MediaAudioEncoderCapabilityProvider final {
 public:
     static ::media::Result<MediaSelectedAudioEncoder> verify(
-        const MediaResolvedAudioTargetDecision& target);
+        const MediaResolvedAudioTargetDecision& target, AudioBitrateSource bitrateSource);
 
 private:
     MediaAudioEncoderCapabilityProvider() = delete;

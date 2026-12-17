@@ -9,6 +9,24 @@
 
 namespace media::ffmpeg::graph {
 
+// RFC 3550 section 6.4: only successfully sent reports advance this window.
+class MediaRtcpReportHistory final {
+public:
+    bool isSender(std::uint64_t sentPackets) const noexcept
+    {
+        return sentPackets != m_previous;
+    }
+    void reportSent(std::uint64_t sentPackets) noexcept
+    {
+        m_previous = m_last;
+        m_last = sentPackets;
+    }
+
+private:
+    std::uint64_t m_previous = 0;
+    std::uint64_t m_last = 0;
+};
+
 class MediaRtcpSenderReportSchedule;
 
 class MediaRtcpSenderReportCommitToken final {

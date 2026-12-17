@@ -35,7 +35,7 @@ MediaRtpWireProtocolState::MediaRtpWireProtocolState(
       batchPlan(config.batchPlan),
       reservationWakeup(std::move(config.reservationWakeup)),
       reservations(storagePermit.capacity(), storagePermit.resource()),
-      participated(config.previouslyParticipated)
+      participated(config.previouslyParticipated), reportHistory(config.reportHistory)
 {
 }
 
@@ -120,7 +120,9 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
     if (m_actions[index].kind == MediaRtpWireCommitActionKind::Media)
         return ::media::Status::success();
     std::lock_guard lock(m_state->mutex);
-    return MediaRtcpSenderReportGenerator::writeSenderCounts(bytes, m_state->packetCount, m_state->octetCount);
+    return MediaRtcpSenderReportGenerator::finalizeReport(bytes, m_state->packetCount,
+        m_state->octetCount, m_state->reportHistory.isSender(m_state->packetCount),
+        m_actions[index].kind == MediaRtpWireCommitActionKind::TerminalReport);
 }
 
 ::media::Status MediaRtpWireCommitTransaction::resolvePrefix(
@@ -143,6 +145,7 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
             "RTP wire commit prefix is stale, reordered, or inactive"));
     }
     std::size_t protocolEntries = 0;
+    auto history = m_state->reportHistory;
     auto packetCount = m_state->packetCount;
     auto octetCount = m_state->octetCount;
     auto nextRtpSequence = m_state->nextRtpSequence;
@@ -165,6 +168,7 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
                 return poisonLocked(::media::ErrorInfo::internalError(
                     "RTP wire Sender Report action differs from its reservation"));
             }
+            if (submitted) history.reportSent(packetCount);
             break;
         case MediaRtpWireCommitActionKind::Media:
             if (action.reportToken || !action.timestamp ||
@@ -215,6 +219,7 @@ MediaRtpWireCommitTransaction::sequence(std::size_t index) const noexcept
         }
     }
     m_state->nextRtpSequence = nextRtpSequence;
+    m_state->reportHistory = history;
     m_state->packetCount = packetCount;
     m_state->octetCount = octetCount;
     m_state->lastCommittedTimestamp = lastTimestamp;

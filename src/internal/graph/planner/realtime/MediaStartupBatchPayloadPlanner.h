@@ -13,7 +13,7 @@ struct MediaStartupBatchPayloadPlan final {
     MediaNodeId coordinator;
     MediaPayloadKind videoPayload;
     std::uint64_t videoUnits;
-    std::optional<std::uint64_t> audioPacketUnits;
+    std::optional<std::uint64_t> audioUnits;
 };
 
 class MediaStartupBatchPayloadPlanner final {

@@ -103,7 +103,7 @@ MediaScheduledRtpOutputSegmentBuilder::build(
     if (options.prefix.empty() || !plan.groupKey.valid() ||
         plan.outputAdapter !=
             MediaAvSyncOutputAdapterKind::ScheduledSeparateRtp ||
-        !std::holds_alternative<MediaSeparateRtpOutputRuntimePlan>(
+        !plan.datagramTransport || !std::holds_alternative<MediaSeparateRtpOutputRuntimePlan>(
             plan.protocolOutput)) {
         return SegmentResult::failure(::media::ErrorInfo::invalidArgument(
             "Scheduled RTP output segment requires its complete planned adapter"));
@@ -156,7 +156,7 @@ MediaScheduledRtpOutputSegmentBuilder::build(
         graph, {options.prefix, options.epochActivated,
                 MediaProtocolOutputSessionKey(plan.groupKey.value()),
                 MediaTranscodeStreamSet::AudioVideo,
-                &plan.datagramTransport, &plan.edgePolicies});
+                &*plan.datagramTransport, &plan.edgePolicies});
     if (!execution) return SegmentResult::failure(execution.error());
         if (auto applied = MediaRtpDatagramMaterializerNodePlanCodec::apply(
             graph, video,
@@ -219,7 +219,7 @@ MediaScheduledRtpOutputSegmentBuilder::buildVideoOnly(
     const auto* output =
         std::get_if<MediaVideoOnlySeparateRtpOutputRuntimePlan>(
             &plan.outputAdapter);
-    if (!output || options.prefix.empty() || !plan.sessionKey.valid()) {
+    if (!output || !plan.datagramTransport || options.prefix.empty() || !plan.sessionKey.valid()) {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "VideoOnly RTP output requires its complete runtime product"));
     }
@@ -256,7 +256,7 @@ MediaScheduledRtpOutputSegmentBuilder::buildVideoOnly(
     auto execution = MediaDatagramOutputExecutionSegmentBuilder::build(
         graph, {options.prefix, options.activation, plan.sessionKey,
                 MediaTranscodeStreamSet::VideoOnly,
-                &plan.datagramTransport, &plan.edgePolicies});
+                &*plan.datagramTransport, &plan.edgePolicies});
     if (!execution) return Result::failure(execution.error());
     auto senderPlan = MediaRtpDatagramMaterializerNodePlanCodec::apply(
         graph, video, plan.sessionKey, MediaTranscodeStreamSet::VideoOnly,

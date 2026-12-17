@@ -47,10 +47,13 @@ std::uint64_t releasesBefore(MediaRunningTime horizon, const MediaTsMaintenanceS
     // At each candidate all preceding periods of both clocks are charged.
     // Other boundaries can only improve the floor; they are not needed for
     // safety, and iterating every missed period would make CPU time unbounded.
-    auto best = rateAt(tail.deadline);
+    // Drain this AU within its planned share of service. The transport
+    // deadline still governs admission and expiry, even after the target.
+    const auto target = (std::min)(tail.pacingTarget, tail.deadline);
+    auto best = rateAt(target);
     if (!best) return best;
     for (const auto& obligation : maintenance) {
-        const auto count = releasesBefore(tail.deadline, obligation);
+        const auto count = releasesBefore(target, obligation);
         if (!count) continue;
         // The count proves this product and sum are strictly below the deadline.
         const auto last = MediaRunningTime::fromNanoseconds(obligation.release.nanoseconds() +
@@ -181,7 +184,12 @@ MediaTsPrefixPublicationPlanner::planBatch(
         return count == tail.datagramCount ? tail.payloadBytes : count * width;
     };
     const auto start = (std::max)(tail.release, publishedWork.availableAt);
-    auto budget = window.completionLimit.checkedSubtract(start);
+    // A published prefix is indivisible until its sender receipt arrives.
+    // Stop growing it at the next PCR/PSI release, keeping the hard limit
+    // for the in-flight datagram and the original maintenance deadlines.
+    const auto horizon = maintenance.empty() ? window.completionLimit :
+        (std::min)(window.completionLimit, maintenance.front().release);
+    auto budget = horizon.checkedSubtract(start);
     if (!budget) return Result::failure(budget.error());
     // The sender only sees this prefix. The remainder shares the original AU
     // deadline, even when maintenance constrains the current prefix.

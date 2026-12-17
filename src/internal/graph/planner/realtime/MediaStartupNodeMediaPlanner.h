@@ -12,7 +12,8 @@ struct MediaStartupNodeMediaBound final {
     MediaNodeId coordinator;
     MediaPayloadKind videoPayload;
     std::optional<std::uint64_t> videoUnits;
-    std::optional<std::uint64_t> audioPacketUnits;
+    std::optional<std::uint64_t> audioUnits;
+    std::optional<MediaPayloadKind> audioPayload;
 };
 
 class MediaStartupNodeMediaPlanner final {

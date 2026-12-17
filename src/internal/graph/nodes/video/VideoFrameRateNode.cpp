@@ -389,7 +389,20 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(out.str()));
     }
 
-    if (state.maximumDuplicationGap && state.lastInputPts != AV_NOPTS_VALUE) {
+    std::optional<int64_t> currentOutputIndex;
+    if (state.maximumDuplicationGap) {
+        if (state.startPts < 0 && currentPts > std::numeric_limits<int64_t>::max() + state.startPts)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "VideoFrameRateNode input span exceeds the output grid"));
+        // Round capture time once in the negotiated output time base (FFmpeg fps round=near).
+        // Adjacent pictures straddling a tick retain the same session-wide origin.
+        const auto index = av_rescale_q(currentPts - state.startPts,
+                                        state.inputTimeBase, state.targetFramePeriod);
+        if (index < 0) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "VideoFrameRateNode output grid index overflow"));
+        currentOutputIndex = index;
+    }
+    if (currentOutputIndex && state.lastInputPts != AV_NOPTS_VALUE) {
         const auto maximumGap = av_rescale_q_rnd(1, *state.maximumDuplicationGap,
             state.inputTimeBase, AV_ROUND_UP);
         if (maximumGap <= 0) {
@@ -397,11 +410,10 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                 "VideoFrameRateNode duplication gap cannot be represented"));
         }
         if (state.lastInputPts <= std::numeric_limits<int64_t>::max() - maximumGap &&
-            currentPts > state.lastInputPts + maximumGap) {
-            // Preserve source time and start at the recovered picture, matching
-            // videorate's bounded-duplication discontinuity handling.
-            state.startPts = currentPts;
-            state.nextOutputIndex = 0;
+            currentPts > state.lastInputPts + maximumGap &&
+            *currentOutputIndex > state.nextOutputIndex) {
+            // Skip missing grid positions without synthesizing historical pictures.
+            state.nextOutputIndex = *currentOutputIndex;
             state.lastInputFrame = {};
             frameRateLog(MediaGraphDiagnosticLevel::State,
                 "recovery state=skip_missing_interval current_pts=" +
@@ -414,7 +426,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         auto target = targetPtsForIndex(state.nextOutputIndex);
         if (!target) return ::media::Status::failure(target.error());
         const int64_t targetPts = target.value();
-        if (targetPts > currentPts) {
+        if (currentOutputIndex ? state.nextOutputIndex > *currentOutputIndex : targetPts > currentPts) {
             break;
         }
 

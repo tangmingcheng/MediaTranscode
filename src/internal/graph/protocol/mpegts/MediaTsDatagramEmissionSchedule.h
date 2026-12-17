@@ -71,6 +71,7 @@ struct MediaTsDatagramReservationPreview final {
     MediaRunningTime notBefore;
     MediaRunningTime completion;
     MediaRunningTime accessUnitDeadline;
+    MediaRunningTime pacingTarget;
 };
 
 class MediaTsDatagramEmissionSchedule final {

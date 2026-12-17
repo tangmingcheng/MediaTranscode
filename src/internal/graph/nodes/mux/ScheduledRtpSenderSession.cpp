@@ -203,6 +203,10 @@ ScheduledRtpSenderSession::dispatchSenderReport(MediaRunningTime now)
         poison(written.error());
         return DispatchResult::failure(*m_terminalFailure);
     }
+    auto finalized = MediaRtcpSenderReportGenerator::finalizeReport(datagram,
+        m_counters.packetCount(), m_counters.octetCount(),
+        m_reportHistory.isSender(m_counters.packetCount()), false);
+    if (!finalized) return DispatchResult::failure(finalized.error());
     try {
         auto sent = m_rtcpSink(datagram);
         if (!sent) return DispatchResult::failure(sent.error());
@@ -211,6 +215,7 @@ ScheduledRtpSenderSession::dispatchSenderReport(MediaRunningTime now)
             "RTCP sink threw with ambiguous external side effect"));
         return DispatchResult::failure(*m_terminalFailure);
     }
+    m_reportHistory.reportSent(m_counters.packetCount());
     auto committed = m_senderReportSchedule.commit(decision.commitToken);
     if (!committed) {
         poison(::media::ErrorInfo::internalError(

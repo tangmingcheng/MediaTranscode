@@ -34,18 +34,19 @@ namespace media::ffmpeg::graph {
     const MediaAudioPipelinePlan& audio, std::int64_t maximumResamplerOutputSamples)
 {
     using Result = ::media::Result<MediaAudioSourceFrameFootprints>;
-    if (!audio.selectedDecoder || !audio.selectedResampler || !audio.resolvedOutput)
+    if ((!audio.selectedDecoder && !audio.suppliedFrames) || !audio.selectedResampler || !audio.resolvedOutput)
         return Result::failure(::media::ErrorInfo::notInitialized(
             "audio source frame planning requires opened decoder and resampler products"));
-    const auto& decoder = *audio.selectedDecoder;
+    const auto geometry = audio.selectedDecoder
+        ? MediaAudioFrameGeometry::fromDecoder(*audio.selectedDecoder) : *audio.suppliedFrames;
     const auto& resampler = *audio.selectedResampler;
     if (maximumResamplerOutputSamples < resampler.maximumOutputBlockSamples)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "audio frame footprint is smaller than the prepared resampler block"));
     const auto& output = *audio.resolvedOutput;
     auto decoded = logicalBytes(
-        decoder.maximumOutputBlockInputSamples, decoder.outputChannels,
-        decoder.outputSampleFormat, "opened decoder output frame bytes");
+        geometry.maximumBlockSamples, geometry.channels,
+        geometry.sampleFormat, "prepared source audio frame bytes");
     auto resampled = logicalBytes(
         maximumResamplerOutputSamples, output.channels(),
         output.sampleFormat(), "prepared resampler output frame bytes");

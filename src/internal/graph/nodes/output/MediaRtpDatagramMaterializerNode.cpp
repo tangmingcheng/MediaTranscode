@@ -301,6 +301,7 @@ std::string_view MediaRtpDatagramMaterializerNode::generationPurgeIdentity() con
             m_previousSender ? m_previousSender->packetCount : 0,
             m_previousSender ? m_previousSender->octetCount : 0,
             m_previousSender && m_previousSender->participated,
+            m_previousSender ? m_previousSender->reportHistory : MediaRtcpReportHistory{},
             m_outputPlan.packetization.maximumDatagramBytes(),
             transport->plan().shaping.backlog().maximumDatagrams,
             transport->plan().shaping.batch(),
@@ -329,6 +330,31 @@ std::string_view MediaRtpDatagramMaterializerNode::generationPurgeIdentity() con
 MediaRtpDatagramMaterializerNode::processAccessUnit(
     MediaGraphExecutionContext& context)
 {
+    auto& session = *m_generationSession->data;
+    // A retained input has not yet acquired protocol state. Keep the RTCP
+    // timer live until packetization starts, including retries of a report.
+    if (session.wireMaterializer && !session.packetizedAccessUnit) {
+        auto now = m_dependencies.authority->now();
+        if (!now) return processProgress(::media::Status::failure(now.error()));
+        if (session.pendingPreparation || now.value() >= session.wireMaterializer->nextReportDeadline()) {
+            auto permit = m_dependencies.authority->reserveCommit(session.activationFacts->generation);
+            if (!permit) return permit.error().code == ::media::ErrorCode::Cancelled
+                ? processWaiting() : processProgress(::media::Status::failure(permit.error()));
+            if (!session.pendingPreparation) {
+                auto report = session.wireMaterializer->preparePeriodicReport(now.value());
+                if (!report) return processProgress(::media::Status::failure(report.error()));
+                if (report.value()) session.pendingPreparation.emplace(std::move(*report.value()));
+            }
+            if (session.pendingPreparation) {
+                auto completedAt = m_dependencies.authority->now();
+                if (!completedAt) return processProgress(::media::Status::failure(completedAt.error()));
+                auto wire = session.wireMaterializer->complete(*session.pendingPreparation, completedAt.value());
+                if (!wire) return processProgress(::media::Status::failure(wire.error()));
+                session.pendingPreparation.reset();
+                return processProgress(session.pendingWireOutputs.stage(std::move(wire).value()));
+            }
+        }
+    }
     if (!m_generationSession->data->pendingAccessUnit && m_generationSession->data->stagedConfigurationAccessUnit) {
         m_generationSession->data->pendingAccessUnit = std::move(m_generationSession->data->stagedConfigurationAccessUnit);
     }
@@ -338,7 +364,12 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
             return ::media::Result<MediaNodeProcessResult>::failure(
                 popped.error());
         }
-        if (!popped.value()) return processWaiting();
+        if (!popped.value()) {
+            if (!session.wireMaterializer) return processWaiting();
+            return ::media::Result<MediaNodeProcessResult>::success({
+                MediaNodeProcessState::Waiting, m_dependencies.authority->deadlineWait(
+                    session.wireMaterializer->nextReportDeadline(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+        }
         m_generationSession->data->pendingAccessUnit = std::move(*popped.value());
     }
     auto discarded = discardPurgedScheduled(m_generationSession->data->pendingAccessUnit);
@@ -367,6 +398,21 @@ MediaRtpDatagramMaterializerNode::processAccessUnit(
         scheduled->dispatchOnMaster() < scheduled->emitOnMaster()) {
         return ::media::Result<MediaNodeProcessResult>::failure(invalid(
             "RTP protocol materializer rejects access-unit generation, stream, packet, or timing"));
+    }
+    // Global wire admission is serial. Retain the AU here until its planned
+    // release so future media cannot take a ticket ahead of a due peer.
+    if (!session.packetizedAccessUnit) {
+        const auto release = scheduled->emitOnMaster();
+        const bool reportFirst = session.wireMaterializer &&
+            session.wireMaterializer->nextReportDeadline() <= release;
+        const auto wake = reportFirst ? session.wireMaterializer->nextReportDeadline() : release;
+        auto now = m_dependencies.authority->now();
+        if (!now) return processProgress(::media::Status::failure(now.error()));
+        if (reportFirst || now.value() < wake) {
+            return ::media::Result<MediaNodeProcessResult>::success({
+                MediaNodeProcessState::Waiting, m_dependencies.authority->deadlineWait(
+                    wake, MediaNodeDeadlineWakePolicy::DeadlineOrCancellation)});
+        }
     }
     auto publication = m_dependencies.authority->reserveCommit(scheduled->generation());
     if (!publication) return publication.error().code == ::media::ErrorCode::Cancelled

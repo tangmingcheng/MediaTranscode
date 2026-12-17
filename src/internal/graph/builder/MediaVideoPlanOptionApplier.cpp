@@ -259,8 +259,12 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     }
 
     const MediaPipelineChainPlan& chain = plan.selected;
-    auto decoderOptions = MediaVideoDecoderPlanOptionCodec::encode(chain.decoder, std::nullopt);
-    if (!decoderOptions) return ::media::Result<void>::failure(decoderOptions.error());
+    MediaNodeOptions decoderOptions;
+    if (nodes.videoDecode.isValid() || !chain.decoder.ffmpegName.empty()) {
+        auto encoded = MediaVideoDecoderPlanOptionCodec::encode(chain.decoder, std::nullopt);
+        if (!encoded) return ::media::Result<void>::failure(encoded.error());
+        decoderOptions = std::move(encoded).value();
+    }
     if (auto status = applyDuplicationBound(graph, nodes, plan.maximumFrameDuplicationGap); !status) return status;
     std::vector<MediaNodeId> plannedNodes {
         nodes.codecResolver,
@@ -282,14 +286,14 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
         }
         if (auto status = setFullPlanOptions(graph, nodeId, plan); !status) return status;
         // Preserve the existing decoder retention diagnostics on every planned node.
-        for (const auto& [key, value] : decoderOptions.value().values()) {
+        for (const auto& [key, value] : decoderOptions.values()) {
             if (key.starts_with("decoder.pipeline.input_retention.")) {
                 if (auto status = setOption(graph, nodeId, key, value); !status) return status;
             }
         }
     }
 
-    if (auto status = applyDecoderContracts(graph, nodes, decoderOptions.value()); !status) return status;
+    if (auto status = applyDecoderContracts(graph, nodes, decoderOptions); !status) return status;
     if (auto status = setOption(graph, nodes.codecResolver, MediaTranscodeOptionKey::VideoCodec, plan.outputCodecName); !status) return status;
     if (auto status = applyEncoderPlan(graph, nodes, chain.encoder, chain.encoderAbortPolicy);
         !status) return status;

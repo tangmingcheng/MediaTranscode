@@ -69,10 +69,7 @@ private:
         }
         const MediaNode* node =
             executable.graph.findNode(binding.nodeId);
-        const bool targetMatchesKind = node &&
-            (binding.expectedKind == MediaPreparedRealtimeInputKind::RawRtp
-                ? node->kind == MediaNodeKind::RawRtpInput
-                : node->kind == MediaNodeKind::RealtimeInput);
+        const bool targetMatchesKind = node && acceptsPreparedInput(node->kind, binding.expectedKind);
         if (!targetMatchesKind) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::invalidArgument(
@@ -80,11 +77,11 @@ private:
         }
     }
     for (const MediaNode& node : executable.graph.nodes()) {
-        if (node.kind == MediaNodeKind::RealtimeInput &&
+        if ((node.kind == MediaNodeKind::RealtimeInput || node.kind == MediaNodeKind::CaptureInput) &&
             !bindingIds.contains(node.id.value)) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::notInitialized(
-                    "MediaGraphRuntime missing prepared RealtimeInput binding"));
+                    "MediaGraphRuntime missing prepared input binding"));
         }
         if (node.kind == MediaNodeKind::RawRtpInput) {
             auto required = requiredBoolNodeOption(

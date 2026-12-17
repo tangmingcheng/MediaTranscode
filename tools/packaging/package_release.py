@@ -176,9 +176,14 @@ def main():
     for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_AR", "CMAKE_RANLIB"):
         if not Path(cache[key]).is_file():
             raise ValueError("Tool from CMake cache is unavailable: " + key)
-    rga = Path(cache["MEDIA_RGA_LIBRARY"]).resolve(strict=True)
-    require_elf(rga)
-    inputs += [rga, build / "CMakeCache.txt"]
+    platform_libraries = [Path(cache["MEDIA_RGA_LIBRARY"]).resolve(strict=True)]
+    # FindALSA requires both the headers and the library to enable PCM capture.
+    if all(cache.get(key) and not cache[key].endswith("-NOTFOUND")
+           for key in ("ALSA_INCLUDE_DIR", "ALSA_LIBRARY")):
+        platform_libraries.append(Path(cache["ALSA_LIBRARY"]).resolve(strict=True))
+    for library in platform_libraries:
+        require_elf(library)
+    inputs += [*platform_libraries, build / "CMakeCache.txt"]
     packages = ["libavfilter", "libavcodec", "libavformat", "libavutil", "libswscale", "libswresample"]
     link_flags = shlex.split(run(["pkg-config", "--libs", *packages]))
     destination = args.release_dir or default_release(args.source_revision)
@@ -215,7 +220,7 @@ def main():
                 run([cache["CMAKE_C_COMPILER"], "-std=c11", "-Wall", "-Wextra", "-Werror",
                      "-I" + str(out / "include"), "-c", out / "examples" / (name + ".c"), "-o", obj])
                 run([cache["CMAKE_CXX_COMPILER"], obj, out / "lib/libmedia_transcode_beta.a",
-                     *link_flags, rga, "-pthread", "-ldl", "-o", program])
+                     *link_flags, *platform_libraries, "-pthread", "-ldl", "-o", program])
                 require_elf(program)
         metadata = {"format": 1, "kind": "rkmpp-sdk", "declared_source_revision": args.source_revision,
                     "build_dir": str(build), "source_dir": str(source), "architecture": "aarch64",

@@ -15,6 +15,8 @@ public:
         std::shared_ptr<const MediaCanonicalLineage> lineage,
         std::optional<MediaVideoPresentationProgress> progress);
     MediaBufferType type() const noexcept override;
+    std::optional<std::uint64_t> payloadFootprintBytes() const noexcept override
+    { return m_media->payloadFootprintBytes(); }
     std::optional<std::int64_t> diagnosticCreatedSteadyNs() const noexcept { return m_diagnosticCreatedSteadyNs; }
     const MediaBufferRef& media() const noexcept { return m_media; }
     const std::shared_ptr<const MediaCanonicalLineage>& lineage() const noexcept { return m_lineage; }

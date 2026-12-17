@@ -21,6 +21,8 @@ public:
         MediaBufferRef media,
         std::span<const MediaAudioIntervalFragment> fragments);
     MediaBufferType type() const noexcept override;
+    std::optional<std::uint64_t> payloadFootprintBytes() const noexcept override
+    { return m_media->payloadFootprintBytes(); }
     const MediaBufferRef& media() const noexcept { return m_media; }
     const std::shared_ptr<const MediaCanonicalLineage>& lineage() const noexcept { return m_lineage; }
     const MediaCanonicalAudioSampleInterval& interval() const noexcept { return m_interval; }

@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
+#include "internal/graph/sync/MediaScheduledAccessUnit.h"
 #include "internal/graph/runtime/buffer/MediaEncodedAudioLineageBuffer.h"
 
 namespace media::ffmpeg::graph {
@@ -25,6 +26,12 @@ AVPacket* FFmpegPacketView::writablePacket(const MediaBufferRef& buffer) noexcep
 const AVPacket* FFmpegPacketView::packet(const MediaBufferRef& buffer) noexcept
 {
     return writablePacket(buffer);
+}
+
+const AVPacket* FFmpegPacketView::muxPacket(const MediaBufferRef& buffer) noexcept
+{
+    const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
+    return packet(scheduled ? scheduled->media() : buffer);
 }
 
 std::shared_ptr<const MediaCanonicalLineage>

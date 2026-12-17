@@ -103,7 +103,8 @@ enum class MediaNodeKind {
     ContinuousAudioAggregate = 77,
     VideoPreparation = 78,
     DecodedVideoStartup = 79,
-    RtpControlOutput = 80
+    RtpControlOutput = 80,
+    CaptureInput = 81
 };
 
 } // namespace media::ffmpeg::graph

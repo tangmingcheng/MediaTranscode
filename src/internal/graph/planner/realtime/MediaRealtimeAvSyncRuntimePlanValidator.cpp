@@ -77,7 +77,10 @@ namespace media::ffmpeg::graph {
     const auto& assembly = runtime.assembly;
     const auto* canonicalVideo = std::get_if<MediaCanonicalVideoAssemblyTiming>(
         &assembly.video.timing);
-    if (!canonicalVideo || !assembly.audio || assembly.generationPolicy !=
+    const bool timingMatchesSource = runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
+        ? std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing)
+        : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
+    if (!timingMatchesSource || !assembly.audio || assembly.generationPolicy !=
             MediaInitialGenerationPolicy::FirstLockedOnlyFailOnChange ||
         assembly.initialGeneration != MediaFirstLockedSourceGeneration ||
         assembly.evidencePolicy !=
@@ -94,8 +97,6 @@ namespace media::ffmpeg::graph {
             runtime.synchronization.startup.videoIdentity ||
         runtime.planningFacts.inputAudioIdentity !=
             runtime.synchronization.startup.audioIdentity ||
-        canonicalVideo->decodeOrder !=
-            MediaDecodeOrderMode::ReorderedRequiresDecodeTime ||
         assembly.audio->decodeOrder !=
             MediaDecodeOrderMode::PresentationOrderNoReorder ||
         !runtime.synchronization.startup.videoCapacity ||
@@ -175,31 +176,37 @@ namespace media::ffmpeg::graph {
             *runtime.planningFacts.acknowledgementTimeout) {
         return invalid("transition timeout");
     }
-    if (runtime.outputAdapter !=
-            MediaAvSyncOutputAdapterKind::ScheduledSeparateRtp &&
-        runtime.outputAdapter != MediaAvSyncOutputAdapterKind::ProjectMpegTs) {
-        return invalid("output adapter");
-    }
-    auto activatedTransport = runtime.datagramTransport.activate(
-        runtime.assembly.initialGeneration);
-    if (!activatedTransport) {
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Invalid AudioVideo runtime product: Datagram transport activation: " +
-            activatedTransport.error().message));
-    }
-    if (runtime.datagramTransport.sessionKey() != runtime.groupKey.value() ||
-        runtime.datagramTransport.serviceScopeId().empty() ||
-        runtime.datagramTransport.remoteEndpoints().empty() ||
-        activatedTransport.value().shaping.sessionKey() !=
-            runtime.groupKey.value() ||
-        activatedTransport.value().shaping.generation() !=
-            runtime.assembly.initialGeneration) {
-        return invalid("Datagram transport product");
-    }
-    if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&runtime.protocolOutput)) {
-        auto service = MediaTsPrefixServicePlan::create(*ts, activatedTransport.value().shaping,
-            runtime.datagramTransport.remoteEndpoints());
-        if (!service) return ::media::Status::failure(service.error());
+    if (runtime.outputAdapter == MediaAvSyncOutputAdapterKind::RtspPublication) {
+        if (runtime.datagramTransport || !std::holds_alternative<MediaScheduledRtspPublicationPlan>(runtime.protocolOutput))
+            return invalid("RTSP publication transport");
+    } else {
+        if (!runtime.datagramTransport) return invalid("missing datagram transport");
+        if (runtime.outputAdapter !=
+                MediaAvSyncOutputAdapterKind::ScheduledSeparateRtp &&
+            runtime.outputAdapter != MediaAvSyncOutputAdapterKind::ProjectMpegTs) {
+            return invalid("output adapter");
+        }
+        auto activatedTransport = runtime.datagramTransport->activate(
+            runtime.assembly.initialGeneration);
+        if (!activatedTransport) {
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Invalid AudioVideo runtime product: Datagram transport activation: " +
+                activatedTransport.error().message));
+        }
+        if (runtime.datagramTransport->sessionKey() != runtime.groupKey.value() ||
+            runtime.datagramTransport->serviceScopeId().empty() ||
+            runtime.datagramTransport->remoteEndpoints().empty() ||
+            activatedTransport.value().shaping.sessionKey() !=
+                runtime.groupKey.value() ||
+            activatedTransport.value().shaping.generation() !=
+                runtime.assembly.initialGeneration) {
+            return invalid("Datagram transport product");
+        }
+        if (const auto* ts = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(&runtime.protocolOutput)) {
+            auto service = MediaTsPrefixServicePlan::create(*ts, activatedTransport.value().shaping,
+                runtime.datagramTransport->remoteEndpoints());
+            if (!service) return ::media::Status::failure(service.error());
+        }
     }
     const auto expected = MediaAvGenerationTransitionPlanner::plan(
         runtime.protocolOutput,

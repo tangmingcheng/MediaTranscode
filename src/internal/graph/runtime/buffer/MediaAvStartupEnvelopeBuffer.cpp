@@ -4,6 +4,7 @@
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 
 #include "internal/graph/planner/realtime/MediaStartupSharedObjectPlanner.h"
+#include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -49,6 +50,19 @@ namespace media::ffmpeg::graph {
             return ::media::Result<MediaBufferRef>::failure(
                 ::media::ErrorInfo::invalidArgument(
                     "A/V startup audio envelope requires a sample span"));
+        }
+        if (media->payloadKind() == MediaPayloadKind::Frame) {
+            const auto* samples = dynamic_cast<const MediaCanonicalAudioSamplesBuffer*>(media.get());
+            const auto* buffer = dynamic_cast<const FFmpegFrameBuffer*>(samples ? samples->media().get() : media.get());
+            const auto* frame = buffer ? buffer->frame() : nullptr;
+            if (!frame || media->streamKind() != MediaStreamKind::Audio ||
+                frame->sample_rate <= 0 || frame->nb_samples <= 0 ||
+                unit.audio->sampleRate != static_cast<std::uint32_t>(frame->sample_rate) ||
+                unit.audio->sampleCount != static_cast<std::uint32_t>(frame->nb_samples)) {
+                return ::media::Result<MediaBufferRef>::failure(
+                    ::media::ErrorInfo::invalidArgument(
+                        "A/V startup PCM span differs from its captured samples"));
+            }
         }
         if (auto status = validateMediaAvAudioSampleSpanDuration(
                 *unit.audio, *duration); !status) {

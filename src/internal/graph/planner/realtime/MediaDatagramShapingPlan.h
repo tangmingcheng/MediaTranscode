@@ -141,6 +141,15 @@ struct MediaDatagramWireDeadlinePlan final {
     std::uint64_t endpointId;
     MediaRunningTime maximumResidence;
     bool useProtocolDeadlineWhenAvailable;
+    std::uint64_t wireHeaderBytes;
+    std::uint64_t peakWireBytesPerSecond;
+    MediaRunningTime targetResidence;
+    MediaRunningTime releaseJitter;
+
+    ::media::Result<std::optional<std::uint64_t>> atomicPacingRate(
+        std::uint64_t payloadBytes, std::uint64_t datagrams,
+        std::uint64_t handoffs, std::uint64_t reportBytes,
+        const MediaDatagramWireDeadlinePlan& report) const;
 
     ::media::Result<MediaRunningTime> canonicalDeadline(
         MediaRunningTime canonicalRelease,
@@ -157,6 +166,8 @@ struct MediaDatagramWireDeadlinePlan final {
 struct MediaDatagramBacklogPlan final {
     std::uint64_t maximumDatagrams;
     std::uint64_t maximumBytes;
+    MediaRunningTime targetResidence;
+    MediaRunningTime maximumReleaseJitter;
     MediaRunningTime maximumResidence;
     MediaWireResidenceOrigin residenceOrigin;
     bool commitBeforeNextReservation;

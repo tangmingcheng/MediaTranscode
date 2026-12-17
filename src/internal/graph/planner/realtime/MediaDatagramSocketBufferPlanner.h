@@ -17,6 +17,7 @@ struct MediaDatagramSocketBufferPlatformCapability final {
     std::uint64_t maximumApiRequestedBytes;
     std::string authority;
     std::uint64_t requiredEffectiveBytes;
+    std::uint64_t linuxDatagramChargeBytes = 0;
 };
 
 class MediaDatagramSocketBufferPlatformCapabilityProbe final {
@@ -35,7 +36,8 @@ private:
 class MediaDatagramSocketBufferPlanner final {
 public:
     static ::media::Result<MediaDatagramSocketBufferPlan> plan(
-        const MediaDatagramSocketBufferPlatformCapability& capability) noexcept;
+        const MediaDatagramSocketBufferPlatformCapability& capability,
+        std::uint64_t maximumAtomicDatagrams) noexcept;
 
 private:
     MediaDatagramSocketBufferPlanner() = delete;

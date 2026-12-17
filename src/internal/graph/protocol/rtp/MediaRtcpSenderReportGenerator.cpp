@@ -85,6 +85,35 @@ MediaRtcpSenderReportGenerator::mapTimestamp(
         static_cast<std::size_t>(totalBytes), includeBye));
 }
 
+::media::Status MediaRtcpSenderReportGenerator::finalizeReport(
+    std::span<std::uint8_t> output, std::uint64_t packets, std::uint64_t octets,
+    bool sender, bool includeBye) noexcept
+{
+    if (sender) return writeSenderCounts(output, packets, octets);
+    constexpr auto rr = MediaRtcpWireGeometry::emptyReceiverReportBytes();
+    constexpr auto padding = SenderReportBytes - rr;
+    constexpr auto bye = MediaRtcpWireGeometry::byePayloadBytes();
+    static_assert(padding > 0 && padding <= 255 && padding % 4 == 0);
+    if (output.size() < SenderReportBytes + SdesPrefixBytes + (includeBye ? bye : 0) ||
+        output[0] != 0x80 || (output[1] != 200 && output[1] != 201))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "RTCP report lacks a prepared compound packet"));
+    if (output[1] == 201) return ::media::Status::success(); // Retry of the same reservation.
+
+    // Preserve the exact paced wire size. RFC 3550 6.4.1 permits padding
+    // only on the final SDES or BYE, never on the leading empty RR.
+    std::memmove(output.data() + rr, output.data() + SenderReportBytes,
+        output.size() - SenderReportBytes);
+    output[1] = 201;
+    writeU16(output, 2, static_cast<std::uint16_t>(rr / 4 - 1));
+    const auto last = includeBye ? output.size() - padding - bye : rr;
+    output[last] |= 0x20;
+    writeU16(output, last + 2, static_cast<std::uint16_t>((output.size() - last) / 4 - 1));
+    std::fill(output.end() - padding, output.end(), std::uint8_t{0});
+    output.back() = static_cast<std::uint8_t>(padding);
+    return ::media::Status::success();
+}
+
 ::media::Status MediaRtcpSenderReportGenerator::writeSenderCounts(
     std::span<std::uint8_t> output, std::uint64_t packets, std::uint64_t octets) noexcept
 {

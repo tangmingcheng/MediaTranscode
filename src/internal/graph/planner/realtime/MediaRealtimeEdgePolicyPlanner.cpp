@@ -96,8 +96,13 @@ MediaRealtimeEdgePolicyPlanner::planSynchronizedOutput(
     auto bytes = MediaCheckedArithmetic::add(resources.media.videoBytes,
         *resources.media.audioBytes, "prepared output packet retention");
     if (!bytes) return Result::failure(bytes.error());
-    return planWithSynchronizedPacketMemoryBudget(
+    auto policies = planWithSynchronizedPacketMemoryBudget(
         resources.queues, bytes.value(), resources.queues.packet);
+    if (!policies) return policies;
+    // Split scheduler outputs reserve both track queues before publishing.
+    policies.value().videoMux = policies.value().atomicVideoPacket;
+    policies.value().audioMux = policies.value().atomicAudioPacket;
+    return policies;
 }
 
 MediaRealtimeEdgePolicySet MediaRealtimeEdgePolicyPlanner::plan(

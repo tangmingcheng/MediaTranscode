@@ -21,9 +21,8 @@ struct MediaRealtimeAvOutputSegmentPlan final {
     const MediaEdgePolicy& canonicalAudioInputPolicy;
     MediaAvSyncOutputAdapterKind outputAdapter;
     const MediaEncodedAccessUnitSchedulingPlan& scheduling;
-    const std::variant<MediaSeparateRtpOutputRuntimePlan,
-                       MediaProjectMpegTsRuntimeOutputPlan>& protocolOutput;
-    const MediaDatagramTransportPlanTemplate& datagramTransport;
+    const MediaRealtimeAvProtocolOutput& protocolOutput;
+    const std::optional<MediaDatagramTransportPlanTemplate>& datagramTransport;
 };
 
 } // namespace media::ffmpeg::graph

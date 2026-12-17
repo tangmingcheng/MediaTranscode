@@ -26,7 +26,7 @@ enum class MediaRealtimeResourceAccountingGroup : std::uint8_t {
     EncodedAudioPacket = 3,
     MuxDescriptor = 4,
     RetainLatestMetadata = 5,
-    PreparedInputPacket = 6,
+    PreparedInputPayload = 6,
     PreparedInputReservedStorage = 7,
     PreparedInputStartupRetention = 8
 };
@@ -66,6 +66,7 @@ struct MediaRealtimeVideoSurfaceFootprintFact final {
     std::string pixelFormat;
     MediaRational productionRate;
     std::string authority;
+    std::optional<std::uint64_t> suppliedFrameBytes{};
 };
 
 struct MediaRealtimeGraphResidence final {

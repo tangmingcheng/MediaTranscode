@@ -12,7 +12,8 @@ namespace media::ffmpeg::graph {
 enum class MediaPreparedInputPayloadSource : std::uint8_t {
     GenericDemuxPacket = 1,
     MpegTsPesPacket = 2,
-    RawRtpAccessUnit = 3
+    RawRtpAccessUnit = 3,
+    CaptureFrame = 4
 };
 
 struct MediaPreparedInputPayloadBound final {

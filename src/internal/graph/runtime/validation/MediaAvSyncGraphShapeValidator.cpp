@@ -56,8 +56,13 @@ bool isSynchronizedNode(MediaNodeKind kind) noexcept
     };
     if (binding.domains.empty() || !binding.outputGroupKey.valid())
         return invalid("Synchronized graph requires typed domains and its explicit output group");
-    if (auto status = binding.scheduling.validate(binding.outputProduct,
-            binding.datagramTransport.encode().deployment.latency.targetResidence); !status) return status;
+    if (std::holds_alternative<MediaScheduledRtspPublicationPlan>(binding.outputProduct)) {
+        if (binding.datagramTransport) return invalid("RTSP graph contains a datagram transport");
+    } else {
+        if (!binding.datagramTransport) return invalid("Missing scheduled datagram transport");
+        if (auto status = binding.scheduling.validate(binding.outputProduct,
+                binding.datagramTransport->encode().deployment.latency.targetResidence); !status) return status;
+    }
     auto activation = binding.scheduling.activationLead(binding.outputProduct);
     if (!activation) return ::media::Status::failure(activation.error());
     std::size_t schedulerCount = 0;

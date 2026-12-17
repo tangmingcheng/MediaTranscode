@@ -1,3 +1,6 @@
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 #include "internal/graph/builder/codec/CodecResolverDecoderContextBuilder.h"
 #include "internal/graph/builder/codec/MediaVideoDecoderPlanOptionCodec.h"
 #include "internal/graph/planner/capability/MediaDecoderOpaqueRetentionAdapter.h"
@@ -12,6 +15,7 @@
 #include "internal/graph/planner/realtime/MediaPreparedRtpIngressPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpInputStoragePlanner.h"
 #include "internal/graph/planner/realtime/MediaRtpSourcePreflight.h"
+#include "internal/graph/planner/realtime/MediaCaptureStartupRetentionPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpStartupPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncStartupPolicyPlanner.h"
 
@@ -116,9 +120,9 @@ preparedDemuxTimestampFacts(
 ::media::Result<MediaVideoTranscodeParameters> resolveRealtimeVideoParameters(
     const MediaRealtimeVideoTranscodeParameters& requested,
     const MediaInputVideoStreamInfo& inputInfo,
-    std::optional<RealtimeOutputStreamLayout> outputLayout)
+    const MediaRealtimeOutputConfig& output)
 {
-    auto parameters = MediaRealtimeVideoParametersPlanner::plan(requested, outputLayout);
+    auto parameters = MediaRealtimeVideoParametersPlanner::plan(requested, output);
     if (!parameters) return parameters;
     auto planned = std::move(parameters).value();
     if (!planned.gop || *planned.gop <= 0) {
@@ -169,7 +173,7 @@ preparedDemuxTimestampFacts(
             rateControl.error());
     }
     plannerOptions.encoderRateControl = std::move(rateControl).value();
-    auto encoderParameters = MediaRealtimeVideoParametersPlanner::plan(video, options.output.streamLayout);
+    auto encoderParameters = MediaRealtimeVideoParametersPlanner::plan(video, options.output);
     if (!encoderParameters)
         return ::media::Result<MediaPipelinePlannerOptions>::failure(encoderParameters.error());
     plannerOptions.encoderOpenRequest = std::move(encoderParameters).value();
@@ -179,6 +183,8 @@ preparedDemuxTimestampFacts(
             *video.frameRate.numerator, *video.frameRate.denominator};
     }
     plannerOptions.diagnosticLogEnabled = options.parameters.execution.diagnosticLogEnabled;
+    if (options.input.type == RealtimeInputType::Hdmi)
+        return ::media::Result<MediaPipelinePlannerOptions>::success(std::move(plannerOptions));
     plannerOptions.rtspTransport = options.input.rtspTransport;
     plannerOptions.openTimeoutMs = *options.input.openTimeoutMs;
     plannerOptions.readTimeoutMs = *options.input.readTimeoutMs;
@@ -357,7 +363,7 @@ MediaRealtimeTsInputPolicy::MediaRealtimeTsInputPolicy(
 ::media::Result<std::vector<MediaRealtimeVideoSurfaceFootprintFact>>
 preparedVideoSurfaceFacts(
     const MediaPipelinePlan& plan,
-    MediaRational sourceFrameRate,
+    const MediaInputVideoStreamInfo& source,
     MediaRational outputFrameRate)
 {
     using Result = ::media::Result<
@@ -393,11 +399,14 @@ preparedVideoSurfaceFacts(
         return ::media::Status::success();
     };
 
-    if (auto status = append(
-            plan.selected.decoder.outputFrame,
-            sourceFrameRate,
-            "selected-decoder-output-frame-contract");
-        !status) {
+    if (source.suppliedFrameFormat) {
+        const auto* format = av_get_pix_fmt_name(source.suppliedSurfaceFormat.value_or(*source.suppliedFrameFormat));
+        if (!format || source.width <= 0 || source.height <= 0 || !source.suppliedFrameBytes)
+            return Result::failure(ErrorInfo::invalidArgument("capture surface lacks prepared format or geometry"));
+        facts.push_back({source.width, source.height, format, source.frameRate,
+                         "prepared-capture-frame-contract", source.suppliedFrameBytes});
+    } else if (auto status = append(plan.selected.decoder.outputFrame, source.frameRate,
+                   "selected-decoder-output-frame-contract"); !status) {
         return Result::failure(status.error());
     }
     if (plan.filterActive) {
@@ -630,7 +639,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     const auto cadence = open->frameRate;
     auto emission = MediaPreparedEmissionResolver::resolve(pipeline.value(), cadence, nullptr);
     if (!emission) return Result::failure(emission.error());
-    auto surfaces = preparedVideoSurfaceFacts(pipeline.value(), source.frameRate, cadence);
+    auto surfaces = preparedVideoSurfaceFacts(pipeline.value(), source, cadence);
     if (!surfaces) return Result::failure(surfaces.error());
     auto deploymentBase = MediaRealtimeDeploymentPlanner::planBase(request, emission.value());
     if (!deploymentBase) return Result::failure(deploymentBase.error());
@@ -656,7 +665,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     auto gap = singleFrameIntervalLimit(source.frameRate);
     if (!gap) return Result::failure(gap.error());
     draft.videoPlan.maximumFrameDuplicationGap = gap.value();
-    auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output.streamLayout);
+    auto parameters = resolveRealtimeVideoParameters(request.parameters.video, source, request.output);
     if (!parameters) return Result::failure(parameters.error());
     draft.videoParameters = std::move(parameters).value();
     draft.queues = ledger.value().queues;
@@ -679,7 +688,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         draft, std::move(output), request, sessionPlan.sourceTimeBase,
         cadence, emission.value());
     if (!runtime) return Result::failure(runtime.error());
-    auto serviceScope = MediaDatagramServiceScopePlanner::plan(runtime.value().datagramTransport);
+    if (!runtime.value().datagramTransport) return Result::failure(::media::ErrorInfo::unsupported(
+        "Dynamic datagram output admission requires a datagram transport plan"));
+    auto serviceScope = MediaDatagramServiceScopePlanner::plan(*runtime.value().datagramTransport);
     if (!serviceScope) return Result::failure(serviceScope.error());
     if (serviceScope.value() != sessionPlan.serviceScope) return Result::failure(
         ::media::ErrorInfo::unsupported("Output changes its prepared interface service contract"));
@@ -762,6 +773,14 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
     }
     MediaRealtimeRtpTranscodeRequest options = requestedOptions;
+    if (preparedResource && preparedResource->kind() == MediaPreparedRealtimeInputKind::Capture) {
+        const auto* facts = preparedResource->captureFacts();
+        if (!facts || !preparedInput || preparedInput->hasAudio != facts->audio.has_value())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ::media::ErrorInfo::notInitialized("capture track selection requires consistent prepared audio presence"));
+        if (!preparedInput->hasAudio)
+            options.parameters.execution.streamSet = MediaTranscodeStreamSet::VideoOnly;
+    }
     std::optional<MediaSize> rawRtpCodedSize;
     std::optional<MediaRational> rawRtpSampleAspectRatio;
     if (MediaRealtimeRequestClassifier::rawRtpInput(options)) {
@@ -849,7 +868,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             audioPlan.emplace(std::move(plannedAudio).value());
         }
 
-        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, rawInput->video, options.output.streamLayout);
+        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, rawInput->video, options.output);
         if (!plannedVideoParameters) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideoParameters.error());
         }
@@ -887,13 +906,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
 
         auto plannedVideo = MediaPipelinePlanner::planVideoTranscodeKnownInput(
             realtimeInput.video,
-            options.input.url,
+            options.input.type == RealtimeInputType::Hdmi ? options.input.captureDeviceId : options.input.url,
             std::move(pipelineOptions));
         if (!plannedVideo) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideo.error());
         }
         videoPlan = std::move(plannedVideo).value();
-        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, realtimeInput.video, options.output.streamLayout);
+        auto plannedVideoParameters = resolveRealtimeVideoParameters(options.parameters.video, realtimeInput.video, options.output);
         if (!plannedVideoParameters) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(plannedVideoParameters.error());
         }
@@ -945,12 +964,11 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ::media::ErrorInfo::unsupported("Synchronized decoder has no verified opaque retention contract"));
     }
 
-    MediaRational sourceFrameRate;
-    if (rawInput) {
-        sourceFrameRate = rawInput->video.frameRate;
-    } else if (preparedInput) {
-        sourceFrameRate = preparedInput->video.frameRate;
-    }
+    if (!rawInput && !preparedInput)
+        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ErrorInfo::notInitialized("video resource planning requires prepared source facts"));
+    const auto& sourceVideo = rawInput ? rawInput->video : preparedInput->video;
+    const auto sourceFrameRate = sourceVideo.frameRate;
     MediaRational outputFrameRate = sourceFrameRate;
     if (videoParameters.frameRate.complete() &&
         videoParameters.frameRate.numerator &&
@@ -962,27 +980,53 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     auto emission = MediaPreparedEmissionResolver::resolve(
         videoPlan, outputFrameRate, audioPlan ? &*audioPlan : nullptr);
     auto videoSurfaces = preparedVideoSurfaceFacts(
-        videoPlan, sourceFrameRate, outputFrameRate);
+        videoPlan, sourceVideo, outputFrameRate);
     if (!videoSurfaces) {
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             videoSurfaces.error());
     }
-    auto deploymentBase = emission
-        ? MediaRealtimeDeploymentPlanner::planBase(options, emission.value())
-        : ::media::Result<MediaRealtimeDeploymentBasePlan>::failure(
-              emission.error());
-    if (!deploymentBase) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            deploymentBase.error());
+    using PlanResult = ::media::Result<MediaRealtimeRtpTranscodePlan>;
+    if (!emission) return PlanResult::failure(emission.error());
+    const bool publish = options.output.transport == MediaOutputTransportKind::RtspPublish;
+    std::optional<MediaRealtimeDeploymentBasePlan> datagram;
+    std::optional<MediaRealtimeGraphResidence> residence;
+    auto cadence = MediaRunningTime::checkedFromTicks(1, sourceFrameRate.den, sourceFrameRate.num);
+    if (!cadence) return PlanResult::failure(cadence.error());
+    auto inputGap = cadence.value();
+    if (audioPlan && preparedResource && preparedResource->captureFacts()) {
+        const auto& pcm = preparedResource->captureFacts()->audio;
+        if (!pcm) return PlanResult::failure(ErrorInfo::notInitialized("capture startup requires PCM period timing"));
+        auto audioPeriod = MediaRunningTime::checkedFromTicks(pcm->periodSamples, 1, pcm->sampleRate);
+        if (!audioPeriod) return PlanResult::failure(audioPeriod.error());
+        inputGap = std::max(inputGap, audioPeriod.value());
     }
-    auto resourceLedger = emission
-        ? MediaRealtimeGraphResourceLedgerPlanner::plan(
-              {deploymentBase.value().transportTiming.encodedReservationLead, deploymentBase.value().transportTiming.senderTransportLead,
-               deploymentBase.value().latency.maximumResidence}, emission.value(),
-              videoSurfaces.value(),
-              videoPlan.selected.encoder.hardware())
-        : ::media::Result<MediaRealtimeGraphResourceLedgerPlan>::failure(
-              emission.error());
+    if (publish) {
+        const auto burstDuration = [](const auto& encoded) {
+            return MediaCheckedArithmetic::ceilScale(encoded.maximumBurstPayloadBytes,
+                1'000'000'000ULL, encoded.sustainedPayloadBytesPerSecond, "RTSP encoded burst duration");
+        };
+        auto videoBurst = burstDuration(emission.value().video);
+        if (!videoBurst) return PlanResult::failure(videoBurst.error());
+        auto burst = videoBurst.value();
+        if (emission.value().audio) {
+            auto audioBurst = burstDuration(*emission.value().audio);
+            if (!audioBurst) return PlanResult::failure(audioBurst.error());
+            burst = std::max(burst, audioBurst.value());
+        }
+        if (!burst || burst > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+            return PlanResult::failure(ErrorInfo::invalidArgument("RTSP burst duration is outside the graph clock range"));
+        const auto packetResidence = options.deployment.maximumWireResidence.value_or(
+            MediaRunningTime::fromNanoseconds(static_cast<std::int64_t>(burst)));
+        residence = MediaRealtimeGraphResidence{packetResidence, cadence.value(), inputGap};
+    } else {
+        auto base = MediaRealtimeDeploymentPlanner::planBase(options, emission.value());
+        if (!base) return PlanResult::failure(base.error());
+        datagram.emplace(std::move(base).value());
+        residence = MediaRealtimeGraphResidence{datagram->transportTiming.encodedReservationLead,
+                     datagram->transportTiming.senderTransportLead, inputGap};
+    }
+    auto resourceLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(*residence, emission.value(),
+        videoSurfaces.value(), videoPlan.selected.encoder.hardware());
     if (!resourceLedger) {
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             resourceLedger.error());
@@ -990,7 +1034,26 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     std::optional<MediaPreparedInputPayloadEnvelope> preparedInputPayload;
     std::uint64_t preparedInputReservedStorageBytes = 0;
     std::string preparedInputReservedStorageAuthority;
-    if (preparedResource && preparedResource->genericPlan()) {
+    if (preparedResource && preparedResource->captureFacts()) {
+        const auto& capture = *preparedResource->captureFacts();
+        MediaPreparedInputPayloadEnvelope payload{
+            MediaPreparedInputPayloadSource::CaptureFrame, 1,
+            "capture-read-returns-one-owned-frame",
+            {{MediaStreamKind::Video, capture.videoImageBytes, "negotiated-capture-image-bytes"}}};
+        if (options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+            if (!capture.audio)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::notInitialized("capture A/V requires negotiated PCM geometry"));
+            const auto& pcm = *capture.audio;
+            const int bytes = av_samples_get_buffer_size(nullptr, pcm.channels, pcm.periodSamples, pcm.format, 0);
+            if (bytes <= 0)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::invalidArgument("capture PCM period has no representable buffer size"));
+            payload.streams.push_back({MediaStreamKind::Audio, static_cast<std::uint64_t>(bytes),
+                                       "negotiated-pcm-period-buffer-bytes"});
+        }
+        preparedInputPayload.emplace(std::move(payload));
+    } else if (preparedResource && preparedResource->genericPlan()) {
         const auto& generic = *preparedResource->genericPlan();
         preparedInputPayload.emplace(MediaPreparedInputPayloadEnvelope{
             MediaPreparedInputPayloadSource::GenericDemuxPacket,
@@ -1028,6 +1091,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         }
         resourceLedger = std::move(admitted);
     }
+    if (preparedResource && preparedResource->captureFacts() &&
+        options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
+        auto retention = planCaptureStartupRetention(*preparedResource->captureFacts(),
+            *resourceLedger.value().preparedInputPayload);
+        if (!retention) return PlanResult::failure(retention.error());
+        auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
+            std::move(resourceLedger).value(), std::move(retention).value());
+        if (!admitted) return PlanResult::failure(admitted.error());
+        resourceLedger = std::move(admitted);
+    }
     if (rawInput && options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo) {
         if (!preparedResource || !preparedAudioResource) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
@@ -1049,15 +1122,12 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         if (!admitted) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(admitted.error());
         resourceLedger = std::move(admitted);
     }
-    auto deployment = MediaRealtimeDeploymentPlanner::complete(
-        std::move(deploymentBase).value());
-    if (!deployment) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            deployment.error());
-    }
-    auto plannedDeployment = std::move(deployment).value();
     MediaRealtimeRtpTranscodePlanningDraft plan;
-    plan.deployment = std::move(plannedDeployment);
+    if (datagram) {
+        auto deployment = MediaRealtimeDeploymentPlanner::complete(std::move(*datagram));
+        if (!deployment) return PlanResult::failure(deployment.error());
+        plan.deployment = std::move(deployment).value();
+    }
     plan.inputType = *options.input.type;
     plan.inputLayout = MediaRealtimeRequestClassifier::rawRtpInput(options)
         ? RealtimeInputStreamLayout::SeparateStreams
@@ -1081,6 +1151,42 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::Generic;
     } else if (MediaRealtimeRequestClassifier::mpegTsUdpInput(options)) {
         plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::MpegTs;
+    } else if (options.input.type == RealtimeInputType::Hdmi) {
+        if (!preparedResource || !preparedResource->captureFacts() || !plan.queues.frame ||
+            plan.queues.frame > std::numeric_limits<int>::max())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ErrorInfo::invalidArgument("HDMI requires a prepared device and a bounded frame queue"));
+        plan.requiredPreparedInputKind = MediaPreparedRealtimeInputKind::Capture;
+        std::optional<int> audioBlockSamples;
+        if (plan.audioPlan) {
+            const auto& audio = preparedResource->captureFacts()->audio;
+            if (!audio || audio->periodSamples <= 0)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                    ErrorInfo::invalidArgument("capture audio requires a negotiated positive block limit"));
+            audioBlockSamples = audio->periodSamples;
+        }
+        const auto& envelope = plan.resourceLedger->preparedInputPayload;
+        if (!envelope || envelope->source != MediaPreparedInputPayloadSource::CaptureFrame ||
+            envelope->maximumPayloadsPerInputCompletion > std::numeric_limits<int>::max())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ErrorInfo::invalidArgument("capture pool requires a bounded input completion"));
+        const auto receiverSlots = preparedResource->captureFacts()->deviceResidentVideoBuffers;
+        // The rate converter retains the previous input AVFrame across process calls.
+        // Its AVBufferRef keeps a capture slot leased independently of the frame queue.
+        const std::uint32_t cadenceHistorySlots = plan.videoParameters.frameRate.numerator && plan.videoParameters.frameRate.denominator ? 1U : 0U;
+        const bool independent = preparedResource->captureFacts()->hardwareSurfaceFormat.has_value();
+        const bool copyVideoToGraph = !independent && plan.resourceLedger->inputRetention &&
+            plan.resourceLedger->inputRetention->video.maximumUnits > 0;
+        // While a completion is copied into graph storage its device lease is
+        // still live. The next completed batch needs independent slots until
+        // the input worker can dequeue it, in addition to the rotating DMA set.
+        const auto downstreamLeases = (independent || copyVideoToGraph) ? envelope->maximumPayloadsPerInputCompletion :
+            static_cast<std::uint64_t>(plan.queues.frame) + cadenceHistorySlots;
+        const auto bufferCount = downstreamLeases + receiverSlots + envelope->maximumPayloadsPerInputCompletion;
+        if (bufferCount > std::numeric_limits<int>::max())
+            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+                ErrorInfo::invalidArgument("capture device and downstream buffer count exceeds graph capacity"));
+        plan.capture = MediaCaptureInputPlan{static_cast<std::uint32_t>(bufferCount), copyVideoToGraph, audioBlockSamples};
     } else if (preparedResource) {
         const auto preparedKind = preparedResource->kind();
         if (!preparedKind || *preparedKind != MediaPreparedRealtimeInputKind::RawRtp) {
@@ -1214,8 +1320,38 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 status.error());
         }
-        plan.resourceLedger->preparedInputPayload =
-            std::move(inputPayload);
+        auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitPreparedInput(
+            std::move(*plan.resourceLedger), std::move(inputPayload), 0, {});
+        if (!admitted) return PlanResult::failure(admitted.error());
+        if (const auto* av = std::get_if<MediaTsAudioVideoSelectedProgramPlan>(selectedTsProgram)) {
+            const auto& bounds = std::get<MediaRealtimeTsInputPlan::AudioVideoRetention>(retention.value());
+            const auto& payload = *admitted.value().preparedInputPayload;
+            auto startup = MediaAvSyncStartupPolicyPlanner::planInputPreflight(options);
+            if (!startup) return PlanResult::failure(startup.error());
+            if (!startup.value().maximumWaitNs)
+                return PlanResult::failure(ErrorInfo::notInitialized("MPEG-TS startup lacks its acquisition window"));
+            // Compressed input can join between keyframes. Both tracks retain
+            // candidates until the acquisition policy selects a common start.
+            const auto stream = [&](MediaStreamKind kind, const MediaTsPacketDurationEvidence& evidence,
+                                    std::size_t ingressCapacity) -> ::media::Result<MediaPreparedInputRetentionStream> {
+                auto rate = evidence.packetRate();
+                if (!rate) return ::media::Result<MediaPreparedInputRetentionStream>::failure(rate.error());
+                const auto* bound = payload.find(kind);
+                if (!bound) return ::media::Result<MediaPreparedInputRetentionStream>::failure(
+                    ErrorInfo::notInitialized("MPEG-TS startup lacks the selected PES payload bound"));
+                return MediaPreparedInputRetentionPlanner::planStream(*startup.value().maximumWaitNs, rate.value(),
+                    ingressCapacity, *bound, "selected-PES-duration-and-ingress-capacity");
+            };
+            auto video = stream(MediaStreamKind::Video, av->videoPacketDuration, bounds.videoPacketCapacity);
+            if (!video) return PlanResult::failure(video.error());
+            auto audio = stream(MediaStreamKind::Audio, av->audioPacketDuration, bounds.audioPacketCapacity);
+            if (!audio) return PlanResult::failure(audio.error());
+            admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
+                std::move(admitted).value(), {*startup.value().maximumWaitNs,
+                    std::move(video).value(), std::move(audio).value()});
+            if (!admitted) return PlanResult::failure(admitted.error());
+        }
+        plan.resourceLedger = std::move(admitted).value();
         auto ts = MediaRealtimeTsInputPlan::create(
             std::move(policy).value(), *selectedTsProgram,
             maximumPcrGap27Mhz.value(), std::move(retention).value(),
@@ -1229,10 +1365,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     MediaRealtimeOutputPlanningDraft output;
     output.packetCopyNormalizationRequired =
         *options.input.type != RealtimeInputType::RtpPort;
-    if (auto outputStatus = MediaRealtimeOutputPolicyPlanner::apply(
-            options, outputUrls.value(), plan, output);
-        !outputStatus) {
-        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(outputStatus.error());
+    if (!publish) {
+        auto status = MediaRealtimeOutputPolicyPlanner::apply(options, outputUrls.value(), plan, output);
+        if (!status) return PlanResult::failure(status.error());
     }
     std::optional<MediaProjectMpegTsResolvedPipelineFacts> resolvedTsFacts;
     if (MediaRealtimeRequestClassifier::muxedTransportOutput(options) &&
@@ -1281,17 +1416,28 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ? std::get_if<MediaTsAudioVideoSelectedProgramPlan>(
                   selectedTsProgram)
             : nullptr;
+        const MediaAvOutputTimingFacts outputTiming = publish
+            ? MediaAvOutputTimingFacts{MediaAvRtspSynchronizationFacts{
+                MediaRtspPublicationPlan::interleavedTcp(options.output.url), residence->packetResidence}}
+            : MediaAvOutputTimingFacts{std::cref(*plan.deployment)};
         auto outputSynchronization = MediaAvOutputSynchronizationPlanner::plan(
             {options.mediaId, options.output.streamLayout, options.output.transport,
              options.parameters.video.frameRate, plannedAudio.resolvedOutput->sampleRate(),
-             *plan.deployment, resolvedTsFacts ? &*resolvedTsFacts : nullptr});
+             outputTiming, resolvedTsFacts ? &*resolvedTsFacts : nullptr});
         if (!outputSynchronization) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
             outputSynchronization.error());
+        std::optional<MediaAvSyncCaptureClockPlan> captureClock;
+        if (preparedResource && preparedResource->captureFacts()) {
+            const auto& capture = *preparedResource->captureFacts();
+            if (!capture.audio) return PlanResult::failure(ErrorInfo::notInitialized("missing capture PCM clock"));
+            const auto audioBase = capture.audio->timestampTimeBase();
+            captureClock = MediaAvSyncCaptureClockPlan{
+                {capture.timestampTimeBase.num, capture.timestampTimeBase.den}, {audioBase.num, audioBase.den}};
+        }
         auto avSync = MediaAvSyncPlanner::plan(
             options, selectedAudioVideoProgram, outputSynchronization.value(),
-            demuxFacts ? &*demuxFacts : nullptr,
-            std::cref(*plan.resourceLedger),
-            *plan.deployment,
+            demuxFacts ? &*demuxFacts : nullptr, captureClock,
+            *plan.resourceLedger,
             plannedAudio.branchMode,
             plannedAudio.resolvedOutput->sampleRate());
         if (!avSync) {
@@ -1305,7 +1451,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 componentBounds.error());
         }
         plan.avSyncComponentBounds = std::move(componentBounds).value();
-        if (MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
+        if (!publish && MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
             if (auto status = MediaRealtimeScheduledPacketizationPlanner::planAudioVideo(
                     plan.videoPlan.selected, plannedAudio, output, avSync.value()); !status) {
                 return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
@@ -1337,7 +1483,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         return ::media::Result<MediaRealtimeRtpTranscodePlan>::success(
             std::move(completed));
     } else {
-        if (MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
+        if (!publish && MediaRealtimeRequestClassifier::separateStreamsOutput(options)) {
             auto packetization = MediaRealtimeScheduledPacketizationPlanner::planVideo(
                 plan.videoPlan.selected, output.videoOutput, 90'000, 96);
             if (!packetization) {
@@ -1351,6 +1497,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         if (rawInput) {
             sourceTimeBase = MediaRational{
                 1, rawInput->videoTransport.clockRate};
+        } else if (preparedResource && preparedResource->captureFacts()) {
+            const auto timeBase = preparedResource->captureFacts()->timestampTimeBase;
+            sourceTimeBase = {timeBase.num, timeBase.den};
         } else {
             if (!preparedResource) {
                 return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
@@ -1373,14 +1522,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             auto gap = singleFrameIntervalLimit(sourceFrameRate);
             if (!gap) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(gap.error());
             plan.videoPlan.maximumFrameDuplicationGap = gap.value();
-            plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
-                MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
-                MediaVideoNoOutputPolicy::Consume,
-                MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
-            if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
-            plan.videoPlan.sharedSource = std::move(sharedSource).value();
+            if (!publish) {
+                plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
+                    MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+                plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
+                    MediaVideoNoOutputPolicy::Consume,
+                    MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+                auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
+                if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
+                plan.videoPlan.sharedSource = std::move(sharedSource).value();
+            }
         }
         auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
             plan, std::move(output), options, sourceTimeBase,
@@ -1445,8 +1596,12 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
     if (auto status = validateRealtimeRequestNoIo(request); !status) {
         return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     }
-    const MediaPreparationControl control{std::chrono::steady_clock::now() +
-        std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
+    const auto deadline = request.input.type == RealtimeInputType::Hdmi
+        ? std::chrono::steady_clock::time_point::max()
+        : std::chrono::steady_clock::now() + std::chrono::milliseconds(*request.input.openTimeoutMs);
+    const MediaPreparationControl control{deadline, cancellation};
+    if (auto status = control.check("realtime input preparation"); !status)
+        return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     if (request.input.type && *request.input.type == RealtimeInputType::RtpPort) {
         const auto preflightDeadline = control.deadline;
         auto capturing = MediaRtpSourcePreflight::begin(
@@ -1557,6 +1712,11 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "raw RTP prepared ownership differs from planner product"));
         }
+        break;
+    case RealtimeInputType::Hdmi:
+        if (plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Capture ||
+            !plan.capture || !plan.capture->videoBufferCount)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("HDMI input requires a prepared capture plan"));
         break;
     case RealtimeInputType::Url:
         if (!plan.requiredPreparedInputKind ||

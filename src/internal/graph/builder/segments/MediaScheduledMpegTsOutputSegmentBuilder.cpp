@@ -280,7 +280,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::build(
     const MediaScheduledMpegTsOutputSegmentOptions& options,
     const MediaRealtimeAvOutputSegmentPlan& plan)
 {
-    if (!options.expectVideo || !options.expectAudio ||
+    if (!plan.datagramTransport || !options.expectVideo || !options.expectAudio ||
         !plan.groupKey.valid() ||
         plan.outputAdapter != MediaAvSyncOutputAdapterKind::ProjectMpegTs ||
         !std::holds_alternative<MediaProjectMpegTsRuntimeOutputPlan>(
@@ -299,7 +299,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::build(
                    std::get<MediaProjectMpegTsRuntimeOutputPlan>(
                        plan.protocolOutput),
                    plan.edgePolicies,
-                   plan.datagramTransport});
+                   *plan.datagramTransport});
 }
 
 ::media::Result<MediaScheduledMpegTsOutputSegmentResult>
@@ -310,7 +310,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::buildVideoOnly(
 {
     const auto* output = std::get_if<MediaProjectMpegTsRuntimeOutputPlan>(
         &plan.outputAdapter);
-    if (!output || !plan.sessionKey.valid()) {
+    if (!output || !plan.datagramTransport || !plan.sessionKey.valid()) {
         return ::media::Result<MediaScheduledMpegTsOutputSegmentResult>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "VideoOnly MPEG-TS output requires its complete runtime product"));
@@ -322,7 +322,7 @@ MediaScheduledMpegTsOutputSegmentBuilder::buildVideoOnly(
                       options.scheduledVideo},
         CommonPlan{plan.sessionKey, MediaTranscodeStreamSet::VideoOnly,
                    *output, plan.edgePolicies,
-                   plan.datagramTransport});
+                   *plan.datagramTransport});
 }
 
 } // namespace media::ffmpeg::graph

@@ -14,6 +14,7 @@ struct MediaTsPublishedWorkService final {
 struct MediaTsUnpublishedTail final {
     MediaRunningTime release;
     MediaRunningTime deadline;
+    MediaRunningTime pacingTarget;
     std::size_t payloadBytes;
     std::size_t datagramCount;
 };

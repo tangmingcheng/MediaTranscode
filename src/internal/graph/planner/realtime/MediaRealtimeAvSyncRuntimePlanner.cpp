@@ -94,10 +94,10 @@ MediaRealtimeAvSyncRuntimePlanner::plan(
             edgePolicies.error());
     }
 
-    if (!outer.deployment || !outer.resourceLedger || (synchronization.rtpOutput && !audio.resolvedOutput)) {
+    if (!outer.resourceLedger) {
         return ::media::Result<MediaRealtimeAvSyncRuntimePlan>::failure(
             ::media::ErrorInfo::notInitialized(
-                "A/V protocol output requires deployment and resolved output audio facts"));
+                "A/V protocol output requires the planned graph resource ledger"));
     }
     const MediaAvSyncGroupKey groupKey("realtime.av");
     auto plannedOutput = MediaRealtimeAvOutputRuntimePlanner::plan(
@@ -106,7 +106,7 @@ MediaRealtimeAvSyncRuntimePlanner::plan(
              ? std::optional<MediaEdgePolicy>(edgePolicies.value().startupAudioRelease) : std::nullopt,
          facts.value().timing,
          correction ? std::optional<std::int64_t>(correction->maximumOutputBlockSamples) : std::nullopt,
-         outer.outputLayout, outer.outputTransport, outputFrameRate, *outer.deployment, preparedEmission},
+         outer.outputLayout, outer.outputTransport, outputFrameRate, outer.deployment ? &*outer.deployment : nullptr, preparedEmission},
         std::move(outputSynchronization), output);
     if (!plannedOutput) {
         return ::media::Result<MediaRealtimeAvSyncRuntimePlan>::failure(plannedOutput.error());

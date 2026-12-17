@@ -262,6 +262,8 @@ MediaDatagramTransportPlanTemplate::activate(std::uint64_t generation) const
             MediaDatagramBacklogPlan{
                 resources.maximumBacklogDatagrams,
                 resources.maximumBacklogBytes,
+                deployment.latency.targetResidence,
+                deployment.latency.maximumReleaseJitter,
                 deployment.latency.maximumResidence,
                 deployment.latency.residenceOrigin,
                 resources.commitBeforeNextReservation},

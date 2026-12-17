@@ -7,6 +7,7 @@
 #include "application/realtime/MediaRealtimePreparationExchange.h"
 #include "internal/graph/nodes/video/EncodedVideoOutputFanoutNode.h"
 #include "internal/graph/nodes/video/VideoEncodeNode.h"
+#include <ranges>
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/planner/realtime/MediaDatagramServiceScopePlanner.h"
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
@@ -37,14 +38,12 @@ namespace {
 
 using OutputObserverFailure = MediaRealtimeOutputObserverFailure;
 
-::media::Status bindEncodingGroupRecovery(
-    MediaRuntimeBranch& branch, const std::vector<MediaNodeId>& nodes,
-    EncodedVideoOutputFanoutNode& fanout, MediaVideoJoinPlan join,
-    const std::shared_ptr<std::atomic_bool>& request)
+template<class Nodes>
+::media::Status bindRecoveryEncoder(Nodes&& nodes, const std::shared_ptr<std::atomic_bool>& request)
 {
     VideoEncodeNode* encoder = nullptr;
-    for (const auto id : nodes) {
-        if (auto* found = dynamic_cast<VideoEncodeNode*>(branch.findNode(id))) {
+    for (auto* node : nodes) {
+        if (auto* found = dynamic_cast<VideoEncodeNode*>(node)) {
             if (encoder) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "encoding group has multiple recovery producers"));
             encoder = found;
@@ -52,9 +51,39 @@ using OutputObserverFailure = MediaRealtimeOutputObserverFailure;
     }
     if (!encoder) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
         "encoding group requires a recovery producer"));
+    encoder->bindRecoveryRequest(request);
+    return ::media::Status::success();
+}
+
+template<class Nodes>
+::media::Status bindRecoverySenders(Nodes&& nodes, const std::shared_ptr<std::atomic_bool>& request)
+{
+    bool bound = false;
+    for (auto* node : nodes) {
+        auto* sender = dynamic_cast<MediaScheduledDatagramSenderNode*>(node);
+        if (!sender) continue;
+        auto status = sender->bindVideoRecovery(request);
+        if (!status) return status;
+        bound = true;
+    }
+    if (!bound) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "video output has no scheduled sender for encoding group recovery"));
+    return ::media::Status::success();
+}
+
+auto branchNodes(MediaRuntimeBranch& branch, const std::vector<MediaNodeId>& nodes)
+{
+    return nodes | std::views::transform([&branch](MediaNodeId id) { return branch.findNode(id); });
+}
+
+::media::Status bindEncodingGroupRecovery(
+    MediaRuntimeBranch& branch, const std::vector<MediaNodeId>& nodes,
+    EncodedVideoOutputFanoutNode& fanout, MediaVideoJoinPlan join,
+    const std::shared_ptr<std::atomic_bool>& request)
+{
     auto status = fanout.bindJoinPlan(std::move(join), request);
-    if (status) encoder->bindRecoveryRequest(request);
-    return status;
+    if (!status) return status;
+    return bindRecoveryEncoder(branchNodes(branch, nodes), request);
 }
 
 MediaRealtimeOutputFailureStage outputFailureStage(MediaGraphWorkerFailurePhase phase)
@@ -138,6 +167,15 @@ void addMetrics(MediaGraphRuntimeMetrics& target, const MediaGraphRuntimeMetrics
 }
 
 } // namespace
+
+::media::Status MediaRealtimeOutputRunController::bindFixedDatagramRecovery(MediaGraphRuntime& runtime)
+{
+    const auto nodes = runtime.scheduler().orderedRuntimeNodes(runtime.context());
+    auto request = std::make_shared<std::atomic_bool>(false);
+    auto bound = bindRecoveryEncoder(nodes, request);
+    if (!bound) return bound;
+    return bindRecoverySenders(nodes, request);
+}
 
 class MediaRealtimeOutputRunController::Impl final {
 public:
@@ -389,16 +427,8 @@ public:
 
     static ::media::Status startOutputBranch(Output& output, const MediaRealtimeEncodingGroup& group)
     {
-        bool bound = false;
-        for (const auto id : output.nodes) {
-            auto* sender = dynamic_cast<MediaScheduledDatagramSenderNode*>(output.branch->findNode(id));
-            if (!sender) continue;
-            auto status = sender->bindVideoRecovery(group.recoveryRequest);
-            if (!status) return status;
-            bound = true;
-        }
-        if (!bound) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
-            "video output has no scheduled sender for encoding group recovery"));
+        auto bound = bindRecoverySenders(branchNodes(*output.branch, output.nodes), group.recoveryRequest);
+        if (!bound) return bound;
         return output.branch->start();
     }
 
@@ -612,7 +642,10 @@ public:
             return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Publication,
                 ::media::ErrorInfo::cancelled("source hardware frame context changed before output publication"));
         const auto& video = std::get<MediaRealtimeVideoRuntimePlan>(prepared.plan.runtime);
-        auto service = MediaDatagramServiceScopePlanner::plan(video.datagramTransport);
+        if (!video.datagramTransport) return reject(task.id, task.request.output.sdpPath,
+            MediaRealtimeOutputFailureStage::Planning, ::media::ErrorInfo::unsupported(
+                "Datagram output admission requires a planned transport"));
+        auto service = MediaDatagramServiceScopePlanner::plan(*video.datagramTransport);
         if (!service || service.value() != initial.serviceScope) return reject(
             task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning,
             service ? ::media::ErrorInfo::unsupported("Output changes its prepared interface service contract")
@@ -661,7 +694,7 @@ public:
         }
         auto storage = ledger->reserveFixedStorage(prepared.output.fixedStorageBytes);
         if (!storage) return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning, storage.error());
-        auto lease = reserveProtocol(video.datagramTransport.encode().wireTraffic.peakWireBytesPerSecond,
+        auto lease = reserveProtocol(video.datagramTransport->encode().wireTraffic.peakWireBytesPerSecond,
             std::move(storage).value(), &prepared.output.encodedRetentionGrowth);
         if (!lease) return reject(task.id, task.request.output.sdpPath, MediaRealtimeOutputFailureStage::Planning, lease.error());
         auto allocatedSegment = registry.allocateSegmentId();

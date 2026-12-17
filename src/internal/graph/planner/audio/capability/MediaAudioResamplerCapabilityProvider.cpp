@@ -25,21 +25,21 @@ struct ResamplerStateBound final {
 };
 
 ::media::Result<int> steadyStateOutputBound(
-    SwrContext* context, const MediaSelectedAudioDecoder& decoder,
+    SwrContext* context, const MediaAudioFrameGeometry& geometry,
     const MediaResolvedAudioOutputPlan& output,
     AVSampleFormat inputFormat, AVSampleFormat outputFormat)
 {
-    if (decoder.maximumOutputBlockInputSamples >
+    if (geometry.maximumBlockSamples >
         std::numeric_limits<int>::max()) {
         return ::media::Result<int>::failure(::media::ErrorInfo::unsupported(
             "selected audio resampler input block exceeds FFmpeg capacity"));
     }
     const int inputSamples =
-        static_cast<int>(decoder.maximumOutputBlockInputSamples);
+        static_cast<int>(geometry.maximumBlockSamples);
     const std::int64_t phaseProduct =
         static_cast<std::int64_t>(inputSamples) * output.sampleRate();
-    const std::int64_t phaseLength = decoder.outputSampleRate /
-        std::gcd<std::int64_t>(decoder.outputSampleRate, phaseProduct);
+    const std::int64_t phaseLength = geometry.sampleRate /
+        std::gcd<std::int64_t>(geometry.sampleRate, phaseProduct);
     constexpr std::int64_t MaximumProofPhaseLength = 4096;
     if (phaseLength <= 0 || phaseLength > MaximumProofPhaseLength) {
         return ::media::Result<int>::failure(::media::ErrorInfo::unsupported(
@@ -52,17 +52,17 @@ struct ResamplerStateBound final {
             "selected audio resampler input proof allocation failed"));
     }
     input->format = inputFormat;
-    input->sample_rate = decoder.outputSampleRate;
+    input->sample_rate = geometry.sampleRate;
     input->nb_samples = inputSamples;
     if (av_channel_layout_from_string(
-            &input->ch_layout, decoder.outputChannelLayout.c_str()) < 0 ||
+            &input->ch_layout, geometry.channelLayout.c_str()) < 0 ||
         av_frame_get_buffer(input.get(), 0) < 0) {
         return ::media::Result<int>::failure(::media::ErrorInfo::unsupported(
             "selected audio resampler input proof buffer is unavailable"));
     }
 
     const std::int64_t exactDelayBase = std::lcm<std::int64_t>(
-        decoder.outputSampleRate, output.sampleRate());
+        geometry.sampleRate, output.sampleRate());
     const auto runPhase = [&](bool collect)
         -> ::media::Result<std::vector<ResamplerStateBound>> {
         std::vector<ResamplerStateBound> states;
@@ -128,20 +128,20 @@ struct ResamplerStateBound final {
 
 ::media::Result<MediaSelectedAudioResampler>
 MediaAudioResamplerCapabilityProvider::verify(
-    const MediaSelectedAudioDecoder& decoder,
+    const MediaAudioFrameGeometry& geometry,
     const MediaResolvedAudioOutputPlan& output)
 {
     const AVSampleFormat inputFormat = av_get_sample_fmt(
-        decoder.outputSampleFormat.c_str());
+        geometry.sampleFormat.c_str());
     const AVSampleFormat outputFormat = av_get_sample_fmt(
         output.sampleFormat().c_str());
     AVChannelLayout inputLayout{};
     AVChannelLayout outputLayout{};
-    if (decoder.inputSampleRate <= 0 || decoder.outputSampleRate <= 0 ||
-        decoder.maximumOutputBlockInputSamples <= 0 || output.sampleRate() <= 0 ||
+    if (geometry.channels <= 0 || geometry.sampleRate <= 0 ||
+        geometry.maximumBlockSamples <= 0 || output.sampleRate() <= 0 ||
         inputFormat == AV_SAMPLE_FMT_NONE || outputFormat == AV_SAMPLE_FMT_NONE ||
         av_channel_layout_from_string(&inputLayout,
-                                      decoder.outputChannelLayout.c_str()) < 0 ||
+                                      geometry.channelLayout.c_str()) < 0 ||
         av_channel_layout_from_string(&outputLayout,
                                       output.channelLayout().c_str()) < 0) {
         av_channel_layout_uninit(&inputLayout);
@@ -153,7 +153,7 @@ MediaAudioResamplerCapabilityProvider::verify(
     SwrContext* raw = nullptr;
     const int allocated = swr_alloc_set_opts2(
         &raw, &outputLayout, outputFormat, output.sampleRate(),
-        &inputLayout, inputFormat, decoder.outputSampleRate, 0, nullptr);
+        &inputLayout, inputFormat, geometry.sampleRate, 0, nullptr);
     av_channel_layout_uninit(&inputLayout);
     av_channel_layout_uninit(&outputLayout);
     ::media::ffmpeg::SwrContextPtr context(raw);
@@ -163,15 +163,15 @@ MediaAudioResamplerCapabilityProvider::verify(
                 "selected audio resampler cannot initialize"));
     }
     auto maximumOutput = steadyStateOutputBound(
-        context.get(), decoder, output, inputFormat, outputFormat);
+        context.get(), geometry, output, inputFormat, outputFormat);
     if (!maximumOutput) {
         return ::media::Result<MediaSelectedAudioResampler>::failure(
             maximumOutput.error());
     }
     return ::media::Result<MediaSelectedAudioResampler>::success(
         MediaSelectedAudioResampler{
-            decoder.outputSampleRate, output.sampleRate(),
-            decoder.maximumOutputBlockInputSamples, maximumOutput.value()});
+            geometry.sampleRate, output.sampleRate(),
+            geometry.maximumBlockSamples, maximumOutput.value()});
 }
 
 } // namespace media::ffmpeg::graph

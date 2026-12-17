@@ -1,6 +1,8 @@
 #include "internal/graph/model/MediaStartupReservationOwners.h"
 #include "internal/graph/planner/realtime/MediaOutputReservationStoragePlanner.h"
 #include "internal/graph/nodes/sync/MediaAvBoundReleaseExtractorNode.h"
+#include "internal/graph/runtime/buffer/MediaDecodedAudioTrimInputBuffer.h"
+#include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
 
 #include "internal/graph/runtime/buffer/MediaAvReleasedAudioBuffer.h"
 #include "internal/graph/runtime/buffer/MediaAvStartupEnvelopeBuffer.h"
@@ -178,9 +180,9 @@ try {
             }
             stagedRelease.audio.push_back(unit.media);
         } else if (m_audioBranchMode == MediaBranchMode::TranscodeFrame) {
-            auto staged = MediaAvReleasedAudioBuffer::create(
-                unit.media, unit.trimLeadingSamples,
-                *activation.audioOrigin());
+            auto staged = dynamic_cast<const MediaCanonicalAudioSamplesBuffer*>(unit.media.get())
+                ? MediaDecodedAudioTrimInputBuffer::create(unit.media, *activation.audioOrigin(), unit.trimLeadingSamples)
+                : MediaAvReleasedAudioBuffer::create(unit.media, unit.trimLeadingSamples, *activation.audioOrigin());
             if (!staged) {
                 return ::media::Status::failure(staged.error());
             }

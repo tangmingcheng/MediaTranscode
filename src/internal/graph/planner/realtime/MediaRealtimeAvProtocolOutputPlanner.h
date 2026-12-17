@@ -4,6 +4,7 @@
 #include "internal/graph/planner/avsync/MediaAvSyncOutputAdapterKind.h"
 #include "internal/graph/planner/avsync/MediaAvSyncPlan.h"
 #include "internal/graph/planner/realtime/MediaDatagramTransportPlan.h"
+#include "internal/graph/planner/realtime/MediaEncodedAccessUnitSchedulingPlan.h"
 #include "internal/graph/planner/realtime/MediaPreparedEmissionResolver.h"
 #include "internal/graph/planner/realtime/MediaRealtimeDeploymentEnvelope.h"
 #include "internal/graph/planner/realtime/MediaRealtimeOutputPlanningDraft.h"
@@ -19,21 +20,22 @@ struct MediaRealtimeAvProtocolOutputRequest final {
     MediaOutputTransportKind transport;
     const std::optional<MediaAvSyncRtpOutputPlan>& rtp;
     const std::optional<MediaAvSyncProjectMpegTsOutputPlan>& mpegTs;
+    const std::optional<MediaRtspPublicationPlan>& publication;
     std::optional<MediaRunningTime> outputLead;
     MediaRational videoFrameRate;
     std::optional<int> audioSampleRate;
     std::optional<std::int64_t> audioBatchSamples;
     std::uint64_t maximumQueuedPacketBytes;
-    const MediaRealtimeDeploymentEnvelope& deployment;
+    const MediaRealtimeDeploymentEnvelope* datagramDeployment;
     const MediaPreparedRealtimeEmissionSet& emission;
 };
 
 struct MediaRealtimeAvProtocolOutputPlan final {
     MediaAvSyncOutputAdapterKind adapter;
     MediaRunningTime activationOutputLead;
-    std::variant<MediaSeparateRtpOutputRuntimePlan,
-                 MediaProjectMpegTsRuntimeOutputPlan> protocolOutput;
-    MediaDatagramTransportPlanTemplate datagramTransport;
+    MediaEncodedAccessUnitSchedulingPlan scheduling;
+    MediaRealtimeAvProtocolOutput protocolOutput;
+    std::optional<MediaDatagramTransportPlanTemplate> datagramTransport;
 };
 
 class MediaRealtimeAvProtocolOutputPlanner final {
