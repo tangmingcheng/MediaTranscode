@@ -2079,3 +2079,32 @@ if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; ps -p "$p"; grep 
 ```
 
 2026-12-17，3837bc4d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。PCM 85226/85230/85232 唤醒后 audio_present=1、44100 Hz。FFplay 87135/87143 返回 0，有 libGL、颜色转换加速及 EOF 时戳警告。正式 CLI 3422500 采集 96.668 s、5801 帧无跳号，槽位峰值 1/4。VLC 19240 识别 PID 257 H264 1080p60 和 258 ADTS 44100 Hz 双声道，快照白条移动后恢复桌面。显示 1665→1908→3572，丢图保持 22，播放音频 1264→1439→2633，丢音频 0。单核平均 60.79%，RSS 29840→30104→30368 KiB，队列 50→48→57→49→0 峰值 231，97 次相位和频偏均零。发送 31477，无阻塞超期。停止 PCM 后桌面音频设备均 SUSPENDED，接收器仍报告有音频。切换 HDMI-1 后 QUERY_DV_TIMINGS native=22 自退 1，video11 空闲、PCM closed，恢复 auto 1080p。不能据此验证仅音频消失。
+
+### 125　诊断 HDMI 1080p60 转 H264 CBR 8Mbps UDP 回环末帧归还与停止竞争
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat >"$d/f.cpp" <<'EOF'
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <cstdio>
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
+extern "C" int __real_ioctl(int,unsigned long,...);
+extern "C" int __wrap_ioctl(int fd,unsigned long op,void *arg){
+ static int count;
+ if(op==VIDIOC_QBUF && ++count==604){
+  fprintf(stderr,"INJECT QBUF EIO count=%d\n",count);
+  kill(getpid(),SIGINT);usleep(200000);errno=EIO;return -1;
+ }
+ int r=__real_ioctl(fd,op,arg);
+ if(op==VIDIOC_STREAMOFF)fprintf(stderr,"STREAMOFF rc=%d\n",r);
+ return r;
+}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG "$d/f.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=ioctl libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?
+"$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://127.0.0.1:45386 --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160; ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; wait "$p"; echo rc=$?; grep -Ei 'INJECT|STREAMOFF|returning V4L2|QBUF|runtime failed|final runtime report|HDMI capture dequeued|cleanup failed' "$d/cli.log" | tail -9 | cut -c1-600; fuser /dev/video11; cat /proc/asound/rockchiphdmiin/pcm0c/sub0/status
+```
+
+2026-12-17，3837bc4d，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。源自 .229 out/build/rk-release 已构建对象，FFmpeg /home/tang/ffmpeg-rkmpp-bfe755c0，临时链接 /dev/shm/hdmi.WgZZkb/observe 复核末帧错误。PID 3448465，回环诊断无 VLC，纯视频 600 帧无跳号，峰值 1/4，单核均值 27.47%，工作集 23453696→25321472 B，队列峰值 28 末值 0。模拟第 604 次 QBUF EIO 并发 SIGINT 后仍有下一次 dequeue，节点报 returning V4L2 frame to driver native=5，STREAMOFF 返回 0。CLI 退出 1 最终报 Cancelled: graph payload credit waiters were cancelled。未证明无后续 dequeue 的清理路径，video11 空闲、PCM closed。
