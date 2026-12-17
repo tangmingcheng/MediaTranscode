@@ -2185,3 +2185,14 @@ for i in 1 2 3; do "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo 
 ```
 
 2026-12-17，03d7e1da，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。复用 out/build/rk-release 满核重编 libmedia_transcode_beta.a，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0，临时调用程序 /dev/shm/hdmi.jEsXqe/observe。首次执行 apiRun 为空回调，3467331 start=1，服务器 3467332，按上述命令补事件回调重编重跑。3470716 在同一进程发布三次，MediaMTX 3470723/3471132/3471658 均确认发布并提示 RTP 1472>1452 重封装。停止服务器后均 state=5。释放后套接字 1→2→3→4，RSS 9200→23040→23904→24700 KiB，单核 CPU 13.2→8.7→7.2%。进程返回 0，video11 空闲。跨会话持续泄漏，非播放验收，无 VLC 和漂移统计。
+
+### 128　验证 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 三次断连后 C API 套接字归零增量
+
+```sh
+# 复用第 127 轮补入事件回调后的调用程序，重新链接。
+m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"
+(cd "$d" && exec ./observe) >"$d/api.log" 2>&1 & p=$!; echo api=$p
+for i in 1 2 3; do "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo srv=$srv; sleep 1; touch "$d/go$i"; sleep 3; tail -2 "$d/mtx.log"; ps -p $p -o pid,pcpu,rss; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; sleep 4; grep OBS "$d/api.log" | tail -3; kill -0 "$p" 2>/dev/null || break; done; if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; fuser /dev/video11; ls "$d"
+```
+
+2026-12-17，cacb9b0c，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。从本机同步 03d7e1da 至 cacb9b0c 的差异以修复 RTSP 异常释放。复用 out/build/rk-release，FFmpeg /home/tang/ffmpeg-rkmpp-bfe755c0，满核重编 media_transcode_realtime_video_cli 并用新核心静态库重链 /dev/shm/hdmi.JCa8VV/observe。C API 3477179，MediaMTX 3477180/3477722/3478208 均确认发布并提示 RTP 1472>1452 重封装。三次 start=0，断连 state=5。释放后套接字 1→1→1→1，修复前为 1→2→3→4。RSS 9200→22968→23520→24248 KiB，单核 CPU 14.5→9.2→8.3%。进程返回 0，video11 空闲。证实本轮未累积套接字，不能证明长期内存稳定，未覆盖服务器沉默，无 VLC 和漂移统计。
