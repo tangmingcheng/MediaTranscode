@@ -2350,3 +2350,17 @@ PY
 ```
 
 2026-12-17，用户运行的 .229 CLI 637683 参数同 124，VLC udp://@:45386。只读观察，未停止用户进程。源 MP4 2560×1440 60 fps 和 AAC 44100 Hz 均从 0 开始，时长 6.566667s。mpv 2256107 后重启为 2271860，窗口左上 48,134。PulseAudio 默认 all-outputs 同时送两路 DP 及两路 HDMI，pactl list sinks 显示该设备在新进程 14s 和 49s 延迟 4.78s 和 17.04s，物理 HDMI 各约 60ms。报告值不是实测延迟。CLI 612→631s 单核 60.7→61.0%，RSS 32148 KiB，输出到用户终端，未取得队列和漂移。timeout/tcpdump 671576/671578 退出 124，14702 包、内核丢弃 0。解包 Python 674085，ffprobe 674088。原片 Python/FFmpeg 2281029/2281038/2281499，板端将上述 Python 首行文件名换为 "$d/out.ts"，676553/676556/676607，视频 1143 帧，音频 855 帧。以音频首 PTS 为零，视频首帧晚 0.818s；低分辨率亮度每格连续帧变化不超过 1 的段落有 0.835–6.351s、12.701–16.701s，音频包络为零的段落 6.36–12.74s。源无此长静音。匹配方法为 1.5s 窗内逐帧亮度或每 10ms 对数能量与循环原片做归一化相关，1–4s 音频相关大于 0.99，7–10s 视频相关大于 0.99。输出存在交替停顿，尚未归因。
+
+### 143　验证游戏 HDMI 1080p60 直出音频转 MPEG-TS UDP H264 1080p60 CBR 8Mbps AAC CBR 128kbps 至 VLC
+
+```sh
+t=$(runuser -u firefly -- mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback --input-ipc-server="$t/mpv.sock" /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; pgrep -P $m; desk xwininfo -root -tree | grep Naraka | head; pa list short sink-inputs; tail -c 360 "$t/mpv.log"
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+timeout 20 tcpdump -i eth0 -s 0 -c 18000 -w "$d/out.pcap" "dst host 192.168.96.122 and udp dst port 45386" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win143- --snapshot-format=jpg udp://@:45386
+ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1
+```
+
+2026-12-17，沿用第 142 轮同一桌面和游戏源，循环仅复现用户现场。仅为本进程指定 HDMI0，系统默认仍为 all-outputs。runuser/mpv 2293926/2293930，PulseAudio 输入 315 直达 sink 2，35s、48s 延迟 59.9、56.5ms，mpv A-V 0.000，有 Dropped 6。CLI 686105 采集 73.101s 4387 帧无跳号，槽峰 1/4，单核平均 79.07%，RSS 29840→30104 KiB，队列 49→51→50，观测峰值 228，74 次相位、频偏均零。VLC 6204 显示 1342→2052 丢图保持 10，音频 1049→1560 无丢音，快照动作变化，用户确认目视同步。kill -INT 2293930 后 mpv 退出 4，桌面继续输出，kill -INT 686105 退出 0，Stop-Process -Id 6204。
+
+timeout/tcpdump 686150/686152 捕获 17291 包内核丢失 0。第 142 轮离线命令改 crop 起点 72:182（xwininfo 读取），解包及探测 690130/690131，MPP client 12 driver is not ready 提示。Python/视频/音频 690846/690865/691147，1151 帧、852 音频帧。对齐首解码视频与音频 PTS 后，每秒取 1.5s，17 个窗口对 394 帧和 657 个音频能量采样穷举循环归一化相关，取两轨最匹配位置对应的源时间差，按 6.566667s 折回半周期内。视频相关 ≥0.993，音频 ≥0.934，估计声音领先 11–44ms，中位约 17ms。分辨率受 16.7ms 帧、10ms 音频块与循环边界影响。无整段静音，不能代替物理声画测量。
