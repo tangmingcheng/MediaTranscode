@@ -2216,3 +2216,7 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ### 132　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 沉默握手停止 132
 
 2026-12-17，f7b278ff，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 复核停止中断。命令同第 129 轮。服务器 PID 7658，CLI PID 7667，end_reason=caller_stop，stopped successfully，queued=0，峰值 15，整机平均 CPU 1.83%，工作集 21921792→23154688 B。两进程已退出，video11 无占用。本轮未取回退出码、停止耗时及漂移读数，不作播放验收。
+
+### 133　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 双协议协商 133
+
+2026-12-17，f7b278ff，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 。CLI 同第 129 轮，服务器改为 ../mediamtx-hdmi-v1.22.1/mediamtx $d/server.yml（hdmi.yml 开 debug，RTSP/RTP/RTCP 绑定 127.0.0.1 的 8554/8000/8001，rtspTransports 为 udp 和 tcp）。服务器 15715，CLI 15733，4s CPU 17.2%，RSS 22636 KiB，队列 0/峰值 11，无漂移读数。SETUP RTP/AVP/UDP client_port=18030-18031，发布成功，未使用已验证的 TCP 写入路径。SIGINT 后 242ms caller_stop 退出 0，video11 释放。仅诊断。
