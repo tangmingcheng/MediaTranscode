@@ -2364,3 +2364,26 @@ ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | 
 2026-12-17，沿用第 142 轮同一桌面和游戏源，循环仅复现用户现场。仅为本进程指定 HDMI0，系统默认仍为 all-outputs。runuser/mpv 2293926/2293930，PulseAudio 输入 315 直达 sink 2，35s、48s 延迟 59.9、56.5ms，mpv A-V 0.000，有 Dropped 6。CLI 686105 采集 73.101s 4387 帧无跳号，槽峰 1/4，单核平均 79.07%，RSS 29840→30104 KiB，队列 49→51→50，观测峰值 228，74 次相位、频偏均零。VLC 6204 显示 1342→2052 丢图保持 10，音频 1049→1560 无丢音，快照动作变化，用户确认目视同步。kill -INT 2293930 后 mpv 退出 4，桌面继续输出，kill -INT 686105 退出 0，Stop-Process -Id 6204。
 
 timeout/tcpdump 686150/686152 捕获 17291 包内核丢失 0。第 142 轮离线命令改 crop 起点 72:182（xwininfo 读取），解包及探测 690130/690131，MPP client 12 driver is not ready 提示。Python/视频/音频 690846/690865/691147，1151 帧、852 音频帧。对齐首解码视频与音频 PTS 后，每秒取 1.5s，17 个窗口对 394 帧和 657 个音频能量采样穷举循环归一化相关，取两轨最匹配位置对应的源时间差，按 6.566667s 折回半周期内。视频相关 ≥0.993，音频 ≥0.934，估计声音领先 11–44ms，中位约 17ms。分辨率受 16.7ms 帧、10ms 音频块与循环边界影响。无整段静音，不能代替物理声画测量。
+
+### 144　定位 HDMI 1080p60 转 MPEG-TS UDP H264 8Mbps CBR AAC 128kbps CBR 至 VLC 的源端合并音频异常
+
+```sh
+t=$(runuser -u firefly -- mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --input-ipc-server="$t/mpv.sock" /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; pgrep -P $m; desk xwininfo -root -tree | grep Naraka | head; pa list short sink-inputs; tail -c 360 "$t/mpv.log"
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 3; tail -2 "$d/cli.log" | cut -c1-160
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win144- --snapshot-format=jpg udp://@:45386
+timeout 20 tcpdump -i eth0 -s 0 -c 18000 -w "$d/out.pcap" "dst host 192.168.96.122 and udp dst port 45386" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+if [ "$(readlink /proc/2309274/exe)" = /usr/bin/mpv ] && pa list short sink-inputs | grep -q '^320[[:space:]]'; then pa move-sink-input 320 alsa_output.platform-hdmi0-sound.stereo-fallback; fi; sleep 2; pa list short sink-inputs; pa list sinks | grep Latency; tail -c 140 "$t/mpv.log"
+timeout 20 tcpdump -i eth0 -s 0 -c 18000 -w "$d/direct.pcap" "dst host 192.168.96.122 and udp dst port 45386" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+timeout 20 tcpdump -i eth0 -s 0 -c 18000 -w "$d/steady.pcap" "dst host 192.168.96.122 and udp dst port 45386" & cap=$!; echo $cap; sleep 1; pgrep -P $cap
+if [ "$(readlink /proc/2309274/exe)" = /usr/bin/mpv ] && pa list short sink-inputs | grep -q '^320[[:space:]]'; then pa move-sink-input 320 all-outputs; pa list short sink-inputs | grep '^320'; fi; if [ "$(readlink /proc/2309274/exe)" = /usr/bin/mpv ] && [ "$(ps -p 2309274 -o ppid= | xargs)" = "$m" ]; then kill -INT 2309274; fi; wait "$m"; echo rc=$?; ls -la "$t"; pa info | grep "Default Sink"
+```
+
+2026-12-17，第 143 轮反向对照。runuser/mpv 2309260/2309274，CLI 695402，VLC 4916 均不重启，窗口 96:230。仅切换 mpv 输入 320。默认 all-outputs 走两路 DP、两路 HDMI，启动 35s、50s 后分别报告延迟 10.46s、20.53s，50s 两个 DP 分支各报告缓冲 48.19s，HDMI 各约 60ms，用户确认明显不同步。此时 mpv 自报 A-V 0.000。运行中切 HDMI0 后输入缓冲仍为 16.864s，随后降至 87.8ms。三段采样沿用第 142 轮提取命令（按文件名、窗口位置替换）与第 143 轮匹配方法，timeout 均退出 124，内核丢弃均为 0，ffprobe 仍有 MPP client 12 提示。
+
+| 音频路由 | timeout/tcpdump | 包数 | 解包/探测 | Python/视频/音频 | 实际内容 |
+|---|---|---:|---|---|---|
+| all-outputs | 695664/695666 | 16943 | 697662/697665 | 700157/700158/700677 | 7.51–10.18s 静音，10.127–19.593s 画面近静止，5、6s 窗循环相位差约 2.5s |
+| 切换初期 | 699528/699530 | 14444 | 701690/701691 | 702708/702709/703223 | 开头静音约 14.98s，后 3 个窗口内容匹配恢复 |
+| HDMI0 稳态 | 702554/702556 | 17271 | 解包 PID 输出截断/704706 | 705424/705453/706502 | 无长静音，17 个窗口声音领先估值 16 个约 30ms、1 个约 44ms，音频相关最低 0.798 |
+
+CLI 207.635s 12459 帧无跳号，槽峰 1/4，平均单核 73.14%，RSS 30844→31632→31896 KiB，队列 49→48→0 峰值 235。207 次相位 22676 ns，频偏 0 ppm，无法检出源端内容停顿。VLC 显示 999→9043 丢图保持 5，音频 792→6565 无丢音。确认输入 320 恢复 sink 4，系统默认仍 all-outputs。mpv SIGINT 后退出 4，桌面继续输出，kill -INT 695402 退出 0，Stop-Process -Id 4916。该现场秒级异常随源端合并输出复现，未发现需要转码库补偿的证据。建议退出原 mpv，按第 143 轮指定 HDMI0 启动。仅适用于已核实的 .174 接线，不推断 DP 驱动内部原因。
