@@ -1,5 +1,14 @@
 # MediaTranscode Quality Score
 
+## 2026-12-17 HDMI 与 RTSP 代码复审（781a54ac）
+
+|专项|DAG /20|时钟 /20|故障 /20|资源 /20|平台 /10|验证 /10|合计|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|hdmi_pr_capture 采集|18|16|18|19|9|8|88|
+|hdmi_pr_transport 传输|18|17|17|18|8|8|86|
+
+两人代码复审 PASS。第 126、128、132、135 轮分别验证归还与停流双错误、断连套接字回收、握手及写阻塞主动取消。尚未证明无后续出队时 CLI 主错误、长期物理同步或运行期自动超时。第 136 轮旧版双轨预检失败，复审时两端新版双轨 TCP 与 VLC 复测尚缺，整体验收未通过。
+
 ## 2026-12-16 RTCP 专项复核（2214d71c）
 
 - **Windows MPEG-TS/RTP 正常断源**　wire_review 与 rtcp_recheck 均判定 PASS。两人核对源码及[第 79、80 轮记录](docs/hdmi-capture-progress.md)，未重新读取已清理的抓包。ProjectMpegTsMuxSessionAdapter 按传输时钟唤醒，MediaTsMuxSession 在没有新媒体时继续生成 PCR/PSI。第 80 轮断源窗口有 861 个 RTP 包和 6 个 SR，持续发送 SR 符合 [RFC 3550 §6.4](https://www.rfc-editor.org/rfc/rfc3550#section-6.4)。wire_review 撤回此前针对该场景的无批次调度疑点。
