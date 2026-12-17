@@ -2238,3 +2238,14 @@ D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -
 ```
 
 2026-12-17，4e62d582 Windows Release，双协议回环 MediaMTX 18576，CLI 14696 在 2.5s 内退出 1，出现 non-existing PPS 0 referenced、no frame!，最终 InvalidArgument: RTSP scheduling requires the admitted mux residence and URL。双轨计划缺少传输选择，未进入运行期，无 CPU、内存、漂移及队列趋势，未启动 VLC。按路径核对后 Stop-Process -Id 4724,18576 清理 FFmpeg 和服务器。
+
+### 137　验证 Windows MPEG-TS/UDP H264 1080p60 8Mbps CBR AAC 128kbps 转 RTSP/TCP H264 1080p60 8Mbps CBR AAC Auto 132kbps 至 VLC
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win137.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win137.yml
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win137- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:8554/hdmi
+```
+
+2026-12-17，781a54ac，VS2026 Release。MediaMTX 26952 双协议回环，CLI 564，FFmpeg 23424，VLC 32340。启动有 PPS/no frame 警告，13:40:23 发布，两次 SETUP 均为 RTP/AVP/TCP mode=record，interleaved=0-1、2-3。13:40:48 VLC 经 TCP 读取 MPEG-4 Audio + H264，显示 857→1869→2850→4428，音频缓冲 701→1427→2131→3264，丢图 12、丢音频 21 未再增加。13:41:05 和 13:41:22 原生快照中人物动作不同。平均单核 15.98%，工作集 226324480→226680832→227598336→228249600 B，峰值 228442112 B，队列 56→52→44→0 峰值 264。13:40:25–13:42:20 共 45 次滤波相位 20408 ns，频偏 0 ppm。120s 源正常退出 0，CLI 失源自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。按路径核对后 Stop-Process -Id 26952,32340。本轮验证双轨发布和断源，不证明长时内存稳定。
