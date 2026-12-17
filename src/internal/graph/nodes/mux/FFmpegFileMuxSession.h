@@ -51,7 +51,8 @@ private:
     bool m_expectVideo = false;
     bool m_expectAudio = false;
     bool m_headerWritten = false;
-    bool m_trailerWritten = false;
+    bool m_trailerAttempted = false;
+    int finalizeMuxer() noexcept;
     bool m_finished = false;
     bool m_preparationCancelled = false;
     int m_videoStreamIndex = invalidMediaStreamIndex;

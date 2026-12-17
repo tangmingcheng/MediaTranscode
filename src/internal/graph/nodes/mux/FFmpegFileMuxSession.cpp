@@ -14,6 +14,7 @@ extern "C" {
 }
 
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -424,11 +425,17 @@ void FFmpegFileMuxSession::abort() noexcept
 
 ::media::Status FFmpegFileMuxSession::writeTrailerIfNeeded()
 {
-    if (m_trailerWritten) return ::media::Status::success();
-    const int ret = av_write_trailer(m_outputContext);
+    const int ret = finalizeMuxer();
     if (ret < 0) return preserve(muxFailure(*m_outputContext->oformat, ret, "av_write_trailer", "session completion"));
-    m_trailerWritten = true;
     return ::media::Status::success();
+}
+
+int FFmpegFileMuxSession::finalizeMuxer() noexcept
+{
+    if (!m_outputContext || !m_headerWritten || m_trailerAttempted) return 0;
+    // Even a failed trailer consumes the muxer's private state.
+    m_trailerAttempted = true;
+    return av_write_trailer(m_outputContext);
 }
 
 ::media::Status FFmpegFileMuxSession::preserve(::media::Status status)
@@ -450,6 +457,12 @@ bool FFmpegFileMuxSession::expectedStreamsRegistered() const noexcept
 
 void FFmpegFileMuxSession::release() noexcept
 {
+    // RTSP owns its sockets outside AVIOContext. Only its trailer closes
+    // the transport and nested RTP muxers after a successful header.
+    // Cleanup must not replace the error that caused the abort.
+    if (m_outputContextOwner && m_outputContextOwner->oformat &&
+        std::string_view(m_outputContextOwner->oformat->name) == "rtsp")
+        finalizeMuxer();
     m_pendingStreamConfigs.clear();
     m_outputContext = nullptr;
     m_outputContextOwner.reset();
