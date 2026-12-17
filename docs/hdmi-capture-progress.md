@@ -2309,3 +2309,44 @@ ps -p $p -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | 
 | 输出减入口 | −0.470 | −0.464 | −0.673 至 −0.274 | −0.334、−0.469、−0.606 |
 
 第 140、141 轮均观察到约 49 ms 的声音领先。第 141 轮该偏差进入转码前已存在。逐对变化从 −0.274 到 −0.673 ms，58s 变化约 −0.399 ms，不能因内部 0 ppm 就判定无漂移，也不能外推长期趋势。未区分桌面播放和接收器授时，未测 VLC 显示器与扬声器的物理偏差。
+
+### 142　记录游戏 MP4 桌面 HDMI 经 MPEG-TS UDP 到 VLC 的音画交替停顿
+
+```sh
+mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf /dev/shm/game.mp4
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; timeout 20 tcpdump -i eth0 -s 0 -c 18000 -w "$d/out.pcap" "dst host 192.168.96.122 and udp dst port 45386" & cap=$!; echo $cap; sleep 1; pgrep -P $cap; ps -p 637683 -o pid,etimes,pcpu,rss; readlink /proc/637683/fd/1
+python3 - "$d" <<'PY'
+import sys,os,struct
+print(os.getpid())
+with open(sys.argv[1]+"/out.pcap","rb") as f, open(sys.argv[1]+"/out.ts","wb") as g:
+ f.read(24)
+ while h:=f.read(16):
+  b=f.read(struct.unpack("<4I",h)[2])[42:]
+  assert len(b)%188==0 and b[0]==71
+  g.write(b)
+PY
+ffprobe -v fatal -show_entries stream=index,width,height,sample_rate,start_time,duration -of compact "$d/out.ts" | tail -3
+python3 - /dev/shm/game.mp4 <<'PY'
+import sys,os,subprocess as sp,re,math,struct,base64
+print("PID",os.getpid())
+src=sys.argv[1]; ref=src.endswith("mp4")
+for video in (True,False):
+ vf=("crop=1280:720:48:134," if not ref else "")+"scale=4:3:flags=area,format=gray,showinfo"
+ args=["-an","-vf",vf,"-vsync","0","-f","rawvideo"] if video else ["-vn","-af","aformat=channel_layouts=mono,ashowinfo","-f","s16le"]
+ p=sp.Popen(["ffmpeg","-nostdin","-hide_banner","-nostats","-copyts","-threads","4","-i",src]+args+["pipe:1"],stdout=sp.PIPE,stderr=sp.PIPE)
+ b,e=p.communicate()
+ ts=[int(i) for i in re.findall(rb'showinfo[^\n]*?\bn:\s*\d+\s+pts:\s*(-?\d+)',e)]
+ print("PROC",p.pid,p.returncode,len(ts),len(b),ts[:2],ts[-2:],flush=True)
+ if not ts:print(e[-400:]);continue
+ if video:
+  assert len(b)==12*len(ts)
+  z=b
+ else:
+  sig=memoryview(b).cast('h')
+  z=bytes(round(10*math.log(1+sum(x*x for x in sig[i:i+441])/441)) for i in range(0,len(sig)-440,441))
+ for j in range(0,len(z),36):print("F%d%04d"%(video,j//36)+base64.b64encode(z[j:j+36]).decode())
+ print("END",video,len(z),max(z),min(z))
+PY
+```
+
+2026-12-17，用户运行的 .229 CLI 637683 参数同 124，VLC udp://@:45386。只读观察，未停止用户进程。源 MP4 2560×1440 60 fps 和 AAC 44100 Hz 均从 0 开始，时长 6.566667s。mpv 2256107 后重启为 2271860，窗口左上 48,134。PulseAudio 默认 all-outputs 同时送两路 DP 及两路 HDMI，pactl list sinks 显示该设备在新进程 14s 和 49s 延迟 4.78s 和 17.04s，物理 HDMI 各约 60ms。报告值不是实测延迟。CLI 612→631s 单核 60.7→61.0%，RSS 32148 KiB，输出到用户终端，未取得队列和漂移。timeout/tcpdump 671576/671578 退出 124，14702 包、内核丢弃 0。解包 Python 674085，ffprobe 674088。原片 Python/FFmpeg 2281029/2281038/2281499，板端将上述 Python 首行文件名换为 "$d/out.ts"，676553/676556/676607，视频 1143 帧，音频 855 帧。以音频首 PTS 为零，视频首帧晚 0.818s；低分辨率亮度每格连续帧变化不超过 1 的段落有 0.835–6.351s、12.701–16.701s，音频包络为零的段落 6.36–12.74s。源无此长静音。匹配方法为 1.5s 窗内逐帧亮度或每 10ms 对数能量与循环原片做归一化相关，1–4s 音频相关大于 0.99，7–10s 视频相关大于 0.99。输出存在交替停顿，尚未归因。
