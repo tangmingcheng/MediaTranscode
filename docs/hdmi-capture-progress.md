@@ -2249,3 +2249,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-17，781a54ac，VS2026 Release。MediaMTX 26952 双协议回环，CLI 564，FFmpeg 23424，VLC 32340。启动有 PPS/no frame 警告，13:40:23 发布，两次 SETUP 均为 RTP/AVP/TCP mode=record，interleaved=0-1、2-3。13:40:48 VLC 经 TCP 读取 MPEG-4 Audio + H264，显示 857→1869→2850→4428，音频缓冲 701→1427→2131→3264，丢图 12、丢音频 21 未再增加。13:41:05 和 13:41:22 原生快照中人物动作不同。平均单核 15.98%，工作集 226324480→226680832→227598336→228249600 B，峰值 228442112 B，队列 56→52→44→0 峰值 264。13:40:25–13:42:20 共 45 次滤波相位 20408 ns，频偏 0 ppm。120s 源正常退出 0，CLI 失源自退 1，MPEG-TS av_read_frame lost its input source: I/O error (native=-5)。按路径核对后 Stop-Process -Id 26952,32340。本轮验证双轨发布和断源，不证明长时内存稳定。
+
+### 138　记录 HDMI 转 RTSP 双轨 VLC 拉流期间时序查询失败
+
+```sh
+date +%s; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 ffplay -hide_banner -loglevel warning -nostats -autoexit -fs -f lavfi "color=black:s=1920x1080:r=60:d=100[bg];color=white:s=160x900:r=60:d=100[bar];[bg][bar]overlay=x='mod(t*200,1760)':y=90[out0];aevalsrc='0.08*sin(2*PI*880*t)*lt(mod(t+1,2),0.15)':s=44100:d=100[out1]" & p=$!; echo $p; sleep 2; pgrep -a -P $p; wait $p; echo rc=$?; date +%s; pgrep -x ffplay
+ssh -tt -o ExitOnForwardFailure=yes -L 127.0.0.1:45386:127.0.0.1:8554 root@192.168.130.229
+../mediamtx-hdmi-v1.22.1/mediamtx "$d/server.yml"
+./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45388 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win138- --snapshot-format=jpg --rtsp-tcp rtsp://127.0.0.1:45386/hdmi
+```
+
+2026-12-17，781a54ac，本机源码同步至 .229，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核重编 /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli 复测双轨。原 SSH 重置，.ninja_log 最后一项和产物均为 13:41:22。MediaMTX 配置同 133。桌面 1409936/1409940 有 libGL、色彩转换及 EOF 警告，退出 0。1080p60 audio_present=1 44100 Hz，服务器 96654，CLI 96668，VLC 20608。13:44:28 TCP 0-1、2-3 发布，13:44:41 双轨读取。VLC 白条快照，显示 689 音频 518 均无丢失。13:44:53 VIDIOC_QUERY_DV_TIMINGS native=22 自退 1，复查 1080p60，未确认失锁原因。平均单核 53.34%，工作集 26595328→27774976 B，队列 49→0 峰值 211，20 次相位 1 ns、0 ppm。kill -INT 96654，Stop-Process -Id 20608，video11 空闲，未通过持续播放。
