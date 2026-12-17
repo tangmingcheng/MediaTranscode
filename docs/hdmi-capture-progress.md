@@ -2228,3 +2228,13 @@ d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; python3 -u -c 'import socket,tim
 ### 135　复测 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 双协议协商 135
 
 2026-12-17，4e62d582，.229 从本机同步源码，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-bfe755c0，满核复用 /home/tang/MediaTranscode/out/build/rk-release 构建 media_transcode_realtime_video_cli 。CLI 同第 129 轮，服务器改为 ../mediamtx-hdmi-v1.22.1/mediamtx $d/server.yml（hdmi.yml 开 debug，RTSP/RTP/RTCP 绑定 127.0.0.1 的 8554/8000/8001，rtspTransports 为 udp 和 tcp）。服务器 47392，CLI 47411。发布 4s 后 kill -STOP 47392，ss -nt dst 127.0.0.1:8554 发送积压 656460→2690157 B 后停滞，6–15s CPU 15–16.8%，RSS 22652→23708 KiB，队列 4/峰值 14，无漂移读数。kill -INT 47411 后 2s 内进程已退出 0 caller_stop，队列归零，再 kill -CONT 47392 并关闭服务器，video11 释放。证明阻塞可取消，未证明自动超时。
+
+### 136　记录 Windows MPEG-TS/UDP 转 RTSP 双轨发布预检失败
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win136.exe D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win136.yml
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-hdmi-reg --input-type mpegts-udp --input udp://127.0.0.1:45384 --open-timeout-ms 30000 --read-timeout-ms 3000 --analyze-duration-us 5000000 --probe-size 5000000 --mpegts-max-pcr-gap-ms 100 --egress-capacity-bps 1000000000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac
+D:/mabs/local64/bin-video/ffmpeg.exe -nostdin -hide_banner -loglevel error -re -i D:/Code/MyCode/MediaTranscode/out/acceptance/test-continuous-120s.mp4 -vf scale=1920:1080,fps=60 -c:v libx264 -preset ultrafast -b:v 8M -maxrate 8M -bufsize 8M -g 60 -bf 0 -c:a aac -ar 44100 -ac 2 -b:a 128k -pcr_period 20 -f mpegts udp://127.0.0.1:45384?pkt_size=1316
+```
+
+2026-12-17，4e62d582 Windows Release，双协议回环 MediaMTX 18576，CLI 14696 在 2.5s 内退出 1，出现 non-existing PPS 0 referenced、no frame!，最终 InvalidArgument: RTSP scheduling requires the admitted mux residence and URL。双轨计划缺少传输选择，未进入运行期，无 CPU、内存、漂移及队列趋势，未启动 VLC。按路径核对后 Stop-Process -Id 4724,18576 清理 FFmpeg 和服务器。
