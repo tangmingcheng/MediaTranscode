@@ -2139,3 +2139,49 @@ EOF
 ```
 
 2026-12-17，03d7e1da，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。从本机同步 3837bc4d 至 03d7e1da 源码差异修复缓冲归还错误，复用 out/build/rk-release、/home/tang/ffmpeg-rkmpp-bfe755c0，满核重编 media_transcode_realtime_video_cli 成功。以该目录对象临时链接 /dev/shm/hdmi.BNAOLh/observe。PID 3456856 纯视频回环诊断，无 VLC。600 帧无跳号，峰值 1/4，单核均值 27.68%，工作集 23580672→25473024 B，队列峰值 28 末值 0。模拟 QBUF EIO 与首次 STREAMOFF EBUSY，清理日志同时保留 native=5 和 native=16，真实 STREAMOFF 重试成功，video11 空闲、PCM closed。节点仍执行了一次出队检查，SIGINT 竞争下 CLI 退出 1 最终仍为 Cancelled，不能证明主错误在上层保留。
+
+### 127　复现 HDMI 1080p60 转 H264 CBR 8Mbps RTSP 断连后 C API 同进程套接字增长
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat >"$d/f.cpp" <<'EOF'
+#include <media_transcode_beta/realtime.h>
+#include <unistd.h>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <sys/resource.h>
+using namespace std;
+void report(int i){
+ int count=0;
+ for(auto& e:filesystem::directory_iterator("/proc/self/fd")){
+  error_code ec;auto s=filesystem::read_symlink(e,ec).string();
+  if(s.starts_with("socket:"))++count;
+ }
+ string line;ifstream f("/proc/self/status");while(getline(f,line)&&!line.starts_with("VmRSS:")){}
+ fprintf(stderr,"OBS round=%d sockets=%d %s\n",i,count,line.c_str());
+}
+int main(){
+ mt_beta_realtime_config c{};c.media_id="hdmi-beta";c.input.kind=MT_BETA_INPUT_HDMI;c.input.source.hdmi.device_id="/dev/video11";
+ c.deployment.provisioned_egress_capacity_bps=100000000;
+ auto&o=c.output;o.protocol=MT_BETA_OUTPUT_RTSP_PUBLISH;o.destination_address="rtsp://127.0.0.1:8554/hdmi";o.codec=MT_BETA_VIDEO_CODEC_H264;
+ o.width=1920;o.height=1080;o.frame_rate_num=60;o.frame_rate_den=1;o.gop_frames=60;o.rate_control_mode=MT_BETA_RATE_CONTROL_CBR;o.rate_control.cbr.bitrate_bps=8000000;
+ report(0);
+ for(int i=1;i<=3;++i){
+  while(!filesystem::exists("go"+to_string(i)))usleep(50000);
+  mt_beta_realtime_session*s=nullptr;mt_beta_realtime_callbacks cb{};
+  auto r=mt_beta_realtime_start(&c,&cb,&s);fprintf(stderr,"OBS start=%d\n",r);if(!s)return 2;
+  sleep(6);mt_beta_realtime_snapshot snap{};mt_beta_realtime_get_snapshot(s,&snap);fprintf(stderr,"OBS state=%d\n",snap.state);
+  mt_beta_realtime_request_stop(s);mt_beta_realtime_release(&s);report(i);
+ }
+}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG "$d/f.cpp" -I../../../include libmedia_transcode_beta.a libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?
+sed -i 's/mt_beta_realtime_callbacks cb{};/mt_beta_realtime_callbacks cb{};cb.on_event=[](void*,const mt_beta_realtime_event*e){fprintf(stderr,"EVENT %d %d\\n",e->type,e->state);};/' "$d/f.cpp"; rm -- "$d/go1"; (cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG "$d/f.cpp" -I../../../include libmedia_transcode_beta.a libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?
+m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/^rtspAddress: :8554$/rtspAddress: 127.0.0.1:8554/' "$m/hdmi.yml" >"$d/mtx.yml"
+(cd "$d" && exec ./observe) >"$d/api.log" 2>&1 & p=$!; echo api=$p
+for i in 1 2 3; do "$m/mediamtx" "$d/mtx.yml" >"$d/mtx.log" 2>&1 & srv=$!; echo srv=$srv; sleep 1; touch "$d/go$i"; sleep 3; tail -2 "$d/mtx.log"; ps -p $p -o pid,pcpu,rss; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; sleep 4; grep OBS "$d/api.log" | tail -3; kill -0 "$p" 2>/dev/null || break; done; if ! kill -0 "$p" 2>/dev/null; then wait "$p"; echo rc=$?; fi; fuser /dev/video11; ls "$d"
+```
+
+2026-12-17，03d7e1da，.229 /home/tang/MediaTranscode，mtenv on、ffenv on。复用 out/build/rk-release 满核重编 libmedia_transcode_beta.a，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0，临时调用程序 /dev/shm/hdmi.jEsXqe/observe。首次执行 apiRun 为空回调，3467331 start=1，服务器 3467332，按上述命令补事件回调重编重跑。3470716 在同一进程发布三次，MediaMTX 3470723/3471132/3471658 均确认发布并提示 RTP 1472>1452 重封装。停止服务器后均 state=5。释放后套接字 1→2→3→4，RSS 9200→23040→23904→24700 KiB，单核 CPU 13.2→8.7→7.2%。进程返回 0，video11 空闲。跨会话持续泄漏，非播放验收，无 VLC 和漂移统计。
