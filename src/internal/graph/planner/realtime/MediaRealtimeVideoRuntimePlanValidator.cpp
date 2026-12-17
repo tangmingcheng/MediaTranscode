@@ -62,7 +62,7 @@ namespace media::ffmpeg::graph {
     if (publication) {
         if (outer.outputTransport != MediaOutputTransportKind::RtspPublish ||
             outer.outputLayout != RealtimeOutputStreamLayout::SeparateStreams ||
-            publication->url.empty() || runtime.datagramTransport || runtime.scheduling.pacingEnabled ||
+            !publication->valid() || runtime.datagramTransport || runtime.scheduling.pacingEnabled ||
             !runtime.sessionKey.valid() || !runtime.scheduling.initialGeneration)
             return invalid("RTSP publication contract");
     } else {

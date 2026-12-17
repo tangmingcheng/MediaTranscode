@@ -800,6 +800,7 @@ const MediaEdge* exactEdge(
     if (!resourceKind || resourceKind.value() != MediaOutputResourceKind::FFmpegFormatContext ||
         !sessionKind || sessionKind.value() != MediaMuxSessionKind::FFmpegFile ||
         resource.options.value("format") != "rtsp" || resource.options.value("url") != publication.url ||
+        resource.options.value("rtsp_transport") != publication.transportName() ||
         mux.options.value(MediaTranscodeOptionKey::MuxExpectVideo) != "1" ||
         mux.options.value(MediaTranscodeOptionKey::MuxExpectAudio) != "0")
         return invalid("RTSP resource or stream bindings differ from publication plan");

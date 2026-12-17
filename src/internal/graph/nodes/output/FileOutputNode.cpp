@@ -11,6 +11,7 @@
 extern "C" {
 #include <libavutil/error.h>
 #include <libavformat/avio.h>
+#include <libavutil/opt.h>
 }
 
 #include <utility>
@@ -20,7 +21,7 @@ namespace {
 
 ::media::Result<MediaBufferRef> createFormatContextResource(
     const std::string& url,
-    const std::string& formatName)
+    const std::string& formatName, const std::string& transport)
 {
     if (formatName.empty()) {
         return ::media::Result<MediaBufferRef>::failure(
@@ -37,6 +38,14 @@ namespace {
                 "avformat_alloc_output_context2"));
     }
     ::media::ffmpeg::OutputFormatContextPtr context(raw);
+    if (formatName == "rtsp") {
+        if (transport.empty() || !raw->priv_data)
+            return ::media::Result<MediaBufferRef>::failure(
+                ::media::ErrorInfo::invalidArgument("RTSP publication requires planned transport"));
+        const int ret = av_opt_set(raw->priv_data, "rtsp_transport", transport.c_str(), 0);
+        if (ret < 0)
+            return ::media::Result<MediaBufferRef>::failure(FFmpegGraphError::fromCode(ret, "rtsp_transport"));
+    }
     if (context->oformat && !(context->oformat->flags & AVFMT_NOFILE)) {
         const int openRet = avio_open(&context->pb, url.c_str(), AVIO_FLAG_WRITE);
         if (openRet < 0) {
@@ -104,7 +113,7 @@ MediaNodeKind FileOutputNode::staticKind() noexcept
     if (!url) return ::media::Result<MediaBufferRef>::failure(url.error());
     switch (kind.value()) {
     case MediaOutputResourceKind::FFmpegFormatContext:
-        return createFormatContextResource(url.value(), nodeOption(context, "format"));
+        return createFormatContextResource(url.value(), nodeOption(context, "format"), nodeOption(context, "rtsp_transport"));
     case MediaOutputResourceKind::ByteSink:
         return createByteSinkResource(url.value());
     }

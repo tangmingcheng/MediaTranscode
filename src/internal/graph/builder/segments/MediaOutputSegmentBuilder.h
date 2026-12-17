@@ -1,4 +1,5 @@
 #pragma once
+#include "internal/graph/planner/realtime/MediaRtspPublicationPlan.h"
 
 #include "internal/graph/core/MediaGraph.h"
 #include "internal/graph/builder/MediaEncodedBranchEndpoints.h"
@@ -35,7 +36,7 @@ public:
                                                                  const FileOutputSegmentOptions& options);
 
     static ::media::Result<FileOutputSegment> buildRtspPublication(MediaGraph& graph, const std::string& prefix,
-                                                const std::string& url, const MediaEncodedBranchEndpoints& video,
+                                                const MediaRtspPublicationPlan& publication, const MediaEncodedBranchEndpoints& video,
                                                 const MediaEncodedBranchEndpoints* audio,
                                                 const MediaRealtimeEdgePolicySet& edges);
 

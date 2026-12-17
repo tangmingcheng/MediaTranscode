@@ -44,7 +44,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
         auto track = video;
         track.codec.port = "codec_parameters";
         auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
-            graph, prefix, publication->url, track, nullptr, runtime.edgePolicies);
+            graph, prefix, *publication, track, nullptr, runtime.edgePolicies);
         return segment ? ::media::Status::success() : ::media::Status::failure(segment.error());
     }
     MediaRealtimeVideoSchedulerSegmentOptions options;
@@ -321,7 +321,7 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
             publishedAudio.codec = {audio->codec.node, "codec_parameters"};
             publishedAudio.packet = scheduled.value().audio;
             auto segment = MediaOutputSegmentBuilder::buildRtspPublication(
-                graph, "realtime.av_sync", publication->url, publishedVideo, &publishedAudio,
+                graph, "realtime.av_sync", *publication, publishedVideo, &publishedAudio,
                 avRuntime->outputEdgePolicies);
             if (!segment) return ::media::Result<MediaGraph>::failure(segment.error());
             registration->processing.output.push_back(segment.value().fileOutput);

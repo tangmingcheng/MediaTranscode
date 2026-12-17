@@ -26,7 +26,7 @@ struct MediaEncodedAccessUnitSchedulingPlan final {
             } else if constexpr (std::is_same_v<Output, MediaProjectMpegTsRuntimeOutputPlan>) {
                 return checked(output.protocol.muxPlan().transportDecodeLead(), targetResidence);
             } else if constexpr (std::is_same_v<Output, MediaScheduledRtspPublicationPlan>) {
-                if (output.publication.url.empty() || output.muxPreparationLead.nanoseconds() <= 0 ||
+                if (!output.publication.valid() || output.muxPreparationLead.nanoseconds() <= 0 ||
                     output.muxPreparationLead != targetResidence)
                     return Result::failure(::media::ErrorInfo::invalidArgument(
                         "RTSP scheduling requires the admitted mux residence and URL"));
