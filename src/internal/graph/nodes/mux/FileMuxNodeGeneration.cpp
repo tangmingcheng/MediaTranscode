@@ -19,6 +19,7 @@ namespace media::ffmpeg::graph {
 }
 ::media::Status FileMuxNode::start(MediaGraphExecutionContext& context)
 {
+    m_interrupted.store(false);
     m_firstVideoKeyWriteNs.store(0);
     if (m_generationPurge) {
         if (!m_generationState || !m_outputAuthority)

@@ -372,7 +372,16 @@ void FFmpegFileMuxSession::abort() noexcept
     if (!m_outputContext || m_outputContext->nb_streams == 0 || !expectedStreamsRegistered()) {
         return ::media::Status::success();
     }
+    if (m_outputContextOwner && std::string_view(m_outputContext->oformat->name) == "rtsp") {
+        m_outputContext->interrupt_callback = AVIOInterruptCB{
+            [](void* opaque) noexcept -> int {
+                return static_cast<FFmpegFileMuxSession*>(opaque)->interrupted();
+            }, this};
+    }
     const int ret = avformat_write_header(m_outputContext, nullptr);
+    if (ret == AVERROR_EXIT && interrupted())
+        return preserve(::media::Status::failure(
+            ::media::ErrorInfo::cancelled("Mux session setup interrupted")));
     return ret < 0
         ? preserve(muxFailure(*m_outputContext->oformat, ret, "avformat_write_header", "session setup"))
         : (m_headerWritten = true, ::media::Status::success());

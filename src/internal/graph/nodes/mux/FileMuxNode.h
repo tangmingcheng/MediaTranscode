@@ -39,6 +39,7 @@ public:
 
     ::media::Status start(MediaGraphExecutionContext& context) override;
     ::media::Result<MediaNodeProcessResult> process(MediaGraphExecutionContext& context) override;
+    void interrupt(MediaGraphExecutionContext&) noexcept override { m_interrupted.store(true); }
     void abort(MediaGraphExecutionContext& context) noexcept override;
 
 protected:
@@ -49,6 +50,7 @@ protected:
     ::media::Status stop(MediaGraphExecutionContext& context) override;
 
 private:
+    std::atomic_bool m_interrupted{false};
     std::atomic<std::int64_t> m_firstVideoKeyWriteNs{0};
     enum class Phase : std::uint8_t {
         AcquiringBindings,

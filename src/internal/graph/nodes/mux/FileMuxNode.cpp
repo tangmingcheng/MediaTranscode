@@ -246,6 +246,7 @@ void FileMuxNode::abort(MediaGraphExecutionContext& context) noexcept
             ::media::ErrorInfo::allocationFailed(
                 "FileMuxNode session factory returned null")));
     }
+    m_session->bindInterrupt(m_interrupted);
     return ::media::Status::success();
 }
 
