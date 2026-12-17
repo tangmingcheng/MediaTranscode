@@ -197,10 +197,15 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
 ::media::Status FileMuxNode::stop(MediaGraphExecutionContext& context)
 {
     if (m_generationPurge) m_generationPurge->stop();
-    ::media::Status status = m_terminalFailure
+    // The worker has already acknowledged coordinated cancellation. Do not
+    // finish an interrupted session or report its cancellation as a stop error.
+    const bool cancelled = m_interrupted.load() && m_terminalFailure &&
+        m_terminalFailure->code == ::media::ErrorCode::Cancelled;
+    ::media::Status status = m_terminalFailure && !cancelled
         ? ::media::Status::failure(*m_terminalFailure) : ::media::Status::success();
+    if (cancelled && m_session) m_session->abort();
     // Stopping never starts a mux or turns incomplete preparation into EOF.
-    if (status && m_session)
+    else if (status && m_session)
         status = remember(m_session->finish(context, MediaMuxCompletionIntent::RequestedStop));
     if (status) status = FFmpegNodeRuntime::stop(context);
     releaseSession();
