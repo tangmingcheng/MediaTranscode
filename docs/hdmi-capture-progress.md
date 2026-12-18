@@ -2387,3 +2387,16 @@ if [ "$(readlink /proc/2309274/exe)" = /usr/bin/mpv ] && pa list short sink-inpu
 | HDMI0 稳态 | 702554/702556 | 17271 | 解包 PID 输出截断/704706 | 705424/705453/706502 | 无长静音，17 个窗口声音领先估值 16 个约 30ms、1 个约 44ms，音频相关最低 0.798 |
 
 CLI 207.635s 12459 帧无跳号，槽峰 1/4，平均单核 73.14%，RSS 30844→31632→31896 KiB，队列 49→48→0 峰值 235。207 次相位 22676 ns，频偏 0 ppm，无法检出源端内容停顿。VLC 显示 999→9043 丢图保持 5，音频 792→6565 无丢音。确认输入 320 恢复 sink 4，系统默认仍 all-outputs。mpv SIGINT 后退出 4，桌面继续输出，kill -INT 695402 退出 0，Stop-Process -Id 4916。该现场秒级异常随源端合并输出复现，未发现需要转码库补偿的证据。建议退出原 mpv，按第 143 轮指定 HDMI0 启动。仅适用于已核实的 .174 接线，不推断 DP 驱动内部原因。
+
+### 145　验证游戏桌面 HDMI 1080p60 PCM 44100Hz 转 RTSP TCP H264 1080p60 CBR 8Mbps AAC CBR 128kbps 至局域网 VLC
+
+```sh
+runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /dev/shm/game.mp4
+cd /home/tang/MediaTranscode; source /opt/mt-tools/mtenv.sh; mtenv on; source /etc/profile.d/ffenv.sh; ffenv on
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"
+./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!
+ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win145- --snapshot-format=jpg --rtsp-tcp rtsp://192.168.130.229:8554/hdmi
+```
+
+2026-12-18，复用 master 1ffdcfe2 同生产源码的板端 12 月 17 日 13:41:22 Release CLI，ffenv 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0。.174 runuser/mpv 3451426/3451437 循环复现用户游戏场景，音频直达 sink 2，mpv 有 Dropped 3。接收器 1080p60，audio_present=1，44100 Hz。.229 MediaMTX 1.22.1 PID 835446，仅允许本机发布和 192.168.96.122 读取。CLI 836151 于 11:54:07 双轨发布，服务器 1472→1452 重分包。VLC 25040 于 11:54:25 经 LAN 直接 TCP 读取 MPEG-4 Audio、H264，无 SSH 转发。原生快照人物动作不同，显示 1173→1892→3371，音频 962→1479→2540，丢图及丢音频均保持 1。采集 96.034s，5763 帧无跳号，槽峰 1/4，单核平均 63.45%，RSS 30184→30712→31240→31504 KiB，队列 51→50→0 峰值 212，72 次相位 22676 ns、频偏 0 ppm，不代表物理播放偏差。kill -INT 3451437 后 mpv 退出 4，桌面仍在输出，kill -INT 835446 后 11:55:44 CLI 因 Broken pipe native=-32 自退 1，video11 空闲、PCM closed。Stop-Process -Id 25040。
