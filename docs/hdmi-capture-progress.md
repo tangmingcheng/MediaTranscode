@@ -2664,3 +2664,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-18，mpv 296565/296573，MediaMTX 1333769，CLI 1333802，VLC 40020。hevc_rkmpp pix_fmt=drm_prime rate_control=vbr bitrate=8000000 min_bitrate=4000000 max_bitrate=12000000，dequeued=3336 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/72.4/30712/33/194 → 26/60.5/31348/33/195 → 41/60.0/31612/34/195，56 filtered_phase_ns=0 filtered_frequency_ppm=0。VLC TCP 1080p30 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 489/0/822/1 → 857/0/1352/1。停止桌面 mpv 后仍有 HDMI，按第 150 项命令清场，caller_stop，队列归零，设备释放。
+
+### 169　HDMI 1080p60 PCM44100 → TS/UDP H.264 720p60 CBR 8Mbps AAC CBR 128kbps VLC
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "board=$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win169- --snapshot-format=jpg udp://@:45386
+```
+
+2026-12-18，55.83 秒，mpv 315330/315334，CLI 1341855，VLC 6832。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=3351 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/87.0/30524/44/208 → 28/79.5/31052/45/209 → 41/79.6/31052/44/210，57 filtered_phase_ns=22676 filtered_frequency_ppm=0。VLC UDP 720p60 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 923/5/706/0 → 1771/5/1315/0。停止桌面 mpv 后仍有 HDMI，按第 150 项方式按 PID 清场（无服务器），caller_stop，队列归零，设备释放。
