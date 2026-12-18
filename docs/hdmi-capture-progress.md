@@ -2400,3 +2400,11 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-18，复用 master 1ffdcfe2 同生产源码的板端 12 月 17 日 13:41:22 Release CLI，ffenv 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0。.174 runuser/mpv 3451426/3451437 循环复现用户游戏场景，音频直达 sink 2，mpv 有 Dropped 3。接收器 1080p60，audio_present=1，44100 Hz。.229 MediaMTX 1.22.1 PID 835446，仅允许本机发布和 192.168.96.122 读取。CLI 836151 于 11:54:07 双轨发布，服务器 1472→1452 重分包。VLC 25040 于 11:54:25 经 LAN 直接 TCP 读取 MPEG-4 Audio、H264，无 SSH 转发。原生快照人物动作不同，显示 1173→1892→3371，音频 962→1479→2540，丢图及丢音频均保持 1。采集 96.034s，5763 帧无跳号，槽峰 1/4，单核平均 63.45%，RSS 30184→30712→31240→31504 KiB，队列 51→50→0 峰值 212，72 次相位 22676 ns、频偏 0 ppm，不代表物理播放偏差。kill -INT 3451437 后 mpv 退出 4，桌面仍在输出，kill -INT 835446 后 11:55:44 CLI 因 Broken pipe native=-32 自退 1，video11 空闲、PCM closed。Stop-Process -Id 25040。
+
+### 146　复现 HDMI 1080p60 转 RTSP 720p60 H264 CBR 8Mbps 采集时间戳失败
+
+```sh
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+```
+
+2026-12-18，同第 145 轮板端环境及 CLI，保持桌面现状，输入 1080p60 audio_present=1 44100 Hz。MediaMTX 1155261，CLI 1155276。scale+h264_rkmpp，13:21:34 双轨发布，13:21:38 采集节点 query capture timestamp: Broken pipe native=32 自退 1，无 VLC。211 帧未跳号，平均单核 66.50%，工作集 28049408→346345472→707874816→1137438720→1319829504 B，队列峰值 19 最终 0，无漂移读数。kill -INT 1155261，video11 空闲。
