@@ -273,7 +273,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
         if (!name || !sourceSize.isValid() || !outputSize.isValid())
             return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::invalidArgument(
                 "supplied video frames require known geometry and pixel format"));
-        if (scale && !MediaHardwareCapabilityProbe::filterExists("scale"))
+        if (scale && !inputInfo.suppliedSurfaceFormat && !MediaHardwareCapabilityProbe::filterExists("scale"))
             return ::media::Result<MediaPipelinePlan>::failure(::media::ErrorInfo::unsupported(
                 "host frame resizing requires the FFmpeg scale filter"));
         for (auto& encoder : MediaVideoOutputPlanner::planCandidates(plan.outputCodecName, outputSize)) {
@@ -282,7 +282,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             auto& domain = *encoder.inputFrame;
             if (inputInfo.suppliedSurfaceFormat) {
                 const auto* surface = av_get_pix_fmt_name(*inputInfo.suppliedSurfaceFormat);
-                if (scale || !surface || domain.frameKind != MediaHardwareFrameKind::Hardware ||
+                if (!surface || domain.frameKind != MediaHardwareFrameKind::Hardware ||
                     domain.pixelFormat != name || domain.surfacePixelFormat != surface ||
                     domain.requiresHardwareDeviceContext || domain.requiresHardwareFramesContext) continue;
             } else {
@@ -305,12 +305,24 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
             chain.transferDirection = MediaHardwareTransferDirection::None;
             if (scale) {
                 chain.filterActive = true;
-                chain.filterImplementation = MediaVideoFilterImplementation::Generic;
                 chain.filter.role = MediaPipelineStageRole::Filter;
+                if (inputInfo.suppliedSurfaceFormat) {
+                    if (!completeRkmppFrameContract(domain)) continue;
+                    auto description = MediaVideoCapabilityScanner::planRkmppFilter({
+                        sourceSize, outputSize, MediaObservedVideoCadence{inputInfo.frameRate}, options.lowLatency});
+                    if (!description) return ::media::Result<MediaPipelinePlan>::failure(description.error());
+                    chain.filterImplementation = MediaVideoFilterImplementation::Rga;
+                    chain.filter.filterName = std::move(description).value();
+                    chain.filter.ffmpegName = chain.filter.filterName.substr(0, chain.filter.filterName.find('='));
+                    if (!MediaHardwareCapabilityProbe::filterExists(chain.filter.ffmpegName)) continue;
+                    chain.filter.hwaccelName = domain.deviceName;
+                } else {
+                    chain.filterImplementation = MediaVideoFilterImplementation::Generic;
+                    chain.filter.ffmpegName = "scale";
+                    chain.filter.filterName = "scale=w=" + std::to_string(outputSize.width) +
+                                              ":h=" + std::to_string(outputSize.height);
+                }
                 chain.filter.available = true;
-                chain.filter.ffmpegName = "scale";
-                chain.filter.filterName = "scale=w=" + std::to_string(outputSize.width) +
-                                          ":h=" + std::to_string(outputSize.height);
                 chain.filter.inputFrame = domain;
                 chain.filter.inputFrame->size = sourceSize;
                 chain.filter.outputFrame = domain;
@@ -318,7 +330,7 @@ void logCopyPlan(const MediaPipelinePlannerOptions& options,
                     chain.filter.filterName, MediaVideoFrameLineageProduct::CanonicalInterval);
                 if (!execution) return ::media::Result<MediaPipelinePlan>::failure(execution.error());
                 chain.filterExecution = std::move(execution).value();
-                chain.label = "scale+" + chain.label;
+                chain.label = chain.filter.ffmpegName + "+" + chain.label;
             }
             chain.encoder = std::move(encoder);
             candidates.push_back(std::move(chain));

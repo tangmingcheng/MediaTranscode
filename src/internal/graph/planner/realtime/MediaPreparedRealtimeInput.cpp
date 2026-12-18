@@ -75,14 +75,13 @@ MediaPreparedRealtimeInput::createRawRtp(MediaPreparedRawRtpInput prepared)
         MediaPreparedRealtimeInput(std::move(buffer).value()));
 }
 
-::media::Result<MediaPreparedRealtimeInput> MediaPreparedRealtimeInput::openCapture(const std::string& deviceId, int outputWidth, int outputHeight)
+::media::Result<MediaPreparedRealtimeInput> MediaPreparedRealtimeInput::openCapture(const std::string& deviceId)
 {
     using Prepared = ::media::Result<MediaPreparedRealtimeInput>;
     auto input = MediaCaptureInput::open(deviceId);
     if (!input) return Prepared::failure(input.error());
     const auto& facts = input.value()->facts();
-    if (input.value()->offersIndependentHardwareFrames() &&
-        (!outputWidth || outputWidth == facts.width) && (!outputHeight || outputHeight == facts.height)) {
+    if (input.value()->offersIndependentHardwareFrames()) {
         auto ready = input.value()->prepareIndependentHardwareFrames();
         if (!ready) return Prepared::failure(ready.error());
         if (!facts.hardwareSurfaceFormat)

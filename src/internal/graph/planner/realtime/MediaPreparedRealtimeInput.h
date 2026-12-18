@@ -49,7 +49,7 @@ public:
     static ::media::Result<MediaPreparedRealtimeInput> createRawRtp(
         MediaPreparedRawRtpInput prepared);
 
-    static ::media::Result<MediaPreparedRealtimeInput> openCapture(const std::string& deviceId, int outputWidth, int outputHeight);
+    static ::media::Result<MediaPreparedRealtimeInput> openCapture(const std::string& deviceId);
     const MediaCaptureInputFacts* captureFacts() const noexcept;
     bool valid() const noexcept;
     std::optional<MediaPreparedRealtimeInputKind> kind() const noexcept;
