@@ -2615,3 +2615,32 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-18，mpv 201382/201386，MediaMTX 1291075，CLI 1291087，VLC 39864。hevc_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=2353 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/69.0/30028/35/195 → 25/61.0/30292/35/196 → 39/59.3/30292/35/196，40 filtered_phase_ns=22676 filtered_frequency_ppm=0。VLC TCP 1080p30 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 285/5/641/0 → 626/5/1117/0。约 39 秒 CLI 失败，IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，事后 v4l2-ctl -d /dev/video11 --query-dv-timings 返回 1080p60。
+
+### 166　核对 HDMI 非流式时序查询耗时与返回值
+
+```sh
+python3 - <<'PY'
+import os,fcntl,struct,time,collections
+fd=os.open('/dev/video11',os.O_RDWR|os.O_NONBLOCK)
+print('pid',os.getpid(),flush=True)
+t=time.monotonic()
+def read():
+    buf=bytearray(132)
+    try:
+        fcntl.ioctl(fd,0x80845663,buf)
+        return struct.unpack_from('=II8xQ',buf,4)
+    except OSError as e:
+        return e.errno
+counts=collections.Counter()
+for i in range(60000):
+    x=read()
+    if type(x)==int:
+        if i==0 and x!=22: raise RuntimeError(x)
+        x=(x,read())
+    counts[x]+=1
+print(time.monotonic()-t,counts.most_common(6))
+os.close(fd)
+PY
+```
+
+2026-12-18，板端 PID 1297729，内核 5.10.110-g1cf46ce40714-dirty，独立查询 60000 次耗时 475.692 秒，平均 7.93 ms，全部 1920×1080、148500000 Hz。/proc/1297729/stack 见 hdmirx_query_dv_timings → tx_5v_power_present。无采集、编码与输出，无法排除流式采集时的无效时序。进程正常结束，无临时文件。
