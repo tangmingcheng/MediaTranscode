@@ -2684,3 +2684,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-18，49.08 秒，mpv 328145/328149，CLI 1347168，VLC 40168。h264_rkmpp pix_fmt=drm_prime rate_control=vbr bitrate=8000000 min_bitrate=4000000 max_bitrate=12000000，dequeued=2946 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/75.8/30196/46/217 → 24/80.2/30460/46/218 → 37/79.8/30460/45/219，50 filtered_phase_ns=0 filtered_frequency_ppm=0。VLC UDP 720p60 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 768/5/615/0 → 1569/5/1190/0。停止桌面 mpv 后仍有 HDMI，按第 150 项方式按 PID 清场（无服务器），caller_stop，队列归零，设备释放。
+
+### 171　记录 HDMI → TS/UDP 720p60 | H.265 | CBR | AV 失败
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "board=$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:45386 --egress-capacity-bps 100000000 --video-codec hevc --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win171- --snapshot-format=jpg udp://@:45386
+```
+
+2026-12-18，35.45 秒，mpv 341685/341689，CLI 1355388，VLC 40276。hevc_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=2128 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/77.8/30464/46/211 → 24/75.9/30992/44/212，37 filtered_phase_ns=22676 filtered_frequency_ppm=0。VLC UDP 720p60 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 830/5/660/0 → 1315/5/1008/0。CLI 自行退出 1，IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，最终队列峰 213、退出归零。事后 v4l2-ctl -d /dev/video11 --query-dv-timings 为 1080p60，dmesg -T 只见收帧与停流。
