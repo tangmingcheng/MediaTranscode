@@ -761,8 +761,7 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
     if (request.input.type == RealtimeInputType::Hdmi) {
         using Scan = ::media::Result<MediaPreparedRealtimeInputScan>;
-        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId,
-            options.targetWidth, options.targetHeight);
+        auto device = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
         if (!device) return Scan::failure(device.error());
         const auto& facts = *device.value().captureFacts();
         MediaPreparedRealtimeInputScan scan;
