@@ -2416,3 +2416,11 @@ m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$
 ```
 
 2026-12-18，第 146 轮同环境，服务器 1160302，CLI 1160317。运行约 6s，320 帧无跳号，单核 32.3–51%，RSS 28864→29656 KiB，队列 49 峰 210，相位及频偏采样为零。双轨发布后观测结束 SIGINT，caller_stop 0。未拉流，仅定位对照。
+
+### 148　定位 HDMI 1080p60 转 720p60 RTSP 启动协调器未释放帧
+
+```sh
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; for i in 1 2; do sleep 1; ps -p $p -o pid,etimes,pcpu,rss || break; grep -Eh 'state:|avail |delay ' /proc/asound/*/pcm*c/sub0/status | head -4; done; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; if [ "$(readlink /proc/$p/exe)" = "$PWD/out/build/rk-release/media_transcode_realtime_video_cli" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; kill -INT "$srv"; wait "$srv"; grep -E 'HDMI capture dequeued|failed:|end_reason' "$d/cli.log" | tail -3 | cut -c1-165
+```
+
+2026-12-18，同第 146 轮。服务器 1170815，CLI 1170831，1s 单核 61%，RSS 290768 KiB，约 2s 停止工作集 682749952 B。采集 115 帧无跳号，totalPushed=totalPopped=766，末队列 0。coordinator_key 已观察到，协调器 381 次调用，释放提取器和硬件传输各 1 次，forwarded=0，无漂移。SIGINT caller_stop 0。无 VLC，仅诊断。
