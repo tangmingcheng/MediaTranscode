@@ -2644,3 +2644,13 @@ PY
 ```
 
 2026-12-18，板端 PID 1297729，内核 5.10.110-g1cf46ce40714-dirty，独立查询 60000 次耗时 475.692 秒，平均 7.93 ms，全部 1920×1080、148500000 Hz。/proc/1297729/stack 见 hdmirx_query_dv_timings → tx_5v_power_present。无采集、编码与输出，无法排除流式采集时的无效时序。进程正常结束，无临时文件。
+
+### 167　HDMI 1080p60 PCM44100 → RTSP H.265 1080p30 CBR 8Mbps AAC CBR 128kbps VLC
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win167- --snapshot-format=jpg --rtsp-tcp rtsp://192.168.130.229:8554/hdmi
+```
+
+2026-12-18，mpv 286128/286132，MediaMTX 1329181，CLI 1329193，VLC 29348。hevc_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=2796 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/66.2/30200/34/194 → 22/62.1/30464/34/194 → 34/59.9/30464/36/194，47 filtered_phase_ns=0 filtered_frequency_ppm=0。VLC TCP 1080p30 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 274/5/570/1 → 645/5/1101/1。停止桌面 mpv 后仍有 HDMI，按第 150 项命令清场，caller_stop，队列归零，设备释放。
