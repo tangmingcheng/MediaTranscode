@@ -3,7 +3,7 @@
 #include "internal/graph/planner/realtime/MediaRealtimeNetworkResourceLedgerPlanner.h"
 #include "internal/graph/nodes/output/MediaDatagramTransportPlanSourceNodePlanCodec.h"
 #include "internal/graph/nodes/output/MediaProjectMpegTsPlanSourceNodePlanCodec.h"
-#include "internal/graph/utils/MediaCheckedArithmetic.h"
+#include "internal/graph/planner/realtime/MediaRealtimeDeploymentPlanner.h"
 #include <algorithm>
 #include <new>
 #include <limits>
@@ -102,16 +102,8 @@ namespace media::ffmpeg::graph {
     auto series = MediaTsSeriesStoragePlanner::plan(maximumPackets, maximumDatagrams, live.value(), views.value());
     if (!series) return Result::failure(series.error());
     deployment.resources.mpegTsProducer->seriesStorage = series.value();
-    network = MediaRealtimeNetworkResourceLedgerPlanner::plan(
-        deployment.latency, deployment.observation, base.encode().wireTraffic,
-        deployment.mtu, deployment.resources.protocolLayout,
-        deployment.resources.rawRtpProducers, deployment.resources.mpegTsProducer);
-    if (!network) return Result::failure(network.error());
-    auto total = MediaCheckedArithmetic::add(network.value().admittedNetworkBytes,
-        network.value().admittedSocketBytes, "final TS network storage admission");
-    if (!total) return Result::failure(total.error());
-    deployment.resources.maximumNetworkMemoryBytes = total.value();
-    auto envelope = MediaRealtimeDeploymentEnvelope::decode(std::move(deployment));
+    auto envelope = MediaRealtimeDeploymentPlanner::admitNetworkResources(
+        std::move(deployment), base.encode().wireTraffic);
     if (!envelope) return Result::failure(envelope.error());
     return MediaDatagramTransportPlanTemplate::create(base.sessionKey(), envelope.value(),
         base.remoteEndpoints(), base.encode().wireTraffic);
