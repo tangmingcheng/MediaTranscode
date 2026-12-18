@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaRealtimeDatagramTransportPlanner.h"
+#include "internal/graph/planner/realtime/MediaRealtimeDeploymentPlanner.h"
 
 #include "internal/graph/model/MediaNumericIpAddress.h"
 #include "internal/graph/planner/realtime/MediaWireTrafficEnvelopePlanner.h"
@@ -56,8 +57,14 @@ void appendRtpEndpoints(
         return ::media::Result<MediaDatagramTransportPlanTemplate>::failure(
             wire.error());
     }
+    // Protocol timing and packetization are now known. Admission and activation
+    // must use the same envelope, including discrete maintenance datagrams.
+    auto admitted = MediaRealtimeDeploymentPlanner::admitNetworkResources(
+        deployment.encode(), wire.value());
+    if (!admitted)
+        return ::media::Result<MediaDatagramTransportPlanTemplate>::failure(admitted.error());
     return MediaDatagramTransportPlanTemplate::create(
-        sessionKey, deployment, std::move(endpoints),
+        sessionKey, admitted.value(), std::move(endpoints),
         std::move(wire).value());
 }
 

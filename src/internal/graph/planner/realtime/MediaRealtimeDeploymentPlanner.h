@@ -32,6 +32,11 @@ public:
     static ::media::Result<MediaRealtimeDeploymentEnvelope> complete(
         MediaRealtimeDeploymentBasePlan base);
 
+    // Only for planner-owned products, never for decoding an admitted template.
+    static ::media::Result<MediaRealtimeDeploymentEnvelope> admitNetworkResources(
+        MediaRealtimeDeploymentEnvelopeEncoding deployment,
+        const MediaWireTrafficEnvelope& wire);
+
 private:
     MediaRealtimeDeploymentPlanner() = delete;
 };
