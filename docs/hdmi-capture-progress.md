@@ -2408,3 +2408,11 @@ m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$
 ```
 
 2026-12-18，同第 145 轮板端环境及 CLI，保持桌面现状，输入 1080p60 audio_present=1 44100 Hz。MediaMTX 1155261，CLI 1155276。scale+h264_rkmpp，13:21:34 双轨发布，13:21:38 采集节点 query capture timestamp: Broken pipe native=32 自退 1，无 VLC。211 帧未跳号，平均单核 66.50%，工作集 28049408→346345472→707874816→1137438720→1319829504 B，队列峰值 19 最终 0，无漂移读数。kill -INT 1155261，video11 空闲。
+
+### 147　对照 HDMI 1080p60 转 RTSP 同尺寸 H264 CBR 8Mbps 启动与内存
+
+```sh
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1920 --height 1080 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; for i in 1 2 3 4 5; do sleep 1; ps -p $p -o pid,etimes,pcpu,rss || break; grep -Eh 'state:|avail |delay ' /proc/asound/*/pcm*c/sub0/status | head -4; done; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; if [ "$(readlink /proc/$p/exe)" = "$PWD/out/build/rk-release/media_transcode_realtime_video_cli" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; kill -INT "$srv"; wait "$srv"; grep -E 'HDMI capture dequeued|failed:|end_reason' "$d/cli.log" | tail -3 | cut -c1-165
+```
+
+2026-12-18，第 146 轮同环境，服务器 1160302，CLI 1160317。运行约 6s，320 帧无跳号，单核 32.3–51%，RSS 28864→29656 KiB，队列 49 峰 210，相位及频偏采样为零。双轨发布后观测结束 SIGINT，caller_stop 0。未拉流，仅定位对照。
