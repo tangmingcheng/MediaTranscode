@@ -2424,3 +2424,31 @@ m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$
 ```
 
 2026-12-18，同第 146 轮。服务器 1170815，CLI 1170831，1s 单核 61%，RSS 290768 KiB，约 2s 停止工作集 682749952 B。采集 115 帧无跳号，totalPushed=totalPopped=766，末队列 0。coordinator_key 已观察到，协调器 381 次调用，释放提取器和硬件传输各 1 次，forwarded=0，无漂移。SIGINT caller_stop 0。无 VLC，仅诊断。
+
+### 149　对照 HDMI 转 RTSP 720p60 启动窗口与 PCM 采集积压
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX)
+cat >"$d/m.cpp" <<'EOF'
+#include "internal/graph/sync/startup/MediaAvStartupWindowSelector.h"
+#include <cstdio>
+using namespace media::ffmpeg::graph;
+using I=MediaAvStartupReadinessIndex;
+using R=media::Result<std::optional<MediaAvStartupWindow>>;
+extern "C" R __real__ZN5media6ffmpeg5graph28MediaAvStartupWindowSelector6selectERKNS1_28MediaAvStartupReadinessIndexEPS4_RKNS1_20MediaAvStartupConfigERNS1_27MediaAvStartupSelectionWorkE(const I&,const I*,const MediaAvStartupConfig&,MediaAvStartupSelectionWork&);
+extern "C" R __wrap__ZN5media6ffmpeg5graph28MediaAvStartupWindowSelector6selectERKNS1_28MediaAvStartupReadinessIndexEPS4_RKNS1_20MediaAvStartupConfigERNS1_27MediaAvStartupSelectionWorkE(const I&v,const I*a,const MediaAvStartupConfig&c,MediaAvStartupSelectionWork&w){
+auto r=__real__ZN5media6ffmpeg5graph28MediaAvStartupWindowSelector6selectERKNS1_28MediaAvStartupReadinessIndexEPS4_RKNS1_20MediaAvStartupConfigERNS1_27MediaAvStartupSelectionWorkE(v,a,c,w);
+static int i=0;
+if(++i%25==1||(r&&r.value())){
+fprintf(stderr,"SELECT %d %d %ld %ld\n",i,int(r&&r.value()),long(c.preroll.nanoseconds()),long(c.maximumGap.nanoseconds()));
+for(auto x:{&v,a})if(x&&!x->units().empty()){
+auto z=x->units();
+fprintf(stderr,"WINDOW %zu %ld %ld %ld\n",z.size(),long(z.front().unit->presentationTime->nanoseconds()),long(z.back().unit->presentationTime->nanoseconds()),long(std::get<MediaAvStartupIntervalFrontier>(z.front().readiness).end.nanoseconds()));
+}}
+return r;}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG -I../../../src -I../../../include -I../../../3rds/include -I/home/tang/ffmpeg-rkmpp-bfe755c0/include "$d/m.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=_ZN5media6ffmpeg5graph28MediaAvStartupWindowSelector6selectERKNS1_28MediaAvStartupReadinessIndexEPS4_RKNS1_20MediaAvStartupConfigERNS1_27MediaAvStartupSelectionWorkE libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?; ls -l "$d"
+m=/home/tang/mediamtx-hdmi-v1.22.1; echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; "$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; for i in 1 2; do sleep 1; ps -p $p -o pid,etimes,pcpu,rss || break; grep -Eh 'state:|avail |delay ' /proc/asound/*/pcm*c/sub0/status | head -4; done; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; if [ "$(readlink /proc/$p/exe)" = "$d/observe" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; kill -INT "$srv"; wait "$srv"; grep -E 'HDMI capture dequeued|failed:|end_reason' "$d/cli.log" | tail -3 | cut -c1-165; grep -E '^SELECT|^WINDOW' "$d/cli.log" | tail -12; grep 'final runtime' "$d/cli.log"|cut -c310-565
+```
+
+2026-12-18，板端 master 1ffdcfe2 对应生产对象与第 145 轮同源，复用 /home/tang/MediaTranscode/out/build/rk-release 和 /home/tang/ffmpeg-rkmpp-bfe755c0，仅临时链接 /dev/shm/hdmi.IIFmHO/observe。服务器 1177386，CLI 1177522。105 帧耗时 2.050s，序号无跳号；读取 832308µs、复制 1230637µs，12 次租约超过一帧。ALSA 可读 25832→58856 样本，选择第 201 次仍未释放，101 帧视频跨度 1.983s、101 块 PCM 覆盖约 0.586s，首视频连续覆盖仅约 50ms。平均单核 64.77%，工作集 28028928→608026624 B，峰队列 19，无漂移。SIGINT caller_stop，未启 VLC。
