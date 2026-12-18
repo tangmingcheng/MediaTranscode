@@ -2474,3 +2474,14 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-18，mpv 40164/40170，MediaMTX 1217395，CLI 1217413，VLC 38628。约 49 秒 2916 帧，序号连续。hevc_rkmpp DRM VBR 4/8/12 Mbps，60/1。5/25/37 秒 CPU 72.2/66.6/67.3%，RSS 31128/31392/31656 KiB，队列 50/50/51 峰 210，37 次相位 0 ns、频偏 0 ppm。VLC TCP HEVC 1280×720p60 AAC 44100 双声道，快照动作变化，显示 670→1425、音频 570→1112，丢失 3/1 未增长。停止桌面 mpv 后仍有 HDMI，按第 150 项命令清场，caller_stop，队列归零，设备释放。
+
+### 152　记录 HDMI → RTSP H.265 720p60 CBR 8Mbps 时序查询 EINVAL 失败
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /dev/shm/game.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+m=/home/tang/mediamtx-hdmi-v1.22.1; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo $srv; sleep 1; tail -3 "$d/server.log"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec hevc --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1; tail -4 "$d/server.log"; grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win152- --snapshot-format=jpg --rtsp-tcp rtsp://192.168.130.229:8554/hdmi
+v4l2-ctl -d /dev/video11 --query-dv-timings
+```
+
+2026-12-18，mpv 53664/53673，MediaMTX 1222975，CLI 1223007，VLC 30616。hevc_rkmpp CBR 8000000，约 28 秒 1666 帧，序号连续。5/22 秒 CPU 71/67.6%，RSS 30636/31164 KiB，队列 51/51 峰 221，22 次相位和频偏为零。VLC HEVC 1280×720p60 AAC 44100 双声道，快照动作变化，显示 679→898、音频 571→697。CLI 自行退出 1，IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，队列归零，设备释放。内核日志仅见收帧与停流，事后查询为 1080p60，尚无证据归因于码控。
