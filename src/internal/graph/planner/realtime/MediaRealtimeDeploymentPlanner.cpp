@@ -907,9 +907,24 @@ MediaRealtimeDeploymentPlanner::complete(
         base.provisionedWireCapacityBytesPerSecond,
         wire.authority +
             "+caller-provisioned-egress+prepared-wire-capacity-admission+managed-no-runtime-capacity-fallback"};
+    MediaRealtimeDeploymentEnvelopeEncoding encoding{
+        std::move(base.serviceScope), std::move(base.mtu), std::move(service),
+        {0, base.protocolLayout, "prepared-wire-resource-ledger",
+         std::move(base.rawRtpProducers), std::move(base.mpegTsProducer)},
+        std::move(base.localPorts), std::move(base.latency),
+        std::move(base.observation), std::move(base.transportTiming),
+        std::move(base.rtcpSession)};
+    return admitNetworkResources(std::move(encoding), wire);
+}
+
+::media::Result<MediaRealtimeDeploymentEnvelope>
+MediaRealtimeDeploymentPlanner::admitNetworkResources(
+    MediaRealtimeDeploymentEnvelopeEncoding deployment,
+    const MediaWireTrafficEnvelope& wire)
+{
     auto residenceDatagrams = MediaCheckedArithmetic::bytesForResidence(
         wire.peakDatagramsPerSecond,
-        base.latency.maximumResidence.nanoseconds(),
+        deployment.latency.maximumResidence.nanoseconds(),
         "derived observation residence datagrams");
     if (!residenceDatagrams) {
         return ::media::Result<MediaRealtimeDeploymentEnvelope>::failure(
@@ -922,12 +937,13 @@ MediaRealtimeDeploymentPlanner::complete(
         return ::media::Result<MediaRealtimeDeploymentEnvelope>::failure(
             runDatagrams.error());
     }
-    base.observation.maximumRunDatagrams = (std::max)(
+    deployment.observation.maximumRunDatagrams = (std::max)(
         (std::max)(std::uint64_t{1}, runDatagrams.value()),
         wire.maximumAtomicDatagrams);
     auto network = MediaRealtimeNetworkResourceLedgerPlanner::plan(
-        base.latency, base.observation, wire,
-        base.mtu, base.protocolLayout, base.rawRtpProducers, base.mpegTsProducer);
+        deployment.latency, deployment.observation, wire,
+        deployment.mtu, deployment.resources.protocolLayout,
+        deployment.resources.rawRtpProducers, deployment.resources.mpegTsProducer);
     if (!network) {
         return ::media::Result<MediaRealtimeDeploymentEnvelope>::failure(
             network.error());
@@ -940,14 +956,8 @@ MediaRealtimeDeploymentPlanner::complete(
         return ::media::Result<MediaRealtimeDeploymentEnvelope>::failure(
             totalNetwork.error());
     }
-    MediaRealtimeDeploymentEnvelopeEncoding encoding{
-        std::move(base.serviceScope), std::move(base.mtu), std::move(service),
-        {totalNetwork.value(), base.protocolLayout, "prepared-wire-resource-ledger",
-         std::move(base.rawRtpProducers), std::move(base.mpegTsProducer)},
-        std::move(base.localPorts), std::move(base.latency),
-        std::move(base.observation), std::move(base.transportTiming),
-        std::move(base.rtcpSession)};
-    return MediaRealtimeDeploymentEnvelope::decode(std::move(encoding));
+    deployment.resources.maximumNetworkMemoryBytes = totalNetwork.value();
+    return MediaRealtimeDeploymentEnvelope::decode(std::move(deployment));
 }
 
 } // namespace media::ffmpeg::graph
