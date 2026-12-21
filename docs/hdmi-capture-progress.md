@@ -4325,3 +4325,122 @@ echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readli
 ```
 
 2026-12-21，9b12e52e，70.82 秒，mpv 1930645/1930649，CLI 4012819，VLC 33032。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=4250 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/18.2/23344/0/13 → 24/16.2/23604/0/15 → 38/14.3/23604/0/15 → 57/13.3/23604/0/15，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 359/16/0/0 → 795/16/0/0 → 1329/16/0/0。MediaMTX PID 4012773，发布及 TCP 读取单轨 H264，DRM 帧 2126，软件帧 0，最终队列峰值 15，丢弃 0，服务退出 0，8554 已释放。caller_stop，采集设备释放。探针 4012801/4012802，tcpdump 4012804/4012805。回环 2120 个帧标记 2077401583 至 2083758583，全部步长 3000，最大间隔 79.032 ms。出口探针 TCP 序号异常 69，内核抓取丢包 4810，仅解析 107 个标记；Windows 筛选结果为空。首张快照有块状异常，VLC D3D11VA 16 条迟到、buffer deadlock prevented。诊断无完整对照，不计通过。
+
+### 291　定位 HDMI RTSP H.264 720p30 CBR 8Mbps 发布连续但 MediaMTX 慢读丢弃
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --no-audio /home/tang/Video_weapon_skin_shuishanhunyu.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); v4l2-ctl -d /dev/video11 --query-dv-timings|head -7; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo server=$srv; sleep 1; tail -3 "$d/server.log";
+python3 -u - >"$d/probe.log" 2>&1 <<'PY' &
+import subprocess,struct,collections,signal,os
+p=subprocess.Popen(['tcpdump','-B','4096','-n','-i','lo','-s','0','-w','-','tcp dst port 8554 and dst host 127.0.0.1'],stdout=subprocess.PIPE)
+print('tcpdump_pid',p.pid)
+signal.signal(signal.SIGTERM,lambda *_:p.send_signal(signal.SIGINT))
+s=p.stdout
+assert len(s.read(24))==24
+buf=b''
+seq=None
+marks=[]
+errors=0
+while True:
+ h=s.read(16)
+ if len(h)!=16:break
+ sec,us,n,_=struct.unpack('<IIII',h)
+ ip=s.read(n)[14:]
+ tcp=ip[(ip[0]&15)*4:]
+ data=tcp[(tcp[12]>>4)*4:]
+ if not data:continue
+ q=int.from_bytes(tcp[4:8],'big')
+ if errors<0:continue
+ if seq!=None and q!=seq:
+  if q>seq:
+   errors=-1
+   continue
+  errors+=1
+  if q+len(data)<=seq:continue
+  data=data[seq-q:]
+  q=seq
+ if len(buf)>131072:
+  errors=-2
+  continue
+ seq=(q+len(data))%2**32
+ buf+=data
+ while len(buf)>=4:
+  if buf[0]!=36:
+   if b'\r\n\r\n' not in buf:break
+   head,rest=buf.split(b'\r\n\r\n',1)
+   size=next((int(x.split(b':')[1]) for x in head.lower().splitlines() if x.startswith(b'content-length:')),0)
+   if len(rest)<size:break
+   buf=rest[size:]
+   continue
+  size=int.from_bytes(buf[2:4],'big')
+  if len(buf)<4+size:break
+  if buf[1]==0 and buf[5]&128:marks.append((sec*1000000+us,int.from_bytes(buf[8:12],'big')))
+  buf=buf[4+size:]
+print('tcp_rc',p.wait(),'seq_errors',errors,'markers',len(marks))
+if len(marks)>1:
+ dt=[((b[1]-a[1])%2**32,b[0]-a[0]) for a,b in zip(marks,marks[1:])]
+ print('ticks',collections.Counter(x for x,y in dt).most_common(6))
+ print('first_last',marks[0][1],marks[-1][1],'max_gap_us',max(y for x,y in dt))
+PY
+probe=$!
+python3 -u - >"$d/egress.log" 2>&1 <<'PY' &
+import subprocess,struct,collections,signal,os
+p=subprocess.Popen(['tcpdump','-B','4096','-n','-i','eth0','-s','0','-w','-','tcp src port 8554 and dst host 192.168.96.122'],stdout=subprocess.PIPE)
+print('tcpdump_pid',p.pid)
+signal.signal(signal.SIGTERM,lambda *_:p.send_signal(signal.SIGINT))
+s=p.stdout
+assert len(s.read(24))==24
+buf=b''
+seq=None
+marks=[]
+errors=0
+while True:
+ h=s.read(16)
+ if len(h)!=16:break
+ sec,us,n,_=struct.unpack('<IIII',h)
+ ip=s.read(n)[14:]
+ tcp=ip[(ip[0]&15)*4:]
+ data=tcp[(tcp[12]>>4)*4:]
+ if not data:continue
+ q=int.from_bytes(tcp[4:8],'big')
+ if errors<0:continue
+ if seq!=None and q!=seq:
+  if q>seq:
+   errors=-1
+   continue
+  errors+=1
+  if q+len(data)<=seq:continue
+  data=data[seq-q:]
+  q=seq
+ if len(buf)>131072:
+  errors=-2
+  continue
+ seq=(q+len(data))%2**32
+ buf+=data
+ while len(buf)>=4:
+  if buf[0]!=36:
+   if b'\r\n\r\n' not in buf:break
+   head,rest=buf.split(b'\r\n\r\n',1)
+   size=next((int(x.split(b':')[1]) for x in head.lower().splitlines() if x.startswith(b'content-length:')),0)
+   if len(rest)<size:break
+   buf=rest[size:]
+   continue
+  size=int.from_bytes(buf[2:4],'big')
+  if len(buf)<4+size:break
+  if buf[1]==0 and buf[5]&128:marks.append((sec*1000000+us,int.from_bytes(buf[8:12],'big')))
+  buf=buf[4+size:]
+print('tcp_rc',p.wait(),'seq_errors',errors,'markers',len(marks))
+if len(marks)>1:
+ dt=[((b[1]-a[1])%2**32,b[0]-a[0]) for a,b in zip(marks,marks[1:])]
+ print('ticks',collections.Counter(x for x,y in dt).most_common(6))
+ print('first_last',marks[0][1],marks[-1][1],'max_gap_us',max(y for x,y in dt))
+PY
+egress=$!; sleep 1; echo probe=$probe egress=$egress; echo "board=$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win291- --snapshot-format=jpg --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win291.log --rtsp-tcp --rtsp-frame-buffer-size=1000000 rtsp://192.168.130.229:8554/hdmi
+& 'D:/Wireshark/tshark.exe' -i 7 -f 'host 192.168.130.229 and tcp port 8554' -d tcp.port==8554,rtsp -a duration:44 -Y 'rtp.marker==1' -T fields -e frame.time_relative -e rtp.timestamp -e rtp.marker
+if [ "$(ps -p "$child" -o ppid= | xargs)" = "$m" ] && [ "$(readlink /proc/$child/exe)" = /usr/bin/mpv ]; then kill -INT "$child"; fi; wait "$m"; echo rc=$?; ps -p "$m,$child"; desk xrandr --prop | grep output_hdmi_dvi | head -1
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readlink /proc/$p/exe)" = "$PWD/out/build/rk-release/media_transcode_realtime_video_cli" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; grep -E 'HDMI capture dequeued|end_reason|failed:|final runtime report|^INVALID|^TIMING|^PROBES|video_encode.bind_encoder' "$d/cli.log"|tail -9|cut -c1-230; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log"|sort|uniq -c|head; fuser /dev/video11; echo device=$?; grep 'video_encode.zero_copy_summary' "$d/cli.log"|grep -oE 'drm_prime=[0-9]+ software_frame=[0-9]+'; grep 'final runtime report' "$d/cli.log"|grep -oE 'peakQueued=[0-9]+|droppedBuffers=[0-9]+'; grep -E 'scheduled_datagram_sender stage=finished|HDMI capture dequeued' "$d/cli.log" |cut -c13-24; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; echo server_rc=$?; grep -E 'publishing|reading|ERR|WARN' "$d/server.log"|tail -6; ss -lnt|grep 8554; echo port_free=$?; if [ "$(ps -p "$probe" -o ppid=|xargs)" = "$$" ] && [ "$(ps -p "$probe" -o comm=)" = python3 ]; then kill -TERM "$probe"; fi; wait "$probe"; cat "$d/probe.log"; if [ "$(ps -p "$egress" -o ppid=|xargs)" = "$$" ] && [ "$(ps -p "$egress" -o comm=)" = python3 ]; then kill -TERM "$egress"; fi; wait "$egress"; cat "$d/egress.log"
+```
+
+2026-12-21，9b12e52e，105.88 秒，mpv 1948493/1948504，CLI 4020939，VLC 33280。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=6354 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/17.2/23500/0/13 → 31/17.0/23500/0/13 → 49/17.1/23416/0/13 → 89/17.1/23676/0/13，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 500/0/0/0 → 1098/0/0/0 → 2022/37/0/0。MediaMTX PID 4020911，发布及 TCP 读取单轨 H264，DRM 帧 3177，软件帧 0，最终队列峰值 13，丢弃 0，服务退出 0，8554 已释放。caller_stop，采集设备释放。探针 4020926/4020928，tcpdump 4020932/4020933，内核抓取丢弃均 0。发布 TCP 无缺口，3177 标记 157995680 至 167523680，3176 步均 3000，最大间隔 86.793 ms。出口扣除 1 次 TCP 重叠，159768680 至 167523680 应有 2586 标记，实得 2502，缺 84，最大间隔 566.542 ms。grep -Ei "discard|slow" "$d/server.log" 显示 MediaMTX 读取会话 342513e2 在 13:56:19–22、38–41 连续 reader is too slow，discarding 分别为 121/65/401/293/183/282/71/233，不能等同视频帧数。Windows 仅覆盖前段 159768680 至 163080680，1104 个标记，1 次步长 6000。VLC D3D11VA，50 条画面迟到，PCR too late 后二次缓冲，未通过。
