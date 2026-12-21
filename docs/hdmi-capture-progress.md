@@ -4472,3 +4472,45 @@ grep 'discard' "$d/server.log"|head -8; grep 'ESTAB' "$d/ss.log"|head -3; awk '/
 ```
 
 2026-12-21，9b12e52e，81.60 秒，mpv 1994596/1994600，CLI 4042757，VLC 20948。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=4897 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/16.8/23296/0/13 → 34/16.2/23460/0/13 → 49/16.6/23460/0/13 → 67/16.4/23460/0/13，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 430/19/0/0 → 856/39/0/0 → 1372/39/0/0。MediaMTX PID 4042665，发布及 TCP 读取单轨 H264，DRM 帧 2449，软件帧 0，最终队列峰值 13，丢弃 0，服务退出 0，8554 已释放。caller_stop，采集设备释放。watcher 4042756，.122:50924 在 14:01:31 开始读取，95 次 ss 采样，14:01:47.967–49.865 Send-Q 22069→208351→512737→724160 B，cwnd 22→16→14→20。14:01:50–52 MediaMTX 报慢读丢弃 47/112/225，52.466 队列降至 14274 B。Windows 双向统计 60.489 秒 60534 包，零窗口、窗口满和 lost_segment 标记均 0，重传标记 2。VLC D3D11VA，39 条迟到、buffer deadlock prevented。确认转发端积压，未证明瓶颈位置。未通过。
+
+### 294　记录 HDMI RTSP H.264 720p30 CBR 采样后服务丢弃及 TCP_INFO 不可用
+
+```sh
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --no-audio /home/tang/Video_weapon_skin_shuishanhunyu.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); v4l2-ctl -d /dev/video11 --query-dv-timings|head -7; d=$(mktemp -d /dev/shm/hdmi.XXXXXX); m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo server=$srv; sleep 1; tail -3 "$d/server.log";
+python3 -u - "$srv" >"$d/ss.log" 2>&1 <<'PY' &
+import socket,struct,time,os,sys
+s=socket.socket(socket.AF_NETLINK,socket.SOCK_RAW,4)
+s.settimeout(1)
+req=struct.pack('=IHHIIBBBBI',72,20,769,1,0,10,6,2,0,2)+struct.pack('!H',8554)+bytes(46)
+def sample():
+ s.sendto(req,(0,0))
+ while True:
+  b=s.recv(65536)
+  while b:
+   n,k=struct.unpack_from('=IH',b)
+   if k==3:return
+   assert k==20 and n>=88
+   m,b=b[16:n],b[(n+3)&~3:]
+   if m[4:6]!=req[24:26] or m[36:40]!=socket.inet_aton('192.168.96.122'):continue
+   a=m[72:]
+   while a:
+    l,t=struct.unpack_from('=HH',a)
+    assert l>=4
+    v,a=a[4:l],a[(l+3)&~3:]
+    if t==2:
+     print(time.strftime('%T')+'.%03d'%(time.time()*1000%1000),len(v),struct.unpack_from('I',m,60)[0],*[struct.unpack_from(fmt,v,i)[0] if len(v)>=i+struct.calcsize(fmt) else -1 for fmt,i in [('I',68),('I',80),('I',100),('Q',120),('I',144),('Q',176),('Q',184),('I',228)]])
+for _ in range(900):
+ if not os.path.exists('/proc/'+sys.argv[1]):break
+ sample()
+ time.sleep(.2)
+PY
+watcher=$!; echo watcher=$watcher; echo "board=$d"; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win294- --snapshot-format=jpg --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win294.log --rtsp-tcp --rtsp-frame-buffer-size=1000000 rtsp://192.168.130.229:8554/hdmi
+& 'D:/Wireshark/tshark.exe' -i 7 -f 'host 192.168.130.229 and tcp port 8554' -a duration:84 -q -z 'io,stat,5,tcp.analysis.zero_window,tcp.analysis.window_full,tcp.analysis.retransmission,tcp.analysis.lost_segment'
+if [ "$(ps -p "$child" -o ppid= | xargs)" = "$m" ] && [ "$(readlink /proc/$child/exe)" = /usr/bin/mpv ]; then kill -INT "$child"; fi; wait "$m"; echo rc=$?; ps -p "$m,$child"; desk xrandr --prop | grep output_hdmi_dvi | head -1
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readlink /proc/$p/exe)" = "$PWD/out/build/rk-release/media_transcode_realtime_video_cli" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; grep -E 'HDMI capture dequeued|end_reason|failed:|final runtime report|^INVALID|^TIMING|^PROBES|video_encode.bind_encoder' "$d/cli.log"|tail -9|cut -c1-230; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log"|sort|uniq -c|head; fuser /dev/video11; echo device=$?; grep 'video_encode.zero_copy_summary' "$d/cli.log"|grep -oE 'drm_prime=[0-9]+ software_frame=[0-9]+'; grep 'final runtime report' "$d/cli.log"|grep -oE 'peakQueued=[0-9]+|droppedBuffers=[0-9]+'; grep -E 'scheduled_datagram_sender stage=finished|HDMI capture dequeued' "$d/cli.log" |cut -c13-24; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; echo server_rc=$?; grep -E 'publishing|reading|ERR|WARN' "$d/server.log"|tail -6; ss -lnt|grep 8554; echo port_free=$?; wait "$watcher"; grep -i 'discard' "$d/server.log" |tail -5
+grep -Ei 'discard|reading' "$d/server.log" |head -10; head -2 "$d/ss.log"; tail -2 "$d/ss.log"; awk '$3>max{max=$3;idx=NR} END{print NR,max,idx}' "$d/ss.log"; sort -nrk3 "$d/ss.log"|head -3
+```
+
+2026-12-21，9b12e52e，80.08 秒，mpv 2020994/2020998，CLI 4056063，VLC 37668。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=4806 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/17.2/23536/0/13 → 30/16.9/23536/0/13 → 46/17.0/23536/0/13 → 63/17.0/23536/0/13，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 470/0/0/0 → 909/0/0/0 → 1436/0/0/0。MediaMTX PID 4055982，发布及 TCP 读取单轨 H264，DRM 帧 2403，软件帧 0，最终队列峰值 13，丢弃 0，服务退出 0，8554 已释放。caller_stop，采集设备释放。探针 4056062 的 SOCK_DIAG_BY_FAMILY 返回 NLMSG_ERROR -2，未取得 TCP_INFO。VLC D3D11VA 日志 buffer deadlock prevented，三次采样无丢失，但 MediaMTX 14:06:04–08 慢读丢弃 44/328/249/122。Windows 重传标记 3，未见零窗口或窗口满标记。未通过。
