@@ -4529,3 +4529,49 @@ grep -Ei 'discard|reading' "$d/server.log" |head -10; awk '/^[0-9][0-9]:/{t=$1} 
 ```
 
 2026-12-21，9b12e52e，65.18 秒，mpv 2040265/2040273，CLI 4065629，VLC 11660。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=3912 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/16.4/23196/0/13 → 34/16.3/23452/0/13 → 51/16.4/23452/0/13，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 450/0/0/0 → 950/0/0/0 → 1347/0/0/0。MediaMTX 4065610、watcher 4065628，74 次 ss 采样 Send-Q 最大 96638 B，未见慢读告警，Windows 46.838 秒，12–13 秒载荷 757799 字节，最小通告窗口 64000 B。VLC 日志 5 次迟到、buffer deadlock prevented、SetThumbNailClip failed。CLI 自行退出 IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，设备和 8554 释放，未通过。
+
+### 296　诊断 HDMI RTSP H.264 720p30 CBR 8Mbps 137秒未触发时序异常
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat > "$d/m.cpp" <<'EOF'
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <poll.h>
+#include <cstdio>
+#include <cerrno>
+#include <chrono>
+extern "C" int __real_ioctl(int,unsigned long,void*);
+extern "C" int __wrap_ioctl(int fd,unsigned long req,void* arg){
+ if(req!=VIDIOC_QUERY_DV_TIMINGS)return __real_ioctl(fd,req,arg);
+ using namespace std::chrono;
+ pollfd pre{fd,POLLIN|POLLPRI,0}; poll(&pre,1,0);
+ auto start=steady_clock::now();
+ int r=__real_ioctl(fd,req,arg), e=errno;
+ static unsigned count;
+ if(++count)fprintf(stderr,"PROBES %u pre=%d us=%ld\n",count,pre.revents,long(duration_cast<microseconds>(steady_clock::now()-start).count()));
+ if(r<0&&e==EINVAL){
+  auto mid=steady_clock::now();
+  pollfd p{fd,POLLIN|POLLPRI,0};
+  poll(&p,1,0);
+  v4l2_dv_timings t{};
+  int rr=__real_ioctl(fd,req,&t),ee=errno;
+  auto end=steady_clock::now();
+  fprintf(stderr,"INVALID %u us=%ld poll=%d check=%d errno=%d\n",count,long(duration_cast<microseconds>(mid-start).count()),p.revents,rr,rr?ee:0);
+  fprintf(stderr,"TIMING %ux%u %llu us=%ld\n",t.bt.width,t.bt.height,t.bt.pixelclock,long(duration_cast<microseconds>(end-mid).count()));
+ }
+ errno=e;return r;
+}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG -I../../../src -I../../../include -I../../../3rds/include -I/home/tang/ffmpeg-rkmpp-bfe755c0/include "$d/m.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=ioctl libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?; ls -l "$d"
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --no-audio /home/tang/Video_weapon_skin_shuishanhunyu.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); v4l2-ctl -d /dev/video11 --query-dv-timings|head -7; m=/home/tang/mediamtx-hdmi-v1.22.1; sed 's/ips: \[\]/ips: [192.168.96.122]/' "$m/hdmi.yml" > "$d/server.yml"; grep ips "$d/server.yml"; "$m/mediamtx" "$d/server.yml" </dev/null >"$d/server.log" 2>&1 & srv=$!; echo server=$srv; sleep 1; tail -3 "$d/server.log";
+(while kill -0 "$srv" 2>/dev/null; do date +%T.%3N; ss -tin '( sport = :8554 )'; sleep 0.5; done) >"$d/ss.log" & watcher=$!; echo watcher=$watcher; echo "board=$d"; "$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec h264 --width 1280 --height 720 --fps 30 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win296- --snapshot-format=jpg --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-win296.log --rtsp-tcp --rtsp-frame-buffer-size=1000000 rtsp://192.168.130.229:8554/hdmi
+& 'D:/Wireshark/tshark.exe' -i 7 -f 'host 192.168.130.229 and tcp port 8554' -a duration:84 -q -z 'io,stat,1,MIN(tcp.window_size)tcp.srcport==8554 and tcp.window_size,MIN(tcp.window_size)tcp.dstport==8554 and tcp.window_size,SUM(tcp.len)tcp.srcport==8554 and tcp.len,tcp.analysis.zero_window,tcp.analysis.window_full,tcp.analysis.retransmission,tcp.analysis.lost_segment'
+if [ "$(ps -p "$child" -o ppid= | xargs)" = "$m" ] && [ "$(readlink /proc/$child/exe)" = /usr/bin/mpv ]; then kill -INT "$child"; fi; wait "$m"; echo rc=$?; ps -p "$m,$child"; desk xrandr --prop | grep output_hdmi_dvi | head -1
+echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readlink /proc/$p/exe)" = "$d/observe" ]; then kill -INT "$p"; fi; wait "$p"; echo rc=$?; grep -E 'HDMI capture dequeued|end_reason|failed:|final runtime report|^INVALID|^TIMING|^PROBES|video_encode.bind_encoder' "$d/cli.log"|tail -9|cut -c1-230; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log"|sort|uniq -c|head; fuser /dev/video11; echo device=$?; grep 'video_encode.zero_copy_summary' "$d/cli.log"|grep -oE 'drm_prime=[0-9]+ software_frame=[0-9]+'; grep 'final runtime report' "$d/cli.log"|grep -oE 'peakQueued=[0-9]+|droppedBuffers=[0-9]+'; grep -E 'scheduled_datagram_sender stage=finished|HDMI capture dequeued' "$d/cli.log" |cut -c13-24; if [ "$(readlink /proc/$srv/exe)" = "$m/mediamtx" ]; then kill -INT "$srv"; fi; wait "$srv"; echo server_rc=$?; grep -E 'publishing|reading|ERR|WARN' "$d/server.log"|tail -6; ss -lnt|grep 8554; echo port_free=$?; wait "$watcher"; grep -i 'discard' "$d/server.log" |tail -5
+grep -Ei 'discard|reading' "$d/server.log" |head -10; awk '/^[0-9][0-9]:/{t=$1} /192.168.96.122/{n++;if($3>max){max=$3;tm=t;line=$0}}END{print n,max,tm,line}' "$d/ss.log"; grep -E '^PROBES|^TIMING|^INVALID|failed:' "$d/cli.log"|tail -14
+```
+
+2026-12-21，9b12e52e，137.87 秒，mpv 2060692/2060696，CLI 4076947，VLC 23236。h264_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=8273 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/17.4/23668/0/13 → 30/15.5/23584/0/13 → 49/15.3/23584/0/15 → 120/15.6/23584/0/15，单轨 A/V 漂移不适用，audio_present 0→0→0→0→0。VLC RTSP/TCP 720p30 单视频轨，快照动作变化，显示/丢帧/音频/丢音 514/0/0/0 → 964/1/0/0 → 3221/1/0/0。MediaMTX PID 4076904，发布及 TCP 读取单轨 H264，DRM 帧 4137，软件帧 0，最终队列峰值 15，丢弃 0，服务退出 0，8554 已释放。caller_stop，采集设备释放。使用 /home/tang/MediaTranscode/out/build/rk-release 现有 9b12e52e 对象与 /home/tang/ffmpeg-rkmpp-bfe755c0 临时链接 /dev/shm/hdmi.TPOzGJ/observe 观察 ioctl，watcher 4076946。仅四次 QUERY，pre 8/0/0/0，耗时 7787/7842/7785/8023 μs，无 EINVAL。191 次 ss 采样峰值 156003 B，无服务丢弃。VLC D3D11VA 一次迟到。诊断不计验收。
