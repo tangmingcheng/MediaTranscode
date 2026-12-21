@@ -3133,3 +3133,44 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --
 ```
 
 2026-12-21，9b12e52e，33.55 秒，mpv 707006/707010，CLI 3389546，VLC 37804。hevc_rkmpp pix_fmt=drm_prime rate_control=vbr bitrate=8000000 min_bitrate=4000000 max_bitrate=12000000，dequeued=2014 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/67.2/31864/35/224 → 16/71.4/31864/35/224，35 filtered_phase_ns=1 filtered_frequency_ppm=0。SDP m=video 45386 RTP/AVP 33，VLC TS/RTP 1080p30 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 0/0/0/0 → 0/0/0/0。VLC HTTP 计数不可用，接收端视频/音频 PID 分段包数 3657/174 → 3613/172 → 3848/172 → 40/2。CLI 自行退出 1，IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，编码器执行 1007 次，发送 32187，超期 0，队列峰 225，退出归零，设备空闲。事后 v4l2-ctl -d /dev/video11 --query-dv-timings 返回 1080p60。错误不限于 CBR。
+
+### 206　核对 HDMI → TS/RTP H.265 1080p30 VBR 4/8/12Mbps 时序查询耗时
+
+```sh
+d=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$d"
+cat > "$d/m.cpp" <<'EOF'
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <poll.h>
+#include <cstdio>
+#include <cerrno>
+#include <chrono>
+extern "C" int __real_ioctl(int,unsigned long,void*);
+extern "C" int __wrap_ioctl(int fd,unsigned long req,void* arg){
+ if(req!=VIDIOC_QUERY_DV_TIMINGS)return __real_ioctl(fd,req,arg);
+ using namespace std::chrono;
+ auto start=steady_clock::now();
+ int r=__real_ioctl(fd,req,arg), e=errno;
+ static unsigned count;
+ if(++count)fprintf(stderr,"PROBES %u us=%ld\n",count,long(duration_cast<microseconds>(steady_clock::now()-start).count()));
+ if(r<0&&e==EINVAL){
+  auto mid=steady_clock::now();
+  pollfd p{fd,POLLIN|POLLPRI,0};
+  poll(&p,1,0);
+  v4l2_dv_timings t{};
+  int rr=__real_ioctl(fd,req,&t),ee=errno;
+  auto end=steady_clock::now();
+  fprintf(stderr,"INVALID %u us=%ld poll=%d check=%d errno=%d\n",count,long(duration_cast<microseconds>(mid-start).count()),p.revents,rr,rr?ee:0);
+  fprintf(stderr,"TIMING %ux%u %llu us=%ld\n",t.bt.width,t.bt.height,t.bt.pixelclock,long(duration_cast<microseconds>(end-mid).count()));
+ }
+ errno=e;return r;
+}
+EOF
+(cd out/build/rk-release && g++ -std=gnu++20 -O3 -DNDEBUG -I../../../src -I../../../include -I../../../3rds/include -I/home/tang/ffmpeg-rkmpp-bfe755c0/include "$d/m.cpp" CMakeFiles/media_transcode_realtime_video_cli.dir/tools/realtime_video_cli/*.o -Wl,--wrap=ioctl libmedia_transcode_realtime_application.a libmedia_transcode_core.a /usr/lib/aarch64-linux-gnu/libasound.so.2 /usr/local/lib/aarch64-linux-gnu/librga.so /home/tang/ffmpeg-rkmpp-bfe755c0/lib/lib{avfilter,avcodec,avformat,avutil,swscale,swresample}.so -lpthread -ldl -o "$d/observe"); echo build=$?; ls -l "$d"
+t=$(mktemp -d /dev/shm/hdmi.XXXXXX); echo "$t"; runuser -u firefly -- env DISPLAY=:0 XAUTHORITY=/home/firefly/.Xauthority XDG_RUNTIME_DIR=/run/user/1000 mpv --no-fs --geometry=1280x720 --hwdec=auto --loop-file=inf --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /home/tang/Video_weapon_skin_shuishanhunyu.mp4 </dev/null >"$t/mpv.log" 2>&1 & m=$!; echo $m; sleep 3; child=$(pgrep -P "$m" -x mpv); echo child=$child; tail -c 145 "$t/mpv.log"; desk pactl list short sink-inputs
+echo "board=$d"; "$d/observe" --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 45386 --sdp "$d/output.sdp" --egress-capacity-bps 100000000 --video-codec hevc --width 1920 --height 1080 --fps 30 --rc vbr --min-bitrate 4000 --bitrate 8000 --max-bitrate 12000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/cli.log" 2>&1 & p=$!; echo $p; sleep 5; ps -p "$p" -o pid,etimes,pcpu,rss; grep 'runtime report' "$d/cli.log" | tail -1 | cut -c1-70; grep -oE 'filtered_phase_ns=[^ ]+ filtered_frequency_ppm=[^ ]+' "$d/cli.log" | tail -1;  grep -Ei 'error|failed|invalid' "$d/cli.log" | grep -v 'runtime report' | tail -6 | cut -c1-300; cat "$d/output.sdp"
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --extraintf=http --http-host=127.0.0.1 --http-port=45488 --http-password=<临时口令> --snapshot-path=D:/Code/MyCode/MediaTranscode/out/acceptance --snapshot-prefix=hdmi-win206- --snapshot-format=jpg rtp://@:45386
+& 'D:/Wireshark/tshark.exe' -i 7 -f 'src host 192.168.130.229 and udp dst port 45386' -d udp.port==45386,rtp -a duration:12 -q -z 'io,stat,4,mp2t.pid==257,mp2t.pid==258'
+```
+
+2026-12-21，9b12e52e，51.83 秒，mpv 722485/722489，CLI 3397156，VLC 31220。hevc_rkmpp pix_fmt=drm_prime rate_control=vbr bitrate=8000000 min_bitrate=4000000 max_bitrate=12000000，dequeued=3111 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/63.6/31196/35/218 → 15/71.9/31724/36/220 → 35/72.6/31988/35/223，53 filtered_phase_ns=0 filtered_frequency_ppm=0。SDP m=video 45386 RTP/AVP 33，VLC TS/RTP 1080p30 AAC 44100 双声道，快照动作变化，显示/丢帧/音频/丢音 0/0/72/0 → 0/0/72/0。VLC HTTP 计数不可用，接收端视频/音频 PID 分段包数 3701/172 → 3868/172 → 3788/174 → 39/1。临时链接 /dev/shm/hdmi.ARXKZp/observe 记录 7 次时序查询，7773 至 7978 µs，未出现 EINVAL。caller_stop，设备空闲。仅作诊断。
