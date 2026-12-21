@@ -4952,3 +4952,9 @@ echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readli
 ```
 
 2026-12-21，9b12e52e，83.82 秒，mpv 2663115/2663119，CLI 210363，VLC 35268。hevc_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=5030 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/63.4/30492/50/209 → 27/64.5/30756/50/210 → 51/65.7/31020/49/211 → 61/65.1/31020/51/211，audio_present 1→1→1→1→1。VLC RTSP/TCP 720p60 音视频双轨，快照动作变化，显示/丢帧/音频/丢音 1077/2/826/0 → 2014/2/1499/0 → 3244/2/2380/0。用户插回，复核 1920×1080p60、44100 Hz 后使用相同设备和 URL 重新开流。MediaMTX 210187 发布并读取 H265/AAC 双轨，VLC 44100 Hz 双声道，2 条画面迟到。63 次内部相位 1 ns、频偏 0 ppm，未量化内容偏移。DRM 帧 5030，软件帧 0，停 mpv 后桌面仍在，按 PID 清理 caller_stop，队列归零，峰值 211、丢弃 0、errors=0，设备释放，服务退出 0、8554 释放。
+
+### 325　RK HDMI 断链原因复核与板端构建
+
+2026-12-21，Windows 功能分支 cedc230f 同步两处 Linux 采集实现至 .229 /home/tang/MediaTranscode，修改前后分别比对两端文件 SHA-256 一致。第 322 轮最后一帧可晚于音频消失到达，现仅在已有音轨消失时调用原会话 verifySignal。依照 [V4L2](https://docs.kernel.org/userspace-api/media/v4l/vidioc-query-dv-timings.html) 与 [Rockchip 5.10](https://github.com/rockchip-linux/kernel/blob/develop-5.10/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c#L1030-L1060) 区分无链路 ENOLINK 和未锁定 ENOLCK，保留原生错误。设备电源缺失仍由既有控制查询报告。EINVAL 继续失败，未将其解释为断链。复核在采集线程内进行，退出时帧租约按 RAII 归还，不增加线程、批次、缓冲或队列。两处均在 __linux__ 内，Windows 无此 RK V4L2 接收器，不变更公共入口、planner、DAG、编码和网络路径。
+
+复用 out/build/rk-release、mtenv GCC 12.4 和 ffenv /home/tang/ffmpeg-rkmpp-bfe755c0，8 核重编并链接 out/build/rk-release/media_transcode_realtime_video_cli，退出 0。第 150–324 轮为改动前证据，不能据此确认修订后拔线原因。
