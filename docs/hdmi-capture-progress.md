@@ -4971,3 +4971,11 @@ echo audio_present=$(cat /sys/class/hdmirx/hdmirx/audio_present); if [ "$(readli
 ```
 
 2026-12-21，cedc230f，353.02 秒，mpv 2708680/2708684，CLI 230228，VLC 16276。hevc_rkmpp pix_fmt=drm_prime rate_control=cbr bitrate=8000000 min_bitrate=7500000 max_bitrate=8500000，dequeued=21182 pool_slots=4 peak_leased_slots=1 v4l2_sequence_discontinuities=0。秒/CPU%/RSS KiB/队列/峰值 5/69.2/30380/50/210 → 26/67.3/30380/49/211 → 37/66.3/30644/50/211，audio_present 1→1→1→0。VLC RTSP/TCP 720p60 音视频双轨，快照动作变化，显示/丢帧/音频/丢音 1028/2/790/0 → 1872/2/1396/0。352 秒 CPU 64.4%，RSS 31700 KiB，队列 49。MediaMTX 230214 TCP 双轨 H265/AAC。259 次内部相位 0 ns、频偏 0 ppm。VLC 日志 7 次迟到。物理拔线后 sysfs disconnected，CLI 自行退出 1，首报 HardwareUnavailable: HDMI VIDIOC_QUERY_DV_TIMINGS: no input signal (native=67)。最终队列 0、峰值 211、丢弃 0，errors=1，视频设备释放。保留服务做第 327 轮后按 PID 清场，服务退出 0，8554 释放。
+
+### 327　验证 HDMI 无信号启动 → RTSP H.265 720p60 CBR 8Mbps AAC CBR 128kbps 预检拒绝
+
+```sh
+cat /sys/class/hdmirx/hdmirx/status; v4l2-ctl -d /dev/video11 --query-dv-timings; ./out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-desktop --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --egress-capacity-bps 100000000 --video-codec hevc --width 1280 --height 720 --fps 60 --rc cbr --bitrate 8000 --gop 60 --audio-codec aac --audio-rc cbr --audio-bitrate 128 </dev/null >"$d/nosig.log" 2>&1 & np=$!; echo $np; sleep 1; if ! kill -0 "$np" 2>/dev/null; then wait "$np"; echo nosig_rc=$?; fi; tail -4 "$d/nosig.log"; fuser /dev/video11; echo device=$?; cat /proc/asound/card3/pcm0c/sub0/status
+```
+
+2026-12-21，cedc230f，沿用第 326 轮目录和 MediaMTX 230214，用户保持拔线。sysfs disconnected，v4l2-ctl 返回 Link has been severed。CLI 251489 自行退出 1，预检 HardwareUnavailable: HDMI input has no source power，1 秒检查时已退出，无 CPU/RSS 样本。未建立媒体会话，队列、漂移及 VLC 不适用。fuser 无占用，PCM closed。
