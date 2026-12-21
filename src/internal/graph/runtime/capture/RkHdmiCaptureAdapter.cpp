@@ -76,10 +76,16 @@ public:
         // delivered frame, never on repeated nonblocking dequeue attempts.
         auto rate = probeRkHdmiAudioRate(m_receiver->descriptor());
         if (!rate) return Result<FramePtr>::failure(rate.error());
-        if (rate.value().has_value() != m_facts.audio.has_value())
+        if (rate.value().has_value() != m_facts.audio.has_value()) {
+            // The last queued frame can outlive the link and its audio packets.
+            if (!rate.value()) {
+                auto signal = m_receiver->verifySignal();
+                if (!signal) return Result<FramePtr>::failure(signal.error());
+            }
             return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
                 rate.value() ? "HDMI audio appeared; reopen capture"
                              : "HDMI audio disappeared; reopen capture"));
+        }
         if (rate.value() && *rate.value() != m_facts.audio->sampleRate)
             return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
                 "HDMI audio sample rate changed; reopen capture"));

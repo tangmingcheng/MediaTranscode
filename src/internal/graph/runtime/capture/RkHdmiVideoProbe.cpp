@@ -50,6 +50,10 @@ Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor)
     status = queryReceiver(videoDescriptor, VIDIOC_QUERY_DV_TIMINGS, &timings, "HDMI VIDIOC_QUERY_DV_TIMINGS");
     if (!status) {
         const auto& error = status.error();
+        if (error.nativeCode == ENOLINK) {
+            return Probe::failure(ErrorInfo::make(ErrorCode::HardwareUnavailable,
+                "HDMI VIDIOC_QUERY_DV_TIMINGS: no input signal", error.nativeCode));
+        }
         if (error.nativeCode == ENOLCK) {
             return Probe::failure(ErrorInfo::make(ErrorCode::HardwareUnavailable,
                 "HDMI VIDIOC_QUERY_DV_TIMINGS: receiver cannot lock to the input signal", error.nativeCode));
