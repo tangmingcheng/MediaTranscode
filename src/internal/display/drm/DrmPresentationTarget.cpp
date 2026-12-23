@@ -57,8 +57,9 @@ Route planScanout(const DrmPortLease& lease, int width, int height)
     if (found.value().connection == DRM_MODE_DISCONNECTED) return Route::success(nullptr);
     auto master = std::make_unique<Master>(found.value().card);
     if (master->fd < 0) return Route::failure(ErrorInfo::ioFailure("open KMS card", errno));
-    if (drmIsMaster(master->fd) != 1)
-        return Route::failure(ErrorInfo::hardwareUnavailable("dedicated HDMI requires DRM master"));
+    // A successful authentication probe does not establish ownership on vendor kernels.
+    if (drmSetMaster(master->fd) != 0)
+        return Route::failure(ErrorInfo::ioFailure("dedicated HDMI requires DRM master", errno));
     if (drmSetClientCap(master->fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0)
         return Route::failure(ErrorInfo::ioFailure("enable DRM atomic modesetting", errno));
     auto snapshot = lease.snapshot();
