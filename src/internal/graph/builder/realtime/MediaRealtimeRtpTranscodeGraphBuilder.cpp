@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaTsFinalGraphStoragePlanner.h"
+#include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 #include "internal/graph/builder/realtime/MediaRealtimeGraphResourceBinding.h"
 #include "internal/graph/builder/realtime/MediaRealtimeInputGraphBuilder.h"
 #include "internal/graph/builder/realtime/MediaRealtimeRtpTranscodeGraphBuilder.h"
@@ -129,12 +130,12 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     MediaRealtimeRtpTranscodePlan plan)
 {
     std::optional<MediaAvRuntimeRegistrationPlan> registration;
-    return buildPlanned(plan, registration);
+    return buildPlanned(plan, registration, nullptr);
 }
 
 ::media::Result<MediaGraph> MediaRealtimeRtpTranscodeGraphBuilder::buildPlanned(
     MediaRealtimeRtpTranscodePlan& plan,
-    std::optional<MediaAvRuntimeRegistrationPlan>& registration)
+    std::optional<MediaAvRuntimeRegistrationPlan>& registration, MediaPresentationAttachment* display)
 {
     if (auto status = MediaRealtimeRtpTranscodePlanner::validatePlannedProduct(
             plan); !status) {
@@ -212,6 +213,19 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     }();
     if (!video) {
         return ::media::Result<MediaGraph>::failure(video.error());
+    }
+
+    if (display) {
+        const auto& bindings = video.value().bindings;
+        const auto* roles = bindings ? std::get_if<MediaVideoBranchBindings>(&*bindings) : nullptr;
+        if (!roles || display->sink)
+            return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::invalidArgument(
+                "Shared presentation requires a fresh attachment and video branch bindings"));
+        const auto copy = roles->endpoint(MediaVideoBranchRole::SourceCopy);
+        auto sink = MediaPresentationGraphBuilder::append(graph, "output.display",
+            {copy.node, "frame"}, std::nullopt, std::move(display->branch));
+        if (!sink) return ::media::Result<MediaGraph>::failure(sink.error());
+        display->sink = std::move(sink).value();
     }
 
     if (avRuntime) {
@@ -615,7 +629,7 @@ MediaRealtimeRtpTranscodeGraphBuilder::initialOutputTopology(const MediaGraph& g
 }
 
 ::media::Result<MediaRealtimeExecutableGraph> MediaRealtimeRtpTranscodeGraphBuilder::buildExecutable(
-    MediaRealtimeTranscodePreflight preflight)
+    MediaRealtimeTranscodePreflight preflight, MediaPresentationAttachment* display)
 {
     if (auto status = MediaRealtimeTsInputPlanValidator::validate(
             preflight.plan.inputType, preflight.plan.input); !status) {
@@ -671,7 +685,7 @@ MediaRealtimeRtpTranscodeGraphBuilder::initialOutputTopology(const MediaGraph& g
                 "realtime executable graph rejects unplanned prepared audio input"));
     }
     std::optional<MediaAvRuntimeRegistrationPlan> registration;
-    auto graphResult = buildPlanned(preflight.plan, registration);
+    auto graphResult = buildPlanned(preflight.plan, registration, display);
     if (!graphResult) {
         return ::media::Result<MediaRealtimeExecutableGraph>::failure(
             graphResult.error());

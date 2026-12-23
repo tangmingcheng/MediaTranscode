@@ -18,6 +18,11 @@ struct MediaPresentationSourceNodes {
     MediaEndpoint frame;
 };
 
+struct MediaPresentationAttachment {
+    MediaPresentationBranch branch;
+    std::unique_ptr<VideoPresentationNode> sink;
+};
+
 struct MediaPresentationGraph {
     MediaRealtimeExecutableGraph executable;
     std::unique_ptr<VideoPresentationNode> sink;

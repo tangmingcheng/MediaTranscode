@@ -1,4 +1,5 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
+#include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 #include "application/realtime/MediaRealtimeRecoveryWait.h"
 #include "application/realtime/MediaRealtimeOutputRunController.h"
 #include "application/realtime/MediaRealtimeFixedOutputLifecycle.h"
@@ -280,7 +281,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     MediaRealtimeVideoRunControl& control,
     const MediaRealtimeVideoRunObserver& observer,
     MediaRealtimeOutputRunController* outputs,
-    MediaRealtimeFixedOutputLifecycle* fixedOutput)
+    MediaRealtimeFixedOutputLifecycle* fixedOutput, VideoPresentationNode* display)
 {
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();
@@ -299,6 +300,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             auto changed = outputs->poll();
             if (!changed) return {::media::Status::failure(changed.error()), MediaRealtimeVideoRunEndReason::Failure};
         }
+        if (display) display->requestRefresh();
         auto lifecycleStatus = runtime.synchronizeThreadedState();
         if (!lifecycleStatus) {
             return {
@@ -629,9 +631,14 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 MediaRealtimeVideoRunEndReason::CallerStop);
         }
 
-        if (request.hdmiPortId)
+        std::optional<MediaPresentationAttachment> display;
+        if (request.hdmiPortId && !request.output.transport)
             return runPresentation(runtime, request, policy, control, observer);
 
+        if (request.hdmiPortId && (request.composition ||
+                request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly))
+            return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a video-only source"),
+                MediaRealtimeVideoRunStage::Preflight);
         std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
         if (request.composition) {
             auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);
@@ -709,9 +716,14 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             }
 
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+            if (request.hdmiPortId) {
+                auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan, *request.hdmiPortId);
+                if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                display.emplace(MediaPresentationAttachment{std::move(branch).value(), nullptr});
+            }
             auto executableResult =
                 MediaRealtimeRtpTranscodeGraphBuilder::buildExecutable(
-                    std::move(preflight));
+                    std::move(preflight), display ? &*display : nullptr);
             if (!executableResult) {
                 return returnFailure(
                     executableResult.error(),
@@ -770,6 +782,11 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
 
         enterStage(MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
+        auto* displayNode = display ? display->sink.get() : nullptr;
+        if (display) {
+            auto registered = runtime.registerRuntimeNode(std::move(display->sink));
+            if (!registered) return returnFailure(registered.error(), MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
+        }
         auto registerStatus = runtime.registerDefaultRuntimeNodes();
         if (!registerStatus) {
             return returnFailure(
@@ -823,7 +840,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         enterStage(MediaRealtimeVideoRunStage::RuntimeProgress);
         const MediaRealtimeVideoWaitOutcome waitOutcome =
             waitForRealtimeProgress(runtime, policy, control, observer, outputs.get(),
-                fixedOutput ? &*fixedOutput : nullptr);
+                fixedOutput ? &*fixedOutput : nullptr, displayNode);
         if (!waitOutcome.status) {
             control.recordFirstFailureSignal(
                 waitOutcome.status.error(),
