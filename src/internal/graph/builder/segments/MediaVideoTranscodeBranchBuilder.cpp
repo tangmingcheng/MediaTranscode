@@ -391,9 +391,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             ::media::ErrorInfo::invalidArgument("frame input producer is missing from the graph"));
     }
     const bool existingDistributor = frameProducer && frameProducer->kind == MediaNodeKind::VideoOutputFanout;
-    if (options.plan.outputFanout && !existingDistributor) {
-        if (!options.plan.sharedSource) return ::media::Result<MediaEncodedBranchEndpoints>::failure(
-            ::media::ErrorInfo::notInitialized("shared video output requires its source allocation contract"));
+    if (options.plan.sharedSource && !existingDistributor) {
         const auto& source = *options.plan.sharedSource;
         if ((source.allocation == MediaVideoSourceAllocation::IndependentFilterOutput) != source.copy.has_value())
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(
@@ -403,6 +401,10 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             if (!copy) return ::media::Result<MediaEncodedBranchEndpoints>::failure(copy.error());
             nodes.sourceCopy = copy.value();
         }
+    }
+    if (options.plan.outputFanout && !existingDistributor) {
+        if (!options.plan.sharedSource) return ::media::Result<MediaEncodedBranchEndpoints>::failure(
+            ::media::ErrorInfo::notInitialized("shared video output requires its source allocation contract"));
         if (options.plan.outputFanout->noOutputs != MediaVideoNoOutputPolicy::Consume ||
             options.plan.outputFanout->overflow != MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary) {
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(

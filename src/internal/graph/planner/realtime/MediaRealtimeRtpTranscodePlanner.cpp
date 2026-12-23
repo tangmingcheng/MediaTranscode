@@ -1497,12 +1497,12 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             if (!publish) {
                 plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            }
-            // Presentation shares source frames even when the publisher owns its encoded track.
-            if (!publish || options.hdmiPortId) {
                 plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume,
                     MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+            }
+            // Static publishers share the source through graph edges, without dynamic subscriptions.
+            if (plan.videoPlan.outputFanout || options.hdmiPortId) {
                 auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
                 if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
                 plan.videoPlan.sharedSource = std::move(sharedSource).value();

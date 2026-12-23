@@ -40,8 +40,8 @@ Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
 {
     using Branch = Result<MediaSharedPresentationPlan>;
     const auto& shared = video.sharedSource;
-    if (video.branchMode != MediaBranchMode::TranscodeFrame || !video.outputFanout || !shared)
-        return Branch::failure(ErrorInfo::unsupported("Display requires a shared video frame distributor"));
+    if (video.branchMode != MediaBranchMode::TranscodeFrame || !shared)
+        return Branch::failure(ErrorInfo::unsupported("Display requires a planned shared video source"));
     const auto bind = [&](MediaVideoBranchRole producer, int width, int height, AVPixelFormat format) {
         auto display = planBranch(portId, width, height, format);
         if (!display) return Branch::failure(display.error());
