@@ -569,3 +569,16 @@ print(i,n,len(pcr),max(b[1]-a[1] for a,b in zip(pcr,pcr[1:])))' & reader=$!; job
 ```
 
 943 个视频起点，原封装 32 个 PCR，最大基值差 45000（500 ms），超出 100 ms 契约。指定原帧率后 158 个 PCR，最大差 9000（100 ms），前 3 个在第 1、7、13 包。两组另将管道右侧换成 /usr/bin/ffmpeg -v error -i pipe:0 -map 0:v:0 -c:v copy -f hash -，PID 3667057/3667058 和 3667085/3667086，视频 SHA256 均为 6e7567118c8af309fefc255b2731456ac1d17bacd61943a3ac18af83a1cc6183。无需放宽接收约束，离线结果不代替实时验收。
+
+
+### 2026-12-23 第 40 项 TS/UDP H.264 → HDMI + TS/UDP H.264 2560×1440p60 12 Mbps CBR（未通过）
+
+沿用 70eac51d 和前述监听触发，命令如下。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+VLC 30156、tcpdump 1984028、CLI 1984032、.174 FFmpeg 3671981。14:08:43.664 确认监听，43.934 收到首包。943 帧发完退出 0。RKMPP 零拷贝，保留 client 12 driver is not ready! 和 cleaning misc group 告警。DRM 3840×2160p30 NV12，HDMI 提交 371，edge 17 丢弃 477，未现场观察或拔插。网络提交 16963 个数据报，最差调度迟到 17.430 ms。VLC 首图正常，7 张截图中检查前 4 张可见运动变化，迟显 9–75 ms，D3D11VA 切片告警，VLC 退出 0。CLI 机器 CPU 均值 6.152% 峰值 10.383%（70 次），工作集 28180480 → 52551680 B，载荷峰值 11687282 B，预留/释放 13776/13776，纯视频无 A/V 漂移。停源后 14:09:02.250 MpegTsDemuxNode 报 IoFailure: MPEG-TS av_read_frame lost its input source: Input/output error (native=-5)，CLI 自行退出 1。LightDM 已恢复，Xorg 1986705 为 DRM master。
