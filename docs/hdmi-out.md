@@ -613,3 +613,10 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 首次沿用监听触发，随后四次独立启动同一 FFmpeg 命令。VLC 3136、tcpdump 2108767、CLI 2108820、FFmpeg 3826059/3830588/3836044/3839649/3842470 均完成发流，五次各 16885 KiB、15.70 s，退出 0。14:40:08.995 监听，09.221 首包。四次重入均有 Packet corrupt (stream = 0, dts = 1539000)，均恢复。RKMPP 零拷贝，DRM NV12 3840×2160p30，提交 426→896→1367→1367→1837。第三次现场确认运动并拔线，14:42:41 读到 disconnected，第四次发流 14:42:50.402 至 14:43:21.790 观测 waiting_device=1，邻近报告 encodedPacketsPushed 从 10996 增至 14660，VLC 4141/4321/4501 画面有变化。14:43:13 已读到 connected，第五次发流 waiting_device=0，现场确认运动恢复，VLC 5401/5581/5761 有变化。拔插跨独立发流，不能证明单次连续发流时零中断。
 
 14:40:57.022–023 首次重入出现过期追踪 18334/18347，早于拔线。生成 99625 个数据报，提交 99573，52 个未提交过期（预约 51、范围不可行 1），would_block=0，恢复请求 1，最大调度迟到 17188262 ns。VLC 共 37 张，另抽查首四张及 1261/1441/1621/1801 有变化。保留切片告警、PID 257 连续性 0xe 而预期 0x4、36 次迟显 10–52526 ms，不能当作外测延迟。VLC 退出 0。源停后 kill -INT 2108820，caller_stop 0，workerErrors=0，边 17 丢弃 1850，编码队列 18432/18432。含等待 956 次机器 CPU 均值 2.788% 峰值 10.326%，工作集 28274688→53690368 B，载荷峰值 11800457 B，99645 次预留全部释放，纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready! 和 cleaning misc group。LightDM 恢复，Xorg 2122660 为 DRM master。
+
+
+### 2026-12-23 第 40 项 20 秒断流对照（修正前）
+
+.229 从 codex/hdmi-out 22d0dc67 同步到 /home/tang/MediaTranscode，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli 以记录重入间隔，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。沿用上一节三条命令和监听触发，.174 首次退出后 sleep 20 再独立执行相同 FFmpeg 命令，前后 date +%T.%N。VLC 14148、tcpdump 2138430、CLI 2138434、FFmpeg 3869765/3873465 各 943 帧退出 0。首包 14:48:49.956，首轮结束 14:49:05.737，二次启动 14:49:25.741。第二代接收间隔仅 22558028 ns，90 kHz 前高位 1537500，新 PTS/DTS 均由 126000 平移至 1539531。FFmpeg 报 Packet corrupt dts=1539000。VLC 13 张抽 1/361/1621/1981 有变化，14 次迟显 24–19702 ms，切片告警，退出 0。发送 38517 个数据报，无过期，最大提交迟到 13872787 ns。此次未复现此前 52 个过期，无法据此归因为同一问题。
+
+RKMPP 零拷贝，4K30 NV12 提交 442→912，边 17 丢弃 911。停源后 kill -INT 2138434，caller_stop 0，workerErrors=0，281 次机器 CPU 均值 3.651% 峰值 11.579%，工作集 28270592→76058624 B，载荷峰值 11835233 B，38557 次预留全部释放。纯视频无 A/V 漂移，保留 MPP client 12 driver is not ready! 和 cleaning misc group。LightDM 已恢复，Xorg 2142647 为 DRM master。
