@@ -5,13 +5,13 @@
 
 namespace media::ffmpeg::graph {
 
-// The ingress owner keeps receiving until the consumer seals it for graph replay.
+// Sealed input and reset decoder are handed off together for a single replay.
 struct MediaRtpPresentationSource final {
-    MediaRtpSourcePreflight capture;
+    MediaPreparedRtpSource ingress;
     MediaRealtimeRawInputPlan raw;
     MediaVideoSourcePlan video;
-    std::unique_ptr<FFmpegFormatContextBuffer> descriptor;
-    MediaRtpSourceFirstFrameEvidence evidence;
+    std::shared_ptr<MediaPreparedVideoDecoder> decoder;
+    AVPixelFormat surfaceFormat;
 
     static Result<MediaRtpPresentationSource> prepare(
         const MediaRealtimeRtpTranscodeRequest& request, MediaHardwareDeviceKind device,
