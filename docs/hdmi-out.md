@@ -441,3 +441,11 @@ CLI 1795128，FFmpeg 3409265、3415153 各发 943 帧退出 0。VLC 32268 已绑
 ```
 
 MediaMTX 1823664 监听 8554，CLI 1823689 监听 61884，FFmpeg 3440206 发 15.70 秒退出 0。CLI 选择 RKMPP 后报 realtime video executable graph build failed: Unsupported: Display requires a shared video frame distributor，退出 1。MPP client 12 driver is not ready。采样前已退出，无 CPU、内存、显示提交或音频漂移数据。无发布，未启动 VLC。MediaMTX SIGINT 退出 0，Xorg master 已恢复。
+
+### 2026-12-23 #8 发布后无编码包
+
+本地 ac95ab13 同步至 .229 /home/tang/MediaTranscode，因共享帧规划变更，在 out/build/rk-release 重编 media_transcode_realtime_video_cli，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0。沿用上节命令，追加
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-rtsp-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-rtsp8- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+MediaMTX 1834011、CLI 1834047、FFmpeg 3454470、VLC 32996。FFmpeg 退出 0，CLI 解出 943 帧 DRM PRIME，软件帧 0，HDMI 提交 459、边 16 丢 484，编码包为零。13:25:39 发布，13:25:49 i/o timeout，VLC Failed to connect，未产图，关闭退出 0。CLI 自行退出 1，RTSP publication did not write a video key packet before the startup deadline。单核平均 13.97%，工作集 25812992→27889664 B，stalledIntervals=5，无音频。MPP client 12 driver is not ready。MediaMTX SIGINT 0，Xorg master 恢复。
