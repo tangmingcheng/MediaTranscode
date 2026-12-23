@@ -58,7 +58,6 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         if (!products) return Source::failure(products.error());
         MediaRealtimeRtpTranscodePlanningDraft draft;
         MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
-        draft.input.requiresPreparedInput = true;
         draft.input.mpegTs = std::move(products.value().demux);
         return finish(std::move(ts.input.prepared), std::move(draft.input), std::move(ts.input.streams.video),
             std::move(products.value().payload), products.value().retention.video.maximumUnits, std::nullopt,
