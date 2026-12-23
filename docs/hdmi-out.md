@@ -492,3 +492,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ### 2026-12-23 #57 HDMI IN 1080p60 → HDMI 4K30 与裸 RTP HEVC 1080p60 12 Mbps CBR（诊断）
 
 沿用 #56 三条命令，仅将 --video-codec h264 改为 --video-codec hevc。runuser/mpv 3541496/3541500，CLI 1894485，核对 H265/90000 SDP 散列后 VLC 12704，再播 3547506/3547510。采集 5132 帧序号连续，编码 DRM PRIME 5063、软件帧 0，planner zero_copy=false，编码包入出各 15192。显示至少提交 2534，边 10 丢 2564，平均单核 32.51%，工作集 26165248→32518144 B，errors=0，stalledIntervals=0，无音频。13:44:11.502 draining，12.004 retired，12.506 stop.begin，12.511 采集节点 Cancelled: FFmpegNodeRuntime output channel closed。VLC 识别 H265，8 张中 1 至 721 五张人物动作变化，一次 buffer deadlock prevented、D3D11VA 尺寸及切片警告、迟到 14 ms、SetThumbNailClip 0x800706F4。mpv、MPP 警告同 #56。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC，均退出 0，已恢复 Xorg master。待现场目视和拔插。
+
+### 2026-12-23 #58 HDMI IN 1080p60 → HDMI 4K30 与 TS/UDP H.264 1080p60 12 Mbps CBR（失败）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+91e836b9。VLC 34300 监听，runuser/mpv 3560123/3560127 单播，CLI 1906380 于 13:46:32.522 第 841 帧报 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，编码 621658 B，TS 至少 635440 B，483 包加 IP/UDP 开销至少 103834240 ns，超过 100 ms。VLC 首图，6 张抽帧中前 4 张动作变化，切片警告，迟到 5 次（11–78 ms），orphaned video window 后再报 5 次（6188–6255 ms）及 SetThumbNailClip 0x800706F4。13:46:37.568 显示仍提交至 584，边 10 丢 590。采集 1185 帧序号连续，编码包入出 3403/3400，单核均值 36.61%，工作集 25636864→28717056 B，errors=1，未误报输入等待，无音频。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready、cleaning misc group。mpv 自然结束，CLI SIGINT caller_stop、VLC 关闭均退出 0，已恢复 Xorg master。网络分支失败保留。
