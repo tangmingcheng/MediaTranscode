@@ -285,7 +285,17 @@ const MediaEdge* exactEdge(
     if (fanout.size() > 1) return invalid("video output distributor cardinality");
     const MediaNode* frameSource = decode.front();
     if (sourceCopy) {
-        if (fanout.empty() || !exactEdge(graph, *frameSource, "frame", *sourceCopy, "frame", sharedInput.frame))
+        const auto displays = shape.nodes(MediaNodeKind::VideoPresentation);
+        if (fanout.empty() && displays.empty())
+            return invalid("shared source copy requires a distributor or presentation consumer");
+        for (const auto* display : displays) {
+            const auto* input = display->findInputPort("frame");
+            const auto* edge = input ? MediaGraphShapeQuery::singleIncomingEdge(graph, input->id) : nullptr;
+            const auto* output = sourceCopy->findOutputPort("frame");
+            if (!edge || !output || edge->from.nodeId != sourceCopy->id || edge->from.portId != output->id)
+                return invalid("presentation must consume the shared source frame");
+        }
+        if (!exactEdge(graph, *frameSource, "frame", *sourceCopy, "frame", sharedInput.frame))
             return invalid("shared source copy differs from its decoder frame contract");
         frameSource = sourceCopy;
     }
