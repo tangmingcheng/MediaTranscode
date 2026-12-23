@@ -331,3 +331,7 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 VLC 30000 收到首图，迟到 5 次（10–77 ms），D3D11VA 切片警告，关闭时 orphaned window 和 SetThumbNailClip 0x800706F4，退出 0。CLI 1707857 在 .174 runuser 3283877 / mpv 3283881 播放前已于第 121 帧失败，TS accepted-work admission check exceeds original deadline，715670 B，最少 731508 B / 556 包 / 120599680 ns 超过 100 ms。mpv 缺 libvdpau_rockchip.so，退出 0。采集 1951 帧无序号中断，131 次到达时间从 1189980056221724 到 1190012456162813 ns 无回退，未报 realtime_recovery。4K30 NV12 至少提交 967 次，边 10 丢 974。单核平均 13.85%，工作集 25911296→29368320 B，无音频。MPP client 12 driver is not ready 和 cleaning misc group 仍见。HDMI 信号持续，SIGINT caller_stop 0，LightDM 与 Xorg master 已恢复。
+
+### 2026-12-23 #60 先播影片再采集（失败）
+
+沿用上节全部命令，顺序 VLC 27016 → runuser 3293894 / mpv 3293898 → CLI 1715130。两机各自时钟 .174 12:53:05–21，.229 12:53:10 开始，12:53:24.993 第 841 帧 TS accepted-work admission check exceeds original deadline，1047955 B，最少 1071036 B / 814 包 / 176575360 ns。未验证跨机时钟偏差，不能精确定位桌面切换帧。VLC 首图可见于日志，迟到 5 次（14–81 ms），其他警告及退出同上。1126 帧无采集序号中断，76 次到达时间无回退，未报等待，HDMI 至少提交 553 次，边 10 丢 561。平均单核 37.38%，工作集 25939968→29753344 B，无音频。SIGINT caller_stop 0，Xorg 已恢复。
