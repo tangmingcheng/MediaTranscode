@@ -59,8 +59,8 @@
 |53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
 |54|RKMPP|TS/UDP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |55|RKMPP|HDMI IN|原始帧|仅显示|—|—|已现场确认运动画面及拔插恢复|
-|56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|未执行|
-|57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|未执行|
+|56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|提交至少 2608 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
+|57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|提交至少 2534 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
 |58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|未执行|
 |59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|未执行|
 |60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|显示持续，网络分别在第 121、841 帧超限|
