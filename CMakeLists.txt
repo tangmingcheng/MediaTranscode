@@ -291,7 +291,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(TARGET PkgConfig::MT_DRM)
         add_library(media_transcode_drm STATIC
             src/internal/display/drm/DrmConnectorSnapshot.cpp
-            src/internal/display/drm/DrmPrimeFramebuffer.cpp)
+            src/internal/display/drm/DrmPrimeFramebuffer.cpp
+            src/internal/display/drm/DrmPlaneCommit.cpp)
         target_compile_features(media_transcode_drm PUBLIC cxx_std_20)
         target_include_directories(media_transcode_drm PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
