@@ -472,3 +472,9 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 91e836b9。MediaMTX 1868040，CLI 1868349，VLC 20708，.174 runuser 3504214 / mpv 3504218。V4L2 采集 3420 帧序号连续，编码 DRM PRIME 3419、软件帧 0，planner zero_copy=false，编码包入出各 3419。显示提交至少 1705，边 9 丢 1708，单核均值 22.40%，工作集 24670208→27656192 B，errors=0，stalledIntervals=0，无音频。MediaMTX 提示 1472 > 1452 重新分包，播放前 13:35:29、33 报 reader is too slow，分别丢弃 66、78 frames（服务器口径）。VLC 共抽 12 张，721 至 1441 间五张可辨人物动作变化。两次 buffer deadlock prevented、切片警告、orphaned video window、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready 和 cleaning misc group。mpv 自然结束后仍有桌面信号，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，已恢复 Xorg master。待目视及拔插。
+
+### 2026-12-23 #63 HDMI IN 1080p60 → HDMI 4K30 与 RTSP HEVC 1080p60 12 Mbps CBR（诊断）
+
+沿用 #62 命令，仅将 --video-codec h264 改为 --video-codec hevc。MediaMTX 1875324，CLI 1875348，VLC 9344，.174 runuser 3514977 / mpv 3514981。采集 3392 帧序号连续，编码 DRM PRIME 3391、软件帧 0，planner zero_copy=false，编码包入出各 3390。13:38:14.547 stop.begin 后，编码节点报 Cancelled: graph payload credit waiters were cancelled，采集节点报 Cancelled: FFmpegNodeRuntime output channel closed。计数差与停止时在途数据相符，未逐帧确认。提交至少 1682，边 9 丢 1694，单核均值 22.42%，工作集 24698880→27688960 B，errors=0，stalledIntervals=0，无音频。
+
+MediaMTX 提示 1472 > 1452 重新分包，播放前 13:37:31 reader is too slow，丢弃 51 frames（服务器口径）。VLC 抽 13 张，721 至 1441 间五张可辨运动和光效变化。一次 buffer deadlock prevented、D3D11VA 尺寸和切片警告、orphaned video window、SetThumbNailClip 0x800706F4。mpv、MPP 警告同 #62。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，已恢复 Xorg master。待目视及拔插。
