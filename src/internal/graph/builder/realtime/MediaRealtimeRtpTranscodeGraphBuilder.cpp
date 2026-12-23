@@ -570,6 +570,26 @@ MediaRealtimeRtpTranscodeGraphBuilder::initialOutputTopology(const MediaGraph& g
         return ids;
     };
     topology.sharedNodeIds = dependencies(topology.sourceFanout);
+    // A presentation sink consumes the same source frame as the distributor.
+    // Its worker and queue must survive extraction or retirement of the network output.
+    for (const auto& node : graph.nodes()) {
+        if (node.kind != MediaNodeKind::VideoPresentation) continue;
+        const MediaEdge* input = nullptr;
+        for (const auto& edge : graph.edges()) {
+            if (edge.to.nodeId != node.id) continue;
+            if (input || edge.payloadKind != MediaPayloadKind::Frame || edge.streamKind != MediaStreamKind::Video)
+                return Result::failure(::media::ErrorInfo::invalidArgument(
+                    "Shared presentation requires one video frame input"));
+            input = &edge;
+        }
+        if (!input || !std::any_of(graph.edges().begin(), graph.edges().end(), [&](const auto& edge) {
+                return edge.to.nodeId == topology.sourceFanout && edge.from.nodeId == input->from.nodeId &&
+                    edge.from.portId == input->from.portId && edge.payloadKind == MediaPayloadKind::Frame;
+            }))
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "Presentation input differs from the shared frame distributor source"));
+        topology.sharedNodeIds.push_back(node.id);
+    }
     topology.encodingNodeIds = dependencies(packetFanout);
     for (const auto id : topology.encodingNodeIds) {
         const auto* node = graph.findNode(id);
