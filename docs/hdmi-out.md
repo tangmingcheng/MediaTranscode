@@ -809,3 +809,11 @@ sleep 20
 .229 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2388908。ss 确认 CLI 2388910 后 printf start > /dev/udp/192.168.130.174/61889。.174 FFmpeg 4189102、4192630 各 943 帧退出 0。RKMPP 零拷贝，HDMI NV12 2160p30 提交 427 → 897，边 17 丢 896。时间轴 generation=2，旧高水位 1537500，新 PTS 3355115，接收间隔 20195718701 ns。调度器最长间隔前后序号 838/839，包 PTS 17066666666/17083333333 ns（即 1536000/1537500），编码完成 15235622726/35419245262 ns，调度完成 15297234671/35419482973 ns，映射 PTS 15427334774/35532822458 ns。旧段末帧跨约 20 秒后才编码并重新定时。发送 37018 报，过期 45，恢复请求 1，最大提交迟到 18345033 ns。VLC 27024 退出 0，13 张抽看 4 张有变化，迟显 21 次最大 19425 ms，PID 257 连续计数 0xe 预期 0x5，D3D11VA slices 6/24。
 
 源停后 SIGINT，caller_stop 退出 0，单核平均/峰值 30.05/112.36%，工作集 28143616 → 53383168 B，图峰值 11918778 B / 22 对象，37843 次预留均释放，workerErrors=0，纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready 和 cleaning misc group。lightdm 已恢复，Xorg 2393507 为 DRM master。
+
+### 2026-12-23 第 40 项 TS/UDP → HDMI + TS/UDP H.264 → H.264 2560×1440p60 12 Mbps CBR 旧 PES 隔离（a24ec5e1，诊断）
+
+为验证跨段迟返 PES，将分支 MediaTsInputSession.cpp 同步至 .229 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编同目录 realtime CLI。[FFmpeg TS 解复用](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegts.c#L1176-L1185)可在下一起始包返回前一 PES，参考 [GStreamer TS 流清理](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-bad/gst/mpegtsdemux/tsdemux.c)，按所选 PCR PID 实时边界与来源偏移裁定。已有单读者路径使用观察者互斥锁读取一个可选位置，丢弃时由包所有权和预留对象自动释放，不扩队列，不重置预读回放。
+
+命令与上一节 6e83a0d8 旧帧定位完全相同。.174 FFmpeg 31513、35613 各 943 帧退出 0，.229 首包 tcpdump 2412043，CLI 2412146，RKMPP 零拷贝 HDMI 2160p30 NV12 提交 427 → 896。16:00:28.440 识别旧 PES 16422364 < PCR 边界 16448308，PTS 1537500。旧高水位 1536000，新段 PTS 3355902，接收间隔 20221129826 ns。调度序号 837/838 包 PTS 17066666666/37283333333 ns，映射 PTS 15439638718/35656305385 ns，均差 20216666667 ns。发送 38301 报，无过期或恢复请求，最大提交迟到 14173058 ns。VLC 2596 退出 0，14 张抽看 4 张有变化，14 次迟显 14–19279 ms，D3D11VA slices 6/24。
+
+源停后 SIGINT，caller_stop 退出 0，workerErrors=0，边 17 丢 896，单核平均/峰值 26.71/84.21%，工作集 27983872 → 52633600 B，图峰值 11796384 B / 19 对象，38451 次预留均释放。纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready 和 cleaning misc group。lightdm 恢复，Xorg 2417284 为 DRM master。未重复物理拔插，迟显未解决。
