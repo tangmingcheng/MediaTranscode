@@ -502,3 +502,7 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 91e836b9。VLC 34300 监听，runuser/mpv 3560123/3560127 单播，CLI 1906380 于 13:46:32.522 第 841 帧报 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，编码 621658 B，TS 至少 635440 B，483 包加 IP/UDP 开销至少 103834240 ns，超过 100 ms。VLC 首图，6 张抽帧中前 4 张动作变化，切片警告，迟到 5 次（11–78 ms），orphaned video window 后再报 5 次（6188–6255 ms）及 SetThumbNailClip 0x800706F4。13:46:37.568 显示仍提交至 584，边 10 丢 590。采集 1185 帧序号连续，编码包入出 3403/3400，单核均值 36.61%，工作集 25636864→28717056 B，errors=1，未误报输入等待，无音频。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready、cleaning misc group。mpv 自然结束，CLI SIGINT caller_stop、VLC 关闭均退出 0，已恢复 Xorg master。网络分支失败保留。
+
+### 2026-12-23 #59 HDMI IN 1080p60 → HDMI 4K30 与 TS/UDP HEVC 1080p60 12 Mbps CBR（失败）
+
+沿用 #58 三条命令，仅将 --video-codec h264 改为 --video-codec hevc。VLC 15160 监听，runuser/mpv 3569098/3569102，CLI 1912329。13:48:13.646 第 841 帧 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，编码 794518 B，TS 至少 811972 B，617 包计入 IP/UDP 后至少 132679680 ns，超过 100 ms。VLC 收首图，6 张抽帧中前 4 张动作变化，尺寸和切片警告，迟到 5 次（14–81 ms），orphaned video window 后再报 5 次（6729–6796 ms）及 SetThumbNailClip 0x800706F4。13:48:18.665 显示仍提交至 583，边 10 丢 591。采集 1184 帧序号连续，编码包入出 3403/3399，单核均值 36.65%，工作集 25735168→28598272 B，errors=1，未误报输入等待，无音频。mpv 和 MPP 警告同 #58，mpv 自然结束，CLI SIGINT caller_stop、VLC 关闭均退出 0，已恢复 Xorg master。网络分支失败保留。
