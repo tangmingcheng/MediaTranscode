@@ -90,3 +90,16 @@ ba424d23 同步至 .229 原工程，使用前述环境与构建目录重编 libm
 ## 2026-12-23 专用设备保护复测
 
 607cb768 同步至 .229 原工程，沿用上述前缀和 Release 目录，显式申请 DRM master 后重编 media_transcode_realtime_video_cli。按上节相同命令复测，PID 1318093，启动采样 0% CPU、RSS 3196 KiB，预检返回 IoFailure: dedicated HDMI requires DRM master (native=16)，退出 1。未启动工作线程，不涉及音视频漂移。保留 mpp_platform: client 12 driver is not ready! 警告。
+
+## 2026-12-23 .229 HDMI IN 1080p60 → Samsung HDMI OUT 2160p30 原始视频直显与热插拔
+
+607cb768，纯视频，HDMI 输入 BGR3，经硬件 NV12 平面直显，无输出编码、码率和 RC。独立电脑播放指定 test-continuous-120s.mp4（H.264 720p30，约 8 Mbps，SHA256 6e0de760672a6b8386b59b22f824de442e2a5ef7594d7b872c6851b64cabca9b）。本项为物理 HDMI，无网络 FFmpeg/VLC 收发。设置 300 秒独立恢复计时器并停 lightdm 后先在 .229 启动 CLI，再在 .174 启动播放器。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-direct --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /tmp/mt-hdmi-source.iNGQBb6n/test-continuous-120s.mp4
+```
+
+CLI 1319076 持有 master，debugfs 显示 1920×1080 NV12 → 3840×2160p30。现场确认正常运动后拔 OUT。11:10:57.046 提交 1885 进入等待并释放 master，11:11:20.619 原进程线程 1319100 重新持有 master，提交 1887，现场确认运动画面恢复。23.573 秒为采样间隔跨度，含人工断开时间。最后采样 3611 次提交。runuser 2785939 / mpv 2785943 报 libvdpau_rockchip.so 缺失，未确认播放器解码后端，播放自然结束返回 0。HDMI 继续传桌面，核对身份后 kill -INT 1319076，caller_stop 退出 0。恢复 lightdm，Xorg 1327324 持有 master，2160p30，计时器撤销。
+
+约 144 秒采集 8658，V4L2 序号跳变 0，边丢弃 3637（60 Hz 输入与 30 Hz 显示），未逐帧验证选帧。574 次 CPU 采样，平均单核 10.89%，峰值 48%，RSS 首尾及峰值 19636224 B。图负载峰值 14467584 B，13688 次预留与释放相等，队列峰值 2，工作线程错误 0，4 个停顿区间均在等待拔插期间。纯视频无 A/V 漂移。本次仅确认单路显示及一次物理恢复，不覆盖网络并行、外测延迟或完整矩阵。
