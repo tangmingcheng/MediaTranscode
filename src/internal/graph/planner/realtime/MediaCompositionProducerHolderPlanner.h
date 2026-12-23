@@ -10,6 +10,9 @@ namespace media::ffmpeg::graph {
 // source planning. No graph, startup capacity or sealed owner is required.
 class MediaCompositionProducerHolderPlanner final {
 public:
+    static ::media::Result<MediaCompositionProducerHolderFacts> planVideo(
+        const MediaVideoSourcePlan& video, const MediaVideoSourceTiming& timing,
+        std::uint64_t maximumAtomicInputCompletion);
     static ::media::Result<MediaCompositionProducerHolderFacts> plan(
         const MediaVideoSourcePlan& video, const MediaVideoSourceTiming& timing,
         const MediaPreparedRtpAccessUnitEnvelope& videoEnvelope,
