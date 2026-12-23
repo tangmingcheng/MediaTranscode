@@ -1,0 +1,31 @@
+#pragma once
+
+#include "internal/graph/nodes/FFmpegNodeRuntime.h"
+#include <atomic>
+
+namespace media::ffmpeg::graph {
+
+class VideoPresentationTarget {
+public:
+    virtual ~VideoPresentationTarget() = default;
+    virtual Status submit(const MediaBufferRef& buffer) = 0;
+    virtual Status clear() = 0;
+};
+
+class VideoPresentationNode final : public FFmpegNodeRuntime {
+public:
+    VideoPresentationNode(MediaNodeId id, std::unique_ptr<VideoPresentationTarget> target);
+    Status start(MediaGraphExecutionContext& context) override;
+    Status stop(MediaGraphExecutionContext& context) override;
+    void abort(MediaGraphExecutionContext& context) noexcept override;
+    std::uint64_t presented() const noexcept { return m_presented.load(); }
+
+protected:
+    Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
+
+private:
+    std::unique_ptr<VideoPresentationTarget> m_target;
+    std::atomic<std::uint64_t> m_presented{0};
+    bool m_formatPending = false;
+};
+} // namespace media::ffmpeg::graph

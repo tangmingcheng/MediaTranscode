@@ -104,7 +104,8 @@ enum class MediaNodeKind {
     VideoPreparation = 78,
     DecodedVideoStartup = 79,
     RtpControlOutput = 80,
-    CaptureInput = 81
+    CaptureInput = 81,
+    VideoPresentation = 82
 };
 
 } // namespace media::ffmpeg::graph
