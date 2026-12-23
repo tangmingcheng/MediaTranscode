@@ -399,7 +399,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(
                 ::media::ErrorInfo::invalidArgument("shared video source allocation contradicts its copy contract"));
         if (source.copy) {
-            auto copy = addSourceCopy(graph, options.prefix, *source.copy);
+            auto copy = MediaVideoTranscodeBranchBuilder::addSourceCopy(graph, options.prefix, *source.copy);
             if (!copy) return ::media::Result<MediaEncodedBranchEndpoints>::failure(copy.error());
             nodes.sourceCopy = copy.value();
         }
