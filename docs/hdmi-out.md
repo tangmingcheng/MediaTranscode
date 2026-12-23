@@ -620,3 +620,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 .229 从 codex/hdmi-out 22d0dc67 同步到 /home/tang/MediaTranscode，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli 以记录重入间隔，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。沿用上一节三条命令和监听触发，.174 首次退出后 sleep 20 再独立执行相同 FFmpeg 命令，前后 date +%T.%N。VLC 14148、tcpdump 2138430、CLI 2138434、FFmpeg 3869765/3873465 各 943 帧退出 0。首包 14:48:49.956，首轮结束 14:49:05.737，二次启动 14:49:25.741。第二代接收间隔仅 22558028 ns，90 kHz 前高位 1537500，新 PTS/DTS 均由 126000 平移至 1539531。FFmpeg 报 Packet corrupt dts=1539000。VLC 13 张抽 1/361/1621/1981 有变化，14 次迟显 24–19702 ms，切片告警，退出 0。发送 38517 个数据报，无过期，最大提交迟到 13872787 ns。此次未复现此前 52 个过期，无法据此归因为同一问题。
 
 RKMPP 零拷贝，4K30 NV12 提交 442→912，边 17 丢弃 911。停源后 kill -INT 2138434，caller_stop 0，workerErrors=0，281 次机器 CPU 均值 3.651% 峰值 11.579%，工作集 28270592→76058624 B，载荷峰值 11835233 B，38557 次预留全部释放。纯视频无 A/V 漂移，保留 MPP client 12 driver is not ready! 和 cleaning misc group。LightDM 已恢复，Xorg 2142647 为 DRM master。
+
+
+### 2026-12-23 Windows TS/UDP H.264 → TS/UDP H.264 1440p60 12 Mbps CBR（共享节点诊断失败）
+
+656feac0 在 out/build/x64-release 全量重建 0，VS2026 两个 CLI、缓存与 Ninja 文件齐全。仅覆盖共享路径，未接 Windows HDMI。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.96.122:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://127.0.0.1:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.96.122:61884?pkt_size=1316'
+```
+
+VLC 35248。首个 CLI 39932 已绑定，.174 原 SSH 会话断开，未发流，探测超时 native=-138 退出 1，无运行期采样。重连后 CLI 39016 确认监听，.174 FFmpeg 3916985，退出后 sleep 20 再独立发流 3919924，均 943 帧退出 0。CUDA/NVENC 零拷贝，error while decoding MB 115 58, bytestream -8，Packet corrupt dts=1296000，首轮中途 MpegTsDemuxNode initial acquiring packet retention capacity exhausted，7/7 包，168942/77414400 B，待入 25752/11059200 B，CLI 退出 1，第二轮无接收端。提交 11313 数据报，deadline_misses=0。46 次机器 CPU 均值 0.676% 峰值 2.356%，工作集 97062912→258158592 B，峰值 273461248 B，载荷峰值 22420602 B，8338 次预留全部释放。纯视频无 A/V 漂移，VLC 7 张抽 1/361/541/901 有变化，10 次迟显 14–31733 ms，切片告警，退出 0。不同机器未校时，未确定损坏位置，未证明 Windows 重入。
