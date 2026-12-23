@@ -5,6 +5,7 @@ extern "C" {
 #include <libavutil/avutil.h>
 }
 
+#include <string>
 #include <utility>
 #include <type_traits>
 
@@ -91,7 +92,14 @@ MediaTsInitialAcquiringPacketBuffer::create(
         bytes > limit.maximumPacketBytes ||
         bytes > limit.byteCapacity - usage.bytes) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS initial acquiring packet retention capacity exhausted"));
+            "MPEG-TS initial acquiring packet retention capacity exhausted: stream=" +
+            std::string(streamKind == MediaStreamKind::Video ? "video" : "audio") +
+            " retainedPackets=" + std::to_string(usage.packets) +
+            " packetCapacity=" + std::to_string(limit.packetCapacity) +
+            " incomingBytes=" + std::to_string(bytes) +
+            " maximumPacketBytes=" + std::to_string(limit.maximumPacketBytes) +
+            " retainedBytes=" + std::to_string(usage.bytes) +
+            " byteCapacity=" + std::to_string(limit.byteCapacity)));
     }
     m_packets.push_back(
         MediaTsInitialAcquiringPacket{
