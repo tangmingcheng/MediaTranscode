@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaRealtimeInputPlanner.h"
+#include "MediaRealtimeTsInputPlanner.h"
 #include "internal/graph/nodes/input/MediaRawRtpStreamDescriptorFactory.h"
 #include "internal/graph/planner/avsync/MediaAvSyncStartupPolicyPlanner.h"
 
@@ -38,8 +39,6 @@ namespace {
 
 constexpr bool RealtimeInputLowLatencyProduct = true;
 
-constexpr std::size_t TsPacketSize = 188;
-constexpr std::uint64_t TsMaximumPacketPositionRegressionBytes = 1024 * 1024;
 constexpr std::int64_t Millisecond = 1'000'000;
 
 ::media::Result<MediaRational> resolveMpegTsVideoFrameRate(
@@ -239,15 +238,9 @@ openMpegTsRuntimeSession(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaTsInputSessionOpener* opener)
 {
-    const auto probeBytes = static_cast<std::uint64_t>(*request.input.probeSizeBytes);
-    auto capacity = MediaRealtimeTsInputPolicy::minimumEvidenceCapacity(
-        TsPacketSize, probeBytes, TsMaximumPacketPositionRegressionBytes);
-    if (!capacity) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(capacity.error());
-    const auto policy = MediaRealtimeTsInputPolicy::create(
-        TsPacketSize, probeBytes, TsMaximumPacketPositionRegressionBytes,
-        capacity.value(),
-        request.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo ? 2 : 1);
+    const auto policy = MediaRealtimeTsInputPlanner::policy(request);
     if (!policy) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(policy.error());
+    const auto probeBytes = static_cast<std::uint64_t>(*request.input.probeSizeBytes);
 
     const MediaTsSessionOpenSettings openSettings{
         request.input.url,
@@ -331,7 +324,7 @@ openMpegTsRuntimeSession(
     }
     const std::size_t durationProbeSelectedPacketLimit =
         static_cast<std::size_t>(
-        probeBytes / TsPacketSize);
+        probeBytes / policy.value().packetSize);
     const std::size_t durationProbeSourcePacketLimit =
         policy.value().pesProvenanceCapacity;
     auto durationProbeBudget = MediaTsDurationProbeBudget::create(
