@@ -1497,6 +1497,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             if (!publish) {
                 plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
+            }
+            // Presentation shares source frames even when the publisher owns its encoded track.
+            if (!publish || options.hdmiPortId) {
                 plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume,
                     MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
