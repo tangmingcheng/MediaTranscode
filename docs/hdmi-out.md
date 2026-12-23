@@ -837,3 +837,17 @@ Windows Release 全量重建成功。与 6e83a0d8 Windows 显式重启标记复�
 ```
 
 .229 CLI 2456636 解析 input_type=3 后在预检报 Unsupported: Direct display currently supports HDMI or raw RTP input，退出 1，保留 MPP client 12 driver is not ready。未打开收流端口，未启动 FFmpeg、VLC 或运行图，未采到画面、CPU、内存与漂移数据。进程已退出，未停桌面。目标源 .174 shuishan H.264 2560×1440p60，直出无编码码率及 RC。
+
+### 2026-12-23 第 41 项 TS/UDP → HDMI + TS/UDP H.264 → HEVC 2560×1440p60 12 Mbps CBR（4c902a08，未完整验收）
+
+为验证独立 TS 输入规划，分支五份 planner 文件同步至 .229 /home/tang/MediaTranscode，以 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编同目录 realtime CLI。规划器沿用 [tsdemux](https://gstreamer.freedesktop.org/documentation/mpegtsdemux/tsdemux.html) 的独立节目解复用职责，预检和运行图共用探测、时钟和缓存契约。尚未接通仅显示路径。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+按第 40 项相同 Python 单次触发方式，ss 确认监听后 printf start > /dev/udp/192.168.130.174/61889，首发结束后 sleep 20 再次独立发流。.174 FFmpeg 113376、116939 各 943 帧退出 0。.229 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2475255 仅确认首包，捕获侧丢 64。CLI 2475260 选择 h264_rkmpp → scale_rkrga → hevc_rkmpp 零拷贝，HDMI 2160p30 NV12 提交 426 → 895。保留 Packet corrupt dts=1539000、MPP client 12 driver is not ready 和 cleaning misc group。隔离旧 PTS 1537500，generation=2 接收间隔 20228457201 ns。提交 37688 报，无过期或恢复请求，最大提交迟到 15817168 ns。VLC 10116 识别 HEVC，13 张抽查 4 张有变化，迟显 15 次 13–19371 ms（含 EOF 后 5 次），D3D11VA slices 6/28，退出 0。
+
+源结束后 SIGINT，caller_stop 退出 0。单核平均/峰值 28.51/80.90%，工作集 28495872 → 53129216 B，图峰值 11775975 B / 18 对象，37208 次预留均释放，workerErrors=0，边 17 丢 897。纯视频无 A/V 漂移。lightdm 已恢复，Xorg 2479438 为 DRM master。待目视、拔插及迟显核查。
