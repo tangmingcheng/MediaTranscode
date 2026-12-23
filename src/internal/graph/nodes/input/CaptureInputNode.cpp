@@ -2,6 +2,7 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
 #include "internal/graph/runtime/buffer/MediaSourceClockStateBuffer.h"
+#include "internal/graph/runtime/lifecycle/MediaInputActivity.h"
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
@@ -98,6 +99,11 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (timeBase.num <= 0 || timeBase.den <= 0 || av_cmp_q(timeBase, expected) != 0 ||
             frame.value()->pts == AV_NOPTS_VALUE || frame.value()->duration <= 0)
             return Step::failure(ErrorInfo::invalidArgument("capture frame differs from its planned timeline"));
+        const auto activity = context.inputActivity();
+        if (!activity) return Step::failure(ErrorInfo::notInitialized(
+            "Capture input requires runtime activity evidence"));
+        activity->observe(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            afterRead.time_since_epoch()).count());
         // STREAMON can precede the first locked picture by several frame periods.
         // Arm PCM at that first picture so the startup store only retains overlapping media.
         if (m_audioBlock && !m_audioStarted) {
