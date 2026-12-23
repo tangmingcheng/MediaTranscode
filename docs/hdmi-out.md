@@ -431,3 +431,13 @@ CLI 1795128，FFmpeg 3409265、3415153 各发 943 帧退出 0。VLC 32268 已绑
 复用上节三条命令，第二次发流与 VLC 启动并行，重新获取当前 CLI 1811281 的 SDP 并核对散列。FFmpeg 3422241、3426209 各 943 帧退出 0。VLC 11936 识别 video/H265，Received first picture。检查 scene 序号 1、181、361、541、721 五张 384×216 缩略图，均可见草地和河岸，人物姿态、蓝色光效和视角有变化。仅证明接收端能解码不同画面，不能证明逐帧连续或 HDMI 现场效果。保留两次 buffer deadlock prevented、D3D11VA 尺寸及切片警告、一次迟到 12 ms 和 SetThumbNailClip 0x800706F4，VLC 退出 0。
 
 13:19:33.005 waiting_for_input，13:19:50.573 media_resumed，准入 1856，提交 458→916，边 16 丢 485→940。编码包入出各 5439，平均单核 23.78%（含等待），工作集 26906624→30568448 B，errors=0，stalledIntervals=7，无音频。MPP 警告同上，SIGINT caller_stop 0，Xorg master 已恢复。待现场目视、拔插。
+
+### 2026-12-23 #8 RTP H.264 → HDMI 与 RTSP Publish H.264 1440p60 12 Mbps CBR 构图失败
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout separate --output-transport rtsp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+MediaMTX 1823664 监听 8554，CLI 1823689 监听 61884，FFmpeg 3440206 发 15.70 秒退出 0。CLI 选择 RKMPP 后报 realtime video executable graph build failed: Unsupported: Display requires a shared video frame distributor，退出 1。MPP client 12 driver is not ready。采样前已退出，无 CPU、内存、显示提交或音频漂移数据。无发布，未启动 VLC。MediaMTX SIGINT 退出 0，Xorg master 已恢复。
