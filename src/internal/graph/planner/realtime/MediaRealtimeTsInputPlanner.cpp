@@ -147,4 +147,29 @@ Result<MediaRealtimeTsInputProducts> MediaRealtimeTsInputPlanner::plan(
     return PlanResult::success({std::move(ts).value(), std::move(inputPayload), std::move(acquiring).value()});
 }
 
+Result<MediaInputVideoStreamInfo> MediaRealtimeTsInputPlanner::videoStream(
+    const FFmpegInputStreamSnapshot& video, const MediaTsPacketDurationEvidence& evidence)
+{
+    if (evidence.streamIndex != video.index)
+        return Result<MediaInputVideoStreamInfo>::failure(ErrorInfo::invalidArgument(
+            "MPEG-TS packet-duration evidence belongs to a different video stream"));
+    MediaInputVideoStreamInfo stream;
+    stream.streamIndex = video.index;
+    stream.codecName = video.format.codec.codecName;
+    stream.width = video.format.video.size.width;
+    stream.sampleAspectRatio = video.format.video.sampleAspectRatio;
+    stream.height = video.format.video.size.height;
+    stream.bitrateBitsPerSecond = video.format.codec.bitrate;
+    auto videoParameters = video.cloneCodecParameters();
+    if (!videoParameters) return Result<MediaInputVideoStreamInfo>::failure(videoParameters.error());
+    stream.sourceColorRange = videoParameters.value()->color_range;
+    stream.frameRate = video.format.video.frameRate;
+    if (!stream.frameRate.isKnown()) {
+        auto rate = evidence.packetRate();
+        if (!rate) return Result<MediaInputVideoStreamInfo>::failure(rate.error());
+        stream.frameRate = rate.value();
+    }
+    return Result<MediaInputVideoStreamInfo>::success(std::move(stream));
+}
+
 } // namespace media::ffmpeg::graph

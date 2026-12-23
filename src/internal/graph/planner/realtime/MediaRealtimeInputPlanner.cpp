@@ -41,25 +41,6 @@ constexpr bool RealtimeInputLowLatencyProduct = true;
 
 constexpr std::int64_t Millisecond = 1'000'000;
 
-::media::Result<MediaRational> resolveMpegTsVideoFrameRate(
-    MediaRational snapshotFrameRate,
-    int videoStreamIndex,
-    const MediaTsSelectedProgramPlan& selectedProgram)
-{
-    if (snapshotFrameRate.isKnown()) {
-        return ::media::Result<MediaRational>::success(snapshotFrameRate);
-    }
-    const auto& evidence = std::visit(
-        [](const auto& program) -> const MediaTsPacketDurationEvidence& {
-            return program.videoPacketDuration;
-        },
-        selectedProgram);
-    if (evidence.streamIndex != videoStreamIndex)
-        return ::media::Result<MediaRational>::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS packet-duration evidence belongs to a different video stream"));
-    return evidence.packetRate();
-}
-
 struct MediaRtpInputClockTransportPolicy final {
     bool requireSenderReports;
     bool requireCname;
@@ -381,23 +362,14 @@ openMpegTsRuntimeSession(
             selectedProgram.error());
     }
     MediaPreparedRealtimeInputScan result;
-    result.streams.video.streamIndex = video->index;
-    result.streams.video.codecName = video->format.codec.codecName;
-    result.streams.video.width = video->format.video.size.width;
-    result.streams.video.sampleAspectRatio = video->format.video.sampleAspectRatio;
-    result.streams.video.height = video->format.video.size.height;
-    result.streams.video.bitrateBitsPerSecond = video->format.codec.bitrate;
-    auto videoParameters = video->cloneCodecParameters();
-    if (!videoParameters) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(videoParameters.error());
-    result.streams.video.sourceColorRange = videoParameters.value()->color_range;
-    auto resolvedVideoFrameRate = resolveMpegTsVideoFrameRate(
-        video->format.video.frameRate, video->index,
+    const auto& evidence = std::visit(
+        [](const auto& program) -> const MediaTsPacketDurationEvidence& {
+            return program.videoPacketDuration;
+        },
         selectedProgram.value());
-    if (!resolvedVideoFrameRate) {
-        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
-            resolvedVideoFrameRate.error());
-    }
-    result.streams.video.frameRate = resolvedVideoFrameRate.value();
+    auto stream = MediaRealtimeTsInputPlanner::videoStream(*video, evidence);
+    if (!stream) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(stream.error());
+    result.streams.video = std::move(stream).value();
     if (audio) {
         result.streams.hasAudio = true;
         result.streams.audio.streamIndex = audio->index;

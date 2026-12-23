@@ -1,6 +1,8 @@
 #pragma once
 
 #include "MediaRealtimeInputPlanningProducts.h"
+#include "internal/graph/planner/MediaPipelinePlanner.h"
+#include "internal/graph/runtime/buffer/FFmpegInputStreamSnapshot.h"
 #include "MediaRealtimeRtpTranscodeRequest.h"
 #include "MediaPreparedInputRetentionPlan.h"
 
@@ -14,6 +16,8 @@ struct MediaRealtimeTsInputProducts final {
 
 class MediaRealtimeTsInputPlanner final {
 public:
+    static Result<MediaInputVideoStreamInfo> videoStream(const FFmpegInputStreamSnapshot& video,
+        const MediaTsPacketDurationEvidence& evidence);
     static Result<MediaRealtimeTsInputPolicy> policy(const MediaRealtimeRtpTranscodeRequest& request);
     static Result<MediaRealtimeTsInputProducts> plan(
         const MediaRealtimeRtpTranscodeRequest& request, const MediaTsSelectedProgramPlan& program,
