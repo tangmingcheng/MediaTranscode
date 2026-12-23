@@ -9,7 +9,7 @@
 |3|RKMPP|RTP|H.264|RTP|HEVC|待验|未执行|
 |4|RKMPP|RTP|H.264|TS/UDP|H.264|待验|未执行|
 |5|RKMPP|RTP|H.264|TS/UDP|HEVC|待验|未执行|
-|6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|未执行|
+|6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|离线启动已抽帧，待在线及拔插|
 |7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|已实测提交及 VLC 首帧，待整链验收|
 |8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|未执行|
 |9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|未执行|

@@ -282,3 +282,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 VLC 30000 绑定 62020，CLI 1643236 绑定 61884，FFmpeg 3202959 单次 943 帧退出 0。h264_rkmpp → scale_rkrga → hevc_rkmpp，编码器 60/1、CBR 12000000 bps。共享源节点 10 到显示节点 12 的边 16 丢弃 485 帧，DRM 3840×2160p30 NV12、提交 458 次。输入准入 943，未成帧标记与等待关键帧计数均 0。图编码包推入/弹出均 3600，非网络收包数。VLC Received first picture，HEVC Main 2560×1440 SAR 1:1，解码表面 2560×1536 警告，关闭时 SetThumbNailClip failed: 0x800706F4，窗口关闭退出 0。
 
 119 次采样含等待，单核均值 34.26%、峰值 78.26%，工作集 27004928 → 30535680 B，图高水位 155975641 B、28 对象，workerErrors、压力失败均 0。源停进入 waiting_for_input，核对后 kill -INT 1643236，caller_stop 退出 0，19191 次预留全部释放。保留 client 12 driver is not ready!、mpp_buffer_service_deinit cleaning misc group。LightDM 恢复，Xorg 1645887 为 DRM master。纯视频无 A/V 漂移，未做拔插、持续画面与链路丢包验收。
+
+### 2026-12-23 矩阵 6 补充场景，RTP H.264 1440p60 → 离线 HDMI + TS/RTP H.264 1440p60 CBR 12000 kbps
+
+沿用 3babc2b5 产物。HDMI-A-1 始终 disconnected，三星屏连接 HDMI-A-2，桌面保持运行。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-parallel-offline- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout mpegts --output-transport rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 29972 监听 62020，CLI 1655569 监听 61884，FFmpeg 3220532 单次发出 943 帧后退出 0。h264_rkmpp → scale_rkrga → h264_rkmpp，输入准入 943，显示等待、提交 0，图内编码包推入/弹出均 3628，队列丢弃、工作线程错误、资源压力失败均 0。156 次采样含等待，单核均值 25.12%、峰值 72.34%，工作集 26902528 → 30724096 B，图内高水位 155938758 B、22 对象。源停进入 waiting_for_input，核对后 kill -INT 1655569，caller_stop 退出 0，19140 次预留全部释放。保留 client 12 driver is not ready! 和 mpp_buffer_service_deinit cleaning misc group。无音频漂移。
+
+VLC 收到首帧，2560×1440 SAR 1:1。接收端 scene 抽取第 1、181、361、541、721、901 帧，384×216 缩略图均有画面，人物位置、动作及特效有变化。D3D11VA 提示 not enough decoding slices in the texture (6/24)，首帧后报告 5 次迟到（81、64、48、31、14 ms）。关闭时 orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。不能据此认定持续流畅或网络零丢包。未进行在线显示和拔插，不计整链通过。
