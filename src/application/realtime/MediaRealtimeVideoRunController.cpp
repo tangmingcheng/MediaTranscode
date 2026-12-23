@@ -718,7 +718,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
 
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
             if (request.hdmiPortId) {
-                auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan, *request.hdmiPortId);
+                auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan,
+                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, *request.hdmiPortId);
                 if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
                 display.emplace(MediaPresentationAttachment{std::move(branch).value(), nullptr});
             }

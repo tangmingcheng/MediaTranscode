@@ -19,7 +19,7 @@ struct MediaPresentationSourceNodes {
 };
 
 struct MediaPresentationAttachment {
-    MediaPresentationBranch branch;
+    MediaSharedPresentationPlan plan;
     std::unique_ptr<VideoPresentationNode> sink;
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/nodes/video/VideoPresentationNode.h"
+#include "internal/graph/planner/video/MediaVideoBranchConnectionsPlanner.h"
 #include "internal/graph/runtime/capture/MediaCaptureInput.h"
 #include "internal/graph/model/MediaThreadingPolicy.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
@@ -16,6 +17,11 @@ struct MediaPresentationBranch {
     std::uint64_t retainedFrames;
 };
 
+struct MediaSharedPresentationPlan {
+    MediaPresentationBranch display;
+    MediaVideoBranchRole producer;
+};
+
 struct MediaPresentationPlan {
     MediaPresentationBranch display;
     MediaThreadingPolicy threading;
@@ -28,8 +34,8 @@ class MediaPresentationPlanner final {
 public:
     static Result<MediaPresentationBranch> planBranch(
         const std::string& portId, int width, int height, AVPixelFormat surfaceFormat);
-    static Result<MediaPresentationBranch> planShared(
-        const MediaPipelinePlan& video, const std::string& portId);
+    static Result<MediaSharedPresentationPlan> planShared(
+        const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, const std::string& portId);
     static Result<MediaPresentationPlan> planCapture(
         const MediaCaptureInputFacts& input, const std::string& portId);
 };

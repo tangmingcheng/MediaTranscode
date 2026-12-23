@@ -35,14 +35,27 @@ Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
 #endif
 }
 
-Result<MediaPresentationBranch> MediaPresentationPlanner::planShared(
-    const MediaPipelinePlan& video, const std::string& portId)
+Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
+    const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, const std::string& portId)
 {
-    using Branch = Result<MediaPresentationBranch>;
+    using Branch = Result<MediaSharedPresentationPlan>;
     const auto& shared = video.sharedSource;
+    if (video.branchMode != MediaBranchMode::TranscodeFrame || !video.outputFanout || !shared)
+        return Branch::failure(ErrorInfo::unsupported("Display requires a shared video frame distributor"));
+    const auto bind = [&](MediaVideoBranchRole producer, int width, int height, AVPixelFormat format) {
+        auto display = planBranch(portId, width, height, format);
+        if (!display) return Branch::failure(display.error());
+        return Branch::success({std::move(display).value(), producer});
+    };
+    if (capture) {
+        // The capture adapter already publishes independent surfaces outside its DMA ring.
+        if (!capture->hardwareSurfaceFormat || !capture->videoImageBytes || shared->copy ||
+            shared->allocation != MediaVideoSourceAllocation::DecoderOutput)
+            return Branch::failure(ErrorInfo::unsupported("Shared capture requires independent hardware frames"));
+        return bind(MediaVideoBranchRole::Frame, capture->width, capture->height, *capture->hardwareSurfaceFormat);
+    }
     const auto& decoded = video.selected.decoder.outputFrame;
-    if (video.branchMode != MediaBranchMode::TranscodeFrame || !video.outputFanout ||
-        !shared || !decoded || !decoded->isHardwareBacked() || !decoded->size.isValid())
+    if (!decoded || !decoded->isHardwareBacked() || !decoded->size.isValid())
         return Branch::failure(ErrorInfo::unsupported("Display requires a shared hardware video source"));
     if (decoded->deviceKind != MediaHardwareDeviceKind::RKMPP ||
         shared->allocation != MediaVideoSourceAllocation::IndependentFilterOutput ||
@@ -52,7 +65,7 @@ Result<MediaPresentationBranch> MediaPresentationPlanner::planShared(
         shared->copy->output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)
         return Branch::failure(ErrorInfo::unsupported("Shared display lacks verified hardware surface isolation"));
     // The source isolation pass preserves geometry and layout before any encoder scaling.
-    return planBranch(portId, decoded->size.width, decoded->size.height,
+    return bind(MediaVideoBranchRole::SourceCopy, decoded->size.width, decoded->size.height,
         av_get_pix_fmt(decoded->surfacePixelFormat.c_str()));
 }
 
