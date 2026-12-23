@@ -335,3 +335,13 @@ VLC 30000 收到首图，迟到 5 次（10–77 ms），D3D11VA 切片警告，�
 ### 2026-12-23 #60 先播影片再采集（失败）
 
 沿用上节全部命令，顺序 VLC 27016 → runuser 3293894 / mpv 3293898 → CLI 1715130。两机各自时钟 .174 12:53:05–21，.229 12:53:10 开始，12:53:24.993 第 841 帧 TS accepted-work admission check exceeds original deadline，1047955 B，最少 1071036 B / 814 包 / 176575360 ns。未验证跨机时钟偏差，不能精确定位桌面切换帧。VLC 首图可见于日志，迟到 5 次（14–81 ms），其他警告及退出同上。1126 帧无采集序号中断，76 次到达时间无回退，未报等待，HDMI 至少提交 553 次，边 10 丢 561。平均单核 37.38%，工作集 25939968→29753344 B，无音频。SIGINT caller_stop 0，Xorg 已恢复。
+
+### 2026-12-23 #61 HEVC 并行输出（失败）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+启动顺序 VLC 29964 → runuser 3301189 / mpv 3301193 → CLI 1720048。第 614 帧 TS accepted-work admission check exceeds original deadline，850935 B，最少 869688 B / 661 包 / 143380480 ns。VLC 收首图，迟到 5 次（12–79 ms），RTP 报丢 73 包、PID 257 连续计数 0x8 而非 0xa，未定位丢包位置。D3D11VA 尺寸和切片警告，关闭时 orphaned window、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，mpv、VLC 退出 0。采集 944 帧序号连续，64 次到达时间无回退，未报等待，4K30 NV12 至少提交 462 次，边 10 丢 471。单核平均 35.75%，工作集 25976832→28737536 B，无音频。MPP client 12 driver is not ready 和 cleaning misc group 仍见。SIGINT caller_stop 0，LightDM 与 Xorg 已恢复。
