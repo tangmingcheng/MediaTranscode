@@ -306,7 +306,7 @@ PacketSelectOutputPlan packetOutputPlan(int sourceStreamIndex,
 static ::media::Result<MediaRealtimeInputGraph> appendInput(
     MediaGraph& graph, const std::string& prefix, RealtimeInputType inputType,
     const MediaRealtimeRtpInputNodePlan& inputPlan, int videoStreamIndex,
-    MediaBranchMode videoMode, const MediaRealtimeVideoRuntimePlan* videoRuntime,
+    MediaBranchMode videoMode, const MediaVideoPacketInputPolicies* videoRuntime,
     const MediaRealtimeAvSourceRuntimePlan* avRuntime,
     const MediaVideoSourcePlan* sourceVideo, std::optional<std::uint64_t> sourceRegistryCapacity)
 {
@@ -321,7 +321,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
                 "Realtime graph requires exactly one typed runtime product"));
     }
     const MediaRealtimeEdgePolicySet& edgePolicies = videoRuntime
-        ? videoRuntime->edgePolicies
+        ? videoRuntime->edges
         : avRuntime->edgePolicies;
     std::optional<MediaAvRuntimeRegistrationPlan> registration;
     if (avRuntime) registration.emplace();
@@ -335,7 +335,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         ? &*avRuntime->isolatedAudioInput
         : nullptr;
     const bool videoPacketNormalization = videoRuntime
-        ? videoRuntime->packetCopyNormalizationRequired
+        ? videoRuntime->normalizePacketCopy
         : false;
     const std::optional<PacketSelectOutputPlan> videoPacketOutput{
         packetOutputPlan(videoStreamIndex,
@@ -350,7 +350,7 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         : std::nullopt;
     const bool isolateRawRtpAudio = isolatedAudioInput != nullptr;
     const MediaEdgePolicy& videoIngressPacketPolicy = videoRuntime
-        ? videoRuntime->lineageEdgePolicies.ingressPacket
+        ? videoRuntime->ingressPacket
         : edgePolicies.synchronizedPacket;
     auto videoInputChain = addRealtimePacketInputChain(graph,
                                                        inputKind,
@@ -515,6 +515,16 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
     return ::media::Result<MediaRealtimeInputGraph>::success(std::move(result));
 }
 
+Result<MediaRealtimeInputGraph> MediaRealtimeInputGraphBuilder::appendVideoPackets(
+    MediaGraph& graph, const std::string& prefix, RealtimeInputType type,
+    const MediaRealtimeRtpInputNodePlan& input, int streamIndex, MediaBranchMode mode,
+    const MediaVideoPacketInputPolicies& policies)
+{
+    if (type == RealtimeInputType::Hdmi)
+        return Result<MediaRealtimeInputGraph>::failure(ErrorInfo::invalidArgument("Capture supplies frames, not packets"));
+    return appendInput(graph, prefix, type, input, streamIndex, mode, &policies, nullptr, nullptr, std::nullopt);
+}
+
 ::media::Result<MediaRealtimeInputGraph> MediaRealtimeInputGraphBuilder::appendCapture(
     MediaGraph& graph, const std::string& prefix, const MediaCaptureInputPlan& capture)
 {
@@ -590,8 +600,13 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
         }
         return Input::success(std::move(input));
     }
+    if (const auto* video = std::get_if<MediaRealtimeVideoRuntimePlan>(&plan.runtime)) {
+        return appendVideoPackets(graph, prefix, plan.inputType, plan.input, plan.videoPlan.sourceStreamIndex,
+            plan.videoPlan.branchMode, {video->edgePolicies, video->lineageEdgePolicies.ingressPacket,
+                video->packetCopyNormalizationRequired});
+    }
     return appendInput(graph, prefix, plan.inputType, plan.input, plan.videoPlan.sourceStreamIndex,
-        plan.videoPlan.branchMode, std::get_if<MediaRealtimeVideoRuntimePlan>(&plan.runtime),
+        plan.videoPlan.branchMode, nullptr,
         std::get_if<MediaRealtimeAvSyncRuntimePlan>(&plan.runtime), nullptr, std::nullopt);
 }
 
