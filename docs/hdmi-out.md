@@ -190,3 +190,14 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 ```
 
 临时诊断在 prepare 后取出封存输入并检查有效性。探针 1466771 和 FFmpeg 1466781 均退出 0，发送 463 帧。实际执行 scale_rkrga=w=2560:h=1440:format=nv12:async_depth=0，输出与解码池分离，单帧分配读数 8908800 B，仅为观测值。解码器非空，封存输入有效。重开 4 次，包含最终重放准备。准备阶段单核采样 1%、26%、37.6%、43.5%，RSS 12208 → 20088 KiB。保留 client 12 driver is not ready!，探针销毁未启动的 RTP/RTCP 适配器时记录 aborted，receive_calls=0。未执行运行图、显示或 VLC，不计入矩阵，纯视频无 A/V 漂移。
+
+### 2026-12-23 .174 RTP H.264 1440p60 → .229 RGA NV12 1440p 接收绑定
+
+2e6eb547 从本地同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编 media_transcode_realtime_video_cli 验证已封存接收通道与输入节点绑定，退出 0。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-shuishan
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+探针 1478398 监听 192.168.130.229:61884，启动采样单核 2%、RSS 12272 KiB。FFmpeg 2987078 单次发送 943 帧，双方退出 0。h264_rkmpp 与 scale_rkrga 实际输出 2560×1440 NV12，观测单帧 8908800 B，重开 3 次，解码器、输入与接收通道绑定均有效。5,000,000 B 探测参数对应的预留上限为 1,015,116,486 B，含数据报描述符、分配头和接收工作区，不能视为 RSS。保留 client 12 driver is not ready! 及销毁未启动接收适配器时的 aborted 记录。无持续内存趋势和 A/V 漂移证据，未启动运行图、显示或 VLC。
