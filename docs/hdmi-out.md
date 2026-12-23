@@ -268,3 +268,17 @@ CLI 1582199 仅启动一次。.174 按上述 FFmpeg 命令独立执行两次，3
 .174 执行 `/usr/bin/ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 /home/tang/Video_weapon_skin_shuishan.mp4 | grep K | head -5`，前五个关键帧 PTS 为 0、0.5、1、1.5、2 秒。CLI 1598635 绑定后 FFmpeg 3149854、3153246 分两次发送各 943 帧，均退出 0。原始 H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，无编码 RC 和音频。第一段 453 次提交、490 帧显示队列丢弃。12:24:29.467 等待输入，12:24:43.644 收到完整关键帧，43.766 恢复。累计 clock_wait_packets=0、markers_without_unit=1、keyframe_wait_units=29、admitted_units=1856。1856 = 911 次提交 + 边 6 丢弃 945 帧。差额与 MediaRtpAccessUnitContinuity 对首个未证实时间戳的隔离及后续关键帧等待吻合，marker 计数不证明网络零丢包。
 
 267 个采样含等待，单核均值 12.04%、峰值 33.86%，工作集初值和峰值均 25600000 B。图内高水位 150265167 B、13 个对象，22997 次预留与释放相等，workerErrors、压力失败均 0。仍见 client 12 driver is not ready!。核对进程后 kill -INT 1598635，caller_stop 退出 0，非自然结束。LightDM 已恢复，Xorg 1603282 持有 DRM master。未覆盖目视、物理拔插或 Windows，非整链验收。
+
+### 2026-12-23 矩阵 7 初测，RTP H.264 1440p60 → HDMI 4K30 + TS/RTP HEVC 1440p60 CBR 12000 kbps
+
+本地 b1fec766、b66be706 至 d59902ff、08591fc8 至 44c24d9f、3babc2b5 分次同步至 .229 /home/tang/MediaTranscode。沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 和 out/build/rk-release 重编 media_transcode_realtime_video_cli，分别验证显示引用、图拆分、并行入口及提交采样，均退出 0。参考 [GStreamer tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 的独立分支队列，在源隔离节点后单独排队显示。扫描帧不占用编码器输入池。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout mpegts --output-transport rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 30000 绑定 62020，CLI 1643236 绑定 61884，FFmpeg 3202959 单次 943 帧退出 0。h264_rkmpp → scale_rkrga → hevc_rkmpp，编码器 60/1、CBR 12000000 bps。共享源节点 10 到显示节点 12 的边 16 丢弃 485 帧，DRM 3840×2160p30 NV12、提交 458 次。输入准入 943，未成帧标记与等待关键帧计数均 0。图编码包推入/弹出均 3600，非网络收包数。VLC Received first picture，HEVC Main 2560×1440 SAR 1:1，解码表面 2560×1536 警告，关闭时 SetThumbNailClip failed: 0x800706F4，窗口关闭退出 0。
+
+119 次采样含等待，单核均值 34.26%、峰值 78.26%，工作集 27004928 → 30535680 B，图高水位 155975641 B、28 对象，workerErrors、压力失败均 0。源停进入 waiting_for_input，核对后 kill -INT 1643236，caller_stop 退出 0，19191 次预留全部释放。保留 client 12 driver is not ready!、mpp_buffer_service_deinit cleaning misc group。LightDM 恢复，Xorg 1645887 为 DRM master。纯视频无 A/V 漂移，未做拔插、持续画面与链路丢包验收。
