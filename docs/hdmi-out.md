@@ -201,3 +201,14 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 ```
 
 探针 1478398 监听 192.168.130.229:61884，启动采样单核 2%、RSS 12272 KiB。FFmpeg 2987078 单次发送 943 帧，双方退出 0。h264_rkmpp 与 scale_rkrga 实际输出 2560×1440 NV12，观测单帧 8908800 B，重开 3 次，解码器、输入与接收通道绑定均有效。5,000,000 B 探测参数对应的预留上限为 1,015,116,486 B，含数据报描述符、分配头和接收工作区，不能视为 RSS。保留 client 12 driver is not ready! 及销毁未启动接收适配器时的 aborted 记录。无持续内存趋势和 A/V 漂移证据，未启动运行图、显示或 VLC。
+
+### 2026-12-23 qilin 原码流与直显滤镜时序复核
+
+.229 从本地分支同步到 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。11434131 重编包输入与关键帧门控成功。98687ecb 增量漏编 b393ae32 的构建器，强制重编发现 addSourceCopy 缺作用域限定。274538a1 修正后重编退出 0，nm 确认目标文件包含新定义。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-qilin
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_qilin.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+探针 1513798 绑定后 FFmpeg 1513982 单次发出 463 帧，15.43 秒，双方退出 0。未补写 SAR。源帧时序契约有效，SAR 1:1，30 fps，h264_rkmpp → scale_rkrga 同步输出 2560×1440 NV12，实测单表面 8908800 B，预留 1015116486 B。启动采样 CPU 0.0%，RSS 12164 KiB。仍见 client 12 driver is not ready! 和未启动的 RTP/RTCP 适配器销毁时 aborted。仅验证准备阶段，无持续内存、音视频漂移或 HDMI 出画验收结论。
