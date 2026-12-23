@@ -11,8 +11,8 @@
 |5|RKMPP|RTP|H.264|TS/UDP|HEVC|待验|提交 459 次，VLC 收首图及 5 次迟到，待目视及拔插|
 |6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|离线已抽帧，在线提交 460 次，VLC 首图及 5 次迟到，待目视与拔插|
 |7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|已实测提交及 VLC 首帧，待整链验收|
-|8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|未执行|
-|9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|未执行|
+|8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|提交 461 次，VLC 抽查 2 帧有变化，重分包及缓冲异常待查，待目视与拔插|
+|9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|提交 459 次，VLC 抽查 2 帧有变化，重分包及缓冲异常待查，待目视与拔插|
 |10|RKMPP|RTP|HEVC|仅显示|—|—|未执行|
 |11|RKMPP|RTP|HEVC|RTP|H.264|待验|未执行|
 |12|RKMPP|RTP|HEVC|RTP|HEVC|待验|未执行|
