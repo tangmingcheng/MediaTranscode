@@ -84,7 +84,7 @@ public:
         MediaEndpoint outputEncoderCodec);
     static ::media::Result<MediaVideoSourceDecoderEndpoints> buildSourceDecoder(
         MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
-        MediaVideoDecodeLineageProduct product);
+        std::optional<MediaVideoDecodeLineageProduct> product);
     static ::media::Result<MediaVideoSourceFrameEndpoints> buildSourceFrames(
         MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
         MediaEndpoint sourceFrame, MediaEndpoint outputEncoderCodec,

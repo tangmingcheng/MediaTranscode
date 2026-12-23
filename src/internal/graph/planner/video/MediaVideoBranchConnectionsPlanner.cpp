@@ -39,10 +39,11 @@ MediaVideoBranchShape MediaVideoBranchConnectionsPlanner::sourceFrames(bool cano
     shape.present[static_cast<std::size_t>(Role::Filter)] = filterActive;
     return shape;
 }
-MediaVideoBranchShape MediaVideoBranchConnectionsPlanner::sourceDecoder() noexcept
+MediaVideoBranchShape MediaVideoBranchConnectionsPlanner::sourceDecoder(bool requireKeyFrame) noexcept
 {
     using Role = MediaVideoBranchRole;
     MediaVideoBranchShape shape{};
+    shape.present[static_cast<std::size_t>(Role::StartGate)] = requireKeyFrame;
     for (const auto role : {Role::Format, Role::Packet, Role::CodecResolver, Role::Decode})
         shape.present[static_cast<std::size_t>(role)] = true;
     return shape;

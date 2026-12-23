@@ -50,7 +50,7 @@ public:
         const MediaVideoBranchConnectionPolicies& policies, std::span<MediaVideoBranchConnection> connections);
     static MediaVideoBranchShape outputEncoder() noexcept;
     static MediaVideoBranchShape sourceFrames(bool canonicalCadence, bool filterActive, bool filteredStartup) noexcept;
-    static MediaVideoBranchShape sourceDecoder() noexcept;
+    static MediaVideoBranchShape sourceDecoder(bool requireKeyFrame) noexcept;
     static ::media::Result<MediaPlanningCatalog<MediaVideoBranchConnection>> plan(
         const MediaVideoBranchShape& shape, const MediaVideoBranchConnectionPolicies& policies, std::pmr::memory_resource& resource);
 };

@@ -7,7 +7,7 @@ template<bool Updating> ::media::Status compileBranches(
     const MediaRealtimeEdgePolicySet& policies, MediaCompositionSourceBranchPlan& result)
 {
     const bool canonical = std::holds_alternative<MediaObservedVideoCadence>(timing);
-    const auto decoderShape = MediaVideoBranchConnectionsPlanner::sourceDecoder();
+    const auto decoderShape = MediaVideoBranchConnectionsPlanner::sourceDecoder(false);
     const auto frameShape = MediaVideoBranchConnectionsPlanner::sourceFrames(canonical, filterActive, filteredStartup);
     const auto audioShape = MediaAudioBranchConnectionsPlanner::source(false, true, true);
     if constexpr (Updating) {

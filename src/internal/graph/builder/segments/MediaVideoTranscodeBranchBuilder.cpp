@@ -49,6 +49,13 @@ MediaVideoTranscodeBranchNodes addVideoTranscodeNodes(MediaGraph& graph,
     return nodes;
 }
 
+::media::Result<void> configureStartGate(MediaGraph& graph, const MediaVideoTranscodeBranchNodes& nodes)
+{
+    if (!nodes.packetStartGate.isValid()) return ::media::Result<void>::success();
+    return MediaGraphBuildSupport::setNodeOptionChecked(
+        graph, owner, nodes.packetStartGate, "packet_start_gate.require_key_frame", "1");
+}
+
 ::media::Result<void> addEncoderPorts(MediaGraph& graph,
     const MediaVideoTranscodeBranchNodes& nodes, bool outputFanout)
 {
@@ -446,9 +453,8 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                 graph, owner, nodes.codecResolver, "codec_resolver.mode", existingDistributor ? "output_branch" : "frame_input"); !status)
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     }
-    if (nodes.packetStartGate.isValid()) {
-        if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.packetStartGate, "packet_start_gate.require_key_frame", "1"); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
-    }
+    if (auto status = configureStartGate(graph, nodes); !status)
+        return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = configureVideoLineage(graph, options, nodes,
             options.plan.selected.decoderLineagePropagation,
             options.plan.selected.encoderLineagePropagation, MediaVideoDecodeLineageProduct::Canonical,
@@ -490,13 +496,15 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
 
 ::media::Result<MediaVideoSourceDecoderEndpoints> MediaVideoTranscodeBranchBuilder::buildSourceDecoder(
     MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
-    MediaVideoDecodeLineageProduct product)
+    std::optional<MediaVideoDecodeLineageProduct> product)
 {
     using Result = ::media::Result<MediaVideoSourceDecoderEndpoints>;
-    if (!options.canonicalLineageCapacity || *options.canonicalLineageCapacity == 0 ||
-        options.sharedDecode || options.inputStartRequiresKeyFrame ||
-        !options.generationStartRequiresKeyFrame || !options.plan.available ||
-        options.sourceStreamIndex < 0)
+    const bool synchronized = product.has_value();
+    if (synchronized != options.canonicalLineageCapacity.has_value() ||
+        synchronized != options.generationStartRequiresKeyFrame.has_value() ||
+        (synchronized && (!*options.canonicalLineageCapacity || options.inputStartRequiresKeyFrame)) ||
+        (!synchronized && options.plan.decoderLineagePropagation != MediaVideoLineagePropagation::SubmissionOrder) ||
+        options.sharedDecode || !options.plan.available || options.sourceStreamIndex < 0)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Video source decoder requires explicit source and lineage contracts"));
     if (auto status = validateVideoLineage(options, options.plan.decoderLineagePropagation,
@@ -504,7 +512,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     if (auto status = MediaGraphBuildSupport::requirePacketOutputEndpoint(graph, owner,
             {options.packetSourceNode, options.packetSourcePort}, MediaStreamKind::Video,
             MediaEdgeKind::InputPacket, options.sourceStreamIndex); !status) return Result::failure(status.error());
-    const auto declaration = MediaVideoBranchConnectionsPlanner::sourceDecoder();
+    const auto declaration = MediaVideoBranchConnectionsPlanner::sourceDecoder(options.inputStartRequiresKeyFrame);
     MediaVideoTranscodeBranchNodes nodes;
     const auto add = [&](MediaVideoBranchRole role, const char* suffix, const char* label) {
         return declaration.has(role) ? graph.addNode(*declaration.ownedKind(role), options.prefix + suffix, label)
@@ -515,9 +523,13 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner,
             nodes.codecResolver, "codec_resolver.mode", "source_decode"); !status)
         return Result::failure(status.error());
-    if (auto status = configureVideoLineage(graph, options, nodes,
-            options.plan.decoderLineagePropagation, std::nullopt, product); !status)
-        return Result::failure(status.error());
+    nodes.packetStartGate = add(MediaVideoBranchRole::StartGate, ".packet_start_gate", "Video packet start gate");
+    if (auto status = configureStartGate(graph, nodes); !status) return Result::failure(status.error());
+    if (product) {
+        if (auto status = configureVideoLineage(graph, options, nodes,
+                options.plan.decoderLineagePropagation, std::nullopt, *product); !status)
+            return Result::failure(status.error());
+    }
     if (auto status = MediaVideoPlanOptionApplier::applySourceDecoderPlan(
             graph, nodes, options.plan, options.sourceStreamIndex); !status)
         return Result::failure(status.error());
@@ -528,6 +540,7 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
         return Result::failure(status.error());
     MediaProcessingNodeOwnership processing;
     processing.source = {nodes.codecResolver, nodes.videoDecode};
+    if (nodes.packetStartGate.isValid()) processing.source.push_back(nodes.packetStartGate);
     return Result::success({{nodes.videoDecode, "frame"}, nodes.codecResolver, std::move(processing), std::move(bindings).value()});
 }
 
