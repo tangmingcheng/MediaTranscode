@@ -179,3 +179,14 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 287b99ec 从本地同步至 .229 /home/tang/MediaTranscode，在 out/build/rk-release 沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编 media_transcode_realtime_video_cli 与上述临时探针，退出 0。依据 [FFmpeg 收发状态机](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)，在探测器尚未遇到随机访问点、未进入送包循环时复用原解码器及其额度。已送包的快照仍须重开才能重放。
 
 与上节相同两条命令。探针 1452523、FFmpeg 1452585 均退出 0，发出 463 帧。末次快照检查 2504 数据报，提交 5 个访问单元，h264_rkmpp 解出 2560×1440 DRM PRIME。11:42:50.185 首开，11:42:53.307 和 11:42:53.381 重开，重开次数从 170 降为 2。首开到末次重开的时间仍约 3.2 秒。准备期 ps 单核采样 1.5%、18.6%、29.7%、35.2%，RSS 12420 → 20784 KiB，需进一步分析重复扫描快照开销，不能据此推断持续运行内存。保留 client 12 driver is not ready! 警告。纯视频无 A/V 漂移，仅验证准备阶段。
+
+## 2026-12-23 RTP H.264 1440p30 → RKMPP → RGA NV12 1440p 预检交接
+
+84cc5ff8 提取共享滤镜，6f927017 接入独立帧池验证和重放准备，从本地同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编 media_transcode_realtime_video_cli，退出 0。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-qilin
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_qilin.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+临时诊断在 prepare 后取出封存输入并检查有效性。探针 1466771 和 FFmpeg 1466781 均退出 0，发送 463 帧。实际执行 scale_rkrga=w=2560:h=1440:format=nv12:async_depth=0，输出与解码池分离，单帧分配读数 8908800 B，仅为观测值。解码器非空，封存输入有效。重开 4 次，包含最终重放准备。准备阶段单核采样 1%、26%、37.6%、43.5%，RSS 12208 → 20088 KiB。保留 client 12 driver is not ready!，探针销毁未启动的 RTP/RTCP 适配器时记录 aborted，receive_calls=0。未执行运行图、显示或 VLC，不计入矩阵，纯视频无 A/V 漂移。
