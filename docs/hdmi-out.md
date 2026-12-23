@@ -12,7 +12,7 @@
 
 找到目标接口所在行。复制 port_id= 之后、下一个空格之前的完整字符串。state=connected 表示已接屏。多个端口同时连接时，先核对物理接线。该字符串标识本机接口，无需打开对应文件。不要填 connector 数字、显卡设备、采集设备、显示器型号或 IP。换主机、换口或驱动拓扑变化后重新枚举。
 
-已批准的 CLI 参数片段如下，SDK 和 JSON 的 port_id 使用同一个字符串。目前仅枚举工具可用，播放入口尚未接入。
+实时 CLI 已接入 Linux RKMPP 单路 HDMI IN 纯视频直显，需要专用 DRM 权限、活动显示模式和可用 NV12 平面。SDK 和 JSON 计划使用相同的 port_id 字符串，尚未接入。
 
 ```text
 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
@@ -86,3 +86,7 @@ ba424d23 同步至 .229 原工程，使用前述环境与构建目录重编 libm
 ```
 
 仅检查桌面占用，输入为 .174 桌面 1080p60，未播放测试片。PID 1309883 在 Xorg 1191900 持有 master 时仍提交 NV12，debugfs clients 显示 CLI master=n，summary 显示 Esmart2 活动。占用保护失败。约 50 秒采集 3018，序号无跳变，边丢弃 1508，平均单核 11.33%，RSS 19070976 B 不变，图负载峰值 14467584 B，纯视频无 A/V 漂移。kill -INT 1309883 后 caller_stop 退出 0。未作为成功链路。
+
+## 2026-12-23 专用设备保护复测
+
+607cb768 同步至 .229 原工程，沿用上述前缀和 Release 目录，显式申请 DRM master 后重编 media_transcode_realtime_video_cli。按上节相同命令复测，PID 1318093，启动采样 0% CPU、RSS 3196 KiB，预检返回 IoFailure: dedicated HDMI requires DRM master (native=16)，退出 1。未启动工作线程，不涉及音视频漂移。保留 mpp_platform: client 12 driver is not ready! 警告。
