@@ -1249,18 +1249,18 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         }
         if (!plan.resourceLedger) return PlanResult::failure(
             ErrorInfo::notInitialized("MPEG-TS retention requires the graph resource ledger"));
-        auto capacity = MediaRealtimeMediaCapacityPlanner::plan(*plan.resourceLedger);
-        if (!capacity) return PlanResult::failure(capacity.error());
+        auto pesCapacity = MediaRealtimeMediaCapacityPlanner::plan(*plan.resourceLedger);
+        if (!pesCapacity) return PlanResult::failure(pesCapacity.error());
         MediaPreparedInputPayloadEnvelope inputPayload{
             MediaPreparedInputPayloadSource::MpegTsPesPacket,
             1,
             "av_read_frame-produces-at-most-one-selected-PES-packet-per-successful-call",
-            {{MediaStreamKind::Video, capacity.value().videoUnitBytes,
+            {{MediaStreamKind::Video, pesCapacity.value().videoUnitBytes,
               "prepared-mpegts-video-PES-retention-bound"}}};
         if (expectsAudioVideo) {
-            if (!capacity.value().audioUnitBytes) return PlanResult::failure(
+            if (!pesCapacity.value().audioUnitBytes) return PlanResult::failure(
                 ErrorInfo::notInitialized("MPEG-TS retention requires planned audio bounds"));
-            inputPayload.streams.push_back({MediaStreamKind::Audio, *capacity.value().audioUnitBytes,
+            inputPayload.streams.push_back({MediaStreamKind::Audio, *pesCapacity.value().audioUnitBytes,
                 "prepared-mpegts-audio-PES-retention-bound"});
         }
         auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitPreparedInput(
