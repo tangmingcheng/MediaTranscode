@@ -30,3 +30,15 @@ card0 的 HDMI-A-1 未连接，HDMI-A-2 为 3840×2160p30，Xorg 持有 DRM mast
 本地 c3f39e24 的 CMakeLists.txt 和三个探测源文件同步到 /home/tang/MediaTranscode，逐文件 SHA256 与本地工作树一致。复用 out/build/rk-release，启用 mtenv 和 ffenv，FFmpeg 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0，探测工具使用系统 libdrm 2.4.101。首次构建用于比对接口和显示时序，第二次重编用于核对内核过滤的宽高比标记。
 
 执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，两次退出 0。初版 HDMI-A-2 仅列出 15 项，sysfs 有 19 项。请求宽高比和立体模式元数据后得到 19 项，其中四组相同时序的 flags 分别为 5 和 1048581。当前与首选均为 3840×2160p30，未列出 2160p60。HDMI-A-1 未连接，0 项。Xorg PID 1007 仍持有 card0 master。采集设备为 /dev/video11（stream_hdmirx）。端口路径仅作现场识别，尚未证明跨重启稳定性。未执行画面呈现或媒体验收。
+
+## 实时入口阻断与接入边界
+
+2026-12-23，v4l2-ctl -d /dev/video11 --query-dv-timings 读到 1920×1080p60。现有目标机 Release CLI 负向检查命令如下。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-probe --input-type hdmi --input /dev/video11 --output-layout separate --output-transport hdmi --rc cbr --bitrate 8000 --gop 60
+```
+
+退出 2。原始输出为 mpp_platform: client 12 driver is not ready! 和 [CLI] fatal exception: unsupported --output-transport: hdmi。拒绝发生在参数解析，未建立生产 DAG，无媒体指标。此命令仅用于复现现有入口限制。
+
+RealtimeVideoOutputOptions.h 在解析网络 transport 前强制要求码率和 GOP。应将显示请求独立于网络编码请求，由 planner 编排。同一源的显示分支应从 VideoOutputFanoutNode 订阅编码前帧，并校验源代次。MediaVideoFrameReadiness 标记生产完成，不能据此释放仍在扫描输出的帧。显示端应在替代帧翻转完成或停用确认后归还旧帧，独立处理设备等待，禁止阻塞网络分支。上述接入尚未实现。
