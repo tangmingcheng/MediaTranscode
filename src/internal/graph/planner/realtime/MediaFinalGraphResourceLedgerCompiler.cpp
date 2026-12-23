@@ -714,6 +714,29 @@ compileLedger(
                 retainedRefs = retained.value();
             }
             std::uint64_t nodePayload = 0;
+            if (node.kind == MediaNodeKind::MpegTsDemux) {
+                for (const auto* track : {"video", "audio"}) {
+                    const std::string prefix = std::string("mpegts.initial_acquiring_") + track;
+                    auto packets = optionUnsigned(node, (prefix + "_packet_capacity").c_str());
+                    auto bytes = optionUnsigned(node, (prefix + "_byte_capacity").c_str());
+                    auto unit = optionUnsigned(node,
+                        (std::string("mpegts.maximum_acquiring_") + track + "_packet_bytes").c_str());
+                    if (!packets || !bytes || !unit) return Result::failure(
+                        !packets ? packets.error() : !bytes ? bytes.error() : unit.error());
+                    if (std::string_view(track) == "audio" && !packets.value() &&
+                        !bytes.value() && !unit.value()) continue;
+                    auto product = Arithmetic::multiply(packets.value(), unit.value(), "TS retained PES bytes");
+                    if (!product) return Result::failure(product.error());
+                    if (!bytes.value() || product.value() != bytes.value())
+                        return Result::failure(::media::ErrorInfo::invalidArgument(
+                            "MPEG-TS clock acquisition requires consistent PES retention bounds"));
+                    auto refs = Arithmetic::add(retainedRefs, packets.value(), "TS clock replay references");
+                    auto totalBytes = Arithmetic::add(nodePayload, bytes.value(), "TS clock replay storage");
+                    if (!refs || !totalBytes) return Result::failure(!refs ? refs.error() : totalBytes.error());
+                    retainedRefs = refs.value();
+                    nodePayload = totalBytes.value();
+                }
+            }
             if (node.kind == MediaNodeKind::RawRtpInput) {
                 auto ingressBytes = optionUnsigned(
                     node, "rtp.ingress.batch_byte_capacity");
@@ -740,6 +763,8 @@ compileLedger(
                 false,
                 node.kind == MediaNodeKind::RawRtpInput
                     ? (nodePayload ? "final-node-port-retention+planned-raw-rtp-ingress-arena" : "final-node-port-retention+shared-prepared-ingress-arena")
+                    : node.kind == MediaNodeKind::MpegTsDemux
+                    ? "final-node-port-retention+planned-TS-clock-replay"
                     : "conservative-final-node-port-retention" +
                         (filterInputRetentionAuthority.empty() ? std::string{}
                             : "+source-filter-input-cache:" + filterInputRetentionAuthority), {}, {}, node.id, std::nullopt, MediaFinalGraphReferenceKind::Node});

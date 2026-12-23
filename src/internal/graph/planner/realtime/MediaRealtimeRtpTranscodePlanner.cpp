@@ -287,49 +287,39 @@ MediaRealtimeTsInputPolicy::MediaRealtimeTsInputPolicy(
 {
 }
 
-::media::Result<MediaRealtimeTsInputPlan::Retention> planMpegTsRetention(
-    const MediaRealtimeRtpTranscodeRequest& request,
-    const MediaRealtimeGraphResourceLedgerPlan& ledger)
+::media::Result<MediaPreparedInputRetentionPlan> planMpegTsRetention(
+    const MediaTsSelectedProgramPlan& program,
+    MediaRunningTime window,
+    const MediaPreparedInputPayloadEnvelope& payload,
+    const MediaPreparedInputRetentionPlan* replay)
 {
-    auto capacity = MediaRealtimeMediaCapacityPlanner::plan(ledger);
-    if (!capacity) {
-        return ::media::Result<MediaRealtimeTsInputPlan::Retention>::failure(
-            capacity.error());
-    }
-    const auto packetCapacity = capacity.value().videoUnits;
-    const auto videoUnitBytes = capacity.value().videoUnitBytes;
-    const auto videoByteCapacity = capacity.value().videoBytes;
-    const auto maximumSerialized = static_cast<std::uint64_t>(
-        std::numeric_limits<std::int64_t>::max());
-    if (videoByteCapacity > maximumSerialized) {
-        return ::media::Result<MediaRealtimeTsInputPlan::Retention>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS video retention exceeds runtime option range"));
-    }
-    if (request.parameters.execution.streamSet ==
-        MediaTranscodeStreamSet::VideoOnly) {
-        return ::media::Result<MediaRealtimeTsInputPlan::Retention>::success(
-            MediaRealtimeTsInputPlan::VideoOnlyRetention(
-                packetCapacity, videoByteCapacity, videoUnitBytes));
-    }
-    if (!capacity.value().audioUnits || !capacity.value().audioUnitBytes ||
-        !capacity.value().audioBytes) {
-        return ::media::Result<MediaRealtimeTsInputPlan::Retention>::failure(
-            ::media::ErrorInfo::notInitialized(
-                "AudioVideo MPEG-TS retention requires planned audio bounds"));
-    }
-    const auto audioUnitBytes = *capacity.value().audioUnitBytes;
-    const auto audioByteCapacity = *capacity.value().audioBytes;
-    if (audioByteCapacity > maximumSerialized) {
-        return ::media::Result<MediaRealtimeTsInputPlan::Retention>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS retention exceeds runtime option range"));
-    }
-    return ::media::Result<MediaRealtimeTsInputPlan::Retention>::success(
-        MediaRealtimeTsInputPlan::AudioVideoRetention(
-            packetCapacity, *capacity.value().audioUnits,
-            videoByteCapacity, audioByteCapacity,
-            videoUnitBytes, audioUnitBytes));
+    using Result = ::media::Result<MediaPreparedInputRetentionPlan>;
+    const auto stream = [&](MediaStreamKind kind, const MediaTsPacketDurationEvidence& evidence,
+                            std::size_t replayUnits) {
+        using Stream = ::media::Result<MediaPreparedInputRetentionStream>;
+        auto rate = evidence.packetRate();
+        if (!rate) return Stream::failure(rate.error());
+        const auto* bound = payload.find(kind);
+        if (!bound) return Stream::failure(
+            ErrorInfo::notInitialized("MPEG-TS retention lacks the selected PES payload bound"));
+        return MediaPreparedInputRetentionPlanner::planStream(window, rate.value(), replayUnits,
+            *bound, replay ? "selected-PES-duration-and-clock-replay" : "selected-PES-duration-and-PCR-pair");
+    };
+    return std::visit([&](const auto& selected) -> Result {
+        auto video = stream(MediaStreamKind::Video, selected.videoPacketDuration,
+            replay ? replay->video.maximumUnits : 0);
+        if (!video) return Result::failure(video.error());
+        MediaPreparedInputRetentionPlan plan{window, std::move(video).value(), {}};
+        if constexpr (requires { selected.audioPacketDuration; }) {
+            if (replay && !replay->audio) return Result::failure(
+                ErrorInfo::notInitialized("MPEG-TS audio replay bound missing"));
+            auto audio = stream(MediaStreamKind::Audio, selected.audioPacketDuration,
+                replay ? replay->audio->maximumUnits : 0);
+            if (!audio) return Result::failure(audio.error());
+            plan.audio = std::move(audio).value();
+        }
+        return Result::success(std::move(plan));
+    }, program);
 }
 
 ::media::Result<std::vector<MediaRealtimeVideoSurfaceFootprintFact>>
@@ -1257,76 +1247,58 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS selected program stream set conflicts with request"));
         }
-        auto retention = plan.resourceLedger
-            ? planMpegTsRetention(options, *plan.resourceLedger)
-            : ::media::Result<MediaRealtimeTsInputPlan::Retention>::failure(
-                  ::media::ErrorInfo::notInitialized(
-                      "MPEG-TS retention requires the graph resource ledger"));
-        if (!retention) {
-            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-                retention.error());
-        }
+        if (!plan.resourceLedger) return PlanResult::failure(
+            ErrorInfo::notInitialized("MPEG-TS retention requires the graph resource ledger"));
+        auto capacity = MediaRealtimeMediaCapacityPlanner::plan(*plan.resourceLedger);
+        if (!capacity) return PlanResult::failure(capacity.error());
         MediaPreparedInputPayloadEnvelope inputPayload{
             MediaPreparedInputPayloadSource::MpegTsPesPacket,
             1,
             "av_read_frame-produces-at-most-one-selected-PES-packet-per-successful-call",
-            {}};
-        std::visit(
-            [&](const auto& selectedRetention) {
-                inputPayload.streams.push_back(
-                    MediaPreparedInputPayloadBound{
-                        MediaStreamKind::Video,
-                        selectedRetention.maximumVideoPacketBytes,
-                        "prepared-mpegts-video-PES-retention-bound"});
-                if constexpr (requires {
-                        selectedRetention.maximumAudioPacketBytes;
-                    }) {
-                    inputPayload.streams.push_back(
-                        MediaPreparedInputPayloadBound{
-                            MediaStreamKind::Audio,
-                            selectedRetention.maximumAudioPacketBytes,
-                            "prepared-mpegts-audio-PES-retention-bound"});
-                }
-            }, retention.value());
-        if (auto status = inputPayload.validate(); !status) {
-            return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-                status.error());
+            {{MediaStreamKind::Video, capacity.value().videoUnitBytes,
+              "prepared-mpegts-video-PES-retention-bound"}}};
+        if (expectsAudioVideo) {
+            if (!capacity.value().audioUnitBytes) return PlanResult::failure(
+                ErrorInfo::notInitialized("MPEG-TS retention requires planned audio bounds"));
+            inputPayload.streams.push_back({MediaStreamKind::Audio, *capacity.value().audioUnitBytes,
+                "prepared-mpegts-audio-PES-retention-bound"});
         }
         auto admitted = MediaRealtimeGraphResourceLedgerPlanner::admitPreparedInput(
             std::move(*plan.resourceLedger), std::move(inputPayload), 0, {});
         if (!admitted) return PlanResult::failure(admitted.error());
-        if (const auto* av = std::get_if<MediaTsAudioVideoSelectedProgramPlan>(selectedTsProgram)) {
-            const auto& bounds = std::get<MediaRealtimeTsInputPlan::AudioVideoRetention>(retention.value());
-            const auto& payload = *admitted.value().preparedInputPayload;
+        // A discontinuity can precede the first valid PCR by one full gap.
+        // The tracker needs another PCR to lock. The triggering packet has
+        // its own completion credit in the prepared input envelope.
+        const auto gap = *options.input.mpegTsClock.maximumPcrGap;
+        auto window = gap.checkedAdd(gap);
+        if (!window) return PlanResult::failure(window.error());
+        const auto& payload = *admitted.value().preparedInputPayload;
+        auto acquiring = planMpegTsRetention(*selectedTsProgram, window.value(), payload, nullptr);
+        if (!acquiring) return PlanResult::failure(acquiring.error());
+        const auto& video = acquiring.value().video;
+        const auto& audio = acquiring.value().audio;
+        using Ts = MediaRealtimeTsInputPlan;
+        Ts::Retention retention = audio
+            ? Ts::Retention{Ts::AudioVideoRetention(video.maximumUnits, audio->maximumUnits,
+                  video.maximumBytes, audio->maximumBytes, video.maximumUnitBytes, audio->maximumUnitBytes)}
+            : Ts::Retention{Ts::VideoOnlyRetention(video.maximumUnits, video.maximumBytes, video.maximumUnitBytes)};
+        if (expectsAudioVideo) {
             auto startup = MediaAvSyncStartupPolicyPlanner::planInputPreflight(options);
             if (!startup) return PlanResult::failure(startup.error());
             if (!startup.value().maximumWaitNs)
                 return PlanResult::failure(ErrorInfo::notInitialized("MPEG-TS startup lacks its acquisition window"));
-            // Compressed input can join between keyframes. Both tracks retain
-            // candidates until the acquisition policy selects a common start.
-            const auto stream = [&](MediaStreamKind kind, const MediaTsPacketDurationEvidence& evidence,
-                                    std::size_t ingressCapacity) -> ::media::Result<MediaPreparedInputRetentionStream> {
-                auto rate = evidence.packetRate();
-                if (!rate) return ::media::Result<MediaPreparedInputRetentionStream>::failure(rate.error());
-                const auto* bound = payload.find(kind);
-                if (!bound) return ::media::Result<MediaPreparedInputRetentionStream>::failure(
-                    ErrorInfo::notInitialized("MPEG-TS startup lacks the selected PES payload bound"));
-                return MediaPreparedInputRetentionPlanner::planStream(*startup.value().maximumWaitNs, rate.value(),
-                    ingressCapacity, *bound, "selected-PES-duration-and-ingress-capacity");
-            };
-            auto video = stream(MediaStreamKind::Video, av->videoPacketDuration, bounds.videoPacketCapacity);
-            if (!video) return PlanResult::failure(video.error());
-            auto audio = stream(MediaStreamKind::Audio, av->audioPacketDuration, bounds.audioPacketCapacity);
-            if (!audio) return PlanResult::failure(audio.error());
-            admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
-                std::move(admitted).value(), {*startup.value().maximumWaitNs,
-                    std::move(video).value(), std::move(audio).value()});
-            if (!admitted) return PlanResult::failure(admitted.error());
+            auto combined = planMpegTsRetention(*selectedTsProgram, *startup.value().maximumWaitNs,
+                payload, &acquiring.value());
+            if (!combined) return PlanResult::failure(combined.error());
+            acquiring = std::move(combined);
         }
+        admitted = MediaRealtimeGraphResourceLedgerPlanner::admitInputRetention(
+            std::move(admitted).value(), std::move(acquiring).value());
+        if (!admitted) return PlanResult::failure(admitted.error());
         plan.resourceLedger = std::move(admitted).value();
         auto ts = MediaRealtimeTsInputPlan::create(
             std::move(policy).value(), *selectedTsProgram,
-            maximumPcrGap27Mhz.value(), std::move(retention).value(),
+            maximumPcrGap27Mhz.value(), std::move(retention),
             MediaFirstLockedSourceGeneration, 0);
         if (!ts) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
