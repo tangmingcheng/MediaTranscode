@@ -378,6 +378,14 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!checkpoint) {
         return ::media::Result<MediaNodeProcessResult>::failure(checkpoint.error());
     }
+    // Multiple PCR resets can share a source generation until a pair locks.
+    // A delayed packet from a superseded attempt cannot move the boundary back.
+    const auto reset = checkpoint.value().lastResetOffset;
+    if (reset < m_lastResetOffset) return processProgress();
+    if (reset != m_lastResetOffset) {
+        m_acquiringPackets->clear();
+        m_lastResetOffset = reset;
+    }
     // A PES origin can be exact before the initial PCR calibration is ready.
     if (!m_lockedSourceGeneration &&
         checkpoint.value().generation == m_initialSourceGeneration &&
@@ -513,6 +521,7 @@ void MpegTsDemuxNode::reset() noexcept
     m_acquiringPackets.reset();
     m_lockedSourceGeneration.reset();
     m_lockedProjectionGeneration.reset();
+    m_lastResetOffset.reset();
     m_reacquiringSourceGeneration.reset();
     m_eofSent = false; m_aborted = false;
 }

@@ -15,6 +15,7 @@ struct MediaTsClockProjectionCheckpoint final {
     std::optional<MediaTsPcrCalibration> calibration;
     MediaSourceClockReadiness readiness;
     std::uint64_t generation;
+    std::optional<std::uint64_t> lastResetOffset;
 };
 
 class MediaTsClockProjection final {

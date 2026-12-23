@@ -85,8 +85,9 @@ public:
         std::uint64_t generation);
 
     ::media::Status observe(const MediaTsPcrObservation& observation);
-    ::media::Status observePcrContinuityLoss(std::uint16_t pid);
+    ::media::Status observePcrContinuityLoss(std::uint16_t pid, std::uint64_t byteOffset);
     bool ready() const noexcept { return m_ready; }
+    std::optional<std::uint64_t> lastResetOffset() const noexcept { return m_lastResetOffset; }
     std::uint64_t generation() const noexcept { return m_generation; }
     ::media::Result<MediaTsPcrCalibration> calibration() const;
 
@@ -95,10 +96,11 @@ private:
                                std::uint64_t generation,
                                MediaTimestampUnwrapper unwrapper) noexcept;
     ::media::Status observeCandidate(const MediaTsPcrObservation& observation);
-    ::media::Status reacquire();
+    ::media::Status reacquire(std::uint64_t byteOffset);
 
     MediaTsProgramClockPolicy m_policy;
     std::uint64_t m_generation;
+    std::optional<std::uint64_t> m_lastResetOffset;
     MediaTimestampUnwrapper m_unwrapper;
     std::optional<std::int64_t> m_previousPcr;
     std::optional<std::uint64_t> m_previousByteOffset;
