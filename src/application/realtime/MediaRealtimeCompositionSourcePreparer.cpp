@@ -1,13 +1,10 @@
-#include "internal/graph/planner/capability/MediaDecoderOpaqueRetentionAdapter.h"
+#include "internal/graph/planner/realtime/MediaRtpDecoderPreparation.h"
 #include "internal/graph/planner/realtime/MediaRtpSourceProbeGoalPlanner.h"
 #include <new>
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "application/realtime/MediaRealtimeCompositionSourcePreparer.h"
 
-#include "internal/graph/builder/codec/MediaVideoDecoderPlanOptionCodec.h"
-#include "internal/graph/nodes/input/MediaRawRtpStreamDescriptorFactory.h"
 #include "internal/graph/builder/video/VideoFilterGraphBuilder.h"
-#include "internal/graph/planner/capability/MediaDecoderInputRetentionAdapter.h"
 #include "internal/graph/planner/capability/MediaVideoSourceProducerAdapter.h"
 #include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
 #include "internal/graph/nodes/video/MediaVideoFrameContractValidator.h"
@@ -145,35 +142,16 @@ MediaRealtimeCompositionSourcePreparer::prepare(
         return Result::failure(status.error());
     auto resources = captured.capture.resources();
     if (!resources) return Result::failure(resources.error());
-    auto descriptor = MediaRawRtpStreamDescriptorFactory::create(raw.videoDepacketizer);
-    if (!descriptor) return Result::failure(descriptor.error());
-    const auto* snapshot = descriptor.value()->inputStreamSnapshot(raw.video.streamIndex);
-    if (!snapshot || !candidate.decoder.outputFrame)
-        return Result::failure(::media::ErrorInfo::notInitialized(
-            "Composition decoder requires its prepared RTP stream descriptor"));
-    auto parameters = snapshot->cloneCodecParameters();
-    if (!parameters) return Result::failure(parameters.error());
-    auto options = MediaVideoDecoderPlanOptionCodec::encode(candidate.decoder, std::nullopt);
-    if (!options) return Result::failure(options.error());
-    auto decoded = CodecResolverDecoderContextBuilder::build({
-        parameters.value().get(), snapshot->time, &options.value(), device, candidate.decoderLineagePropagation, control});
-    if (!decoded) return Result::failure(decoded.error());
-    auto decoder = std::move(decoded).value();
+    auto opened = MediaRtpDecoderPreparation::open(raw, candidate, device, control);
+    if (!opened) return Result::failure(opened.error());
+    auto& [descriptor, parameters, decoder] = opened.value();
+    const auto* snapshot = descriptor->inputStreamSnapshot(raw.video.streamIndex);
     if (auto status = captured.capture.validateContinuousPreparation(captured.session); !status)
         return Result::failure(status.error());
     if (auto status = control.check("composition decoder open"); !status)
         return Result::failure(status.error());
-    auto retention = MediaDecoderInputRetentionAdapter::readAfterOpen(
-        *decoder.context, candidate.decoder.hwaccelName);
-    if (!retention) return Result::failure(::media::ErrorInfo::unsupported(
-        "Composition prepared decoder has no authoritative packet retention"));
-    candidate.decoder.preparedInputRetention = *retention;
-    if (std::holds_alternative<MediaSourcePresentationTiming>(facts.timing)) {
-        auto opaque = MediaDecoderOpaqueRetentionAdapter::readAfterOpen(*decoder.context, candidate.decoder.hwaccelName);
-        if (!opaque) return Result::failure(::media::ErrorInfo::unsupported(
-            "Composition decoder has no authoritative opaque retention contract"));
-        candidate.decoder.preparedOpaqueRetention = *opaque;
-    }
+    if (auto status = MediaRtpDecoderPreparation::readRetention(decoder, candidate, facts.timing); !status)
+        return Result::failure(status.error());
     if (captured.decoderContract) {
         if (!captured.decoderContract->matches(candidate))
             return Result::failure(::media::ErrorInfo::unsupported(
@@ -194,16 +172,11 @@ MediaRealtimeCompositionSourcePreparer::prepare(
     const MediaRtpReorderConfig reorder{raw.videoTransport.reorderWindowPackets,
         std::chrono::milliseconds(raw.videoTransport.maximumReorderDelayMs),
         raw.videoTransport.payloadType};
-    auto storage = MediaSourcePreparationStoragePlanner::plan(maximumDatagram.value(),
-        reorder, raw.videoDepacketizer, raw.videoAccessUnitEnvelope, *retention,
-        decoder, *candidate.decoder.outputFrame, MediaSourcePreparationInput::CompletedAccessUnits);
-    if (!storage) return Result::failure(storage.error());
-    auto budget = MediaPreparationStorageBudget::create(storage.value().maximumBytes, storageScope, MediaStorageReleaseUnobserved{});
-    if (!budget) return Result::failure(budget.error());
-    auto reserved = budget.value()->reserve(storage.value().maximumBytes, MediaStorageAdmission::RequiredAllocation);
-    if (!reserved) return Result::failure(reserved.error());
+    auto prepared = MediaRtpDecoderPreparation::reserve(raw, candidate, std::move(decoder),
+        maximumDatagram.value(), reorder, MediaSourcePreparationInput::CompletedAccessUnits, storageScope);
+    if (!prepared) return Result::failure(prepared.error());
     std::optional<MediaRtpSourceDecoderProbeOwner> owner;
-    owner.emplace(std::move(reserved).value(), std::move(decoder));
+    owner.emplace(std::move(prepared).value());
     for (;;) {
         std::uint64_t frontier = 0;
         std::optional<MediaRtpSourceFirstFrameEvidence> evidence;
@@ -224,7 +197,7 @@ MediaRealtimeCompositionSourcePreparer::prepare(
                 ? MediaRtpVideoPacketizationPolicy::H264NonInterleaved
                 : MediaRtpVideoPacketizationPolicy::HevcNonInterleavedNoDonl;
             auto probed = MediaRtpSourceFirstFrameProbe::probe(snapshot.value().packets, {
-                std::move(goal).value(), captured.observation.signaling, *parameters.value(), candidate,
+                std::move(goal).value(), captured.observation.signaling, *parameters, candidate,
                 policy, raw.videoDepacketizer, reorder, raw.videoAccessUnitEnvelope,
                 maximumDatagram.value(), {1, raw.videoTransport.clockRate},
                 raw.video.sampleAspectRatio, captured.deadline, cancellation,
@@ -234,31 +207,15 @@ MediaRealtimeCompositionSourcePreparer::prepare(
             evidence.emplace(std::move(probed).value());
         }
         if (evidence->disposition == MediaRtpSourceFirstFrameDisposition::FirstFrame) {
-            auto allocation = MediaDecoderOutputAllocationAdapter::inspect(evidence->decoder.runtimeFacts,
-                evidence->firstFrame->hw_frames_ctx, *candidate.decoder.outputFrame);
-            if (!allocation) return Result::failure(allocation.error());
-            candidate.decoderOutputAllocation = std::move(allocation).value();
-            if (!candidate.decoderOutputAllocation || candidate.transferDirection != MediaHardwareTransferDirection::None)
-                return Result::failure(::media::ErrorInfo::unsupported("Composition source lacks authoritative decoder readiness and direct transfer facts"));
-            auto producer = MediaVideoSourceProducerAdapter::decoder(
-                *candidate.decoderOutputAllocation, *evidence->firstFrame);
-            if (!producer) return Result::failure(producer.error());
-            if (std::holds_alternative<MediaSourcePresentationTiming>(facts.timing)) {
-                auto storage = MediaVideoFrameOwnershipStoragePlanner::plan({
-                    *mediaVideoFrameProducerMaximumExtendedReferences(producer.value()), true,
-                    std::holds_alternative<MediaCudaFrameProducerFacts>(producer.value())
-                        ? MediaVideoFrameReadiness::Kind::CudaEvent : MediaVideoFrameReadiness::Kind::Completed});
-                if (!storage) return Result::failure(storage.error());
-                candidate.decoderOwnershipStorage = storage.value();
-            }
-            candidate.decoderReadiness = producer.value();
+            if (auto status = MediaRtpDecoderPreparation::inspect(*evidence, candidate, facts.timing); !status)
+                return Result::failure(status.error());
             auto readiness = captureMediaVideoFrameReadiness(*evidence->firstFrame,
                 captured.session->videoReferenceResource(), *candidate.decoderReadiness, nullptr);
             if (!readiness) return Result::failure(readiness.error());
             auto tile = prepareTile(candidate, *evidence->firstFrame, readiness.value(),
                 captured.session->videoReferenceResource(), raw, target, facts.timing);
             if (!tile) return Result::failure(tile.error());
-            return Result::success({std::move(candidate), std::move(descriptor).value(), std::move(*evidence),
+            return Result::success({std::move(candidate), std::move(descriptor), std::move(*evidence),
                 std::move(tile.value().frame), std::move(tile.value().readiness)});
         }
         if (auto restarted = MediaRtpSourceFirstFrameProbe::restartDecoder(
