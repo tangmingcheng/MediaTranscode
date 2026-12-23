@@ -16,6 +16,7 @@ struct MediaRtpPresentationSource final {
     MediaVideoSourcePlan video;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
     AVPixelFormat surfaceFormat;
+    std::uint64_t decoderSurfaceBytes;
     MediaVideoSourceTiming timing;
     MediaGraphQueueParameters queues;
     MediaRealtimeEdgePolicySet edges;

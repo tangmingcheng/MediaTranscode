@@ -1,4 +1,5 @@
 #include "MediaRtpPresentationSource.h"
+#include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "MediaRealtimeEdgePolicyPlanner.h"
 #include "MediaRealtimeRequestClassifier.h"
 #include "MediaRtpPreparedSurface.h"
@@ -57,6 +58,9 @@ Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFr
     auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(raw.video.frameRate,
         raw.video.sampleAspectRatio, plan.filterExecution->output);
     if (!copy) return Format::failure(copy.error());
+    if (!plan.filterExecution->inputConsumption)
+        return Format::failure(ErrorInfo::notInitialized("Missing display filter consumption evidence"));
+    copy.value().inputConsumption = plan.filterExecution->inputConsumption;
     plan.filterExecution = std::move(copy).value();
     return Format::success(pool.sw_format);
 }
@@ -159,6 +163,8 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
             return Source::failure(status.error());
     }
     // Release the ingress snapshot before probing the filter or sealing reception.
+    auto allocation = readMediaVideoCanvasAllocation(*first->firstFrame);
+    if (!allocation) return Source::failure(allocation.error());
     auto format = verifyPresentationSurface(video, *first->firstFrame, raw, target.value(), timing);
     if (!format) return Source::failure(format.error());
     auto replay = MediaRtpSourceFirstFrameProbe::prepareReplay(std::move(*first), *snapshot, video, control);
@@ -196,7 +202,8 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     if (!released) return Source::failure(released.error());
     return Source::success({std::move(released.value().video), std::move(draft.input),
         std::move(storage).value(), std::move(raw), std::move(video),
-        std::move(replay).value(), format.value(), timing, queues, std::move(edges),
+        std::move(replay).value(), format.value(), allocation.value().surfaceBytes,
+        timing, queues, std::move(edges),
         MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
 }
 
