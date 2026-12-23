@@ -789,3 +789,9 @@ D:/Wireshark/dumpcap.exe -i "\Device\NPF_{A0811EF8-0715-41D7-B26D-BA0B299F3086}"
 ```
 
 CLI 34108 已监听，在 15:45:13 报 Could not detect TS packet size 和 MPEG-TS input probe timed out (native=-138)，退出 1，未进入运行期，无 CPU、工作集或漂移数据。dumpcap 39376 退出 0，首包 15:45:14.162，输入 27082 报、回环 0 报，捕获无丢失。第 13542 报 mp2t.af.di=1,1,1,1。.174 FFmpeg 4148028、4151067 各 943 帧退出 0，VLC 568 无画面退出 0。
+
+### 2026-12-23 Windows TS/UDP → TS/UDP H.264 → H.264 2560×1440p60 12 Mbps CBR 显式重启标记复测（6e83a0d8，诊断）
+
+执行上节相同四条媒体命令及 dumpcap。启动后 netstat 沙箱视图为空，发流后通过 Get-NetUDPEndpoint 核实 CLI 38512。FFmpeg 4162243、4165316 各 943 帧退出 0。输入第 28129 报于 15:48:42.031693 携带四个中断标记。CLI 未报 Packet corrupt，符合 [FFmpeg 连续计数校验](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegts.c#L3038-L3058)。15:48:42.152 generation=2，receiver_gap_ns=20207675600，42.160 跳过缺失区间，42.314 media_resumed。末次单核平均/峰值 11.65/67.87%，工作集 96903168 → 258981888 B，峰值 273608704 B，图峰值 22464265 B / 22 对象，workerErrors=0，droppedBuffers=0，纯视频无 A/V 漂移。再次 waiting_for_input 后 Ctrl+C，PowerShell 返回 1，无最终汇总。
+
+dumpcap 9724 退出 0，输入 27082/0，回环 30513 报，结束刷新丢 1。tshark 按端口解析 mp2t，回环未见中断标记或 CC 跳变，空档仍发 PCR（恢复附近 35.852755、35.935841、36.019367、36.102440 s）。提取 udp.payload 中视频 PES，回环 27468 / 28357 / 28469 报的 90 kHz PTS 为 1536000 / 3345617 / 3367443。跨空档前两者 PTS 差 20.106856 s，发包间隔 20.106644 s。但 28357 在 15:48:42.060761 已发非 IDR (0x61)，早于新时间轴建立，随后 42.303314 才发 SPS (0x67)。尚未证明该帧的输入归属。VLC 37416 退出 0，14 张抽查 4 张有变化，D3D11VA slices 6/24，迟显前 5 次 15–82 ms，后 5 次 19113–19337 ms。上游显式重启消除了本次损坏报告，未消除迟显。
