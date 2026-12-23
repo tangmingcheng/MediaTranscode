@@ -1,4 +1,5 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
+#include "application/realtime/MediaRealtimeRecoveryWait.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
@@ -65,6 +66,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     auto lastProgress = start;
+    MediaRealtimeRecoveryWait recoveryWait;
+    const bool liveRtp = request.input.type == RealtimeInputType::RtpPort;
     std::uint64_t frames = 0;
     End reason = End::CallerStop;
     while (!control.waitForStop(policy.pollInterval())) {
@@ -85,7 +88,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         if (waiting || count != frames) {
             lastProgress = now;
             frames = count;
-        } else if (now - lastProgress >= (frames ? policy.progressTimeout() : policy.firstOutputTimeout())) {
+        } else if ((!frames || !liveRtp) &&
+            now - lastProgress >= (frames ? policy.progressTimeout() : policy.firstOutputTimeout())) {
             return failure(ErrorInfo::hardwareUnavailable("no completed display commit within the run policy"),
                 frames ? End::ProgressTimeout : End::FirstOutputTimeout);
         }
@@ -94,7 +98,13 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         mediaGraphDiagnosticLog(runtime.diagnosticsEnabled(), MediaGraphDiagnosticPhase::RuntimeNode,
             "presentation completed_commits=" + std::to_string(count) +
                 " waiting_device=" + std::to_string(waiting));
-        if (observer.progress) observer.progress(MediaGraphRuntimeReporter::capture(runtime));
+        if ((liveRtp && frames) || observer.progress) {
+            const auto report = MediaGraphRuntimeReporter::capture(runtime);
+            if (liveRtp && frames)
+                recoveryWait.observe(report, now, start, lastProgress, policy.progressTimeout(),
+                    waiting ? MediaRealtimeRecoveryWait::Output::Inactive : MediaRealtimeRecoveryWait::Output::Display);
+            if (observer.progress) observer.progress(report);
+        }
     }
     control.setActiveStage(Stage::RuntimeCompletion);
     if (auto status = runtime.stop(); !status) return failure(status.error());

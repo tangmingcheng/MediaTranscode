@@ -1,4 +1,5 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
+#include "application/realtime/MediaRealtimeRecoveryWait.h"
 #include "application/realtime/MediaRealtimeOutputRunController.h"
 #include "application/realtime/MediaRealtimeFixedOutputLifecycle.h"
 #include "application/realtime/MediaRealtimeCompositionPreparer.h"
@@ -284,8 +285,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();
     auto lastProgressAt = startedAt;
-    enum class RecoveryWait { None, Input, Output };
-    auto recoveryWait = RecoveryWait::None;
+    MediaRealtimeRecoveryWait recoveryWait;
     bool initialOutputRequired = true;
     MediaRealtimeProgressTracker progressTracker;
     const auto workerStartupGrace = std::min(
@@ -422,33 +422,9 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
                 MediaRealtimeVideoRunEndReason::MaximumDuration
             };
         }
-        const auto nowNanoseconds = std::chrono::duration_cast<
-            std::chrono::nanoseconds>(now.time_since_epoch()).count();
-        const auto inputWindowNanoseconds = std::chrono::duration_cast<
-            std::chrono::nanoseconds>(policy.progressTimeout()).count();
-        const bool inputActive = report.lastInputReceivedAtNanoseconds &&
-            nowNanoseconds >= *report.lastInputReceivedAtNanoseconds &&
-            nowNanoseconds - *report.lastInputReceivedAtNanoseconds <
-                inputWindowNanoseconds;
-        // A live input can resume after silence or an RTCP departure. The
-        // observation window changes diagnostics, never ownership of the graph.
-        auto nextWait = RecoveryWait::None;
-        if (!inputActive && now - startedAt >= policy.progressTimeout() &&
-            (consumingWithoutOutputs || now - lastProgressAt >= policy.progressTimeout())) {
-            nextWait = RecoveryWait::Input;
-        } else if (!consumingWithoutOutputs && now - lastProgressAt >= policy.progressTimeout()) {
-            nextWait = RecoveryWait::Output;
-        }
-        if (nextWait != recoveryWait) {
-            const char* message = "realtime_recovery state=media_resumed";
-            if (nextWait == RecoveryWait::Input)
-                message = "realtime_recovery state=waiting_for_input";
-            else if (nextWait == RecoveryWait::Output)
-                message = "realtime_recovery state=waiting_for_encoded_progress";
-            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                MediaGraphDiagnosticPhase::RuntimeNode, message);
-            recoveryWait = nextWait;
-        }
+        recoveryWait.observe(report, now, startedAt, lastProgressAt, policy.progressTimeout(),
+            consumingWithoutOutputs ? MediaRealtimeRecoveryWait::Output::Inactive
+                                    : MediaRealtimeRecoveryWait::Output::Encoded);
 
         if (control.waitForStop(policy.pollInterval())) {
             return {
