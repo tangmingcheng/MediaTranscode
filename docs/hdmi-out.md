@@ -296,3 +296,13 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 VLC 29972 监听 62020，CLI 1655569 监听 61884，FFmpeg 3220532 单次发出 943 帧后退出 0。h264_rkmpp → scale_rkrga → h264_rkmpp，输入准入 943，显示等待、提交 0，图内编码包推入/弹出均 3628，队列丢弃、工作线程错误、资源压力失败均 0。156 次采样含等待，单核均值 25.12%、峰值 72.34%，工作集 26902528 → 30724096 B，图内高水位 155938758 B、22 对象。源停进入 waiting_for_input，核对后 kill -INT 1655569，caller_stop 退出 0，19140 次预留全部释放。保留 client 12 driver is not ready! 和 mpp_buffer_service_deinit cleaning misc group。无音频漂移。
 
 VLC 收到首帧，2560×1440 SAR 1:1。接收端 scene 的 7 张 384×216 缩略图序号为 1、181、361、541、721、901、1081。前六张中人物位置、动作及特效有变化。清理复核时发现的 1081 与 901 画面近似，序号已超过源帧数，不能当作独立解码帧数或源帧号。D3D11VA 提示 not enough decoding slices in the texture (6/24)，首帧后报告 5 次迟到（81、64、48、31、14 ms）。关闭时 orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。不能据此认定持续流畅或网络零丢包。未进行在线显示和拔插，不计整链通过。
+
+### 2026-12-23 矩阵 60 首次建图失败，HDMI IN 1080p60 → HDMI OUT + TS/RTP H.264 1080p60 CBR 12000 kbps
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+# 未到达播放步骤
+```
+
+沿用 3babc2b5 产物。v4l2-ctl -d /dev/video11 --query-dv-timings 确认 1920×1080p60。VLC 26960 绑定 62020，CLI 1673903 选择 h264_rkmpp 编码，报 Unsupported: Display requires a shared hardware video source，退出 1。硬件采集直接供帧，没有解码器输出描述，现有并行规划错误要求解码器。保留 client 12 driver is not ready!、selected_chain backend=unknown zero_copy=false。未启动 mpv 或运行图，无运行期 CPU、RSS、A/V 或出画证据。VLC 关闭退出 0，已恢复 LightDM，Xorg 1674607 为 DRM master。
