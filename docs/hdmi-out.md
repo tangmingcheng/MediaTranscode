@@ -253,3 +253,18 @@ CLI 1562189 绑定后 FFmpeg 3108180 单次发送 943 帧，15.70 秒退出 0。
 CLI 1582199 仅启动一次。.174 按上述 FFmpeg 命令独立执行两次，3126795、3130196 各 943 帧、15.70 秒、退出 0。H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，无重新编码和音频。首轮 452 次提交、边 6 丢 491 帧，12:19:43.971 进入 waiting_for_input。第二次 SSRC 从 4250351046 变为 4042782577，12:19:57.288 新时钟证据、57.778 完整关键帧、58.018 media_resumed。累计 910 次提交、边 6 丢 946 帧。差额 30 帧与关键帧等待窗口相符，未逐帧定位。12:20:25.106 再次等待输入。核对进程后 kill -INT 1582199，caller_stop 退出 0，非自然结束。LightDM 恢复，Xorg 1587420 为 DRM master，3840×2160p30。
 
 319 个采样含断流，单核均值 10.39%、峰值 33.68%，工作集 26263552 → 26374144 B，峰值 26374144 B。图内 150265167 B、13 对象高水位，24189 次预留全部释放，workerErrors、压力失败均 0。仍见 client 12 driver is not ready!。未覆盖目视、物理热插拔、持续长测或 Windows，未判定整链验收通过。
+
+### 2026-12-23 shuishan 新 SSRC 后的 30 帧差额
+
+本地 5dc1cae8 同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 与 out/build/rk-release 重编 media_transcode_realtime_video_cli，验证接收阶段计数，退出 0。按 [RFC 6184 §5.1](https://www.rfc-editor.org/rfc/rfc6184.html#section-5.1) 区分 marker 和完整访问单元，保留 [GStreamer rtph264depay 等待关键帧](https://gstreamer.freedesktop.org/documentation/rtp/rtph264depay.html) 的恢复语义。
+
+```bash
+# .229
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+# .174
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.174 执行 `/usr/bin/ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 /home/tang/Video_weapon_skin_shuishan.mp4 | grep K | head -5`，前五个关键帧 PTS 为 0、0.5、1、1.5、2 秒。CLI 1598635 绑定后 FFmpeg 3149854、3153246 分两次发送各 943 帧，均退出 0。原始 H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，无编码 RC 和音频。第一段 453 次提交、490 帧显示队列丢弃。12:24:29.467 等待输入，12:24:43.644 收到完整关键帧，43.766 恢复。累计 clock_wait_packets=0、markers_without_unit=1、keyframe_wait_units=29、admitted_units=1856。1856 = 911 次提交 + 边 6 丢弃 945 帧。差额与 MediaRtpAccessUnitContinuity 对首个未证实时间戳的隔离及后续关键帧等待吻合，marker 计数不证明网络零丢包。
+
+267 个采样含等待，单核均值 12.04%、峰值 33.86%，工作集初值和峰值均 25600000 B。图内高水位 150265167 B、13 个对象，22997 次预留与释放相等，workerErrors、压力失败均 0。仍见 client 12 driver is not ready!。核对进程后 kill -INT 1598635，caller_stop 退出 0，非自然结束。LightDM 已恢复，Xorg 1603282 持有 DRM master。未覆盖目视、物理拔插或 Windows，非整链验收。
