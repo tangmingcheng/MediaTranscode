@@ -85,9 +85,14 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
                 return Source::success({std::move(source.capture), std::move(raw), std::move(video),
                     std::move(descriptor), std::move(evidence)});
             }
-            if (auto status = MediaRtpSourceFirstFrameProbe::restartDecoder(
-                    evidence, *snapshot, video, control); !status)
-                return Source::failure(status.error());
+            // The probe skips every AU before the first random-access point.
+            // Until then no codec call has consumed the snapshot. Keep the
+            // unopened prefix out of the replay path and retain its reservation.
+            if (evidence.firstRandomAccessTimestamp) {
+                if (auto status = MediaRtpSourceFirstFrameProbe::restartDecoder(
+                        evidence, *snapshot, video, control); !status)
+                    return Source::failure(status.error());
+            }
             owner.emplace(std::move(evidence.storage), std::move(evidence.decoder));
         }
         if (auto status = source.capture.waitForVideoData(frontier, control.cancellation); !status)
