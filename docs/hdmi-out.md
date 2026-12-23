@@ -744,3 +744,7 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 6e83a0d8 参照 [FFplay 用序列区分失效数据](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c)，本项目未锁定期间共享代号，改按 PCR 重置位置释放已失效的待回放包。同分支六份源码同步 .229 /home/tang/MediaTranscode，以 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编同目录 realtime CLI。Windows Release 全量重建通过。实际命令与上方 d7868aee 第 40 项完全相同（含首包 tcpdump、触发命令和两次 FFmpeg）。
 
 .174 PID 4058956、4062507 各 943 帧退出 0，间隔 20 s。.229 首包探测 2294761，CLI 2294764，2160p30 NV12 提交 426 → 896，Packet corrupt dts=1539000，generation=2 间隔 20184907505 ns。末次运行快照单核平均/峰值 35.43/98.92%，工作集 28061696 → 53735424 B，图峰值 12015134 B / 21 对象，workerErrors=0，边 17 丢 897，纯视频无 A/V 漂移。过期轨迹两条，序号 18039、18050。VLC 17364 退出 0，14 张抽查 4 张有画面变化，迟显 15 次最大 25009 ms，D3D11VA slices 6/24。SSH 断开重连后 CLI 已不在，缺最终汇总和退出码，不能推断自然退出或过期总数。已恢复 lightdm，Xorg 2300472 为 DRM master。
+
+### 2026-12-23 Windows TS/UDP → TS/UDP H.264 → H.264 2560×1440p60 12 Mbps CBR，6e83a0d8（诊断）
+
+完整命令同上方 Windows d7868aee 记录。.174 FFmpeg 4079515、4082431 间隔 20 s，各 943 帧退出 0。Windows CUDA/NVENC CLI 16916 仍报 Packet corrupt dts=126000、1296000、1521000、1539000，第二段成功进入 generation=3（间隔 20404568900 ns），15:32:00.171 media_resumed，再次遇到 1296000、1521000，推进至 generation=4，15:32:27.735 waiting_for_input。未再复现 12 包耗尽。末次快照 workerErrors=0，droppedBuffers=0，编码队列进出 6808/6808，单核平均/峰值 8.66/50.38%，工作集 97177600 → 259334144 B，峰值 274386944 B，图峰值 22440152 B / 16 对象，无压力失败，纯视频无 A/V 漂移。源结束后 Ctrl+C 清理，PowerShell 返回 1，无最终汇总及 end_reason。VLC 33144 退出 0，14 张抽查 4 张画面变化，迟显 15 次最大 37198 ms，D3D11VA slices 6/24。未验证 Windows HDMI，未判整项通过。
