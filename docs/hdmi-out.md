@@ -345,3 +345,12 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 启动顺序 VLC 29964 → runuser 3301189 / mpv 3301193 → CLI 1720048。第 614 帧 TS accepted-work admission check exceeds original deadline，850935 B，最少 869688 B / 661 包 / 143380480 ns。VLC 收首图，迟到 5 次（12–79 ms），RTP 报丢 73 包、PID 257 连续计数 0x8 而非 0xa，未定位丢包位置。D3D11VA 尺寸和切片警告，关闭时 orphaned window、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，mpv、VLC 退出 0。采集 944 帧序号连续，64 次到达时间无回退，未报等待，4K30 NV12 至少提交 462 次，边 10 丢 471。单核平均 35.75%，工作集 25976832→28737536 B，无音频。MPP client 12 driver is not ready 和 cleaning misc group 仍见。SIGINT caller_stop 0，LightDM 与 Xorg 已恢复。
+
+### 2026-12-23 .229 qilin 原码流直显诊断
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://127.0.0.1:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_qilin.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+CLI 1723722 监听后 FFmpeg 1724730 发送 463 帧退出 0。H.264 2560×1440p30 8085 kb/s SAR 1:1，未改写、未循环。h264_rkmpp DRM PRIME，12:55:53.807、56.917 两次打开，显示提交 7、15 次时边 6 累计丢 91、116 帧，之后直到 347 次提交保持 116。无运行错误，stalledIntervals=2，单核平均 9.56%，工作集 28078080 B 不变。MPP client 12 driver is not ready。无音频，源结束后 CLI 保持运行，SIGINT caller_stop 0。恢复 Xorg master 4K30。无现场观察和拔插，未计完整通过。
