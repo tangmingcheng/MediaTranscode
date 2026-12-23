@@ -320,3 +320,14 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 VLC 31804、CLI 1685809、.174 runuser 3254412 / mpv 3254416。mpv 提示 libvdpau_rockchip.so 缺失，退出 0。图已启动。h264_rkmpp 接受 drm_prime、CBR 12000000 bps、60/1、GOP 120，planner 日志 backend=unknown zero_copy=false。网络分支在 mpv 播放前即因桌面采集关键帧失败，原始错误 TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES generation=1 stream=video canonical_sequence=121 random_access=1 encoded_bytes=715692 framed_bytes=715796 carries_dts=0 release_ns=2370768137 deadline_ns=2470768137 minimum_ts_bytes=731508 minimum_media_datagrams=556 minimum_media_service_ns=120599680 transport_window_ns=100000000。输出 1 failed → retired，初始 120 AU 已发 1560 数据报。VLC 收到 1920×1080 首帧，告警 decoding slices 6/24、迟到 81/64/47/31/14 ms、orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。
 
 网络退出后 HDMI 仍推进至 1478 次提交，DRM NV12 3840×2160p30。采集 2986 帧，序号跳变 0，边 10 丢弃 1492。198 次采样含网络退出期，单核均值 13.85%、峰值 47.83%，工作集 26075136 → 29429760 B，workerErrors=1，6369 次预留全部释放。保留 client 12 driver is not ready! 和 mpp_buffer_service_deinit cleaning misc group。纯视频无 A/V 漂移。mpv 停止后仍有桌面信号，核对后 kill -INT 1685809，caller_stop 退出 0 不代表网络通过。LightDM 恢复，Xorg 1688783 为 DRM master，未拔插。
+
+### 2026-12-23 采集活动复测（#60 仍失败）
+
+本地 ab527ad1 同步至 .229 /home/tang/MediaTranscode，因修正采集活动记录在 out/build/rk-release 重编 media_transcode_realtime_video_cli，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0。
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+VLC 30000 收到首图，迟到 5 次（10–77 ms），D3D11VA 切片警告，关闭时 orphaned window 和 SetThumbNailClip 0x800706F4，退出 0。CLI 1707857 在 .174 runuser 3283877 / mpv 3283881 播放前已于第 121 帧失败，TS accepted-work admission check exceeds original deadline，715670 B，最少 731508 B / 556 包 / 120599680 ns 超过 100 ms。mpv 缺 libvdpau_rockchip.so，退出 0。采集 1951 帧无序号中断，131 次到达时间从 1189980056221724 到 1190012456162813 ns 无回退，未报 realtime_recovery。4K30 NV12 至少提交 967 次，边 10 丢 974。单核平均 13.85%，工作集 25911296→29368320 B，无音频。MPP client 12 driver is not ready 和 cleaning misc group 仍见。HDMI 信号持续，SIGINT caller_stop 0，LightDM 与 Xorg master 已恢复。
