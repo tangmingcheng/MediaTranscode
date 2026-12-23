@@ -130,3 +130,15 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 .229 PID 1376411 在断开状态启动，40 秒后仍 waiting_device=1、提交 0，跨过默认首帧超时 30 秒。fd 17 指向 HDMI-A-1，/proc/locks 显示其独占 FLOCK，Xorg 1365701 保持 master。.174 runuser 2849977 / mpv 2849991 报 libvdpau_rockchip.so 缺失，单次播放退出 0。HDMI 仍传桌面，kill -INT 1376411 后 caller_stop 退出 0，锁释放。采集 2391，序号跳变、边丢弃、工作线程错误均 0，等待期计入 7 个停顿区间，平均单核 9.46%，RSS 19443712 B 不变，图负载峰值 8246784 B，7030 次预留全部释放。纯视频无 A/V 漂移。未接屏，无实际显示规格，仅验证离线等待。
+
+## 2026-12-23 RTP H.264 2560×1440p30 → TS/RTP HEVC 2560×1440p30 CBR 12000 kbps 源预检回归
+
+e0e7cb58 从本地同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0，在 out/build/rk-release 重编 media_transcode_realtime_video_cli，退出 0。将独立 RTP 的连续接收、观测节奏、信令及流参数整理与输出 URL、编码规划分开，仍在规划期间持有原预检会话。
+
+```text
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-e0e7-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout mpegts --output-transport rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://127.0.0.1:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-e0e7.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 30 --gop 60 --no-audio
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_lingxi.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 15820 监听 UDP 62020，CLI 1401066 监听 127.0.0.1:61884 后 FFmpeg 1401077 单次发出 395 帧并退出 0。RKMPP 硬件候选 h264_rkmpp → scale_rkrga → hevc_rkmpp。VLC 日志收到首帧，HEVC Main 2560×1440，表面尺寸 2560×1536，关闭时另有 SetThumbNailClip failed: 0x800706F4。无逐帧画面证据。实时输入结束后继续等待，核对身份后 kill -INT 1401066，caller_stop 退出 0，关闭 VLC。含源停后等待期平均单核 12.32%，峰值 55.03%，RSS 27815936 → 32018432 B，队列峰值 44，停顿区间 8，工作线程错误及边丢弃 0，8190 次预留全部释放。保留 mpp_platform: client 12 driver is not ready! 与 mpp_buffer_service_deinit cleaning misc group。纯视频无 A/V 漂移。本轮没有接 HDMI 输出，不计入并行矩阵。
