@@ -461,3 +461,14 @@ MediaMTX 1834011、CLI 1834047、FFmpeg 3454470、VLC 32996。FFmpeg 退出 0，
 ### 2026-12-23 #9 RTP H.264 → HDMI 4K30 与 RTSP HEVC 1440p60 12 Mbps CBR 在线复测
 
 沿用 #8 四条命令，仅将 --video-codec h264 改为 --video-codec hevc。MediaMTX 1860506、CLI 1860651、FFmpeg 3491376、VLC 29440。943 帧准入，解码、两级 RGA、编码各 943 DRM PRIME，软件帧 0。提交 459，边 15 丢 484，编码包入出各 943。平均单核 26.64%，工作集 25427968→28909568 B，errors=0，stalledIntervals=1，无音频。13:33:18 MediaMTX 确认 TCP 读 H265，提示 RTP 1472 > 1452 重新分包。VLC 两张抽帧人物姿态和光效变化，buffer deadlock prevented 两次、尺寸和切片警告、orphaned video window、SetThumbNailClip 0x800706F4。MPP client 12 driver is not ready、cleaning misc group。FFmpeg 自然结束，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，恢复 Xorg master。待现场目视和拔插。
+
+### 2026-12-23 #62 HDMI IN 1080p60 → HDMI 4K30 与 RTSP H.264 1080p60 12 Mbps CBR（诊断）
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --progress-timeout-ms 12000 --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-rtsp-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-rtsp8- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+91e836b9。MediaMTX 1868040，CLI 1868349，VLC 20708，.174 runuser 3504214 / mpv 3504218。V4L2 采集 3420 帧序号连续，编码 DRM PRIME 3419、软件帧 0，planner zero_copy=false，编码包入出各 3419。显示提交至少 1705，边 9 丢 1708，单核均值 22.40%，工作集 24670208→27656192 B，errors=0，stalledIntervals=0，无音频。MediaMTX 提示 1472 > 1452 重新分包，播放前 13:35:29、33 报 reader is too slow，分别丢弃 66、78 frames（服务器口径）。VLC 共抽 12 张，721 至 1441 间五张可辨人物动作变化。两次 buffer deadlock prevented、切片警告、orphaned video window、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready 和 cleaning misc group。mpv 自然结束后仍有桌面信号，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，已恢复 Xorg master。待目视及拔插。
