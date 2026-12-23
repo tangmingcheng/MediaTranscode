@@ -545,3 +545,27 @@ VLC 36916、CLI 1942887、tcpdump 1942885、FFmpeg 3613169。13:56:46.856 确认
 ### 2026-12-23 第 40 项容量诊断（失败）
 
 从 codex/hdmi-out 70eac51d 同步保留缓冲诊断至 .229 /home/tang/MediaTranscode，沿用上节构建目录、基础库和实时 CLI 产物路径重编。原样重复第 40 项监听触发、VLC、CLI、FFmpeg 命令。VLC 8612、tcpdump 1969129、CLI 1969153、.174 FFmpeg 3650146。14:04:18.977 监听，19.257 首包，943 帧发完退出 0。RKMPP 零拷贝，client 12 driver is not ready! 仍出现。CLI 退出 1，MPEG-TS initial acquiring packet retention capacity exhausted，已存 7/7 包、107157/39567360 B，待入包 15159/5652480 B，仅包数超限。机器 CPU 均值 0.814% 峰值 1.087%（两次），工作集 28303360 → 30433280 B，载荷峰值 5759637 B，预留/释放 12/12。纯视频无 A/V 漂移，编码和 HDMI 提交 0，VLC 退出 0。LightDM 已恢复，Xorg 1970810 为 DRM master，3840×2160p30。
+
+
+### 2026-12-23 第 40 项发流端离线 PCR 对照
+
+.174 的 /usr/bin/ffprobe -v error -select_streams v -show_entries stream=r_frame_rate,avg_frame_rate,time_base /home/tang/Video_weapon_skin_shuishan.mp4 返回 60/1、60/1、1/60000。[FFmpeg 4.2.2](https://raw.githubusercontent.com/FFmpeg/FFmpeg/n4.2.2/libavformat/mpegtsenc.c) 的 VBR 视频 PCR 按时间基计算帧间隔。原命令 PID 3662346/3662347，复测 PID 3666402/3666403 在 -an 后加 -r 60、打印条件改为 if len(pcr)<=3 and clock、jobs -l 后接 | head -2。两次退出 0。以下为离线管道，未接入实时链路。
+
+```bash
+/usr/bin/ffmpeg -v error -nostdin -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f mpegts pipe:1 | /usr/bin/python3 -c 'import sys,os
+print("reader",os.getpid())
+n=i=0
+pcr=[]
+while (b:=sys.stdin.buffer.read(188)):
+ assert len(b)==188 and b[0]==71
+ pid=(b[1]&31)*256+b[2]
+ start=bool(b[1]&64)
+ clock=bool(b[3]&32 and b[4]>=7 and b[5]&16)
+ if start and pid==256:n+=1
+ if clock:pcr.append((n,int.from_bytes(b[6:11],"big")>>7))
+ if n<=15 and (start or clock):print(i,pid,n,clock,pcr[-1:] if clock else "")
+ i+=188
+print(i,n,len(pcr),max(b[1]-a[1] for a,b in zip(pcr,pcr[1:])))' & reader=$!; jobs -l; wait $reader; echo result=$?
+```
+
+943 个视频起点，原封装 32 个 PCR，最大基值差 45000（500 ms），超出 100 ms 契约。指定原帧率后 158 个 PCR，最大差 9000（100 ms），前 3 个在第 1、7、13 包。两组另将管道右侧换成 /usr/bin/ffmpeg -v error -i pipe:0 -map 0:v:0 -c:v copy -f hash -，PID 3667057/3667058 和 3667085/3667086，视频 SHA256 均为 6e7567118c8af309fefc255b2731456ac1d17bacd61943a3ac18af83a1cc6183。无需放宽接收约束，离线结果不代替实时验收。
