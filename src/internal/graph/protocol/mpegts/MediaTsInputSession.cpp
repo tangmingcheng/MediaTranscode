@@ -1,4 +1,5 @@
 #include "internal/graph/time/MediaSteadyClock.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/mpegts/MediaTsInputSession.h"
 
 #include "internal/graph/protocol/mpegts/MediaTsPacketParser.h"
@@ -163,6 +164,10 @@ public:
                 *m_runtimeBinding, event.pid)) {
             auto boundary = m_pesProvenance->onSourceClockBoundary(event.byteOffset);
             if (!boundary) return boundary;
+            if (std::visit([&](const auto& selected) { return selected.pcrPid == event.pid; },
+                           *m_runtimeBinding)) {
+                m_livePcrBoundary = event.byteOffset;
+            }
         }
         ++m_generation;
         m_pendingContinuityEvent = event;
@@ -245,6 +250,12 @@ public:
         return ::media::Status::success();
     }
 
+    std::optional<std::uint64_t> livePcrBoundary() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_livePcrBoundary;
+    }
+
     ::media::Result<MediaTsPesProvenanceAnchor> resolvePesAnchor(
         std::uint64_t packetPosition, std::uint16_t pid) const
     {
@@ -270,6 +281,7 @@ private:
     std::optional<MediaTsProgramInventorySnapshot> m_inventory;
     std::optional<MediaTsContinuityEvent> m_pendingContinuityEvent;
     std::optional<MediaTsRuntimeBinding> m_runtimeBinding;
+    std::optional<std::uint64_t> m_livePcrBoundary;
     bool m_inventoryDirty = false;
     mutable std::recursive_mutex m_mutex;
     std::int64_t m_chunkReceivedAtNs = 0;
@@ -370,7 +382,27 @@ MediaTsInputSession::~MediaTsInputSession()
         return replay;
     }
     m_durationProbe.reset();
-    return readFrameFromSource();
+    auto frame = readFrameFromSource();
+    if (!frame || frame.value().state != MediaTsReadFrameState::Frame) return frame;
+
+    // av_read_frame can release a complete PES from the old program only
+    // after consuming the next start. Preserve invalid PES clock events and
+    // sealed probe replay, but never retime a retired live packet as current.
+    const auto& origin = frame.value().provenance.originByteOffset;
+    const auto boundary = m_evidenceObserver->livePcrBoundary();
+    if (origin && boundary && *origin < *boundary) {
+        if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                MediaGraphDiagnosticPhase::RuntimeNode,
+                "ts_retired_pes origin=" + std::to_string(*origin) +
+                " pcr_boundary=" + std::to_string(*boundary) +
+                " stream=" + std::to_string(frame.value().packet->stream_index) +
+                " pts=" + std::to_string(frame.value().packet->pts));
+        }
+        return ::media::Result<MediaTsReadFrameEnvelope>::success(
+            MediaTsReadFrameEnvelope{MediaTsReadFrameState::Discarded});
+    }
+    return frame;
 }
 
 ::media::Result<MediaTsSelectedPacketDurationEvidence>
