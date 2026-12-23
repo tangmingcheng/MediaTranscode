@@ -11,6 +11,7 @@ struct MediaPresentationBranch {
     std::unique_ptr<VideoPresentationTarget> target;
     MediaEdgePolicy formatEdge;
     MediaEdgePolicy frameEdge;
+    std::uint64_t retainedFrames;
 };
 
 struct MediaPresentationPlan {
@@ -23,6 +24,8 @@ struct MediaPresentationPlan {
 
 class MediaPresentationPlanner final {
 public:
+    static Result<MediaPresentationBranch> planBranch(
+        const std::string& portId, int width, int height, AVPixelFormat surfaceFormat);
     static Result<MediaPresentationPlan> planCapture(
         const MediaCaptureInputFacts& input, const std::string& portId);
 };

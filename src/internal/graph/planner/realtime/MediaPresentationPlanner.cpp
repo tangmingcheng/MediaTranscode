@@ -7,39 +7,49 @@
 
 namespace media::ffmpeg::graph {
 
+Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
+    const std::string& portId, int width, int height, AVPixelFormat surfaceFormat)
+{
+    using Branch = Result<MediaPresentationBranch>;
+    if (portId.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
+        return Branch::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
+#ifdef MT_HAVE_DRM_PRESENTATION
+    auto target = media::display::planDrmPresentation(portId, width, height, surfaceFormat);
+    if (!target) return Branch::failure(target.error());
+    MediaGraphQueueParameters queues{};
+    queues.metadata = 1; // Single format publication.
+    queues.frame = 1; // Only the newest pending frame is useful to this sink.
+    const auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
+    // Both the pending commit and previous scanout retain graph frame credits.
+    const auto retained = edges.videoFrame.queuePolicy.capacity + 2;
+    return Branch::success({std::move(target).value(), edges.metadata, edges.videoFrame, retained});
+#else
+    return Branch::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
+#endif
+}
+
 Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
     const MediaCaptureInputFacts& input, const std::string& portId)
 {
     using Plan = Result<MediaPresentationPlan>;
-    if (portId.empty() || input.width <= 0 || input.height <= 0 ||
-        !input.videoImageBytes || !input.deviceResidentVideoBuffers ||
+    if (!input.videoImageBytes || !input.deviceResidentVideoBuffers ||
         input.frameRate.num <= 0 || input.frameRate.den <= 0)
-        return Plan::failure(ErrorInfo::invalidArgument("missing presentation source or port facts"));
+        return Plan::failure(ErrorInfo::invalidArgument("missing capture buffer or timing facts"));
     if (!input.hardwareSurfaceFormat)
         return Plan::failure(ErrorInfo::unsupported("capture has no independent hardware surfaces"));
-#ifdef MT_HAVE_DRM_PRESENTATION
-    auto target = media::display::planDrmPresentation(portId, input.width, input.height,
-        *input.hardwareSurfaceFormat);
-    if (!target) return Plan::failure(target.error());
+    auto branch = planBranch(portId, input.width, input.height, *input.hardwareSurfaceFormat);
+    if (!branch) return Plan::failure(branch.error());
     // The receiver rotates its own buffers plus one dequeued and one completion.
     constexpr unsigned completion = 1;
     const auto ring = uint64_t(input.deviceResidentVideoBuffers) + completion + completion;
     if (ring > std::numeric_limits<int>::max())
         return Plan::failure(ErrorInfo::invalidArgument("capture buffer count overflow"));
-    MediaGraphQueueParameters queues{};
-    queues.metadata = 1; // Single format publication.
-    queues.frame = completion; // Retain only the most recent completed picture.
-    auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
-    // One frame in capture, one pending publication, one on the edge,
-    // one being committed and one still scanned out.
-    const auto retained = completion + completion + edges.videoFrame.queuePolicy.capacity + 2;
+    // Capture processing and pending publication are upstream of the display edge.
+    const auto retained = completion + completion + branch.value().retainedFrames;
     MediaThreadingPolicy workers{};
     workers.mode = MediaThreadingMode::PerNodeWorker;
     workers.maxWorkerThreads = 2; // One capture node and one presentation node.
-    return Plan::success({{std::move(target).value(), edges.metadata, edges.videoFrame},
+    return Plan::success({std::move(branch).value(),
         workers, static_cast<std::uint32_t>(ring), input.videoImageBytes, retained});
-#else
-    return Plan::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
-#endif
 }
 } // namespace media::ffmpeg::graph
