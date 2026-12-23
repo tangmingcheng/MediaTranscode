@@ -416,3 +416,12 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 CLI 1786287 监听，FFmpeg 3396482 单发后复制 CLI 的 H265/90000 PT 96 SDP，板端和本机散列一致。VLC 17816 绑定后 FFmpeg 3401723 再发，两次均 943 帧退出 0。SSRC 4180884404 → 119610809。13:14:16.600 waiting_for_input，13:14:51.847 complete_keyframe_received，13:14:52.044 media_resumed。markers_without_unit=1、keyframe_wait_units=29、admitted_units=1856，提交 458→916，边 16 丢 485→940。h264_rkmpp → scale_rkrga → hevc_rkmpp，zero_copy=true。单核平均 20.27%（含等待），工作集 26898432→30838784 B，编码包入出各 5442，errors=0，stalledIntervals=10，无音频。MPP client 12 driver is not ready、cleaning misc group。SIGINT caller_stop 0，已恢复 Xorg master。VLC 识别 H265 1440p，未见 Received first picture，buffer deadlock prevented、D3D11VA 尺寸和切片警告、7 次迟到（9–80 ms）及 SetThumbNailClip 0x800706F4，退出 0。未确认实际画面。
+
+### 2026-12-23 #3 抽帧首轮失败
+
+沿用上一节 CLI 和两次 FFmpeg 命令，VLC 使用以下命令。
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-fast-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel.sdp
+```
+
+CLI 1795128，FFmpeg 3409265、3415153 各发 943 帧退出 0。VLC 32268 已绑定，live555 error: no data received in 10s, aborting，未产图，关闭退出 0。13:17:37.575 CLI media_resumed，准入 1856，提交 916，边 16 丢 940，编码包入出各 5439，单核平均 17.07%，工作集 26861568→30801920 B，errors=0，stalledIntervals=12。无音频，MPP 警告同上，SIGINT caller_stop 0，已恢复桌面。
