@@ -65,8 +65,8 @@
 |59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|未执行|
 |60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|显示持续，网络分别在第 121、841 帧超限|
 |61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|第 614 帧超限，VLC 报丢 73 包|
-|62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|未执行|
-|63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|未执行|
+|62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|提交至少 1705 次，VLC 抽查 5 帧有变化，服务端报丢弃 144，待目视及拔插|
+|63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|提交至少 1682 次，VLC 抽查 5 帧有变化，服务端报丢弃 51，待目视及拔插|
 |64|Windows|RTP|H.264|仅显示|—|—|未执行|
 |65|Windows|RTP|H.264|RTP|H.264|待验|未执行|
 |66|Windows|RTP|H.264|RTP|HEVC|待验|未执行|
