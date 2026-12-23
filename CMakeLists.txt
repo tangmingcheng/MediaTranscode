@@ -298,7 +298,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_include_directories(media_transcode_drm PUBLIC
             "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
         target_link_libraries(media_transcode_drm PUBLIC PkgConfig::MT_DRM thirdparty_ffmpeg)
-        target_sources(${TARGET_CORE} PRIVATE src/internal/display/drm/DrmFramePresenter.cpp)
+        target_compile_definitions(${TARGET_CORE} PRIVATE MT_HAVE_DRM_PRESENTATION=1)
+        target_sources(${TARGET_CORE} PRIVATE
+            src/internal/display/drm/DrmFramePresenter.cpp
+            src/internal/display/drm/DrmPresentationTarget.cpp)
         target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_drm)
     else()
         message(STATUS "HDMI DRM backend unavailable: libdrm development package missing")

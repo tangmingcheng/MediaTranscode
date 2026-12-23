@@ -1,0 +1,25 @@
+#pragma once
+
+#include "internal/graph/nodes/video/VideoPresentationNode.h"
+#include "internal/graph/runtime/capture/MediaCaptureInput.h"
+#include "internal/graph/model/MediaThreadingPolicy.h"
+#include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
+
+namespace media::ffmpeg::graph {
+
+struct MediaPresentationPlan {
+    std::unique_ptr<VideoPresentationTarget> target;
+    MediaEdgePolicy formatEdge;
+    MediaEdgePolicy frameEdge;
+    MediaThreadingPolicy threading;
+    std::uint32_t captureBuffers;
+    std::uint64_t frameBytes;
+    std::uint64_t retainedFrames;
+};
+
+class MediaPresentationPlanner final {
+public:
+    static Result<MediaPresentationPlan> planCapture(
+        const MediaCaptureInputFacts& input, const std::string& portId);
+};
+} // namespace media::ffmpeg::graph
