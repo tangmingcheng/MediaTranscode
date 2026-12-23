@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/time/MediaVideoIngressInterval.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 
 extern "C" {
 #include <libavcodec/packet.h>
@@ -9,6 +10,7 @@ extern "C" {
 
 #include <algorithm>
 #include <optional>
+#include <string>
 
 namespace media::ffmpeg::graph {
 
@@ -40,6 +42,16 @@ public:
         const auto dts = translate(packet.dts);
         if ((packet.pts != AV_NOPTS_VALUE && !representable(pts)) ||
             (packet.dts != AV_NOPTS_VALUE && !representable(dts))) return overflow();
+        if (m_generation && generation != *m_generation &&
+            mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "ts_video_timeline generation=" + std::to_string(generation) +
+                " receiver_gap_ns=" + std::to_string(receivedAtNs - m_lastReceivedNs) +
+                " previous_high_water=" + std::to_string(m_highWater) +
+                " raw_pts=" + std::to_string(packet.pts) + " pts=" + std::to_string(pts) +
+                " raw_dts=" + std::to_string(packet.dts) + " dts=" + std::to_string(dts) +
+                " clock_rate=" + std::to_string(packet.time_base.den));
+        }
         packet.pts = pts;
         packet.dts = dts;
         m_offset = offset;
