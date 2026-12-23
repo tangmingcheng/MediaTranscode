@@ -516,3 +516,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 VLC 18992、CLI 1921484 确认监听后 FFmpeg 3584972 发 943 帧退出 0。CLI 报 MPP client 12 driver is not ready、Could not detect TS packet size, defaulting to non-FEC/DVHS 和 FFmpegFailure: failed to probe MPEG-TS input (native=-5)，自行退出 1。采样时已退出，无 CPU、内存、音频漂移及显示结果。VLC cannot peek，无抽帧，关闭退出 0。Xorg master 已恢复。未采首包时间。
+
+### 2026-12-23 #40 中途接入 TS 失败
+
+沿用上节命令，VLC 26992，FFmpeg 3595649，CLI 1930256。板端 `timeout 10 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884'`（timeout 1930201，子进程在 ps 前退出，未取得独立 PID）。首包 13:53:05.574573，CLI 启动前时间 05.779293，05.934205 确认监听。预检选择 RKMPP，但 MpegTsDemuxNode locked PES provenance requires locked exact origin，CLI 自行退出 1，单样本单核 29.02%，工作集 28139520→38903808 B，errors=3，编码和显示均 0。MPP client 12 driver is not ready。FFmpeg 15.70 秒退出 0，VLC cannot peek，无图，关闭退出 0，无音频。Xorg 已恢复。
