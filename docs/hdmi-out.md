@@ -394,3 +394,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 VLC 36416 和 CLI 1760098 监听后 FFmpeg 3359466 发 943 帧退出 0。h264_rkmpp → scale_rkrga → hevc_rkmpp，zero_copy=true。NV12 提交 459 次，边 16 丢 484，编码包入出各 3608。单核平均 33.42%，工作集 26841088→30105600 B，errors=0，stalledIntervals=2，无音频。13:06:41.744 waiting_for_input，SIGINT caller_stop 0。MPP client 12 driver is not ready、cleaning misc group。已恢复 Xorg master。VLC 识别 HEVC Main、1440p 首图，迟到 5 次（14–81 ms），D3D11VA 尺寸及切片警告，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。待目视与拔插。
+
+### 2026-12-23 #2 RTP H.264 → HDMI 4K30 与裸 RTP H.264 2560×1440p60 12 Mbps CBR（断流恢复诊断）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-fast-vlc.log file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel.sdp
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout separate --output-transport rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+CLI 1767908 启动后 FFmpeg 3370009 单发 943 帧退出 0，HDMI 提交 458，边 16 丢 485。复制板端 SDP 至上述路径并核对 SHA-256 一致。VLC 首次 31608 去掉 --no-media-library，用 D:/ 开头的路径及 hdmi-parallel-vlc.log，playlist is empty，关闭退出 0。35992 用同路径加 --no-media-library 和 hdmi-raw-vlc.log，未见绑定，进程消失且空日志，退出码未知。29848 改用文件 URI 和 hdmi-uri-vlc.log，live555 报 no data received in 10s, aborting，关闭退出 0。三次均未发第二路流。
+
+按上方 VLC 命令确认 34156 已绑定 62020 后 FFmpeg 3385239 单发 943 帧退出 0。SSRC 2508600358 → 1531979848，13:11:30.830 complete_keyframe_received，13:11:31.047 media_resumed。两次总计 1886 帧，markers_without_unit=1、keyframe_wait_units=29、admitted_units=1856，对应提交 916 和边 16 丢 940。h264_rkmpp → scale_rkrga → h264_rkmpp，zero_copy=true。单核均值 8.60%（含长等待），工作集 26947584→30945280 B，编码包入出各 5442，errors=0，stalledIntervals=35，无音频。MPP client 12 driver is not ready、cleaning misc group。SIGINT caller_stop 0，Xorg master 已恢复。VLC 收到 1440p 首图，buffer deadlock prevented、D3D11VA 切片警告、8 次迟到（8–871 ms）和 SetThumbNailClip 0x800706F4，退出 0。待目视及拔插。
