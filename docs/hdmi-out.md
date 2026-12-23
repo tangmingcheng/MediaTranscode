@@ -823,3 +823,9 @@ sleep 20
 Windows Release 全量重建成功。与 6e83a0d8 Windows 显式重启标记复测命令一致，.174 FFmpeg 54140、57070 各 943 帧退出 0。CLI 39020 16:04:50.603 丢弃 origin=16270836、pcr_boundary=16296780、PTS=1537500 的旧包，50.724 generation=2，旧高水位 1536000，新段 PTS 3355959。dumpcap 30684 退出 0，输入 27082/0，回环 30987 报，结束刷新丢 1。第 28160 报输入中断标记，回环未发现 CC 跳变。回环视频 PES 第 27487 报 PTS 1536000，第 28400 报 PTS 3356594 于 50.758584 发出，含 SPS 和 IDR (0000000165b8020157)，未再抢在新时间轴之前发送非 IDR。
 
 16:05:18.567 回到 waiting_for_input 后 Ctrl+C，PowerShell 返回 1，无最终汇总。末次 workerErrors=0，droppedBuffers=0，单核平均/峰值 15.04/63.35%，工作集 96923648 → 259239936 B，峰值 273661952 B，图峰值 22464265 B / 18 对象，纯视频无 A/V 漂移。VLC 39400 退出 0，14 张抽查 4 张有变化，D3D11VA slices 6/24，6 个解码线程。迟显 6 次 12–79 ms、5 次 19229–19236 ms，另 5 次 35342–35409 ms 在 EOF 之后。未覆盖 Windows HDMI。
+
+### 2026-12-23 Windows TS/UDP → TS/UDP H.264 → H.264 2560×1440p60 12 Mbps CBR 解码线程对照（a24ec5e1，未通过）
+
+仅在上节 VLC 命令增加 --avcodec-threads=3，其余 CLI、FFmpeg、dumpcap 命令完全相同。[FFmpeg 帧线程延迟说明](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/avcodec.h#L1514-L1516)提示可能存在解码等待，本对照未证明迟显帧数等于线程数减一。.174 FFmpeg 71899、74834 各 943 帧退出 0。CLI 13424 丢弃 PTS 1537500 旧包，16:08:31.463 generation=2，31.597 media_resumed。dumpcap 31536 退出 0，输入 27082/0，回环 31006 报，结束刷新丢 1，未见 CC 跳变。输入中断标记 31.342004，回环恢复首个视频 PES 28365 于 31.503099 携带 SPS 和 IDR。
+
+16:08:59.428 回到 waiting_for_input 后 Ctrl+C，PowerShell 返回 1，无最终汇总。末次 workerErrors=0，droppedBuffers=0，单核平均/峰值 8.69/43.38%，工作集 96899072 → 259084288 B，峰值 273801216 B，图峰值 22464265 B / 17 对象，纯视频无 A/V 漂移。VLC 37084 确认 3 个帧线程和 RTX 4060 D3D11VA，切片警告 6/21，15 张抽查 4 张有变化，退出 0。短迟显 5 次 12–79 ms，长迟显 4 次 19183–19188 ms，EOF 后 3 次 36675–36698 ms。保留默认设置验收要求。
