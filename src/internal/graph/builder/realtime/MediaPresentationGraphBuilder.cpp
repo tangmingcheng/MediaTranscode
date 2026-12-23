@@ -1,27 +1,28 @@
 #include "MediaPresentationGraphBuilder.h"
-#include "internal/graph/planner/realtime/MediaRtpPresentationResourcePlanner.h"
+#include "internal/graph/planner/realtime/MediaPacketPresentationResourcePlanner.h"
 #include "internal/graph/nodes/metadata/CodecResolverNode.h"
 #include "internal/graph/nodes/video/VideoDecodeNode.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/builder/MediaVideoPlanOptionApplier.h"
 #include "MediaRealtimeInputGraphBuilder.h"
 #include "internal/graph/builder/segments/MediaVideoTranscodeBranchBuilder.h"
-#include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
+#include "internal/graph/planner/realtime/MediaPacketPresentationSource.h"
 #include "internal/graph/planner/realtime/MediaGraphFrameCreditContractPlanner.h"
 #include "internal/graph/planner/realtime/MediaGraphPayloadProducerRegistryCompiler.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
 namespace media::ffmpeg::graph {
 
-Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendRtpSource(
-    MediaGraph& graph, const MediaRtpPresentationSource& source)
+Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacketSource(
+    MediaGraph& graph, const MediaPacketPresentationSource& source)
 {
     using Nodes = Result<MediaPresentationSourceNodes>;
-    if (!source.video.filterReadiness || !source.video.filterExecution || !source.decoder || !source.ingress.valid())
-        return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared RTP display source"));
-    const auto stream = source.raw.video.streamIndex;
+    if (!source.video.filterReadiness || !source.video.filterExecution || !source.decoder || !source.ingress.valid() ||
+        source.ingress.kind() != (source.input.mpegTs ? MediaPreparedRealtimeInputKind::MpegTs : MediaPreparedRealtimeInputKind::RawRtp))
+        return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared packet display source"));
+    const auto stream = source.stream.streamIndex;
     auto input = MediaRealtimeInputGraphBuilder::appendVideoPackets(graph, "input",
-        RealtimeInputType::RtpPort, source.input, stream, MediaBranchMode::TranscodeFrame,
+        source.type, source.input, stream, MediaBranchMode::TranscodeFrame,
         {source.edges, source.edges.synchronizedPacket, false});
     if (!input) return Nodes::failure(input.error());
     const auto& endpoints = input.value();
@@ -77,23 +78,23 @@ Result<std::unique_ptr<VideoPresentationNode>> MediaPresentationGraphBuilder::ap
 }
 
 Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
-    MediaRtpPresentationSource source, MediaPresentationBranch display)
+    MediaPacketPresentationSource source, MediaPresentationBranch display)
 {
     using Built = Result<MediaPresentationGraph>;
     MediaPresentationGraph result;
     auto& graph = result.executable.graph;
-    auto appended = appendRtpSource(graph, source);
+    auto appended = appendPacketSource(graph, source);
     if (!appended) return Built::failure(appended.error());
     const auto& nodes = appended.value();
     const auto retained = display.retainedFrames;
     auto sink = append(graph, "output.display", nodes.frame, std::nullopt, std::move(display));
     if (!sink) return Built::failure(sink.error());
-    auto planned = MediaRtpPresentationResourcePlanner::plan(graph, source,
+    auto planned = MediaPacketPresentationResourcePlanner::plan(graph, source,
         nodes.packetProducer, nodes.decoder, nodes.frame.node, retained);
     if (!planned) return Built::failure(planned.error());
     auto& resources = planned.value();
     if (!graph.setPayloadCreditPlan(std::move(resources.credits)))
-        return Built::failure(ErrorInfo::internalError("RTP presentation payload binding failed"));
+        return Built::failure(ErrorInfo::internalError("Packet presentation payload binding failed"));
     auto budget = MediaPreparationStorageBudget::create(resources.referenceBytes,
         MediaStandalonePreparationStorage{}, MediaStorageReleaseUnobserved{});
     if (!budget) return Built::failure(budget.error());
@@ -111,7 +112,7 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     result.sourceNodes.push_back(std::move(resolver));
     result.sourceNodes.push_back(std::move(decoder));
     result.sourceNodes.push_back(std::move(filter));
-    result.executable.inputBindings.push_back({nodes.input, MediaPreparedRealtimeInputKind::RawRtp,
+    result.executable.inputBindings.push_back({nodes.input, *source.ingress.kind(),
         std::move(source.ingress)});
     result.sink = std::move(sink).value();
     result.threading = resources.threading;

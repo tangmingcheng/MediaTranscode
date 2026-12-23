@@ -8,7 +8,7 @@
 
 namespace media::ffmpeg::graph {
 
-struct MediaRtpPresentationSource;
+struct MediaPacketPresentationSource;
 
 struct MediaPresentationSourceNodes {
     MediaNodeId input;
@@ -32,12 +32,12 @@ struct MediaPresentationGraph {
 
 class MediaPresentationGraphBuilder final {
 public:
-    static Result<MediaPresentationSourceNodes> appendRtpSource(
-        MediaGraph& graph, const MediaRtpPresentationSource& source);
+    static Result<MediaPresentationSourceNodes> appendPacketSource(
+        MediaGraph& graph, const MediaPacketPresentationSource& source);
     static Result<std::unique_ptr<VideoPresentationNode>> append(
         MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
         const std::optional<MediaEndpoint>& format, MediaPresentationBranch branch);
-    static Result<MediaPresentationGraph> build(MediaRtpPresentationSource source,
+    static Result<MediaPresentationGraph> build(MediaPacketPresentationSource source,
                                                 MediaPresentationBranch display);
     static Result<MediaPresentationGraph> build(MediaPreparedRealtimeInput input,
                                                 MediaPresentationPlan plan);

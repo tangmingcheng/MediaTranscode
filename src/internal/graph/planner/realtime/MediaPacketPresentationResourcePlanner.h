@@ -5,18 +5,18 @@
 #include "internal/graph/model/MediaThreadingPolicy.h"
 
 namespace media::ffmpeg::graph {
-struct MediaRtpPresentationSource;
+struct MediaPacketPresentationSource;
 
-struct MediaRtpPresentationResources final {
+struct MediaPacketPresentationResources final {
     MediaGraphPayloadCreditPlan credits;
     std::size_t referenceBytes;
     MediaThreadingPolicy threading;
 };
 
-class MediaRtpPresentationResourcePlanner final {
+class MediaPacketPresentationResourcePlanner final {
 public:
-    static Result<MediaRtpPresentationResources> plan(const MediaGraph& graph,
-        const MediaRtpPresentationSource& source, MediaNodeId packet, MediaNodeId decoder,
+    static Result<MediaPacketPresentationResources> plan(const MediaGraph& graph,
+        const MediaPacketPresentationSource& source, MediaNodeId packet, MediaNodeId decoder,
         MediaNodeId filter, std::uint64_t displayResidence);
 };
 } // namespace media::ffmpeg::graph

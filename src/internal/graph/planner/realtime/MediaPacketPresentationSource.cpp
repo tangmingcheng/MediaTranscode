@@ -1,31 +1,69 @@
 #include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
-#include "MediaRtpPresentationSource.h"
+#include "MediaPacketPresentationSource.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "MediaRealtimeEdgePolicyPlanner.h"
 #include "MediaRealtimeRequestClassifier.h"
 #include "MediaPresentationVideoPlanner.h"
+#include "MediaTsPresentationProbe.h"
+#include "MediaRealtimeTsInputPlanner.h"
 #include <limits>
 #include "MediaRealtimeRtpVideoSignalingResolver.h"
 
 
 namespace media::ffmpeg::graph {
 
-Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
+Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation)
 {
-    using Source = Result<MediaRtpPresentationSource>;
+    using Source = Result<MediaPacketPresentationSource>;
     if (!request.input.openTimeoutMs || *request.input.openTimeoutMs <= 0 || request.mediaId.empty())
-        return Source::failure(ErrorInfo::invalidArgument("Missing RTP media identity or open deadline"));
-    if (request.input.type != RealtimeInputType::RtpPort ||
+        return Source::failure(ErrorInfo::invalidArgument("Missing display media identity or open deadline"));
+    if (!MediaRealtimeRequestClassifier::unreliablePacketBoundary(request) ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
-        return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP source"));
+        return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP or MPEG-TS/UDP source"));
 #ifndef MT_HAVE_DRM_PRESENTATION
-    return Source::failure(ErrorInfo::unsupported("No hardware RTP display backend in this build"));
+    return Source::failure(ErrorInfo::unsupported("No hardware packet display backend in this build"));
 #endif
     const MediaPreparationControl control{std::chrono::steady_clock::now() +
         std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
-    if (auto status = control.check("RTP presentation source"); !status)
+    if (auto status = control.check("Packet presentation source"); !status)
         return Source::failure(status.error());
+    const auto finish = [&](MediaPreparedRealtimeInput ingress, MediaRealtimeRtpInputNodePlan input,
+        MediaInputVideoStreamInfo stream, MediaPreparedInputPayloadEnvelope envelope,
+        std::size_t acquiringPackets, std::optional<MediaPreparedRtpStorageReservation> reservation,
+        MediaVideoSourcePlan video, std::shared_ptr<MediaPreparedVideoDecoder> decoder,
+        AVPixelFormat format, std::uint64_t decoderBytes, MediaVideoSourceTiming timing) -> Source {
+        if (auto status = envelope.validate(); !status) return Source::failure(status.error());
+        if (envelope.maximumPayloadsPerInputCompletion > std::numeric_limits<std::size_t>::max())
+            return Source::failure(ErrorInfo::invalidArgument("Packet publication exceeds packet queue address space"));
+        MediaGraphQueueParameters queues{};
+        queues.metadata = 1; // One stream descriptor.
+        queues.packet = static_cast<std::size_t>(envelope.maximumPayloadsPerInputCompletion);
+        queues.frame = 1; // Synchronous source isolation consumes one decoded frame per call.
+        auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
+        // Preserve inter-frame dependencies up to isolation. Only the display edge drops stale frames.
+        edges.videoPacket = edges.synchronizedPacket;
+        MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(edges);
+        return Source::success({std::move(ingress), std::move(input), request.input.type,
+            std::move(stream), std::move(envelope), acquiringPackets, std::move(reservation),
+            std::move(video), std::move(decoder), format, decoderBytes, timing, queues,
+            std::move(edges), MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
+    };
+    if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
+        auto probe = MediaTsPresentationProbe::prepare(request, control);
+        if (!probe) return Source::failure(probe.error());
+        auto& ts = probe.value();
+        auto products = MediaRealtimeTsInputPlanner::plan(request, *ts.input.selectedTsProgram,
+            ts.maximumPacketBytes, std::nullopt);
+        if (!products) return Source::failure(products.error());
+        MediaRealtimeRtpTranscodePlanningDraft draft;
+        MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
+        draft.input.requiresPreparedInput = true;
+        draft.input.mpegTs = std::move(products.value().demux);
+        return finish(std::move(ts.input.prepared), std::move(draft.input), std::move(ts.input.streams.video),
+            std::move(products.value().payload), products.value().retention.video.maximumUnits, std::nullopt,
+            std::move(ts.video), std::move(ts.decoder), ts.surfaceFormat, ts.decoderSurfaceBytes, ts.timing);
+    }
     auto prepared = MediaStandaloneRtpVideoSource::begin(request.input,
         *request.parameters.execution.streamSet, control);
     if (!prepared) return Source::failure(prepared.error());
@@ -122,28 +160,15 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     draft.input.requiresPreparedInput = true;
     if (auto status = MediaPreparedRtpIngressPlanner::bind(view.videoIngress, *draft.input.rtpTransport); !status)
         return Source::failure(status.error());
+    if (auto status = raw.videoAccessUnitEnvelope.validate(); !status) return Source::failure(status.error());
     auto storage = MediaPreparedRtpInputStoragePlanner::plan(raw, &view.videoIngress, nullptr,
         &view.video, nullptr);
     if (!storage) return Source::failure(storage.error());
-    const auto& envelope = raw.videoAccessUnitEnvelope;
-    if (auto status = envelope.validate(); !status) return Source::failure(status.error());
-    if (envelope.maximumAccessUnitsPerPush > std::numeric_limits<std::size_t>::max())
-        return Source::failure(ErrorInfo::invalidArgument("RTP publication exceeds packet queue address space"));
-    MediaGraphQueueParameters queues{};
-    queues.metadata = 1; // One stream descriptor.
-    queues.packet = static_cast<std::size_t>(envelope.maximumAccessUnitsPerPush);
-    queues.frame = 1; // Synchronous source isolation consumes one decoded frame per call.
-    auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
-    // Preserve inter-frame dependencies up to isolation. Only the display edge drops stale frames.
-    edges.videoPacket = edges.synchronizedPacket;
-    MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(edges);
     auto released = std::move(sealed).value().release();
     if (!released) return Source::failure(released.error());
-    return Source::success({std::move(released.value().video), std::move(draft.input),
-        std::move(storage).value(), std::move(raw), std::move(video),
-        std::move(replay).value(), format.value(), allocation.value().surfaceBytes,
-        timing, queues, std::move(edges),
-        MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
+    return finish(std::move(released.value().video), std::move(draft.input), std::move(raw.video),
+        std::move(storage.value().payload), 0, std::move(storage.value().preparation),
+        std::move(video), std::move(replay).value(), format.value(), allocation.value().surfaceBytes, timing);
 }
 
 } // namespace media::ffmpeg::graph

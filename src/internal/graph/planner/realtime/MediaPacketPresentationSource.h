@@ -8,11 +8,14 @@
 namespace media::ffmpeg::graph {
 
 // Sealed input and reset decoder are handed off together for a single replay.
-struct MediaRtpPresentationSource final {
+struct MediaPacketPresentationSource final {
     MediaPreparedRealtimeInput ingress;
     MediaRealtimeRtpInputNodePlan input;
-    MediaPreparedRtpInputStorageFacts storage;
-    MediaRealtimeRawInputPlan raw;
+    RealtimeInputType type;
+    MediaInputVideoStreamInfo stream;
+    MediaPreparedInputPayloadEnvelope payload;
+    std::size_t acquiringPackets;
+    std::optional<MediaPreparedRtpStorageReservation> rtpReservation;
     MediaVideoSourcePlan video;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
     AVPixelFormat surfaceFormat;
@@ -22,7 +25,7 @@ struct MediaRtpPresentationSource final {
     MediaRealtimeEdgePolicySet edges;
     bool requireKeyFrame;
 
-    static Result<MediaRtpPresentationSource> prepare(
+    static Result<MediaPacketPresentationSource> prepare(
         const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation);
 };
 

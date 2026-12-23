@@ -1,8 +1,9 @@
+#include "internal/graph/planner/realtime/MediaRealtimeRequestClassifier.h"
 #include "application/realtime/MediaRealtimeVideoRunController.h"
 #include "application/realtime/MediaRealtimeRecoveryWait.h"
 #include "application/realtime/MediaPresentationProgress.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
-#include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
+#include "internal/graph/planner/realtime/MediaPacketPresentationSource.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 
 namespace media::ffmpeg::graph {
@@ -24,10 +25,10 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         return failure(ErrorInfo::unsupported("Direct display requires a single video input without network outputs"));
     auto prepare = [&]() -> Result<MediaPresentationGraph> {
         using Built = Result<MediaPresentationGraph>;
-        if (request.input.type == RealtimeInputType::RtpPort) {
-            auto source = MediaRtpPresentationSource::prepare(request, control.stopToken());
+        if (MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)) {
+            auto source = MediaPacketPresentationSource::prepare(request, control.stopToken());
             if (!source) return Built::failure(source.error());
-            const auto& video = source.value().raw.video;
+            const auto& video = source.value().stream;
             auto display = MediaPresentationPlanner::planBranch(*request.hdmiPortId,
                 video.width, video.height, source.value().surfaceFormat);
             if (!display) return Built::failure(display.error());
@@ -35,7 +36,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             return MediaPresentationGraphBuilder::build(std::move(source).value(), std::move(display).value());
         }
         if (request.input.type != RealtimeInputType::Hdmi)
-            return Built::failure(ErrorInfo::unsupported("Direct display currently supports HDMI or raw RTP input"));
+            return Built::failure(ErrorInfo::unsupported("Direct display currently supports HDMI, raw RTP or MPEG-TS/UDP input"));
         auto input = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
         if (!input) return Built::failure(input.error());
         const auto* facts = input.value().captureFacts();
@@ -68,7 +69,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
     const auto start = Clock::now();
     auto lastProgress = start;
     MediaRealtimeRecoveryWait recoveryWait;
-    const bool liveRtp = request.input.type == RealtimeInputType::RtpPort;
+    const bool livePackets = MediaRealtimeRequestClassifier::unreliablePacketBoundary(request);
     std::uint64_t frames = 0;
     End reason = End::CallerStop;
     while (!control.waitForStop(policy.pollInterval())) {
@@ -87,16 +88,16 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         if (waiting || count != frames) {
             lastProgress = now;
             frames = count;
-        } else if ((!frames || !liveRtp) &&
+        } else if ((!frames || !livePackets) &&
             now - lastProgress >= (frames ? policy.progressTimeout() : policy.firstOutputTimeout())) {
             return failure(ErrorInfo::hardwareUnavailable("no completed display commit within the run policy"),
                 frames ? End::ProgressTimeout : End::FirstOutputTimeout);
         }
         if (auto sample = runtime.acceptanceCollector().sample(count); !sample)
             return failure(sample.error());
-        if ((liveRtp && frames) || observer.progress) {
+        if ((livePackets && frames) || observer.progress) {
             const auto report = MediaGraphRuntimeReporter::capture(runtime);
-            if (liveRtp && frames)
+            if (livePackets && frames)
                 recoveryWait.observe(report, now, start, lastProgress, policy.progressTimeout(),
                     waiting ? MediaRealtimeRecoveryWait::Output::Inactive : MediaRealtimeRecoveryWait::Output::Display);
             if (observer.progress) observer.progress(report);

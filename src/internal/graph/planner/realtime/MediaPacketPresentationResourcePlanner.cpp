@@ -1,5 +1,5 @@
-#include "MediaRtpPresentationResourcePlanner.h"
-#include "MediaRtpPresentationSource.h"
+#include "MediaPacketPresentationResourcePlanner.h"
+#include "MediaPacketPresentationSource.h"
 #include "MediaCompositionProducerHolderPlanner.h"
 #include "MediaGraphFrameCreditContractPlanner.h"
 #include "MediaGraphPayloadProducerRegistryCompiler.h"
@@ -10,20 +10,21 @@
 #include <limits>
 
 namespace media::ffmpeg::graph {
-Result<MediaRtpPresentationResources> MediaRtpPresentationResourcePlanner::plan(
-    const MediaGraph& graph, const MediaRtpPresentationSource& source,
+Result<MediaPacketPresentationResources> MediaPacketPresentationResourcePlanner::plan(
+    const MediaGraph& graph, const MediaPacketPresentationSource& source,
     MediaNodeId packet, MediaNodeId decoder, MediaNodeId filter, std::uint64_t displayResidence)
 {
-    using Plan = Result<MediaRtpPresentationResources>;
+    using Plan = Result<MediaPacketPresentationResources>;
     using Math = MediaCheckedArithmetic;
     constexpr auto video = MediaStreamKind::Video;
     constexpr auto frame = MediaPayloadKind::Frame;
-    const auto& envelope = source.raw.videoAccessUnitEnvelope;
+    const auto* envelope = source.payload.find(video);
+    const auto producer = source.input.mpegTs ? MediaNodeKind::MpegTsDemux : MediaNodeKind::RawRtpInput;
     const auto& stages = source.video;
     const auto* decoded = graph.findNode(decoder);
     const auto* isolated = graph.findNode(filter);
     const auto* input = graph.findNode(packet);
-    if (!input || input->kind != MediaNodeKind::RawRtpInput || !decoded || !isolated ||
+    if (!envelope || !input || input->kind != producer || !decoded || !isolated ||
         decoded->kind != MediaNodeKind::VideoDecode || isolated->kind != MediaNodeKind::VideoFilter ||
         !displayResidence || !stages.decoderOwnershipStorage || !stages.preparedFilterSurfaceBytes ||
         !stages.filterReadiness || !std::holds_alternative<MediaSynchronousFrameProducerFacts>(*stages.filterReadiness))
@@ -33,10 +34,12 @@ Result<MediaRtpPresentationResources> MediaRtpPresentationResourcePlanner::plan(
     auto geometry = MediaVideoFrameOwnershipStoragePlanner::plan({
         *refs, true, MediaVideoFrameReadiness::Kind::Completed});
     if (!geometry) return Plan::failure(geometry.error());
-    auto holders = MediaCompositionProducerHolderPlanner::plan(stages, source.timing, envelope, nullptr, nullptr);
+    auto holders = MediaCompositionProducerHolderPlanner::planVideo(stages, source.timing,
+        source.payload.maximumPayloadsPerInputCompletion);
     if (!holders) return Plan::failure(holders.error());
     const auto residence = [&](MediaNodeKind kind, MediaPayloadKind payload) {
-        return MediaCompositionProducerResidencePlanner::plan(holders.value(), kind, video, payload, {});
+        return MediaCompositionProducerResidencePlanner::plan(holders.value(), kind, video, payload,
+            {0, source.acquiringPackets});
     };
     auto packets = residence(input->kind, MediaPayloadKind::Packet);
     auto frames = residence(decoded->kind, frame);
@@ -54,7 +57,7 @@ Result<MediaRtpPresentationResources> MediaRtpPresentationResourcePlanner::plan(
         packetCount = Math::add(packetCount.value(), edge.policy.queuePolicy.capacity, "display packet FIFO");
         if (!packetCount) return Plan::failure(packetCount.error());
     }
-    auto packetBytes = Math::multiply(packetCount.value(), envelope.maximumAccessUnitBytes, "display packet bytes");
+    auto packetBytes = Math::multiply(packetCount.value(), envelope->maximumPayloadBytes, "display packet bytes");
     if (!packetBytes) return Plan::failure(packetBytes.error());
     // Filter pending input is outside the decoder FIFO. Display residence includes the sink FIFO.
     auto decoderCount = Math::add(frames.value().minimumProgressObjects,
@@ -85,7 +88,7 @@ Result<MediaRtpPresentationResources> MediaRtpPresentationResourcePlanner::plan(
     auto copyCredit = MediaGraphFrameCreditContractPlanner::plan(*isolated, video, *stages.preparedFilterSurfaceBytes);
     if (!copyCredit) return Plan::failure(copyCredit.error());
     const std::array<MediaGraphPayloadProducerFact, 3> facts{{
-        {packet, video, MediaPayloadKind::Packet, envelope.maximumAccessUnitBytes, std::nullopt, envelope.sizeAuthority},
+        {packet, video, MediaPayloadKind::Packet, envelope->maximumPayloadBytes, std::nullopt, envelope->authority},
         {decoder, video, frame, source.decoderSurfaceBytes, decodeCredit.value(), "prepared-decoder-surface"},
         {filter, video, frame, *stages.preparedFilterSurfaceBytes, copyCredit.value(), "prepared-filter-surface"}}};
     auto objects = Math::add(packetCount.value(), frameCount.value(), "display payload objects");
