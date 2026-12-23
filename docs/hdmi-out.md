@@ -524,3 +524,12 @@ VLC 18992、CLI 1921484 确认监听后 FFmpeg 3584972 发 943 帧退出 0。CLI
 ### 2026-12-23 #40 首包晚到复现
 
 同 #40 命令，VLC 34684，CLI 1936119，FFmpeg 3604400。板端 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884'（1936113）。13:54:47.486 确认监听，49.984 失败日志末次写入，50.566 才收到首个 1316 B 包。CLI 自行退出 1，Could not detect TS packet size，failed to probe MPEG-TS input (native=-5)，MPP client 12 driver is not ready。采样前已退出，无 CPU、内存、音频和显示数据。FFmpeg 完成 15.70 秒，VLC cannot peek 无图，均退出 0，已恢复桌面。
+
+### 2026-12-23 #40 确认首包在监听后到达，仍复现 PES 错误
+
+沿用 #40 原命令，FFmpeg 前加以下一次性启动同步命令，共用 PID，不落脚本。板端执行 `tcpdump -i eth0 -nn -c 1 'udp and dst port 61884'`，确认 CLI 监听后执行 `printf start > /dev/udp/192.168.130.174/61889`。
+```bash
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(60);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+VLC 36916、CLI 1942887、tcpdump 1942885、FFmpeg 3613169。13:56:46.856 确认监听，47.116 收首包。CLI 仍报 MpegTsDemuxNode locked PES provenance requires locked exact origin，自行退出 1，MPP client 12 driver is not ready，单样本单核 76.77%，工作集 28221440→62193664 B，errors=3，编码和显示均 0，无音频。FFmpeg 943 帧退出 0，VLC cannot peek，无图，关闭退出 0，Xorg 已恢复。
