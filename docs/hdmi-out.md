@@ -453,3 +453,7 @@ MediaMTX 1834011、CLI 1834047、FFmpeg 3454470、VLC 32996。FFmpeg 退出 0，
 ### 2026-12-23 #8 静态共享源验证失败
 
 本地 c0e6e1db 同步至 .229，同上述路径与依赖重编 CLI，分离静态共享帧和动态订阅。复用 #8 MediaMTX、CLI、FFmpeg 命令，PID 1846400、1846434、3471934。CLI 编译图时退出 1，Invalid VideoOnly runtime graph shape: shared source copy differs from its decoder frame contract。采样前退出，无 CPU、内存或 A/V 结果，MPP client 12 driver is not ready，未发布，未开 VLC。FFmpeg 和 MediaMTX 均退出 0，已恢复桌面。
+
+### 2026-12-23 #8 RTP H.264 → HDMI 4K30 与 RTSP H.264 1440p60 12 Mbps CBR 在线复测
+
+本地 91e836b9 同步到 .229 /home/tang/MediaTranscode，因静态共享源连线校验在 out/build/rk-release 重编 media_transcode_realtime_video_cli，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0。沿用 #8 四条命令。MediaMTX 1854602、CLI 1854781、FFmpeg 3483362、VLC 19340。943 帧准入，解码、两级 RGA、编码各 943 DRM PRIME，软件帧 0。提交 461，边 15 丢 482，编码包入出各 943。平均单核 26.11%，工作集 25726976→29089792 B，errors=0，stalledIntervals=1，无音频。13:31:39 MediaMTX 确认 TCP 读 H264，提示 RTP 1472 > 1452 重新分包。VLC 抽帧 1、181 可辨认人物动作和光效变化，buffer deadlock prevented 两次、切片警告、orphaned video window、SetThumbNailClip 0x800706F4。MPP client 12 driver is not ready、cleaning misc group。FFmpeg 自然结束，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，恢复 Xorg master。待现场目视和拔插。
