@@ -18,7 +18,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     using Source = Result<MediaPacketPresentationSource>;
     if (!request.input.openTimeoutMs || *request.input.openTimeoutMs <= 0 || request.mediaId.empty())
         return Source::failure(ErrorInfo::invalidArgument("Missing display media identity or open deadline"));
-    if (!MediaRealtimeRequestClassifier::unreliablePacketBoundary(request) ||
+    if (!request.input.type || !MediaRealtimeRequestClassifier::unreliablePacketBoundary(request) ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
         return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP or MPEG-TS/UDP source"));
 #ifndef MT_HAVE_DRM_PRESENTATION
@@ -44,7 +44,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         // Preserve inter-frame dependencies up to isolation. Only the display edge drops stale frames.
         edges.videoPacket = edges.synchronizedPacket;
         MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(edges);
-        return Source::success({std::move(ingress), std::move(input), request.input.type,
+        return Source::success({std::move(ingress), std::move(input), *request.input.type,
             std::move(stream), std::move(envelope), acquiringPackets, std::move(reservation),
             std::move(video), std::move(decoder), format, decoderBytes, timing, queues,
             std::move(edges), MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
