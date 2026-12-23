@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <limits>
+#include <string_view>
 #include <system_error>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -54,6 +55,28 @@ void inspectCard(const std::filesystem::path& device, DrmInventory& inventory)
             else planeFacts.emplace_back(std::move(plane));
         }
     }
+    std::vector<std::optional<std::uint64_t>> positions(planeFacts.size());
+    for (std::size_t i = 0; i < planeFacts.size(); ++i) {
+        const auto id = planeFacts[i]->plane_id;
+        std::unique_ptr<drmModeObjectProperties, decltype(&drmModeFreeObjectProperties)> props(
+            drmModeObjectGetProperties(card.fd, id, DRM_MODE_OBJECT_PLANE), drmModeFreeObjectProperties);
+        if (!props) {
+            report("drmModeObjectGetProperties", errno, id);
+            continue;
+        }
+        for (unsigned k = 0; k < props->count_props; ++k) {
+            std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> prop(
+                drmModeGetProperty(card.fd, props->props[k]), drmModeFreeProperty);
+            if (!prop) {
+                report("drmModeGetProperty", errno, props->props[k]);
+                continue;
+            }
+            if (std::string_view(prop->name) == "zpos") {
+                positions[i] = props->prop_values[k];
+                break;
+            }
+        }
+    }
     const auto bus = std::filesystem::canonical(device / "device").string();
     for (int i = 0; i < resources->count_connectors; ++i) {
         const auto id = resources->connectors[i];
@@ -86,10 +109,11 @@ void inspectCard(const std::filesystem::path& device, DrmInventory& inventory)
         // Both masks use the resource array index, never the kernel object ID.
         for (int j = 0; j < resources->count_crtcs && j < std::numeric_limits<unsigned>::digits; ++j) {
             const unsigned mask = 1u << j;
-            for (const auto& plane : planeFacts) {
+            for (std::size_t k = 0; k < planeFacts.size(); ++k) {
+                const auto& plane = planeFacts[k];
                 if (!(possible & mask & plane->possible_crtcs)) continue;
                 auto& route = port.routes.emplace_back(DrmPlaneRoute{
-                    resources->crtcs[j], plane->plane_id, plane->crtc_id, {}});
+                    resources->crtcs[j], plane->plane_id, plane->crtc_id, positions[k], {}});
                 if (plane->count_formats)
                     route.formats.assign(plane->formats, plane->formats + plane->count_formats);
             }

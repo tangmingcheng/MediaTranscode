@@ -73,12 +73,20 @@ Planned planDrmPresentation(const std::string& portId, int width, int height, AV
     if (int64_t(width) * mode.vdisplay != int64_t(height) * mode.hdisplay)
         return Planned::failure(ErrorInfo::unsupported("presentation needs a planned aspect conversion"));
     // Do not replace a bound plane. It may be the console framebuffer.
+    std::optional<std::uint64_t> occupiedTop;
+    for (const auto& route : port.routes) {
+        if (route.crtcId != port.activeCrtcId || route.boundCrtcId != port.activeCrtcId) continue;
+        if (!route.zPosition)
+            return Planned::failure(ErrorInfo::unsupported("active KMS plane has unknown stacking order"));
+        if (!occupiedTop || *route.zPosition > *occupiedTop) occupiedTop = route.zPosition;
+    }
     const auto candidate = std::find_if(port.routes.begin(), port.routes.end(), [&](const auto& route) {
         return route.crtcId == port.activeCrtcId && !route.boundCrtcId &&
+            (!occupiedTop || (route.zPosition && *route.zPosition > *occupiedTop)) &&
             std::find(route.formats.begin(), route.formats.end(), DRM_FORMAT_NV12) != route.formats.end();
     });
     if (candidate == port.routes.end())
-        return Planned::failure(ErrorInfo::hardwareUnavailable("no unbound NV12 plane for the active CRTC"));
+        return Planned::failure(ErrorInfo::hardwareUnavailable("no visible unbound NV12 plane above active CRTC layers"));
     const DrmPlanePlacement placement{candidate->crtcId, candidate->planeId,
         static_cast<unsigned>(width), static_cast<unsigned>(height), 0, 0, mode.hdisplay, mode.vdisplay};
     return Planned::success(std::make_unique<DrmTarget>(std::move(lease).value(),

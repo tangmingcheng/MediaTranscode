@@ -2,6 +2,7 @@
 
 #include <xf86drmMode.h>
 #include <optional>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@ struct DrmPlaneRoute {
     unsigned crtcId;
     unsigned planeId;
     unsigned boundCrtcId;
+    std::optional<std::uint64_t> zPosition;
     std::vector<unsigned> formats;
 };
 

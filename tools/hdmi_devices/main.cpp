@@ -32,7 +32,8 @@ int main() try
         }
         for (const auto& route : port.routes) {
             std::cout << "  candidate_crtc=" << route.crtcId << " plane=" << route.planeId
-                      << " bound_crtc=" << route.boundCrtcId << " formats=";
+                      << " bound_crtc=" << route.boundCrtcId << " zpos="
+                      << (route.zPosition ? std::to_string(*route.zPosition) : "unknown") << " formats=";
             for (auto format : route.formats) {
                 for (unsigned shift : {0u, 8u, 16u, 24u})
                     std::cout << static_cast<char>((format >> shift) & 0x7f);
