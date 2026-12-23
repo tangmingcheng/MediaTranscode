@@ -642,3 +642,73 @@ VLC 35248。首个 CLI 39932 已绑定，.174 原 SSH 会话断开，未发流�
 沿用“20 秒断流对照（修正前）”的三条媒体命令、监听触发及 sleep 20。VLC 39900、tcpdump 2182537、CLI 2182539、FFmpeg 3928017/3931123 各 943 帧退出 0。首包 15:00:32.582，首轮结束 15:00:48.371，二次启动 15:01:08.377。第二代 receiver_gap_ns=20216090912，上一高位 1537500，原 PTS/DTS 126000→3356949，帧率节点 skip_missing_interval，15:01:08.740 media_resumed。保留 Packet corrupt dts=1539000。RKMPP 零拷贝，4K30 NV12 提交 426→896，边 17 丢弃 897，编码队列 7102/7102。VLC 13 张抽 1/361/1621/1981 有变化，切片告警、PID 257 连续性两次异常，12 次迟显，其中 5 次 12–79 ms，7 次 19152–19458 ms，退出 0。未定位迟显帧所属代。
 
 提交 36940 个数据报，过期 35（激活前 22、激活后 11、范围不可行 2），恢复请求 2，would_block=0，最大提交迟到 14858102 ns。15:01:08.888 序号 18035，批内索引 16/24，release=35786177031，deadline=35807553671，latest_start=35807338631，activation=35802441946，reservation=35807396572，planning_projected_available=35802313105，service_duration=215040（均为 ns）。预约采样晚于最迟启动 57941 ns。停源后 kill -INT 2182539，caller_stop 0，workerErrors=0，276 次机器 CPU 均值 3.686% 峰值 11.702%，工作集 28053504→53469184 B，载荷峰值 12016355 B，37915 次预留全部释放。纯视频无 A/V 漂移，MPP client 12 driver is not ready! 和 cleaning misc group 仍见。LightDM 已恢复，Xorg 2186768 为 DRM master。
+
+
+### 2026-12-23 第 40 项发送侧 TS 时间戳实测（未通过）
+
+沿用 656feac0、上一节全部媒体命令、监听触发及 20 秒间隔。VLC 33068、首包 tcpdump 2194978、CLI 2194983、.174 FFmpeg 3945628/3949062 各 943 帧退出 0。15:04:23.797 首发结束，15:04:43.802 再启动，receiver_gap_ns=20203202769，上一高位 1537500，126000→3355789，skip_missing_interval，Packet corrupt dts=1539000。RKMPP 零拷贝，4K30 NV12 提交 896，边 17 丢弃 897，编码队列 7096/7096。停源后 kill -INT 2194983，caller_stop 0，workerErrors=0，280 次机器 CPU 均值 3.700% 峰值 12.834%，工作集 28037120→53448704 B，载荷峰值 12016355 B，37830 次预留全部释放。纯视频无 A/V 漂移，保留 MPP client 12 driver is not ready! 和 cleaning misc group。LightDM 恢复，Xorg 2199183 为 DRM master。
+
+发送 37009 个数据报，deadline_misses=56，未提交过期 55（预约激活前 36、激活后 19），would_block=0，恢复请求 1，最大提交迟到 20711544 ns。15:04:44.304 序号 18007，索引 22/41，规划可用 35780017430，激活 35780421104，最迟开始 35789348620，预约 35789391298，截止 35789563660，服务 215040（ns）。迟于最迟开始 42678 ns。VLC 13 张抽查 1/361/1621/1981 有变化，切片告警，15 次迟显中首 5 次 11–78 ms，随后 5 次 19130–19430 ms，另 5 次 22888–22949 ms 出现在停止请求和 EOF 后，退出 0。
+
+.229 eth0 抓取 37009 包，内核丢弃 0，统计 PCR 基值及视频 PES 起始 PTS，均为 90 kHz。830 个 PCR，最大抓包间隔 99324 µs，1771 个 PTS，两者均无回退。数据报 16945→17611，抓包间隔 20114510 µs，PTS 1536000→3346306，差 1810306 ticks（20.114511 s）。PTS 与不晚于其抓包时刻的最近 PCR 基值差 3994–16500 ticks，未见负值。仅为发送口软件抓包，不能指认接收端迟显帧，也不能证明零丢包。
+
+<details><summary>本轮抓包与内联离线读取命令</summary>
+
+抓包 PID 2194157，cap=out/mt-hdmi-wire-1798009435.pcap。两次 python3 PID 2200659、2201354。第二次复用第一段读取部分，将从 for name,z 起的统计换成下列第二段。
+
+```bash
+cap=out/mt-hdmi-wire-$(date +%s).pcap; tcpdump -i eth0 -s 0 -w "$cap" 'udp and dst host 192.168.96.122 and dst port 62020' </dev/null & wire=$!; echo CAPTURE=$wire FILE=$cap; sleep 1; ps -p $wire
+kill -INT "$wire"
+wait "$wire"
+python3 -c 'import sys,struct,os
+print("PID",os.getpid())
+f=open(sys.argv[1],"rb")
+h=f.read(24)
+assert h[:4]==bytes.fromhex("d4c3b2a1") and int.from_bytes(h[20:24],"little")==1
+rows=[]
+pcr=[]
+udp=0
+while (r:=f.read(16)):
+ s,u,n,m=struct.unpack("<IIII",r)
+ d=f.read(n)
+ assert n==m
+ t=s*1000000+u
+ j=18 if d[12:14]==bytes.fromhex("8100") else 14
+ b=d[j+4*(d[j]&15)+8:]
+ assert len(b)%188==0
+ udp+=1
+ for a in range(0,len(b),188):
+  q=b[a:a+188]
+  assert q[0]==71
+  pid=(q[1]&31)*256+q[2]
+  if q[3]&32 and q[4]>=7 and q[5]&16:pcr.append((t,int.from_bytes(q[6:11],"big")>>7,pid))
+  k=5+q[4] if q[3]&32 else 4
+  v=q[k:]
+  if q[1]&64 and v[:3]==bytes.fromhex("000001") and 224<=v[3]<=239 and v[7]&128:
+   x=v[9:14]
+   pts=(x[0]&14)<<29|x[1]<<22|(x[2]>>1)<<15|x[3]<<7|x[4]>>1
+   rows.append((t,pts,udp,pid))
+for name,z in (("PCR",pcr),("PTS",rows)):
+ print(name,len(z),udp,"first,last",z[0],z[-1])
+ for col in (0,1):
+  i=max(range(1,len(z)),key=lambda i:z[i][col]-z[i-1][col])
+  print("gap",col,i,z[i][0]-z[i-1][0],z[i][1]-z[i-1][1],z[i-1],z[i])
+ if name=="PTS":
+  g=max(range(1,len(z)),key=lambda i:z[i][0]-z[i-1][0])
+  print("boundary",[(a-z[g][0],b,c) for a,b,c,p in z[g-2:g+11]])
+  print("regress",sum(b[1]<a[1] for a,b in zip(z,z[1:])))' "$cap"
+```
+
+```python
+from bisect import bisect_right
+lead=[]
+for t,v,c,p in rows:
+ i=bisect_right(pcr,(t,1<<34,8192))-1
+ assert i>=0
+ lead.append(v-pcr[i][1])
+print("lead90",min(lead),max(lead),sum(x<0 for x in lead),lead[834:851])
+print("PCR regress",sum(b[1]<a[1] for a,b in zip(pcr,pcr[1:])))
+print("step",sorted([(b[0]-a[0],b[1]-a[1],i) for i,(a,b) in enumerate(zip(rows,rows[1:]))],reverse=True)[:6])
+```
+
+</details>
