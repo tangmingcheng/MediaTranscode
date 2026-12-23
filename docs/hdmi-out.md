@@ -364,3 +364,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 VLC 28900 与 .229 CLI 1732033 先监听，.174 FFmpeg 3320086 单次发送 943 帧退出 0。planner 选择 h264_rkmpp → scale_rkrga → h264_rkmpp，zero_copy=true。NV12 显示首次非零采样提交 7 次，边 16 首次报告丢 32，最终提交 460、丢 483。编码包推入和取出均 3616，不能由此推断接收完整。VLC 记录 1440p 首图，迟到 5 次（11–78 ms），未检出丢包或连续性告警。D3D11VA 切片警告，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。MPP client 12 driver is not ready、cleaning misc group 仍见。CLI 单核均值 35.31%，工作集 27389952→30642176 B，errors=0，stalledIntervals=2，无音频。源结束后 12:58:36.634 waiting_for_input，SIGINT caller_stop 0。Xorg master 与 4K30 已恢复。尚缺现场观察与拔插。
+
+### 2026-12-23 #4 RTP H.264 → HDMI 4K30 与 TS/UDP H.264 2560×1440p60 12 Mbps CBR（诊断）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 29892 与 CLI 1741382 监听后，FFmpeg 3333084 发送 943 帧退出 0。h264_rkmpp → scale_rkrga → h264_rkmpp，zero_copy=true。NV12 提交 459 次，边 16 丢 484，首次报告丢 34。单核平均 32.11%，工作集 26517504→30019584 B，无音频，errors=0，stalledIntervals=3。13:01:16.998 waiting_for_input。编码包入队连续 61 次采样为 3600，SIGINT 后最终入出均 3604，caller_stop 0。MPP client 12 driver is not ready、cleaning misc group。Xorg master 已恢复。
+
+VLC 收 1440p 首图，orphaned video window 前迟到 9 次（8–124 ms），之后 5 次（17765–17823 ms），SetThumbNailClip 0x800706F4，退出 0。尚不能区分发送端排空和接收端积压，需比对线上尾包时间。待目视和拔插。
