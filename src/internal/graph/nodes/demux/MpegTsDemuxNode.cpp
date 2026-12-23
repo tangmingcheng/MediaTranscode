@@ -396,10 +396,20 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
                 ::media::ErrorInfo::invalidArgument(
                     "MpegTsDemuxNode reacquisition requires a future clock generation"));
         }
-        if (auto status = m_acquiringPackets->retain(
-                std::move(packet), streamKind,
-                std::move(reservation).value()); !status) {
-            return processProgress(status);
+        // A damaged PES identifies the boundary, not a sample in the new epoch.
+        // Carry the clock event forward without replaying the old timestamps.
+        if (!invalidPesProvenance) {
+            if (!envelope.provenance.originByteOffset ||
+                envelope.provenance.originByteOffset != envelope.provenance.evidenceByteOffset) {
+                return ::media::Result<MediaNodeProcessResult>::failure(
+                    ::media::ErrorInfo::invalidArgument(
+                        "MpegTsDemuxNode reacquisition requires an exact PES origin"));
+            }
+            if (auto status = m_acquiringPackets->retain(
+                    std::move(packet), streamKind,
+                    std::move(reservation).value()); !status) {
+                return processProgress(status);
+            }
         }
         if (m_reacquiringSourceGeneration) return processProgress();
         if (*m_lockedSourceGeneration ==
