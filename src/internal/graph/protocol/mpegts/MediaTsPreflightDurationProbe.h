@@ -10,6 +10,15 @@
 
 namespace media::ffmpeg::graph {
 
+// Borrowed only during synchronous preflight. The replay queue owns the packets.
+class MediaTsVideoPacketProbe {
+public:
+    virtual ~MediaTsVideoPacketProbe() = default;
+    virtual ::media::Status begin(const FFmpegInputStreamSnapshot& video) = 0;
+    virtual ::media::Result<bool> observe(const AVPacket& packet,
+        const MediaTsPacketDurationEvidence& duration) = 0;
+};
+
 class MediaTsDurationProbeBudget final {
 public:
     static ::media::Result<MediaTsDurationProbeBudget> create(
@@ -52,7 +61,8 @@ public:
         MediaTsPreflightDurationProbe&&) noexcept = default;
 
     ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>> buffer(
-        MediaTsReadFrameEnvelope envelope);
+        MediaTsReadFrameEnvelope envelope, MediaTsVideoPacketProbe* videoProbe,
+        std::uint64_t replayPayloadLimit);
     ::media::Result<MediaTsReadFrameEnvelope> popReplay();
     bool replayEmpty() const noexcept { return m_replay.empty(); }
 
@@ -66,6 +76,8 @@ private:
     std::size_t m_sourcePacketLimit;
     std::size_t m_selectedPacketCount = 0;
     std::size_t m_sourcePacketCount = 0;
+    std::uint64_t m_replayPayloadBytes = 0;
+    bool m_complete = false;
     std::deque<MediaTsReadFrameEnvelope> m_replay;
     std::optional<MediaTsPacketDurationEvidence> m_videoEvidence;
     std::optional<MediaTsPacketDurationEvidence> m_audioEvidence;

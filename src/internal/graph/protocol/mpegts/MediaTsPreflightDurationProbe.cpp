@@ -56,15 +56,16 @@ MediaTsPreflightDurationProbe::MediaTsPreflightDurationProbe(
 }
 
 ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>
-MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
+MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope,
+    MediaTsVideoPacketProbe* videoProbe, std::uint64_t replayPayloadLimit)
 {
     const bool audioVideo = std::holds_alternative<
         MediaTsAudioVideoRuntimeBinding>(m_binding);
-    if (m_videoEvidence && (!audioVideo || m_audioEvidence)) {
+    if (m_complete || (videoProbe && audioVideo)) {
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS duration probe is already complete"));
+                    "MPEG-TS probe already complete or video probe requested for A/V input"));
     }
     if (envelope.state == MediaTsReadFrameState::Discarded) {
         ++m_sourcePacketCount;
@@ -72,7 +73,7 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
             return ::media::Result<
                 std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                     ::media::ErrorInfo::notInitialized(
-                        "MPEG-TS duration probe source packet limit reached without selected packet duration evidence"));
+                        "MPEG-TS duration probe source packet limit reached before preflight completed"));
         }
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
@@ -92,6 +93,13 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
     const std::int64_t duration = envelope.packet->duration;
     ++m_sourcePacketCount;
     ++m_selectedPacketCount;
+    if (videoProbe) {
+        if (envelope.packet->size <= 0 || m_replayPayloadBytes > replayPayloadLimit ||
+            static_cast<std::uint64_t>(envelope.packet->size) > replayPayloadLimit - m_replayPayloadBytes)
+            return ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
+                ::media::ErrorInfo::invalidArgument("MPEG-TS video probe replay payload exceeds admission"));
+        m_replayPayloadBytes += static_cast<std::uint64_t>(envelope.packet->size);
+    }
     m_replay.push_back(std::move(envelope));
     if (streamIndex == video.streamIndex && !m_videoEvidence) {
         if (duration <= 0) {
@@ -115,12 +123,21 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
             audio->audio.timeBase};
     }
 
-    if (m_videoEvidence && !audioVideo) {
+    bool videoReady = !videoProbe;
+    if (videoProbe && m_videoEvidence && streamIndex == video.streamIndex) {
+        auto ready = videoProbe->observe(*m_replay.back().packet, *m_videoEvidence);
+        if (!ready)
+            return ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(ready.error());
+        videoReady = ready.value();
+    }
+    if (m_videoEvidence && !audioVideo && videoReady) {
+        m_complete = true;
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
                 MediaTsVideoOnlyPacketDurationEvidence{*m_videoEvidence});
     }
     if (m_videoEvidence && m_audioEvidence) {
+        m_complete = true;
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
                 MediaTsAudioVideoPacketDurationEvidence{
@@ -129,7 +146,7 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
     if (m_selectedPacketCount >= m_selectedPacketLimit) {
         const std::string missing = m_videoEvidence && audioVideo
             ? "audio"
-            : "video";
+            : videoProbe && m_videoEvidence ? "decoded video frame" : "video";
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                 ::media::ErrorInfo::notInitialized(

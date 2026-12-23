@@ -407,7 +407,7 @@ MediaTsInputSession::~MediaTsInputSession()
 
 ::media::Result<MediaTsSelectedPacketDurationEvidence>
 MediaTsInputSession::probeSelectedPacketDurations(
-    MediaTsDurationProbeBudget budget)
+    MediaTsDurationProbeBudget budget, MediaTsVideoPacketProbe* videoProbe, std::uint64_t replayPayloadLimit)
 {
     {
         std::lock_guard lock(m_sessionMutex);
@@ -443,7 +443,7 @@ MediaTsInputSession::probeSelectedPacketDurations(
             return ::media::Result<MediaTsSelectedPacketDurationEvidence>::failure(
                 terminateDurationProbe(source.error()));
         }
-        auto observed = m_durationProbe->buffer(std::move(source).value());
+        auto observed = m_durationProbe->buffer(std::move(source).value(), videoProbe, replayPayloadLimit);
         if (!observed) {
             return ::media::Result<MediaTsSelectedPacketDurationEvidence>::failure(
                 terminateDurationProbe(observed.error()));

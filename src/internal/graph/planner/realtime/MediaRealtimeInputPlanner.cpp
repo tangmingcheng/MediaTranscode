@@ -234,10 +234,18 @@ openMpegTsRuntimeSession(
         *avSync->rtpInput->input.rtcpCompositionMode});
 }
 
-::media::Result<MediaPreparedRealtimeInputScan> prepareMpegTs(
+} // namespace
+
+::media::Result<MediaPreparedRealtimeInputScan> MediaRealtimeInputPlanner::prepareMpegTs(
     const MediaRealtimeRtpTranscodeRequest& request,
-    const MediaTsInputSessionOpener* opener)
+    const MediaTsInputSessionOpener* opener, MediaTsVideoPacketProbe* videoProbe)
 {
+    if (!MediaRealtimeRequestClassifier::mpegTsUdpInput(request) ||
+        (videoProbe && request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly))
+        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
+            ::media::ErrorInfo::invalidArgument("Invalid MPEG-TS preflight input or video probe stream set"));
+    if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
+        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
     const auto policy = MediaRealtimeTsInputPlanner::policy(request);
     if (!policy) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(policy.error());
     const auto probeBytes = static_cast<std::uint64_t>(*request.input.probeSizeBytes);
@@ -334,8 +342,12 @@ openMpegTsRuntimeSession(
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
             durationProbeBudget.error());
     }
+    if (videoProbe) {
+        if (auto started = videoProbe->begin(*video); !started)
+            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(started.error());
+    }
     auto durationEvidence = session->probeSelectedPacketDurations(
-        durationProbeBudget.value());
+        durationProbeBudget.value(), videoProbe, probeBytes);
     if (!durationEvidence) {
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
             durationEvidence.error());
@@ -426,6 +438,8 @@ openMpegTsRuntimeSession(
     result.selectedTsProgram = std::move(selectedProgram).value();
     return ::media::Result<MediaPreparedRealtimeInputScan>::success(std::move(result));
 }
+
+namespace {
 
 struct NumericUnicastAddress final {
     MediaIpAddressFamily family;
@@ -742,6 +756,14 @@ void MediaRealtimeInputPlanner::applyNodePlans(
     const MediaPipelinePlannerOptions& options,
     const MediaRealtimePreflightIo* io)
 {
+    if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
+        if (io && !io->openMpegTs) {
+            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
+                ::media::ErrorInfo::invalidArgument("MPEG-TS preflight opener is required"));
+        }
+        return prepareMpegTs(
+            request, io ? &io->openMpegTs : nullptr, nullptr);
+    }
     if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
     if (request.input.type == RealtimeInputType::Hdmi) {
@@ -779,14 +801,6 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         }
         scan.prepared = std::move(device.value());
         return Scan::success(std::move(scan));
-    }
-    if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
-        if (io && !io->openMpegTs) {
-            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
-                ::media::ErrorInfo::invalidArgument("MPEG-TS preflight opener is required"));
-        }
-        return prepareMpegTs(
-            request, io ? &io->openMpegTs : nullptr);
     }
     auto startup =
         MediaAvSyncStartupPolicyPlanner::planInputPreflight(request);

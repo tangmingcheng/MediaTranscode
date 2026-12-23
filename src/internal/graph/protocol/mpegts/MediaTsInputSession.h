@@ -53,7 +53,7 @@ public:
     ::media::Result<MediaTsReadFrameEnvelope> readFrame() override;
     ::media::Result<MediaTsSelectedPacketDurationEvidence>
     probeSelectedPacketDurations(
-        MediaTsDurationProbeBudget budget);
+        MediaTsDurationProbeBudget budget, MediaTsVideoPacketProbe* videoProbe, std::uint64_t replayPayloadLimit);
     ::media::Status configureRuntimeBinding(const MediaTsRuntimeBinding& binding);
     ::media::Status close() noexcept override;
     void cancel() noexcept override { m_interruptState.cancel(); }
