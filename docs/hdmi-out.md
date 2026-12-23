@@ -633,3 +633,12 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 VLC 35248。首个 CLI 39932 已绑定，.174 原 SSH 会话断开，未发流，探测超时 native=-138 退出 1，无运行期采样。重连后 CLI 39016 确认监听，.174 FFmpeg 3916985，退出后 sleep 20 再独立发流 3919924，均 943 帧退出 0。CUDA/NVENC 零拷贝，error while decoding MB 115 58, bytestream -8，Packet corrupt dts=1296000，首轮中途 MpegTsDemuxNode initial acquiring packet retention capacity exhausted，7/7 包，168942/77414400 B，待入 25752/11059200 B，CLI 退出 1，第二轮无接收端。提交 11313 数据报，deadline_misses=0。46 次机器 CPU 均值 0.676% 峰值 2.356%，工作集 97062912→258158592 B，峰值 273461248 B，载荷峰值 22420602 B，8338 次预留全部释放。纯视频无 A/V 漂移，VLC 7 张抽 1/361/541/901 有变化，10 次迟显 14–31733 ms，切片告警，退出 0。不同机器未校时，未确定损坏位置，未证明 Windows 重入。
+
+
+### 2026-12-23 第 40 项 20 秒断流对照（修正后，质量未通过）
+
+从 codex/hdmi-out 656feac0 同步至 .229 /home/tang/MediaTranscode，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。[FFmpeg TS 解复用](https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/mpegts.c) 可在下一起点才交出上一 PES。参照 [GStreamer packetizer](https://raw.githubusercontent.com/GStreamer/gstreamer/main/subprojects/gst-plugins-bad/gst/mpegtsdemux/mpegtspacketizer.c) 按输入缓冲区计时，在有界 PES 范围内携带识别起点的读取时间，失效时清除。此时间不是网卡硬件到达时间。
+
+沿用“20 秒断流对照（修正前）”的三条媒体命令、监听触发及 sleep 20。VLC 39900、tcpdump 2182537、CLI 2182539、FFmpeg 3928017/3931123 各 943 帧退出 0。首包 15:00:32.582，首轮结束 15:00:48.371，二次启动 15:01:08.377。第二代 receiver_gap_ns=20216090912，上一高位 1537500，原 PTS/DTS 126000→3356949，帧率节点 skip_missing_interval，15:01:08.740 media_resumed。保留 Packet corrupt dts=1539000。RKMPP 零拷贝，4K30 NV12 提交 426→896，边 17 丢弃 897，编码队列 7102/7102。VLC 13 张抽 1/361/1621/1981 有变化，切片告警、PID 257 连续性两次异常，12 次迟显，其中 5 次 12–79 ms，7 次 19152–19458 ms，退出 0。未定位迟显帧所属代。
+
+提交 36940 个数据报，过期 35（激活前 22、激活后 11、范围不可行 2），恢复请求 2，would_block=0，最大提交迟到 14858102 ns。15:01:08.888 序号 18035，批内索引 16/24，release=35786177031，deadline=35807553671，latest_start=35807338631，activation=35802441946，reservation=35807396572，planning_projected_available=35802313105，service_duration=215040（均为 ns）。预约采样晚于最迟启动 57941 ns。停源后 kill -INT 2182539，caller_stop 0，workerErrors=0，276 次机器 CPU 均值 3.686% 峰值 11.702%，工作集 28053504→53469184 B，载荷峰值 12016355 B，37915 次预留全部释放。纯视频无 A/V 漂移，MPP client 12 driver is not ready! 和 cleaning misc group 仍见。LightDM 已恢复，Xorg 2186768 为 DRM master。

@@ -43,7 +43,7 @@
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|未执行|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|未执行|
 |39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|未执行|
-|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，四次重入，等待期 VLC 画面变化，首次重入 52 个数据报过期及迟显待查|
+|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，等待期 VLC 画面变化。另测 20 秒重入时间轴已衔接，35 个数据报过期及迟显待查|
 |41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|未执行|
 |42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
 |43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|
