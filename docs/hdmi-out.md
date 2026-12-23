@@ -738,3 +738,9 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 .174 FFmpeg 4021522、4024504 各发 943 帧退出 0，间隔 20 s。Windows CUDA/NVENC CLI 39212 首段 Packet corrupt dts=126000、1296000，后者进入 generation=2，间隔 32463200 ns，继续处理。随后 dts=1521000、1539000 再报损坏。第二段 15:20:12.170 节点 2 报 MPEG-TS initial acquiring packet retention capacity exhausted，12/12 包，258011/132710400 B，incomingBytes=511，maximumPacketBytes=11059200，节点 6/13 随后取消，CLI 退出 1。单核平均/峰值 10.56/46.93%，工作集 97099776 → 258510848 B，峰值 273608704 B。图峰值 22322483 B / 15 对象，退出归零。发送 14006 报，deadline_misses=0。纯视频无 A/V 漂移。VLC 13716 退出 0，8 张截图抽查 4 张有不同画面，迟显 10 次最大 38346 ms，D3D11VA slices 6/24。未验证 Windows HDMI。两次 PCR 的窗口不能保证跨多次中断重获，仍需排查缓存所属时间段。
+
+### 2026-12-23 第 40 项 TS/UDP → HDMI + TS/UDP，H.264 → H.264 2560×1440p60 12 Mbps CBR 再次重置（诊断未通过）
+
+6e83a0d8 参照 [FFplay 用序列区分失效数据](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c)，本项目未锁定期间共享代号，改按 PCR 重置位置释放已失效的待回放包。同分支六份源码同步 .229 /home/tang/MediaTranscode，以 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编同目录 realtime CLI。Windows Release 全量重建通过。实际命令与上方 d7868aee 第 40 项完全相同（含首包 tcpdump、触发命令和两次 FFmpeg）。
+
+.174 PID 4058956、4062507 各 943 帧退出 0，间隔 20 s。.229 首包探测 2294761，CLI 2294764，2160p30 NV12 提交 426 → 896，Packet corrupt dts=1539000，generation=2 间隔 20184907505 ns。末次运行快照单核平均/峰值 35.43/98.92%，工作集 28061696 → 53735424 B，图峰值 12015134 B / 21 对象，workerErrors=0，边 17 丢 897，纯视频无 A/V 漂移。过期轨迹两条，序号 18039、18050。VLC 17364 退出 0，14 张抽查 4 张有画面变化，迟显 15 次最大 25009 ms，D3D11VA slices 6/24。SSH 断开重连后 CLI 已不在，缺最终汇总和退出码，不能推断自然退出或过期总数。已恢复 lightdm，Xorg 2300472 为 DRM master。
