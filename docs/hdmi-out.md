@@ -295,4 +295,4 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 
 VLC 29972 监听 62020，CLI 1655569 监听 61884，FFmpeg 3220532 单次发出 943 帧后退出 0。h264_rkmpp → scale_rkrga → h264_rkmpp，输入准入 943，显示等待、提交 0，图内编码包推入/弹出均 3628，队列丢弃、工作线程错误、资源压力失败均 0。156 次采样含等待，单核均值 25.12%、峰值 72.34%，工作集 26902528 → 30724096 B，图内高水位 155938758 B、22 对象。源停进入 waiting_for_input，核对后 kill -INT 1655569，caller_stop 退出 0，19140 次预留全部释放。保留 client 12 driver is not ready! 和 mpp_buffer_service_deinit cleaning misc group。无音频漂移。
 
-VLC 收到首帧，2560×1440 SAR 1:1。接收端 scene 抽取第 1、181、361、541、721、901 帧，384×216 缩略图均有画面，人物位置、动作及特效有变化。D3D11VA 提示 not enough decoding slices in the texture (6/24)，首帧后报告 5 次迟到（81、64、48、31、14 ms）。关闭时 orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。不能据此认定持续流畅或网络零丢包。未进行在线显示和拔插，不计整链通过。
+VLC 收到首帧，2560×1440 SAR 1:1。接收端 scene 的 7 张 384×216 缩略图序号为 1、181、361、541、721、901、1081。前六张中人物位置、动作及特效有变化。清理复核时发现的 1081 与 901 画面近似，序号已超过源帧数，不能当作独立解码帧数或源帧号。D3D11VA 提示 not enough decoding slices in the texture (6/24)，首帧后报告 5 次迟到（81、64、48、31、14 ms）。关闭时 orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。不能据此认定持续流畅或网络零丢包。未进行在线显示和拔插，不计整链通过。
