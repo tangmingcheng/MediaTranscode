@@ -21,6 +21,8 @@ struct MediaRealtimeInputGraph final {
 
 class MediaRealtimeInputGraphBuilder final {
 public:
+    static ::media::Result<MediaRealtimeInputGraph> appendCapture(
+        MediaGraph& graph, const std::string& prefix, const MediaCaptureInputPlan& capture);
     static ::media::Result<MediaRealtimeInputGraph> append(
         MediaGraph& graph, const std::string& prefix,
         const MediaRealtimeRtpTranscodePlan& plan);

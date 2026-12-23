@@ -515,43 +515,57 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
     return ::media::Result<MediaRealtimeInputGraph>::success(std::move(result));
 }
 
+::media::Result<MediaRealtimeInputGraph> MediaRealtimeInputGraphBuilder::appendCapture(
+    MediaGraph& graph, const std::string& prefix, const MediaCaptureInputPlan& capture)
+{
+    using Input = ::media::Result<MediaRealtimeInputGraph>;
+    if (!capture.videoBufferCount || capture.videoBufferCount > std::numeric_limits<int>::max())
+        return Input::failure(::media::ErrorInfo::invalidArgument("invalid capture video buffer count"));
+    const auto source = graph.addNode(MediaNodeKind::CaptureInput, prefix + ".capture", "Capture input");
+    if (!source.isValid()) return Input::failure(::media::ErrorInfo::internalError("cannot add capture input node"));
+    auto count = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+        "capture.buffer_count", std::to_string(capture.videoBufferCount));
+    if (!count) return Input::failure(count.error());
+    auto ownership = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+        "capture.copy_video_to_graph", capture.copyVideoToGraph ? "1" : "0");
+    if (!ownership) return Input::failure(ownership.error());
+    auto port = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "video",
+        MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
+    if (!port) return Input::failure(port.error());
+    MediaRealtimeInputGraph input;
+    auto format = addRealtimeInputPorts(graph, source);
+    if (!format) return Input::failure(format.error());
+    auto codec = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "source_codec",
+        MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, false, false);
+    if (!codec) return Input::failure(codec.error());
+    if (capture.audioBlockSamples) {
+        auto limit = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
+            "capture.audio_block_samples", std::to_string(*capture.audioBlockSamples));
+        if (!limit) return Input::failure(limit.error());
+        auto audio = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "audio",
+            MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
+        if (!audio) return Input::failure(audio.error());
+        input.audioFrame = {source, "audio"};
+        input.audioFormat = {source, "format"};
+    }
+    input.videoFrame = {source, "video"};
+    input.videoFormat = {source, "format"};
+    input.videoSourceCodec = {source, "source_codec"};
+    input.sourceMembers.push_back(source);
+    return Input::success(std::move(input));
+}
+
 ::media::Result<MediaRealtimeInputGraph> MediaRealtimeInputGraphBuilder::append(
     MediaGraph& graph, const std::string& prefix, const MediaRealtimeRtpTranscodePlan& plan)
 {
     if (plan.inputType == RealtimeInputType::Hdmi) {
         using Input = ::media::Result<MediaRealtimeInputGraph>;
-        if (plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Capture ||
-            !plan.capture || !plan.capture->videoBufferCount ||
-            plan.capture->videoBufferCount > std::numeric_limits<int>::max())
-            return Input::failure(::media::ErrorInfo::invalidArgument("HDMI graph requires a prepared capture and a valid buffer count"));
-        const auto source = graph.addNode(MediaNodeKind::CaptureInput, prefix + ".capture", "Capture input");
-        if (!source.isValid()) return Input::failure(::media::ErrorInfo::internalError("cannot add capture input node"));
-        auto count = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
-            "capture.buffer_count", std::to_string(plan.capture->videoBufferCount));
-        if (!count) return Input::failure(count.error());
-        auto ownership = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
-            "capture.copy_video_to_graph", plan.capture->copyVideoToGraph ? "1" : "0");
-        if (!ownership) return Input::failure(ownership.error());
-        auto port = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "video",
-            MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
-        if (!port) return Input::failure(port.error());
-        MediaRealtimeInputGraph input;
-        auto format = addRealtimeInputPorts(graph, source);
-        if (!format) return Input::failure(format.error());
-        auto codec = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "source_codec",
-            MediaStreamKind::Video, MediaEdgeKind::Metadata, MediaPayloadKind::CodecContext, false, false);
-        if (!codec) return Input::failure(codec.error());
-        if (plan.capture->audioBlockSamples) {
-            auto limit = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
-                "capture.audio_block_samples", std::to_string(*plan.capture->audioBlockSamples));
-            if (!limit) return Input::failure(limit.error());
-            auto audio = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, source, "audio",
-                MediaStreamKind::Audio, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true);
-            if (!audio) return Input::failure(audio.error());
-            input.audioFrame = {source, "audio"};
-            input.audioFormat = {source, "format"};
-        }
-        input.videoFrame = {source, "video"};
+        if (plan.requiredPreparedInputKind != MediaPreparedRealtimeInputKind::Capture || !plan.capture)
+            return Input::failure(::media::ErrorInfo::invalidArgument("HDMI graph requires a prepared capture"));
+        auto built = appendCapture(graph, prefix, *plan.capture);
+        if (!built) return built;
+        auto input = std::move(built).value();
+        const auto source = input.videoFrame.node;
         if (const auto* sync = std::get_if<MediaRealtimeAvSyncRuntimePlan>(&plan.runtime)) {
             auto generation = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, source,
                 "capture.initial_generation", std::to_string(sync->assembly.initialGeneration));
@@ -572,10 +586,8 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
             input.videoFrame = input.synchronized->releasedVideo;
             input.audioFrame = input.synchronized->releasedAudio;
             input.sourceMembers = input.synchronized->sourceMembers;
+            input.sourceMembers.push_back(source);
         }
-        input.videoFormat = {source, "format"};
-        input.videoSourceCodec = {source, "source_codec"};
-        input.sourceMembers.push_back(source);
         return Input::success(std::move(input));
     }
     return appendInput(graph, prefix, plan.inputType, plan.input, plan.videoPlan.sourceStreamIndex,
