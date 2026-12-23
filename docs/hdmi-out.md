@@ -212,3 +212,16 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 ```
 
 探针 1513798 绑定后 FFmpeg 1513982 单次发出 463 帧，15.43 秒，双方退出 0。未补写 SAR。源帧时序契约有效，SAR 1:1，30 fps，h264_rkmpp → scale_rkrga 同步输出 2560×1440 NV12，实测单表面 8908800 B，预留 1015116486 B。启动采样 CPU 0.0%，RSS 12164 KiB。仍见 client 12 driver is not ready! 和未启动的 RTP/RTCP 适配器销毁时 aborted。仅验证准备阶段，无持续内存、音视频漂移或 HDMI 出画验收结论。
+
+### 2026-12-23 shuishan 跨机 RTP 直显输入段建图
+
+.229 将本地 98c22572、1f9ad222 和 58a60790 同步到 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 先后重编 media_transcode_realtime_video_cli，验证接收队列、源段和隔离帧契约，两次退出 0。
+
+```bash
+# .229
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-shuishan
+# .174
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.229 探针 1530704 绑定后 .174 FFmpeg 3063624 发送 943 帧、15.70 秒，双方退出 0。启动采样 CPU 2.0%、RSS 12360 KiB。封存 843 个数据报，生产构建器 appendRtpSource 建立 5 节点，关键帧门控启用，单次发布上限 1 个访问单元，解码节点 3、隔离节点 5。源为 H.264 2560×1440 60 fps SAR 1:1，h264_rkmpp 与 scale_rkrga 首帧 NV12 表面 8908800 B。仍见 client 12 driver is not ready! 和未启动适配器销毁时 aborted。未运行图、未观察屏幕或持续内存，无音频漂移数据，不能按整链通过。
