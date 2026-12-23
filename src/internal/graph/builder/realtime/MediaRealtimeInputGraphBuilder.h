@@ -7,6 +7,13 @@
 
 namespace media::ffmpeg::graph {
 
+// Packet input requires only ingress policies, independent of the output transport.
+struct MediaVideoPacketInputPolicies final {
+    const MediaRealtimeEdgePolicySet& edges;
+    const MediaEdgePolicy& ingressPacket;
+    bool normalizePacketCopy;
+};
+
 struct MediaRealtimeInputGraph final {
     MediaEndpoint videoFormat;
     MediaEndpoint audioFormat;
@@ -21,6 +28,10 @@ struct MediaRealtimeInputGraph final {
 
 class MediaRealtimeInputGraphBuilder final {
 public:
+    static Result<MediaRealtimeInputGraph> appendVideoPackets(
+        MediaGraph& graph, const std::string& prefix, RealtimeInputType type,
+        const MediaRealtimeRtpInputNodePlan& input, int streamIndex,
+        MediaBranchMode mode, const MediaVideoPacketInputPolicies& policies);
     static ::media::Result<MediaRealtimeInputGraph> appendCapture(
         MediaGraph& graph, const std::string& prefix, const MediaCaptureInputPlan& capture);
     static ::media::Result<MediaRealtimeInputGraph> append(
