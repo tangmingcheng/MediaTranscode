@@ -72,3 +72,7 @@ RealtimeVideoOutputOptions.h 在解析网络 transport 前强制要求码率和 
 484d74f1 增加线性单对象帧缓冲导入，541e5e81 增加活动 CRTC 平面预检与提交。两次均从本地同步改动至 .229 原工程，复用上述环境和 Release 目录，产物 out/build/rk-release/libmedia_transcode_drm.a。参考 [Linux DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html)，私有描述符串行导入，创建 FB 后关闭导入的 GEM 句柄，保留 AVFrame 引用。
 
 临时 C++ 探针由标准输入编译，不进入仓库。独立恢复定时器生效后临时停止 lightdm，执行 `/home/tang/MediaTranscode/out/build/rk-release/hdmi-check-541e5e81`。PID 1191794，退出 0，保留原警告 mpp_platform: client 12 driver is not ready!。RKMPP 硬件池分配 1920×1080 NV12，导入得 FB 314，对 HDMI-A-2 当前 3840×2160p30 的 CRTC 88 逐个检查 plane 54、74、94、114，DRM_MODE_ATOMIC_TEST_ONLY 均返回 0。没有实际显示该帧。重新启动 lightdm 后 Xorg 1191900 持有 master，显示模式不变，计时器已撤销。未经媒体验收，不能据此推断扫描输出成功或持续帧率。
+
+## 2026-12-23 连接器独占
+
+ba424d23 同步至 .229 原工程，使用前述环境与构建目录重编 libmedia_transcode_drm.a，核查连接器目录的非阻塞独占锁。参考 [flock](https://man7.org/linux/man-pages/man2/flock.2.html)。临时 C++ 探针 `/home/tang/MediaTranscode/out/build/rk-release/hdmi-lease-ba424d23` 返回 0。进程 1202367 持有未接屏的 HDMI-A-1。进程 1202368 再申请同口收到 WouldBlock，申请 HDMI-A-2 成功，数字 211 被拒绝。持有者直接退出后进程 1202365 重新申请成功。只验证遵守同一锁协议的进程，第三方和驱动重新注册不在本次实测内。
