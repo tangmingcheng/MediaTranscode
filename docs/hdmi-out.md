@@ -24,3 +24,9 @@
 2026-12-23，本地 160aa7d9。目标工程无 Git 元数据，仅确认 RealtimeVideoOutputOptions.h 哈希一致。启用 mtenv 和 ffenv 后运行 /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --help，退出 0，仅列出 udp、rtp、rtsp 输出，另报 mpp_platform: client 12 driver is not ready!。这不是媒体链路验收。
 
 card0 的 HDMI-A-1 未连接，HDMI-A-2 为 3840×2160p30，Xorg 持有 DRM master。参考 [kmssink](https://gstreamer.freedesktop.org/documentation/kms/index.html) 和 [DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html)，先枚举连接器、CRTC 和 plane，再验证模式及帧格式。不得抢占桌面。采集端 RgaCaptureFrames 已生成 DRM PRIME NV12，实际导入与扫描输出仍待验证。
+
+## 2026-12-23 接口探测记录
+
+本地 c3f39e24 的 CMakeLists.txt 和三个探测源文件同步到 /home/tang/MediaTranscode，逐文件 SHA256 与本地工作树一致。复用 out/build/rk-release，启用 mtenv 和 ffenv，FFmpeg 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0，探测工具使用系统 libdrm 2.4.101。首次构建用于比对接口和显示时序，第二次重编用于核对内核过滤的宽高比标记。
+
+执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，两次退出 0。初版 HDMI-A-2 仅列出 15 项，sysfs 有 19 项。请求宽高比和立体模式元数据后得到 19 项，其中四组相同时序的 flags 分别为 5 和 1048581。当前与首选均为 3840×2160p30，未列出 2160p60。HDMI-A-1 未连接，0 项。Xorg PID 1007 仍持有 card0 master。采集设备为 /dev/video11（stream_hdmirx）。端口路径仅作现场识别，尚未证明跨重启稳定性。未执行画面呈现或媒体验收。
