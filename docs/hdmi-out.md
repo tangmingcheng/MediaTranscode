@@ -488,3 +488,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 91e836b9，.174 runuser/mpv 3527013/3527017 先播，CLI 1885248 生成 SDP，核对 SHA-256 后启动 VLC 18996，再独立播放一次 3533027/3533040。采集 5281 帧序号连续，编码 DRM PRIME 5213、软件帧 0，planner zero_copy=false，编码包入出各 15642。网络 13:41:37.754 draining，38.255 retired，38.757 整图 stop.begin，采集和编码统计区间不同。显示至少提交 2608，边 10 丢 2639，平均单核 33.02%，工作集 26001408→33169408 B，errors=0，stalledIntervals=0，无音频。VLC 识别 H264，7 张中 181 至 901 五张人物动作变化。buffer deadlock prevented 两次、切片警告、迟到 3 次（10–26 ms）、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready、cleaning misc group。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC，均退出 0，Xorg 已恢复。待现场目视和拔插。
+
+### 2026-12-23 #57 HDMI IN 1080p60 → HDMI 4K30 与裸 RTP HEVC 1080p60 12 Mbps CBR（诊断）
+
+沿用 #56 三条命令，仅将 --video-codec h264 改为 --video-codec hevc。runuser/mpv 3541496/3541500，CLI 1894485，核对 H265/90000 SDP 散列后 VLC 12704，再播 3547506/3547510。采集 5132 帧序号连续，编码 DRM PRIME 5063、软件帧 0，planner zero_copy=false，编码包入出各 15192。显示至少提交 2534，边 10 丢 2564，平均单核 32.51%，工作集 26165248→32518144 B，errors=0，stalledIntervals=0，无音频。13:44:11.502 draining，12.004 retired，12.506 stop.begin，12.511 采集节点 Cancelled: FFmpegNodeRuntime output channel closed。VLC 识别 H265，8 张中 1 至 721 五张人物动作变化，一次 buffer deadlock prevented、D3D11VA 尺寸及切片警告、迟到 14 ms、SetThumbNailClip 0x800706F4。mpv、MPP 警告同 #56。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC，均退出 0，已恢复 Xorg master。待现场目视和拔插。
