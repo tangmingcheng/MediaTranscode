@@ -119,3 +119,14 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ```
 
 .174 runuser 2830340 / mpv 2830344 报 libvdpau_rockchip.so 缺失，播放自然退出 0。.229 以 150 秒恢复定时器保护，停 lightdm 后 CLI 1363078 接收 HDMI IN 1080p60，NV12 直显 2160p30，无编码、码率、RC 和音频漂移。含桌面共采集 2806，序号无跳变，最后采样提交 1388，丢弃 1402，停顿和工作线程错误均 0。平均单核 11.51%，RSS 始终 19320832 B，图负载峰值 14467584 B，4289 次预留全部释放。播放结束后 HDMI 仍有信号，kill -INT 1363078，caller_stop 退出 0。已恢复 lightdm，Xorg 1365701 取得 master，撤销定时器。本轮未取得现场画面确认，仅作运行回归。
+
+## 2026-12-23 HDMI IN 1080p60 → HDMI-A-1 离线启动，无编码、码率和 RC
+
+a7cbc5b5 从本地同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0，在 out/build/rk-release 重编 media_transcode_realtime_video_cli 验证显示分支持帧规划，退出 0。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-direct --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+.229 PID 1376411 在断开状态启动，40 秒后仍 waiting_device=1、提交 0，跨过默认首帧超时 30 秒。fd 17 指向 HDMI-A-1，/proc/locks 显示其独占 FLOCK，Xorg 1365701 保持 master。.174 runuser 2849977 / mpv 2849991 报 libvdpau_rockchip.so 缺失，单次播放退出 0。HDMI 仍传桌面，kill -INT 1376411 后 caller_stop 退出 0，锁释放。采集 2391，序号跳变、边丢弃、工作线程错误均 0，等待期计入 7 个停顿区间，平均单核 9.46%，RSS 19443712 B 不变，图负载峰值 8246784 B，7030 次预留全部释放。纯视频无 A/V 漂移。未接屏，无实际显示规格，仅验证离线等待。
