@@ -399,16 +399,9 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
             return ::media::Result<MediaEncodedBranchEndpoints>::failure(
                 ::media::ErrorInfo::invalidArgument("shared video source allocation contradicts its copy contract"));
         if (source.copy) {
-            nodes.sourceCopy = graph.addNode(MediaNodeKind::VideoFilter,
-                options.prefix + ".source_copy", "Shared video source isolation");
-            if (auto status = MediaGraphBuildSupport::addInputPortChecked(graph, owner, nodes.sourceCopy,
-                    "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status)
-                return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
-            if (auto status = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, nodes.sourceCopy,
-                    "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status)
-                return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
-            if (auto status = MediaVideoPlanOptionApplier::applyFilterExecutionPlan(graph, nodes.sourceCopy, *source.copy); !status)
-                return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
+            auto copy = addSourceCopy(graph, options.prefix, *source.copy);
+            if (!copy) return ::media::Result<MediaEncodedBranchEndpoints>::failure(copy.error());
+            nodes.sourceCopy = copy.value();
         }
         if (options.plan.outputFanout->noOutputs != MediaVideoNoOutputPolicy::Consume ||
             options.plan.outputFanout->overflow != MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary) {
@@ -492,6 +485,22 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     MediaGraph& graph, const MediaVideoTranscodeBranchOptions& options)
 {
     return buildVideoSegment(graph, options);
+}
+
+::media::Result<MediaNodeId> MediaVideoTranscodeBranchBuilder::addSourceCopy(
+    MediaGraph& graph, const std::string& prefix, const MediaVideoFilterExecutionPlan& plan)
+{
+    const auto node = graph.addNode(MediaNodeKind::VideoFilter,
+        prefix + ".source_copy", "Shared video source isolation");
+    if (auto status = MediaGraphBuildSupport::addInputPortChecked(graph, owner, node,
+            "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status)
+        return ::media::Result<MediaNodeId>::failure(status.error());
+    if (auto status = MediaGraphBuildSupport::addOutputPortChecked(graph, owner, node,
+            "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame, true, true); !status)
+        return ::media::Result<MediaNodeId>::failure(status.error());
+    if (auto status = MediaVideoPlanOptionApplier::applyFilterExecutionPlan(graph, node, plan); !status)
+        return ::media::Result<MediaNodeId>::failure(status.error());
+    return ::media::Result<MediaNodeId>::success(node);
 }
 
 ::media::Result<MediaVideoSourceDecoderEndpoints> MediaVideoTranscodeBranchBuilder::buildSourceDecoder(
