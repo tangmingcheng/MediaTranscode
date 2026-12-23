@@ -449,3 +449,7 @@ MediaMTX 1823664 监听 8554，CLI 1823689 监听 61884，FFmpeg 3440206 发 15.
 D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-rtsp-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-rtsp8- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
 ```
 MediaMTX 1834011、CLI 1834047、FFmpeg 3454470、VLC 32996。FFmpeg 退出 0，CLI 解出 943 帧 DRM PRIME，软件帧 0，HDMI 提交 459、边 16 丢 484，编码包为零。13:25:39 发布，13:25:49 i/o timeout，VLC Failed to connect，未产图，关闭退出 0。CLI 自行退出 1，RTSP publication did not write a video key packet before the startup deadline。单核平均 13.97%，工作集 25812992→27889664 B，stalledIntervals=5，无音频。MPP client 12 driver is not ready。MediaMTX SIGINT 0，Xorg master 恢复。
+
+### 2026-12-23 #8 静态共享源验证失败
+
+本地 c0e6e1db 同步至 .229，同上述路径与依赖重编 CLI，分离静态共享帧和动态订阅。复用 #8 MediaMTX、CLI、FFmpeg 命令，PID 1846400、1846434、3471934。CLI 编译图时退出 1，Invalid VideoOnly runtime graph shape: shared source copy differs from its decoder frame contract。采样前退出，无 CPU、内存或 A/V 结果，MPP client 12 driver is not ready，未发布，未开 VLC。FFmpeg 和 MediaMTX 均退出 0，已恢复桌面。
