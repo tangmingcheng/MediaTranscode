@@ -1,0 +1,123 @@
+# HDMI OUT 基础矩阵
+
+每项均含 HDMI 显示。117 项中 104 项须逐条物理拔插。独立画面规格及外测另计。
+
+|序号|平台|输入|输入编码|并行网络输出|输出编码|拔插|结果|
+|---|---|---|---|---|---|---|---|
+|1|RKMPP|RTP|H.264|仅显示|—|—|未执行|
+|2|RKMPP|RTP|H.264|RTP|H.264|待验|未执行|
+|3|RKMPP|RTP|H.264|RTP|HEVC|待验|未执行|
+|4|RKMPP|RTP|H.264|TS/UDP|H.264|待验|未执行|
+|5|RKMPP|RTP|H.264|TS/UDP|HEVC|待验|未执行|
+|6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|未执行|
+|7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|未执行|
+|8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|未执行|
+|9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|未执行|
+|10|RKMPP|RTP|HEVC|仅显示|—|—|未执行|
+|11|RKMPP|RTP|HEVC|RTP|H.264|待验|未执行|
+|12|RKMPP|RTP|HEVC|RTP|HEVC|待验|未执行|
+|13|RKMPP|RTP|HEVC|TS/UDP|H.264|待验|未执行|
+|14|RKMPP|RTP|HEVC|TS/UDP|HEVC|待验|未执行|
+|15|RKMPP|RTP|HEVC|TS/RTP|H.264|待验|未执行|
+|16|RKMPP|RTP|HEVC|TS/RTP|HEVC|待验|未执行|
+|17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
+|18|RKMPP|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
+|19|RKMPP|RTSP|H.264|仅显示|—|—|未执行|
+|20|RKMPP|RTSP|H.264|RTP|H.264|待验|未执行|
+|21|RKMPP|RTSP|H.264|RTP|HEVC|待验|未执行|
+|22|RKMPP|RTSP|H.264|TS/UDP|H.264|待验|未执行|
+|23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|未执行|
+|24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|未执行|
+|25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|未执行|
+|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|未执行|
+|27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|未执行|
+|28|RKMPP|RTSP|HEVC|仅显示|—|—|未执行|
+|29|RKMPP|RTSP|HEVC|RTP|H.264|待验|未执行|
+|30|RKMPP|RTSP|HEVC|RTP|HEVC|待验|未执行|
+|31|RKMPP|RTSP|HEVC|TS/UDP|H.264|待验|未执行|
+|32|RKMPP|RTSP|HEVC|TS/UDP|HEVC|待验|未执行|
+|33|RKMPP|RTSP|HEVC|TS/RTP|H.264|待验|未执行|
+|34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|待验|未执行|
+|35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|未执行|
+|36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
+|37|RKMPP|TS/UDP|H.264|仅显示|—|—|未执行|
+|38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|未执行|
+|39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|未执行|
+|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|待验|未执行|
+|41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|未执行|
+|42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
+|43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|
+|44|RKMPP|TS/UDP|H.264|RTSP Publish|H.264|待验|未执行|
+|45|RKMPP|TS/UDP|H.264|RTSP Publish|HEVC|待验|未执行|
+|46|RKMPP|TS/UDP|HEVC|仅显示|—|—|未执行|
+|47|RKMPP|TS/UDP|HEVC|RTP|H.264|待验|未执行|
+|48|RKMPP|TS/UDP|HEVC|RTP|HEVC|待验|未执行|
+|49|RKMPP|TS/UDP|HEVC|TS/UDP|H.264|待验|未执行|
+|50|RKMPP|TS/UDP|HEVC|TS/UDP|HEVC|待验|未执行|
+|51|RKMPP|TS/UDP|HEVC|TS/RTP|H.264|待验|未执行|
+|52|RKMPP|TS/UDP|HEVC|TS/RTP|HEVC|待验|未执行|
+|53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
+|54|RKMPP|TS/UDP|HEVC|RTSP Publish|HEVC|待验|未执行|
+|55|RKMPP|HDMI IN|原始帧|仅显示|—|—|未执行|
+|56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|未执行|
+|57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|未执行|
+|58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|未执行|
+|59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|未执行|
+|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|未执行|
+|61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|未执行|
+|62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|未执行|
+|63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|未执行|
+|64|Windows|RTP|H.264|仅显示|—|—|未执行|
+|65|Windows|RTP|H.264|RTP|H.264|待验|未执行|
+|66|Windows|RTP|H.264|RTP|HEVC|待验|未执行|
+|67|Windows|RTP|H.264|TS/UDP|H.264|待验|未执行|
+|68|Windows|RTP|H.264|TS/UDP|HEVC|待验|未执行|
+|69|Windows|RTP|H.264|TS/RTP|H.264|待验|未执行|
+|70|Windows|RTP|H.264|TS/RTP|HEVC|待验|未执行|
+|71|Windows|RTP|H.264|RTSP Publish|H.264|待验|未执行|
+|72|Windows|RTP|H.264|RTSP Publish|HEVC|待验|未执行|
+|73|Windows|RTP|HEVC|仅显示|—|—|未执行|
+|74|Windows|RTP|HEVC|RTP|H.264|待验|未执行|
+|75|Windows|RTP|HEVC|RTP|HEVC|待验|未执行|
+|76|Windows|RTP|HEVC|TS/UDP|H.264|待验|未执行|
+|77|Windows|RTP|HEVC|TS/UDP|HEVC|待验|未执行|
+|78|Windows|RTP|HEVC|TS/RTP|H.264|待验|未执行|
+|79|Windows|RTP|HEVC|TS/RTP|HEVC|待验|未执行|
+|80|Windows|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
+|81|Windows|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
+|82|Windows|RTSP|H.264|仅显示|—|—|未执行|
+|83|Windows|RTSP|H.264|RTP|H.264|待验|未执行|
+|84|Windows|RTSP|H.264|RTP|HEVC|待验|未执行|
+|85|Windows|RTSP|H.264|TS/UDP|H.264|待验|未执行|
+|86|Windows|RTSP|H.264|TS/UDP|HEVC|待验|未执行|
+|87|Windows|RTSP|H.264|TS/RTP|H.264|待验|未执行|
+|88|Windows|RTSP|H.264|TS/RTP|HEVC|待验|未执行|
+|89|Windows|RTSP|H.264|RTSP Publish|H.264|待验|未执行|
+|90|Windows|RTSP|H.264|RTSP Publish|HEVC|待验|未执行|
+|91|Windows|RTSP|HEVC|仅显示|—|—|未执行|
+|92|Windows|RTSP|HEVC|RTP|H.264|待验|未执行|
+|93|Windows|RTSP|HEVC|RTP|HEVC|待验|未执行|
+|94|Windows|RTSP|HEVC|TS/UDP|H.264|待验|未执行|
+|95|Windows|RTSP|HEVC|TS/UDP|HEVC|待验|未执行|
+|96|Windows|RTSP|HEVC|TS/RTP|H.264|待验|未执行|
+|97|Windows|RTSP|HEVC|TS/RTP|HEVC|待验|未执行|
+|98|Windows|RTSP|HEVC|RTSP Publish|H.264|待验|未执行|
+|99|Windows|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
+|100|Windows|TS/UDP|H.264|仅显示|—|—|未执行|
+|101|Windows|TS/UDP|H.264|RTP|H.264|待验|未执行|
+|102|Windows|TS/UDP|H.264|RTP|HEVC|待验|未执行|
+|103|Windows|TS/UDP|H.264|TS/UDP|H.264|待验|未执行|
+|104|Windows|TS/UDP|H.264|TS/UDP|HEVC|待验|未执行|
+|105|Windows|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
+|106|Windows|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|
+|107|Windows|TS/UDP|H.264|RTSP Publish|H.264|待验|未执行|
+|108|Windows|TS/UDP|H.264|RTSP Publish|HEVC|待验|未执行|
+|109|Windows|TS/UDP|HEVC|仅显示|—|—|未执行|
+|110|Windows|TS/UDP|HEVC|RTP|H.264|待验|未执行|
+|111|Windows|TS/UDP|HEVC|RTP|HEVC|待验|未执行|
+|112|Windows|TS/UDP|HEVC|TS/UDP|H.264|待验|未执行|
+|113|Windows|TS/UDP|HEVC|TS/UDP|HEVC|待验|未执行|
+|114|Windows|TS/UDP|HEVC|TS/RTP|H.264|待验|未执行|
+|115|Windows|TS/UDP|HEVC|TS/RTP|HEVC|待验|未执行|
+|116|Windows|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
+|117|Windows|TS/UDP|HEVC|RTSP Publish|HEVC|待验|未执行|

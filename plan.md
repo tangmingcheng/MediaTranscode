@@ -1,3 +1,7 @@
+# HDMI OUT 通用视频输出
+
+[实施顺序与当前进度](docs/hdmi-out.md) · [逐项验收矩阵](docs/hdmi-out-matrix.md)
+
 # 当前任务：固定实时视频合屏
 
 ## 当前进度：2026-11-16 rk423
