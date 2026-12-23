@@ -11,7 +11,7 @@ namespace media::ffmpeg::graph {
         return R::failure(::media::ErrorInfo::invalidArgument("Node reference retention requires matching typed holder facts"));
     // Existing conservative node contract: one working reference plus every
     // incident queue's capacity, independent of queue's SPSC sentinel storage.
-    std::uint64_t retained = 1;
+    std::uint64_t retained = facts.kind == MediaNodeKind::VideoPresentation ? presentationSurfaces() : 1;
     const auto add = [&](std::uint64_t count, const char* label) -> ::media::Status {
         auto sum = MediaCheckedArithmetic::add(retained, count, label);
         if (!sum) return ::media::Status::failure(sum.error());

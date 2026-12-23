@@ -1,4 +1,5 @@
 #include "MediaPresentationPlanner.h"
+#include "MediaNodeReferenceRetentionPlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #ifdef MT_HAVE_DRM_PRESENTATION
 #include "internal/display/drm/DrmPresentationTarget.h"
@@ -20,9 +21,11 @@ Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
     queues.metadata = 1; // Single format publication.
     queues.frame = 1; // Only the newest pending frame is useful to this sink.
     const auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
-    // Both the pending commit and previous scanout retain graph frame credits.
-    const auto retained = edges.videoFrame.queuePolicy.capacity + 2;
-    return Branch::success({std::move(target).value(), edges.metadata, edges.videoFrame, retained});
+    const std::uint64_t pending[] = {edges.videoFrame.queuePolicy.capacity};
+    auto retained = MediaNodeReferenceRetentionPlanner::plan(
+        {MediaNodeKind::VideoPresentation, pending, {}, {}, {}});
+    if (!retained) return Branch::failure(retained.error());
+    return Branch::success({std::move(target).value(), edges.metadata, edges.videoFrame, retained.value()});
 #else
     return Branch::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
 #endif

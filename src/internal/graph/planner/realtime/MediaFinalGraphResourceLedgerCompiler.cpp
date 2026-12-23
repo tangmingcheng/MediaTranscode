@@ -50,6 +50,7 @@ bool productionRealtimeNode(MediaNodeKind kind) noexcept
     case MediaNodeKind::StreamSplit:
     case MediaNodeKind::PacketFanout:
     case MediaNodeKind::FrameRoute:
+    case MediaNodeKind::VideoPresentation:
     case MediaNodeKind::VideoOutputFanout:
     case MediaNodeKind::EncodedVideoOutputFanout:
     case MediaNodeKind::VideoDecode:
@@ -608,7 +609,9 @@ compileLedger(
             std::vector<std::uint64_t> incidentCapacities;
             std::string filterInputRetentionAuthority;
             std::uint64_t retainedVideoSurfaces = 0;
-            if (node.kind == MediaNodeKind::VideoFrameRate &&
+            if (node.kind == MediaNodeKind::VideoPresentation) {
+                retainedVideoSurfaces = MediaNodeReferenceRetentionPlanner::presentationSurfaces();
+            } else if (node.kind == MediaNodeKind::VideoFrameRate &&
                 !hasVideoFilter) {
                 retainedVideoSurfaces = 2;
             } else if (node.kind == MediaNodeKind::VideoFilter) {

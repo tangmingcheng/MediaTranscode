@@ -16,6 +16,8 @@ struct MediaNodeReferenceRetentionFacts final {
 };
 class MediaNodeReferenceRetentionPlanner final {
 public:
+    // Blocking presentation holds the submitted frame and the previous scanout.
+    static constexpr std::uint64_t presentationSurfaces() noexcept { return 2; }
     static ::media::Result<std::uint64_t> plan(const MediaNodeReferenceRetentionFacts& facts);
 };
 }
