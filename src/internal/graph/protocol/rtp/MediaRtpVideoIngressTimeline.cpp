@@ -1,7 +1,7 @@
 #include "internal/graph/protocol/rtp/MediaRtpVideoIngressTimeline.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketTimestampAligner.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
-#include "internal/graph/utils/MediaCheckedArithmetic.h"
+#include "internal/graph/time/MediaVideoIngressInterval.h"
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -19,15 +19,11 @@ namespace media::ffmpeg::graph {
         const bool changed = generation != m_last->generation;
         std::int64_t delta;
         if (changed) {
-            if (generation < m_last->generation || receivedAtNs <= m_last->receivedAtNs)
-                return Result::failure(::media::ErrorInfo::invalidArgument("RTP video generation has no forward ingress interval"));
-            auto elapsed = MediaCheckedArithmetic::ceilScale(
-                static_cast<std::uint64_t>(receivedAtNs - m_last->receivedAtNs),
-                m_clockRate, 1'000'000'000, "RTP video receiver interval");
+            if (generation < m_last->generation)
+                return Result::failure(::media::ErrorInfo::invalidArgument("RTP video generation regressed"));
+            auto elapsed = mediaVideoIngressInterval(m_last->receivedAtNs, receivedAtNs, m_clockRate);
             if (!elapsed) return Result::failure(elapsed.error());
-            if (elapsed.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
-                return Result::failure(::media::ErrorInfo::invalidArgument("RTP video receiver interval exceeds packet timestamp range"));
-            delta = static_cast<std::int64_t>(elapsed.value());
+            delta = elapsed.value();
         } else {
             auto distance = MediaRtpPacketTimestampAligner::signedDistance(timestamp, m_last->timestamp);
             if (!distance) return Result::failure(distance.error());
