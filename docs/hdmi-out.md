@@ -872,3 +872,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 沿用第 40 项 Python 单次触发和 20 秒间隔二次发流。tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2594746，16:48:19.475 监听，19.713 首包，捕获 1、内核丢 0。.174 FFmpeg 269877、273703 各 943 帧 15.70 秒 16885 KiB，退出 0，无再编码及 RC。CLI 2594752 在 20.281 已销毁旧上下文并同设备重开 h264_rkmpp，packet_bytes=11059536 owner_bytes=1288。保留 client 12 driver is not ready 和 InvalidArgument: prepared-input ownership is valid only for raw RTP input。退出 1，早于首次 CPU/RSS 采样，未进入显示，无网络输出或 VLC，无 A/V 漂移。lightdm 已恢复，Xorg 2596811 为 DRM master。
+
+### 2026-12-23 第 37 项 RKMPP TS/UDP H.264 2560×1440p60 → HDMI 2160p30 断流恢复诊断
+
+本地 codex/hdmi-out b25113e9 取消 TS 误用的 RTP 标志，在 .229 /home/tang/MediaTranscode 使用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编 out/build/rk-release/media_transcode_realtime_video_cli 成功。此前 f49b7c0a 的 Windows Release 全量重建成功。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+第 40 项同一 Python 触发方式，间隔 20 秒再发。.174 FFmpeg 295420、298937 各 943 帧 15.70 秒 16885 KiB，TS 8810.4 kbit/s，退出 0。tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2612158，捕获 1、内核丢 0。CLI 2612160 在 16:53:21.220 监听，21.486 首包，22.054 h264_rkmpp 同设备重开，23.006 关键帧门打开，23.160 首次观察到 4 次提交。DRM PRIME → scale_rkrga 2560×1440 NV12 → DRM 3840×2160p30。未编码、无 RC、VLC 或 A/V 漂移。
+
+提交 427 → 896，49.514 等待，57.542 恢复，generation=2，接收间隔 20219218509 ns。保留 client 12 driver is not ready、Packet corrupt dts=1539000、隔离旧 PTS 1537500。16:54:25.385 再次等待，SIGINT 后 caller_stop 退出 0，停止时 MpegTsDemuxNode 报 Cancelled: FFmpegNodeRuntime output channel closed。单核平均/峰值 11.58/55.03%，工作集 28098560 → 56713216 B，图峰值 5797910 B / 10 对象，22816 次预留全部释放，workerErrors=0，边 7 丢 896，编码包 0。lightdm 已恢复，Xorg 2616514 为 DRM master。待目视及启动阶段帧数核查。
