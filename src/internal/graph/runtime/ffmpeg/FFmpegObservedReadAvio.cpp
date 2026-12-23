@@ -170,8 +170,10 @@ int FFmpegObservedReadAvio::read(void* opaque, std::uint8_t* destination, int re
     } guard(self);
     std::lock_guard readLock(self.m_readMutex);
     if (self.m_interruptState.cancelled()) return AVERROR_EXIT;
-    const int result = avio_read(self.m_inner, destination, requested);
+    const int result = avio_read_partial(self.m_inner, destination, requested);
+    if (self.m_interruptState.probeExpired()) return AVERROR(ETIMEDOUT);
     if (result <= 0) return result;
+    self.m_interruptState.observeRead();
     const auto count = static_cast<std::uint64_t>(result);
     if (self.m_offset > std::numeric_limits<std::uint64_t>::max() - count) {
         std::lock_guard lock(self.m_stateMutex);
@@ -197,7 +199,8 @@ int FFmpegObservedReadAvio::read(void* opaque, std::uint8_t* destination, int re
 
 int FFmpegObservedReadAvio::interrupt(void* opaque) noexcept
 {
-    return static_cast<FFmpegAvioInterruptState*>(opaque)->cancelled() ? 1 : 0;
+    const auto& state = *static_cast<FFmpegAvioInterruptState*>(opaque);
+    return state.cancelled() || state.probeExpired() ? 1 : 0;
 }
 
 ::media::Status FFmpegObservedReadAvio::status() const

@@ -8,6 +8,7 @@ extern "C" {
 }
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -28,10 +29,36 @@ public:
 
 class FFmpegAvioInterruptState final {
 public:
+    // Probe and protocol reads share the session's single reader. Only cancel()
+    // is called by the executor from another thread.
+    void beginProbe(std::chrono::milliseconds timeout, std::chrono::milliseconds readTimeout) noexcept
+    {
+        m_probeDeadline = Clock::now() + timeout;
+        m_readTimeout = readTimeout;
+    }
+    void observeRead() noexcept
+    {
+        if (m_probeDeadline) m_idleDeadline = Clock::now() + m_readTimeout;
+    }
+    bool probeExpired() const noexcept
+    {
+        if (!m_probeDeadline) return false;
+        const auto now = Clock::now();
+        return now >= *m_probeDeadline || (m_idleDeadline && now >= *m_idleDeadline);
+    }
+    void finishProbe() noexcept
+    {
+        m_probeDeadline.reset();
+        m_idleDeadline.reset();
+    }
     void cancel() noexcept { m_cancelled.store(true, std::memory_order_release); }
     bool cancelled() const noexcept { return m_cancelled.load(std::memory_order_acquire); }
 
 private:
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> m_probeDeadline;
+    std::optional<Clock::time_point> m_idleDeadline;
+    std::chrono::milliseconds m_readTimeout{};
     std::atomic_bool m_cancelled{false};
 };
 

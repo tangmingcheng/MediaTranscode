@@ -14,6 +14,7 @@ extern "C" {
 #include <libavformat/avformat.h>
 }
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -25,7 +26,8 @@ namespace media::ffmpeg::graph {
 
 struct MediaTsInputSessionOptions final {
     std::string protocolUrl;
-    AVDictionary* protocolOptions = nullptr;
+    std::chrono::milliseconds probeTimeout{};
+    std::chrono::milliseconds probeReadTimeout{};
     AVDictionary* demuxOptions = nullptr;
     std::size_t avioBufferBytes = 0;
     std::size_t packetStride = 0;

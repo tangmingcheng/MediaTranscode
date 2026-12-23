@@ -355,6 +355,7 @@ MediaTsInputSession::~MediaTsInputSession()
     }
     ReadLease guard(*this);
 
+    m_interruptState.finishProbe();
     if (m_durationProbe && !m_durationProbe->replayEmpty()) {
         auto replay = m_durationProbe->popReplay();
         if (!replay) {
@@ -437,6 +438,10 @@ MediaTsInputSession::readFrameFromSource()
                 "failed to allocate MPEG-TS packet"));
     }
     const int result = av_read_frame(m_formatContext, packet.get());
+    if (m_interruptState.probeExpired()) {
+        return ::media::Result<MediaTsReadFrameEnvelope>::failure(
+            ::media::ErrorInfo::ioFailure("MPEG-TS packet duration probe timed out", AVERROR(ETIMEDOUT)));
+    }
     const auto receivedAtNs = mediaSteadyClockNowNs();
     const auto observerStatus = m_observedAvio->status();
     if (!observerStatus) {
@@ -543,7 +548,12 @@ MediaTsInputSession::readFrameFromSource()
         return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
             ::media::ErrorInfo::unsupported("only 188-byte MPEG-TS framing is supported"));
     }
+    if (options.probeTimeout.count() <= 0 || options.probeReadTimeout.count() <= 0) {
+        return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
+            ::media::ErrorInfo::invalidArgument("MPEG-TS probe requires positive open and read deadlines"));
+    }
     auto session = std::unique_ptr<MediaTsInputSession>(new MediaTsInputSession());
+    session->m_interruptState.beginProbe(options.probeTimeout, options.probeReadTimeout);
     session->m_runtimeContract = MediaTsInputRuntimeContract{
         options.packetStride, options.evidenceCapacity,
         options.maximumPositionRegressionBytes, options.pesProvenanceCapacity,
@@ -555,10 +565,10 @@ MediaTsInputSession::readFrameFromSource()
     session->m_evidenceObserver = std::move(observer.value());
     auto avio = opener
         ? FFmpegObservedReadAvio::open(
-              options.protocolUrl, options.protocolOptions, options.avioBufferBytes,
+              options.protocolUrl, nullptr, options.avioBufferBytes,
               *session->m_evidenceObserver, session->m_interruptState, *opener)
         : FFmpegObservedReadAvio::open(
-              options.protocolUrl, options.protocolOptions, options.avioBufferBytes,
+              options.protocolUrl, nullptr, options.avioBufferBytes,
               *session->m_evidenceObserver, session->m_interruptState);
     if (!avio) return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(avio.error());
     session->m_observedAvio = std::move(avio.value());
@@ -581,6 +591,10 @@ MediaTsInputSession::readFrameFromSource()
     int result = avformat_open_input(&session->m_formatContext, nullptr, inputFormat, &demuxOptions);
     av_dict_free(&demuxOptions);
     if (result >= 0) result = avformat_find_stream_info(session->m_formatContext, nullptr);
+    if (session->m_interruptState.probeExpired()) {
+        return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
+            ::media::ErrorInfo::ioFailure("MPEG-TS input probe timed out", AVERROR(ETIMEDOUT)));
+    }
     if (result < 0) return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
         ::media::ErrorInfo::ffmpegFailure("failed to probe MPEG-TS input", result));
     auto observerStatus = session->m_observedAvio->status();

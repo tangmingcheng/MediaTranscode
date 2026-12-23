@@ -92,17 +92,11 @@ struct MediaTsSessionOpenSettings final {
 {
     MediaTsInputSessionOptions options;
     options.protocolUrl = settings.protocolUrl;
-    AVDictionary* protocolOptions = nullptr;
     AVDictionary* demuxOptions = nullptr;
-    const auto microseconds = [](int milliseconds) {
-        return std::to_string(static_cast<std::int64_t>(milliseconds) * 1000);
-    };
-    av_dict_set(&protocolOptions, "stimeout",
-                microseconds(settings.openTimeoutMs).c_str(), 0);
-    av_dict_set(&protocolOptions, "rw_timeout",
-                microseconds(settings.readTimeoutMs).c_str(), 0);
-    av_dict_set(&protocolOptions, "timeout",
-                microseconds(settings.readTimeoutMs).c_str(), 0);
+    // UDP protocol timeouts become terminal EIO in FFmpeg. Bound only probing;
+    // a running graph observes silence through its media activity window.
+    options.probeTimeout = std::chrono::milliseconds(settings.openTimeoutMs);
+    options.probeReadTimeout = std::chrono::milliseconds(settings.readTimeoutMs);
     av_dict_set(&demuxOptions, "analyzeduration",
                 std::to_string(settings.analyzeDurationUs).c_str(), 0);
     av_dict_set(&demuxOptions, "probesize",
@@ -111,7 +105,6 @@ struct MediaTsSessionOpenSettings final {
         av_dict_set(&demuxOptions, "fflags", "nobuffer", 0);
         av_dict_set(&demuxOptions, "flags", "low_delay", 0);
     }
-    options.protocolOptions = protocolOptions;
     options.demuxOptions = demuxOptions;
     options.avioBufferBytes = settings.avioBufferBytes;
     options.packetStride = settings.packetStride;
@@ -122,7 +115,6 @@ struct MediaTsSessionOpenSettings final {
     auto opened = opener
         ? opener(options)
         : MediaTsInputSession::open(options);
-    av_dict_free(&protocolOptions);
     av_dict_free(&demuxOptions);
     return opened;
 }
