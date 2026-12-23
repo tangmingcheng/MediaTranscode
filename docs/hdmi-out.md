@@ -712,3 +712,19 @@ print("step",sorted([(b[0]-a[0],b[1]-a[1],i) for i,(a,b) in enumerate(zip(rows,r
 ```
 
 </details>
+
+### 2026-12-23 第 40 项 TS/UDP → HDMI + TS/UDP，H.264 → H.264 2560×1440p60 12 Mbps CBR 重获复测（未通过）
+
+71bc1119 首编 capacity 重名，d7868aee 修正。同步该分支两份 planner 源文件至 .229 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编同目录 realtime CLI，Windows x64-release 全量重建成功。参照 [GStreamer 缓存待定时间戳](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-bad/gst/mpegtsdemux/tsdemux.c)和 [FFmpeg PCR 采样](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegts.c)，依据本项目时钟跟踪器从失锁到取得两个 PCR 的窗口，按流速率向上取整，60 包/秒 × 200 ms 得 12 包，当前提交单独计费。连续多次失锁仍受硬上限约束。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+.174 两次独立执行同一 FFmpeg 命令，间隔 20 s，PID 4006879、4009839 各 943 帧退出 0。首发触发命令如下，.229 以 ss 核实 CLI 监听后执行 printf start > /dev/udp/192.168.130.174/61889。
+```bash
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(60);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+.229 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2244164 仅确认首包，捕获侧丢 186。CLI 2244168 RKMPP 零拷贝，NV12 2160p30 提交 426 → 896。保留 Packet corrupt dts=1539000、MPP client 12 driver is not ready、cleaning misc group。generation=2 间隔 20193194989 ns。单核平均/峰值 30.54/96.84%，工作集 27922432 → 53313536 B，图峰值 12016355 B / 22 对象，最终归零，workerErrors=0，边 17 丢 897，纯视频无 A/V 漂移。提交 36947 报，过期 23，恢复请求 1。VLC 30024 有不同场景，13 张截图抽查 4 张，迟显 10 次最大 19424 ms，D3D11VA slices 6/24。源结束后 CLI 仍等待，SIGINT caller_stop 退出 0，VLC 退出 0。lightdm active，Xorg 2248396 持有 DRM master。未重复物理拔插。
