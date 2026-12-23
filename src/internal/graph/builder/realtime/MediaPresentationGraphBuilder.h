@@ -22,6 +22,7 @@ struct MediaPresentationGraph {
     MediaRealtimeExecutableGraph executable;
     std::unique_ptr<VideoPresentationNode> sink;
     MediaThreadingPolicy threading;
+    std::vector<std::unique_ptr<MediaRuntimeNode>> sourceNodes;
 };
 
 class MediaPresentationGraphBuilder final {
@@ -31,6 +32,8 @@ public:
     static Result<std::unique_ptr<VideoPresentationNode>> append(
         MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
         const std::optional<MediaEndpoint>& format, MediaPresentationBranch branch);
+    static Result<MediaPresentationGraph> build(MediaRtpPresentationSource source,
+                                                MediaPresentationBranch display);
     static Result<MediaPresentationGraph> build(MediaPreparedRealtimeInput input,
                                                 MediaPresentationPlan plan);
 };

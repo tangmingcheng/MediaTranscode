@@ -34,6 +34,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
     runtime.setThreadingPolicy(graph.threading);
     if (auto status = runtime.compile(std::move(graph.executable)); !status) return failure(status.error());
     control.setActiveStage(Stage::RuntimeNodeRegistration);
+    for (auto& node : graph.sourceNodes) {
+        if (auto status = runtime.registerRuntimeNode(std::move(node)); !status) return failure(status.error());
+    }
     auto* sink = graph.sink.get();
     if (auto status = runtime.registerRuntimeNode(std::move(graph.sink)); !status) return failure(status.error());
     if (auto status = runtime.registerDefaultRuntimeNodes(); !status) return failure(status.error());
