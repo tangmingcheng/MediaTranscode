@@ -95,6 +95,12 @@ private:
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
     std::size_t m_runtimeIngressBatchIndex = 0;
     bool m_runtimeBatchMediaRetired = false;
+    struct VideoAdmissionCounts {
+        std::uint64_t clockWaitPackets = 0;
+        std::uint64_t markersWithoutUnit = 0;
+        std::uint64_t keyframeWaitUnits = 0;
+        std::uint64_t admittedUnits = 0;
+    } m_videoAdmission;
     std::uint64_t m_runtimeIngressBatches = 0;
     std::uint64_t m_runtimeIngressDatagrams = 0;
     std::uint64_t m_runtimeIngressBytes = 0;
