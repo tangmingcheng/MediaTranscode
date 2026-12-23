@@ -851,3 +851,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 按第 40 项相同 Python 单次触发方式，ss 确认监听后 printf start > /dev/udp/192.168.130.174/61889，首发结束后 sleep 20 再次独立发流。.174 FFmpeg 113376、116939 各 943 帧退出 0。.229 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2475255 仅确认首包，捕获侧丢 64。CLI 2475260 选择 h264_rkmpp → scale_rkrga → hevc_rkmpp 零拷贝，HDMI 2160p30 NV12 提交 426 → 895。保留 Packet corrupt dts=1539000、MPP client 12 driver is not ready 和 cleaning misc group。隔离旧 PTS 1537500，generation=2 接收间隔 20228457201 ns。提交 37688 报，无过期或恢复请求，最大提交迟到 15817168 ns。VLC 10116 识别 HEVC，13 张抽查 4 张有变化，迟显 15 次 13–19371 ms（含 EOF 后 5 次），D3D11VA slices 6/28，退出 0。
 
 源结束后 SIGINT，caller_stop 退出 0。单核平均/峰值 28.51/80.90%，工作集 28495872 → 53129216 B，图峰值 11775975 B / 18 对象，37208 次预留均释放，workerErrors=0，边 17 丢 897。纯视频无 A/V 漂移。lightdm 已恢复，Xorg 2479438 为 DRM master。待目视、拔插及迟显核查。
+
+### 2026-12-23 第 37 项直出准备进度
+
+本地 codex/hdmi-out 的 2f7fdd0e 将首帧硬件表面准备改为接收视频流事实与包时基，RTP 合成和直接显示沿用原时基选择。首次 SCP 连接关闭，校验未通过，未解包。重传四个变更文件并校验 SHA256 后，在 .229 的 /home/tang/MediaTranscode 使用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编，产物 out/build/rk-release/media_transcode_realtime_video_cli 链接成功。Windows 4c902a08 和 2f7fdd0e 均在 out/build/x64-release 完成 VS2026 Release 全量重建。尚需接入 TS 首帧探测与回放、资源规划和显示 DAG，未作上屏验收。
