@@ -36,6 +36,7 @@ using MediaTsInitialPacketRetentionPlan = std::variant<
 struct MediaTsInitialAcquiringPacket final {
     ::media::ffmpeg::PacketPtr packet;
     MediaStreamKind streamKind = MediaStreamKind::Unknown;
+    std::int64_t receivedAtNs;
     MediaGraphPayloadReservation reservation;
 };
 
@@ -52,12 +53,14 @@ public:
     ::media::Status retain(
         ::media::ffmpeg::PacketPtr packet,
         MediaStreamKind streamKind,
+        std::int64_t receivedAtNs,
         MediaGraphPayloadReservation reservation);
     using Materializer = std::function<::media::Result<MediaBufferRef>(
-        const AVPacket&, MediaStreamKind,
+        const AVPacket&, MediaStreamKind, std::int64_t,
         const MediaGraphPayloadReservation&)>;
     ::media::Status stageReplay(const AVPacket& current,
                                 MediaStreamKind streamKind,
+                                std::int64_t currentReceivedAtNs,
                                 MediaGraphPayloadReservation currentReservation,
                                 const Materializer& materializer);
     ::media::Status stageSingleReplay(MediaBufferRef buffer,

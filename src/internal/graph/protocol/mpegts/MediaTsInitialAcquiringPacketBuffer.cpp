@@ -50,6 +50,7 @@ MediaTsInitialAcquiringPacketBuffer::create(
 ::media::Status MediaTsInitialAcquiringPacketBuffer::retain(
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
+    std::int64_t receivedAtNs,
     MediaGraphPayloadReservation reservation)
 {
     if (!packet || !reservation ||
@@ -103,7 +104,7 @@ MediaTsInitialAcquiringPacketBuffer::create(
     }
     m_packets.push_back(
         MediaTsInitialAcquiringPacket{
-            std::move(packet), streamKind, std::move(reservation)});
+            std::move(packet), streamKind, receivedAtNs, std::move(reservation)});
     ++usage.packets;
     usage.bytes += bytes;
     return ::media::Status::success();
@@ -112,6 +113,7 @@ MediaTsInitialAcquiringPacketBuffer::create(
 ::media::Status MediaTsInitialAcquiringPacketBuffer::stageReplay(
     const AVPacket& current,
     MediaStreamKind streamKind,
+    std::int64_t currentReceivedAtNs,
     MediaGraphPayloadReservation currentReservation,
     const Materializer& materializer)
 {
@@ -125,9 +127,10 @@ MediaTsInitialAcquiringPacketBuffer::create(
     const auto append = [&](
                             const AVPacket& packet,
                             MediaStreamKind kind,
+                            std::int64_t receivedAtNs,
                             const MediaGraphPayloadReservation& reservation)
                             -> ::media::Status {
-        auto materialized = materializer(packet, kind, reservation);
+        auto materialized = materializer(packet, kind, receivedAtNs, reservation);
         if (!materialized) {
             return ::media::Status::failure(materialized.error());
         }
@@ -137,13 +140,13 @@ MediaTsInitialAcquiringPacketBuffer::create(
     };
     for (const auto& retained : m_packets) {
         if (auto status = append(
-                *retained.packet, retained.streamKind,
+                *retained.packet, retained.streamKind, retained.receivedAtNs,
                 retained.reservation); !status) {
             return status;
         }
     }
     if (auto status = append(
-            current, streamKind, currentReservation); !status) return status;
+            current, streamKind, currentReceivedAtNs, currentReservation); !status) return status;
     m_replay = std::move(staged);
     clear();
     return ::media::Status::success();

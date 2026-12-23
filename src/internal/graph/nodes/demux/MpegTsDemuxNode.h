@@ -6,6 +6,8 @@
 #include "internal/graph/protocol/mpegts/MediaTsSourceClockMapper.h"
 #include "internal/graph/protocol/mpegts/MediaTsDemuxSession.h"
 
+#include "internal/graph/protocol/mpegts/MediaTsVideoIngressTimeline.h"
+
 #include <map>
 #include <memory>
 #include <optional>
@@ -40,11 +42,11 @@ private:
     ::media::Status enqueueLockedPacket(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        MediaGraphPayloadReservation reservation);
+        std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation);
     ::media::Status prepareLockedBatch(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        MediaGraphPayloadReservation reservation);
+        std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation);
     ::media::Result<MediaNodeProcessResult> emitReadyPacket(
         MediaGraphExecutionContext& context);
     ::media::Status emitEof(MediaGraphExecutionContext& context);
@@ -55,6 +57,7 @@ private:
     std::optional<MediaTsProgramClockPolicy> m_policy;
     std::optional<MediaTsRuntimeBinding> m_binding;
     std::uint64_t m_initialSourceGeneration = 0;
+    std::optional<MediaTsVideoIngressTimeline> m_videoTimeline;
     StreamClock m_videoClock;
     StreamClock m_audioClock;
     std::optional<MediaTsInitialAcquiringPacketBuffer> m_acquiringPackets;
