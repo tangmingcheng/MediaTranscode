@@ -1,5 +1,6 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
 #include "application/realtime/MediaRealtimeRecoveryWait.h"
+#include "application/realtime/MediaPresentationProgress.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
@@ -82,9 +83,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             reason = End::MaximumDuration;
             break;
         }
-        const auto count = sink->presented();
-        sink->requestRefresh();
-        const bool waiting = sink->waiting();
+        const auto [count, waiting] = MediaPresentationProgress::poll(*sink, runtime.diagnosticsEnabled());
         if (waiting || count != frames) {
             lastProgress = now;
             frames = count;
@@ -95,9 +94,6 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         }
         if (auto sample = runtime.acceptanceCollector().sample(count); !sample)
             return failure(sample.error());
-        mediaGraphDiagnosticLog(runtime.diagnosticsEnabled(), MediaGraphDiagnosticPhase::RuntimeNode,
-            "presentation completed_commits=" + std::to_string(count) +
-                " waiting_device=" + std::to_string(waiting));
         if ((liveRtp && frames) || observer.progress) {
             const auto report = MediaGraphRuntimeReporter::capture(runtime);
             if (liveRtp && frames)

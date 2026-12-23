@@ -1,6 +1,7 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 #include "application/realtime/MediaRealtimeRecoveryWait.h"
+#include "application/realtime/MediaPresentationProgress.h"
 #include "application/realtime/MediaRealtimeOutputRunController.h"
 #include "application/realtime/MediaRealtimeFixedOutputLifecycle.h"
 #include "application/realtime/MediaRealtimeCompositionPreparer.h"
@@ -300,7 +301,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             auto changed = outputs->poll();
             if (!changed) return {::media::Status::failure(changed.error()), MediaRealtimeVideoRunEndReason::Failure};
         }
-        if (display) display->requestRefresh();
+        if (display) MediaPresentationProgress::poll(*display, runtime.diagnosticsEnabled());
         auto lifecycleStatus = runtime.synchronizeThreadedState();
         if (!lifecycleStatus) {
             return {
