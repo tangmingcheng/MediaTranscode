@@ -76,13 +76,13 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     if (request.input.type != RealtimeInputType::RtpPort ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
         return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP source"));
-    if (auto status = control.check("RTP presentation source"); !status)
-        return Source::failure(status.error());
 #ifndef MT_HAVE_DRM_PRESENTATION
     return Source::failure(ErrorInfo::unsupported("No hardware RTP display backend in this build"));
 #endif
     const MediaPreparationControl control{std::chrono::steady_clock::now() +
         std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
+    if (auto status = control.check("RTP presentation source"); !status)
+        return Source::failure(status.error());
     auto prepared = MediaStandaloneRtpVideoSource::begin(request.input,
         *request.parameters.execution.streamSet, control);
     if (!prepared) return Source::failure(prepared.error());

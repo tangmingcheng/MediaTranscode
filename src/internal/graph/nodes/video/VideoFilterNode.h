@@ -26,6 +26,8 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+class MediaFfmpegPayloadReferences;
+
 class MediaGraphPayloadCreditLease;
 
 class VideoFilterLineageState final : public MediaVideoLineageState {
