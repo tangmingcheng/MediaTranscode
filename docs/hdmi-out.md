@@ -376,3 +376,11 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 VLC 29892 与 CLI 1741382 监听后，FFmpeg 3333084 发送 943 帧退出 0。h264_rkmpp → scale_rkrga → h264_rkmpp，zero_copy=true。NV12 提交 459 次，边 16 丢 484，首次报告丢 34。单核平均 32.11%，工作集 26517504→30019584 B，无音频，errors=0，stalledIntervals=3。13:01:16.998 waiting_for_input。编码包入队连续 61 次采样为 3600，SIGINT 后最终入出均 3604，caller_stop 0。MPP client 12 driver is not ready、cleaning misc group。Xorg master 已恢复。
 
 VLC 收 1440p 首图，orphaned video window 前迟到 9 次（8–124 ms），之后 5 次（17765–17823 ms），SetThumbNailClip 0x800706F4，退出 0。尚不能区分发送端排空和接收端积压，需比对线上尾包时间。待目视和拔插。
+
+### 2026-12-23 #4 停源后发送端复核
+
+复用上节全部命令。CLI 启动前在 .229 执行 `/usr/sbin/tcpdump -i eth0 -nn -s 96 -w out/mt-hdmi-restore-1798002169.log.pcap 'udp and dst host 192.168.96.122 and dst port 62020'`，CLI 退出后 SIGINT 停止抓包，tcpdump -nn -x -r 读取 TS 头。
+
+FFmpeg 3343677 发 943 帧退出 0，CLI 1749208 提交 459 次，边 16 丢 484，单核平均 31.81%，工作集 26796032→30048256 B，errors=0，stalledIntervals=3，无音频。13:03:28.439 waiting_for_input，13:03:33.352 后 SIGINT，caller_stop 0，Xorg 已恢复。MPP 警告同上。编码包入队连续 69 次采样 3604，最终入出均 3608。
+
+tcpdump 1749207 抓 18898 包，内核丢 0。出口 13:03:01.124144–33.435077，最大间隔 84.218 ms。从 13:03:17 起全部 528 个 UDP 载荷均为单个 188 B TS 包，PID 0、256 各 165 包，PID 257 为 198 个仅适配字段且携带 PCR 的包（b7 10），无视频负载。可见最终计数增加不能直接解释为停机时发送旧视频。VLC 18236 收到 1440p 首图，迟到 5 次（10–77 ms），D3D11VA 切片、orphaned video window 和 SetThumbNailClip 0x800706F4，退出 0。本次先停止 CLI 后关闭 VLC，未复现上轮长迟到，不能倒推上轮根因。
