@@ -861,3 +861,14 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 8ad5aa7b 为视频预检提供同步只读借用，沿用单次读取和原序回放，按 planner 给出的探测字节数、源包数、选中包数和原有读超时约束。170227ff 抽取解码保留量、首帧设备、SAR、色彩和表面分配检查。参考 [FFmpeg 探测缓存](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 和 [解码收发状态机](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)。现有网络路径未传探测器，TS 显示仍需接入实际解码回调、上下文重开及 DAG。
 
 本地 codex/hdmi-out 依次同步上述提交至 .229 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。8ad5aa7b 构建返回 0。170227ff 首次增量构建返回 0 但 nm -C 同时检出新旧校验符号，归档时间早于旧对象。改用 tar -xmzf 更新解包时间，11 步重编后返回 0，仅保留 MediaVideoDecoderProbe 的 readRetention、validateFirstFrame、inspect。Windows 首次构建期间源码变化，退出 1，具体错误未保留。固定 170227ff 后 out/build/x64-release 全量重建返回 0。两端均未计为媒体验收。
+
+### 2026-12-23 第 37 项 TS/UDP H.264 2560×1440p60 → HDMI 直出建图失败
+
+本地 codex/hdmi-out 同步至 .229 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。101d3b50 探测编译成功。0834bf59 接入 DAG 时输入类型未解包，编译失败。f49b7c0a 修正后构建成功。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+沿用第 40 项 Python 单次触发和 20 秒间隔二次发流。tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2594746，16:48:19.475 监听，19.713 首包，捕获 1、内核丢 0。.174 FFmpeg 269877、273703 各 943 帧 15.70 秒 16885 KiB，退出 0，无再编码及 RC。CLI 2594752 在 20.281 已销毁旧上下文并同设备重开 h264_rkmpp，packet_bytes=11059536 owner_bytes=1288。保留 client 12 driver is not ready 和 InvalidArgument: prepared-input ownership is valid only for raw RTP input。退出 1，早于首次 CPU/RSS 采样，未进入显示，无网络输出或 VLC，无 A/V 漂移。lightdm 已恢复，Xorg 2596811 为 DRM master。
