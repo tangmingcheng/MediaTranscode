@@ -14,7 +14,7 @@ extern "C" {
 
 #include "internal/graph/planner/realtime/MediaPreparedRtpIngressPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpInputStoragePlanner.h"
-#include "internal/graph/planner/realtime/MediaRtpSourcePreflight.h"
+#include "internal/graph/planner/realtime/MediaStandaloneRtpVideoSource.h"
 #include "internal/graph/planner/realtime/MediaCaptureStartupRetentionPlanner.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpStartupPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncStartupPolicyPlanner.h"
@@ -232,15 +232,8 @@ MediaThreadingPolicy planThreadingPolicy() noexcept
 
 ::media::Result<MediaPipelinePlan> planRawRtpVideoPipeline(
     const MediaRealtimeRtpTranscodeRequest& request,
-    const MediaDetectedRtpVideoSignaling* detected,
-    const MediaRational& detectedFrameRate)
+    MediaInputVideoStreamInfo input)
 {
-    auto signaling = MediaRealtimeRtpVideoSignalingResolver::resolve(
-        request.input.videoRtp, detected);
-    if (!signaling) {
-        return ::media::Result<MediaPipelinePlan>::failure(
-            signaling.error());
-    }
     auto outputUrls = MediaRealtimeOutputPolicyPlanner::planUrls(request);
     if (!outputUrls) {
         return ::media::Result<MediaPipelinePlan>::failure(outputUrls.error());
@@ -251,30 +244,9 @@ MediaThreadingPolicy planThreadingPolicy() noexcept
         return ::media::Result<MediaPipelinePlan>::failure(
             pipelineOptions.error());
     }
-    pipelineOptions.value().probeWidth = signaling.value().codedSize.width;
-    pipelineOptions.value().probeHeight = signaling.value().codedSize.height;
-    pipelineOptions.value().sourceFrameRate = detectedFrameRate;
-    MediaInputVideoStreamInfo input;
-    input.streamIndex = MediaRealtimeRawInputPlan::VideoStreamIndex;
-    input.codecName = canonicalCodecName(request.input.videoRtp.codecName);
-    input.width = signaling.value().codedSize.width;
-    input.height = signaling.value().codedSize.height;
-    input.frameRate = detectedFrameRate;
-    auto sourceRequest = request.input.videoRtp;
-    sourceRequest.fmtp = signaling.value().fmtp;
-    auto descriptor = MediaRealtimeRtpCodecRegistry::describe(MediaStreamKind::Video, sourceRequest);
-    if (!descriptor) return ::media::Result<MediaPipelinePlan>::failure(descriptor.error());
-    auto config = MediaRealtimeRtpCodecRegistry::planDepacketizerConfig(
-        MediaStreamKind::Video, sourceRequest, descriptor.value());
-    if (!config) return ::media::Result<MediaPipelinePlan>::failure(config.error());
-    auto snapshot = MediaRawRtpStreamDescriptorFactory::create(config.value());
-    if (!snapshot) return ::media::Result<MediaPipelinePlan>::failure(snapshot.error());
-    const auto* stream = snapshot.value()->inputStreamSnapshot(0);
-    if (!stream) return ::media::Result<MediaPipelinePlan>::failure(
-        ::media::ErrorInfo::notInitialized("raw RTP video descriptor has no stream snapshot"));
-    auto parameters = stream->cloneCodecParameters();
-    if (!parameters) return ::media::Result<MediaPipelinePlan>::failure(parameters.error());
-    input.sourceColorRange = parameters.value()->color_range;
+    pipelineOptions.value().probeWidth = input.width;
+    pipelineOptions.value().probeHeight = input.height;
+    pipelineOptions.value().sourceFrameRate = input.frameRate;
     return MediaPipelinePlanner::planVideoTranscodeKnownInput(
         std::move(input), request.input.videoRtp.url,
         std::move(pipelineOptions).value());
@@ -1603,25 +1575,15 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
     if (auto status = control.check("realtime input preparation"); !status)
         return ::media::Result<MediaRealtimeTranscodePreflight>::failure(status.error());
     if (request.input.type && *request.input.type == RealtimeInputType::RtpPort) {
-        const auto preflightDeadline = control.deadline;
-        auto capturing = MediaRtpSourcePreflight::begin(
-            request.input, *request.parameters.execution.streamSet, preflightDeadline, cancellation,
-            MediaStandalonePreparationStorage{}, MediaRtpVideoPreparationIntent::CanonicalIntervals);
-        if (!capturing) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(capturing.error());
-        auto observed = capturing.value().observation();
-        if (!observed) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(observed.error());
-        const auto* cadence = std::get_if<MediaObservedVideoCadence>(&observed.value().timing);
-        if (!cadence || cadence->rate.num <= 0 || cadence->rate.den <= 0)
-            return ::media::Result<MediaRealtimeTranscodePreflight>::failure(
-                ::media::ErrorInfo::notInitialized(
-                    "Standalone RTP planning requires observed canonical cadence"));
-        const auto* detectedForPlanning = request.input.videoRtp.fmtp
-            ? nullptr : &observed.value().signaling;
-        auto preplannedVideo = planRawRtpVideoPipeline(
-            request, detectedForPlanning, cadence->rate);
+        auto preparedSource = MediaStandaloneRtpVideoSource::begin(
+            request.input, *request.parameters.execution.streamSet, control);
+        if (!preparedSource) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(preparedSource.error());
+        auto& rtp = preparedSource.value();
+        const auto rate = rtp.video.frameRate;
+        auto preplannedVideo = planRawRtpVideoPipeline(request, std::move(rtp.video));
         if (!preplannedVideo)
             return ::media::Result<MediaRealtimeTranscodePreflight>::failure(preplannedVideo.error());
-        auto sealed = std::move(capturing).value().seal();
+        auto sealed = std::move(rtp.capture).seal();
         if (!sealed) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(sealed.error());
         auto resources = sealed.value().resources();
         if (!resources) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(resources.error());
@@ -1629,7 +1591,7 @@ MediaRealtimeRtpTranscodePlanner::planPreparedInput(
         auto planned = planWithInput(
             request, nullptr, nullptr, &source.video, source.audio,
             &source.videoIngress, source.audioIngress, std::move(preplannedVideo).value(),
-            detectedForPlanning, &cadence->rate, &control);
+            rtp.detected ? &*rtp.detected : nullptr, &rate, &control);
         if (!planned) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(planned.error());
         auto inputs = std::move(sealed).value().release();
         if (!inputs) return ::media::Result<MediaRealtimeTranscodePreflight>::failure(inputs.error());
