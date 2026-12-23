@@ -225,3 +225,16 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 ```
 
 .229 探针 1530704 绑定后 .174 FFmpeg 3063624 发送 943 帧、15.70 秒，双方退出 0。启动采样 CPU 2.0%、RSS 12360 KiB。封存 843 个数据报，生产构建器 appendRtpSource 建立 5 节点，关键帧门控启用，单次发布上限 1 个访问单元，解码节点 3、隔离节点 5。源为 H.264 2560×1440 60 fps SAR 1:1，h264_rkmpp 与 scale_rkrga 首帧 NV12 表面 8908800 B。仍见 client 12 driver is not ready! 和未启动适配器销毁时 aborted。未运行图、未观察屏幕或持续内存，无音频漂移数据，不能按整链通过。
+
+### 2026-12-23 shuishan RTP → HDMI OUT 首次运行，源停后误报失败
+
+本地 72e0cadf 至 da90ca97 同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 和 out/build/rk-release，重编 media_transcode_realtime_video_cli 验证硬件内存计量成功。a1f87486 至 3c3d2b7c 接通运行图后联编发现准备控制声明顺序和 VideoFilterNode.h 缺前置声明，e01fd9cb 修正后重编退出 0。
+
+```bash
+# .229
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+# .174
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+CLI 1562189 绑定后 FFmpeg 3108180 单次发送 943 帧，15.70 秒退出 0。H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，直显无编码 RC。DRM 读回 NV12，完成 453 次提交，边 6 丢弃 490 帧，不能据此判定网络零丢包。107 次采样含断流等待，单核 CPU 均值 14.63%、峰值 29.95%，工作集初值及峰值 26165248 B。图内高水位 150265167 B、13 对象，压力失败与 workerErrors 均 0。纯视频无 A/V 漂移。保留 client 12 driver is not ready!。源停后超过进度窗口报 HardwareUnavailable: no completed display commit within the run policy，CLI 退出 1，清理时 11326 次预留与释放相等。未做热插拔或目视验收。LightDM 恢复，Xorg 1565122 持有 DRM master，3840×2160p30。
