@@ -1,10 +1,49 @@
 #include "MediaPresentationGraphBuilder.h"
 #include "MediaRealtimeInputGraphBuilder.h"
+#include "internal/graph/builder/segments/MediaVideoTranscodeBranchBuilder.h"
+#include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
 #include "internal/graph/planner/realtime/MediaGraphFrameCreditContractPlanner.h"
 #include "internal/graph/planner/realtime/MediaGraphPayloadProducerRegistryCompiler.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 
 namespace media::ffmpeg::graph {
+
+Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendRtpSource(
+    MediaGraph& graph, const MediaRtpPresentationSource& source)
+{
+    using Nodes = Result<MediaPresentationSourceNodes>;
+    if (!source.video.filterExecution || !source.decoder || !source.ingress.valid())
+        return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared RTP display source"));
+    const auto stream = source.raw.video.streamIndex;
+    auto input = MediaRealtimeInputGraphBuilder::appendVideoPackets(graph, "input",
+        RealtimeInputType::RtpPort, source.input, stream, MediaBranchMode::TranscodeFrame,
+        {source.edges, source.edges.synchronizedPacket, false});
+    if (!input) return Nodes::failure(input.error());
+    const auto& endpoints = input.value();
+    MediaVideoSourceBranchOptions options;
+    options.prefix = "input.video";
+    options.plan = source.video;
+    options.sourceStreamIndex = stream;
+    options.timing = source.timing;
+    options.queues = source.queues;
+    options.edgePolicies = source.edges;
+    options.inputStartRequiresKeyFrame = source.requireKeyFrame;
+    options.formatSourceNode = endpoints.videoFormat.node;
+    options.formatSourcePort = endpoints.videoFormat.port;
+    options.packetSourceNode = endpoints.videoPacket.node;
+    options.packetSourcePort = endpoints.videoPacket.port;
+    auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(graph, options, std::nullopt);
+    if (!decoder) return Nodes::failure(decoder.error());
+    auto copy = MediaVideoTranscodeBranchBuilder::addSourceCopy(graph, options.prefix,
+        *source.video.filterExecution);
+    if (!copy) return Nodes::failure(copy.error());
+    const auto& decoded = decoder.value().frame;
+    if (!graph.connect(decoded.node, decoded.port, copy.value(), "frame",
+            options.prefix + ".decoded", source.edges.synchronizedVideoFrame).isValid())
+        return Nodes::failure(ErrorInfo::internalError("Cannot bind display isolation filter"));
+    return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacket.node,
+        decoder.value().codecResolver, decoded.node, {copy.value(), "frame"}});
+}
 
 Result<std::unique_ptr<VideoPresentationNode>> MediaPresentationGraphBuilder::append(
     MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
