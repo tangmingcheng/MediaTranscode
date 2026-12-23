@@ -7,7 +7,7 @@
 |1|RKMPP|RTP|H.264|仅显示|—|—|已实测提交及断流恢复，待目视|
 |2|RKMPP|RTP|H.264|RTP|H.264|待验|未执行|
 |3|RKMPP|RTP|H.264|RTP|HEVC|待验|未执行|
-|4|RKMPP|RTP|H.264|TS/UDP|H.264|待验|未执行|
+|4|RKMPP|RTP|H.264|TS/UDP|H.264|待验|两轮均提交 459 次，VLC 收首图，关闭时长迟到未复现，待目视与拔插|
 |5|RKMPP|RTP|H.264|TS/UDP|HEVC|待验|未执行|
 |6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|离线已抽帧，在线提交 460 次，VLC 首图及 5 次迟到，待目视与拔插|
 |7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|已实测提交及 VLC 首帧，待整链验收|
