@@ -533,3 +533,10 @@ VLC 18992、CLI 1921484 确认监听后 FFmpeg 3584972 发 943 帧退出 0。CLI
 ```
 
 VLC 36916、CLI 1942887、tcpdump 1942885、FFmpeg 3613169。13:56:46.856 确认监听，47.116 收首包。CLI 仍报 MpegTsDemuxNode locked PES provenance requires locked exact origin，自行退出 1，MPP client 12 driver is not ready，单样本单核 76.77%，工作集 28221440→62193664 B，errors=3，编码和显示均 0，无音频。FFmpeg 943 帧退出 0，VLC cannot peek，无图，关闭退出 0，Xorg 已恢复。
+
+
+### 2026-12-23 第 40 项初始 PCR 等待复测（失败）
+
+从 codex/hdmi-out d74debfe 同步解复用节点到 .229 /home/tang/MediaTranscode，在 out/build/rk-release 重编该目录的 media_transcode_realtime_video_cli，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。参考 [GStreamer tsdemux](https://raw.githubusercontent.com/GStreamer/gstreamer/main/subprojects/gst-plugins-bad/gst/mpegtsdemux/tsdemux.c) 等待时间戳，项目沿用有界保留和锁定后回放，仅接纳初始代、起点证据一致的已定位 PES。共享节点涉及 Windows，尚未同规格复验。
+
+沿用上一轮监听触发与命令，VLC 16320、tcpdump 1957752、CLI 1957756、.174 FFmpeg 3634241。14:01:02.282 确认监听，02.542 首包，shuishan 943 帧发送退出 0。RKMPP 零拷贝，仍有 client 12 driver is not ready!。CLI 退出 1，错误变为 MPEG-TS initial acquiring packet retention capacity exhausted。机器 CPU 均值 0.798% 峰值 1.070%（仅两次），工作集 28196864 → 30326784 B，载荷峰值 5759637 B，预留/释放 12/12。纯视频无 A/V 漂移，编码和 HDMI 提交均 0，VLC 无图退出 0。LightDM 已恢复，Xorg 1959701 为 DRM master，3840×2160p30。
