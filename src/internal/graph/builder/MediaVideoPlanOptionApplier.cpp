@@ -219,9 +219,8 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     if (nodes.hardwareTransfer.isValid()) if (auto status = setOption(graph, nodes.hardwareTransfer, "transfer.direction", transferDirectionName(source.transferDirection)); !status) return status;
     if (nodes.videoFilter.isValid()) {
         if (source.filterReadiness) {
-            auto readiness = MediaVideoFrameReadinessPlanCodec::encode(*source.filterReadiness);
-            if (!readiness) return ::media::Result<void>::failure(readiness.error());
-            if (auto status = applyOptions(graph, nodes.videoFilter, readiness.value()); !status) return status;
+            if (auto status = MediaVideoPlanOptionApplier::applyReadiness(graph, nodes.videoFilter,
+                    *source.filterReadiness); !status) return status;
         }
         if (source.filterImplementation == MediaVideoFilterImplementation::Unknown ||
             source.filterImplementation == MediaVideoFilterImplementation::None) {
@@ -348,9 +347,7 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
         if (!mediaVideoFrameProducerMatchesRole(*plan.decoderReadiness, MediaVideoFrameProducerRole::Decoder))
             return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
                 "Decoder readiness does not describe its admitted producer operation"));
-        auto readiness = MediaVideoFrameReadinessPlanCodec::encode(*plan.decoderReadiness);
-        if (!readiness) return ::media::Result<void>::failure(readiness.error());
-        if (auto status = applyOptions(graph, nodes.videoDecode, readiness.value()); !status) return status;
+        if (auto status = applyReadiness(graph, nodes.videoDecode, *plan.decoderReadiness); !status) return status;
     }
     return applyDecoderPolling(graph, nodes, plan);
 }
@@ -380,6 +377,14 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     }
     return applySourceExecution(graph, nodes, plan, cadence
         ? MediaVideoFrameLineageProduct::CanonicalInterval : MediaVideoFrameLineageProduct::SourceDisplayPoint);
+}
+
+::media::Result<void> MediaVideoPlanOptionApplier::applyReadiness(
+    MediaGraph& graph, MediaNodeId node, const MediaVideoFrameProducerFacts& facts)
+{
+    auto readiness = MediaVideoFrameReadinessPlanCodec::encode(facts);
+    if (!readiness) return ::media::Result<void>::failure(readiness.error());
+    return applyOptions(graph, node, readiness.value());
 }
 
 ::media::Result<void> MediaVideoPlanOptionApplier::applySourceCopyFacts(

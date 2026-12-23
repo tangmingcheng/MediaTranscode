@@ -13,7 +13,7 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendRtpSou
     MediaGraph& graph, const MediaRtpPresentationSource& source)
 {
     using Nodes = Result<MediaPresentationSourceNodes>;
-    if (!source.video.filterExecution || !source.decoder || !source.ingress.valid())
+    if (!source.video.filterReadiness || !source.video.filterExecution || !source.decoder || !source.ingress.valid())
         return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared RTP display source"));
     const auto stream = source.raw.video.streamIndex;
     auto input = MediaRealtimeInputGraphBuilder::appendVideoPackets(graph, "input",
@@ -42,6 +42,8 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendRtpSou
             source.video.decoder.outputFrame, source.video.filter.outputFrame,
             *source.video.filterExecution, source.video.filterImplementation); !status)
         return Nodes::failure(status.error());
+    if (auto status = MediaVideoPlanOptionApplier::applyReadiness(graph, copy.value(),
+            *source.video.filterReadiness); !status) return Nodes::failure(status.error());
     const auto& decoded = decoder.value().frame;
     if (!graph.connect(decoded.node, decoded.port, copy.value(), "frame",
             options.prefix + ".decoded", source.edges.synchronizedVideoFrame).isValid())
