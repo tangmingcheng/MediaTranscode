@@ -589,3 +589,12 @@ VLC 30156、tcpdump 1984028、CLI 1984032、.174 FFmpeg 3671981。14:08:43.664 �
 从 codex/hdmi-out 98cb2e82 同步到 .229 /home/tang/MediaTranscode，因分离探测超时与运行期等待，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。Ninja 2001437 完成链接，复查无待编项目且返回 0。Windows 同版本 VS2026 Release 全量重建 0，out/build/x64-release 下缓存、Ninja 文件和两个 CLI 齐全，未实测 Windows 输入。依据 [FFmpeg AVIO](https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/avio.c) 的超时 EIO 和 [GStreamer udpsrc](https://gstreamer.freedesktop.org/documentation/udp/udpsrc.html) 静默通知，保留单读者和取消机制，不吞真实 I/O 错误。首数据前受打开期限限制，后续探测另有读取期限，运行期靠进度窗口报告静默。
 
 逐字复用上一节三条媒体命令，首次沿用监听触发，停源进入等待后单独重启同一 FFmpeg 命令，日志追加。VLC 568、tcpdump 2033884、CLI 2033896、.174 FFmpeg 3727607、3731492 各 943 帧退出 0。14:20:06.437 确认监听，06.704 收包。4K30 NV12，14:20:34.580 waiting_for_input，427 次提交、workerErrors=0。重入报 Packet corrupt (stream = 0, dts = 1539000)，14:20:49.554 MpegTsDemuxNode 报 MPEG-TS PTS/DTS regression or unwrap failure，CLI 退出 1，最终 428 次提交，边 17 丢弃 424，网络提交 17839 个数据报。VLC 9 张中前 4 张画面变化，迟显 14–81 ms 及 25985 ms，切片告警，退出 0。机器 CPU 168 次均值 2.970% 峰值 9.896%，工作集 28139520→52502528 B，载荷峰值 11662020 B，18343 次预留全部释放。纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready! 和 cleaning misc group。未目视及拔插，LightDM 恢复，Xorg 2037837 为 DRM master。
+
+
+### 2026-12-23 第 40 项 TS/UDP H.264 → HDMI + TS/UDP H.264 2560×1440p60 12 Mbps CBR（重入分支失败）
+
+从 codex/hdmi-out 17c57eef 同步至 .229 /home/tang/MediaTranscode，因分离失效 PES 和时钟边界，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。参考 [GStreamer tsdemux](https://raw.githubusercontent.com/GStreamer/gstreamer/main/subprojects/gst-plugins-bad/gst/mpegtsdemux/tsdemux.c) 中断处理，失效来源不进入新时钟回放队列。Windows VS2026 Release 全量重建返回 0，尚未同规格实测。
+
+沿用第 40 项 -r 60 复测三条媒体命令及首发触发，静默后独立重启原 FFmpeg 命令三次。VLC 19672、tcpdump 2050236、CLI 2050238、FFmpeg 3749507/3754233/3756580/3761435 各 943 帧退出 0。14:24:56.022 监听，56.263 首包。三次 Packet corrupt (stream = 0, dts = 1539000)。RKMPP 零拷贝、DRM 3840×2160p30 NV12，三次等待后 media_resumed，HDMI 提交 441→911→1382→1852，边 17 丢弃 1855。未确认现场拔插，未见 waiting_device=1。14:25:27.554 首次重入网络分支 node 8 VideoFrameRateNode input pts moved backwards current=126000 last=1537500，output_id=1 failed，网络仅提交 18195 个数据报。VLC 共 16 张截图，前四张画面变化，不能证明重入后有网络输出。保留切片告警和迟显 72–156 ms，期间 Windows 构建，VLC 退出 0。
+
+停源后静默中 kill -INT 2050238，caller_stop 0，workerErrors=1。机器 CPU 660 次均值 1.735% 峰值 10.417%，工作集 28295168→76783616 B，峰值 76898304 B，载荷峰值 11682485 B，57143 次预留全部释放，纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready! 和 cleaning misc group。LightDM 恢复，Xorg 2059963 持有 DRM master。
