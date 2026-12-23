@@ -60,3 +60,9 @@ card0 的 HDMI-A-1 未连接，HDMI-A-2 为 3840×2160p30，Xorg 持有 DRM mast
 退出 2。原始输出为 mpp_platform: client 12 driver is not ready! 和 [CLI] fatal exception: unsupported --output-transport: hdmi。拒绝发生在参数解析，未建立生产 DAG，无媒体指标。此命令仅用于复现现有入口限制。
 
 RealtimeVideoOutputOptions.h 在解析网络 transport 前强制要求码率和 GOP。应将显示请求独立于网络编码请求，由 planner 编排。同一源的显示分支应从 VideoOutputFanoutNode 订阅编码前帧，并校验源代次。MediaVideoFrameReadiness 标记生产完成，不能据此释放仍在扫描输出的帧。显示端应在替代帧翻转完成或停用确认后归还旧帧，独立处理设备等待，禁止阻塞网络分支。上述接入尚未实现。
+
+## 2026-12-23 专用屏幕环境核查
+
+712f20d8 的两份 DRM 文件和设备工具入口同步至 .229 原工程，沿用前述环境、前缀、目录和设备工具产物。重编用于检查 CRTC 和 plane 的候选关系。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，桌面运行和停止时均退出 0。HDMI-A-2 对应 CRTC 88，平面 54、74、94、114 列出 NV12。该格式列表不能证明带实际布局和缩放的提交可用。
+
+先用 systemd-run 设置 90 秒后启动 lightdm 的独立保护，确认计时器 active 后执行 systemctl stop lightdm。/sys/kernel/debug/dri/0/clients 无持有者，summary 仍为 3840×2160p30，平面 74 保持绑定。执行 systemctl start lightdm 后服务 active，Xorg 1176483 重新持有 master，屏幕模式不变，随后撤销定时器。v4l2-ctl -d /dev/video11 --query-dv-timings 检出 1080p60。未运行媒体链路。
