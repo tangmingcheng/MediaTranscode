@@ -142,3 +142,14 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 VLC 15820 监听 UDP 62020，CLI 1401066 监听 127.0.0.1:61884 后 FFmpeg 1401077 单次发出 395 帧并退出 0。RKMPP 硬件候选 h264_rkmpp → scale_rkrga → hevc_rkmpp。VLC 日志收到首帧，HEVC Main 2560×1440，表面尺寸 2560×1536，关闭时另有 SetThumbNailClip failed: 0x800706F4。无逐帧画面证据。实时输入结束后继续等待，核对身份后 kill -INT 1401066，caller_stop 退出 0，关闭 VLC。含源停后等待期平均单核 12.32%，峰值 55.03%，RSS 27815936 → 32018432 B，队列峰值 44，停顿区间 8，工作线程错误及边丢弃 0，8190 次预留全部释放。保留 mpp_platform: client 12 driver is not ready! 与 mpp_buffer_service_deinit cleaning misc group。纯视频无 A/V 漂移。本轮没有接 HDMI 输出，不计入并行矩阵。
+
+## 2026-12-23 原始 RTP 解码首帧诊断
+
+5d99d515 提取共享解码器准备与资源预留，ba527cae 增加 RTP 直显源探测。两次均从本地同步至 .229 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0 在 out/build/rk-release 重编 media_transcode_realtime_video_cli，退出 0，仍有 AVCodec::pix_fmts 弃用警告。临时 C++ 探针从标准输入编译，仅调用 MediaRtpPresentationSource::prepare，视频 H.264 PT96 时钟 90000，打开 30000 ms、读取 2000 ms、分析 5000000 µs、探测 5000000 B，未运行完整 DAG、显示或 VLC。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-ba527cae
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_lingxi.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.229 探针 1429477 监听 127.0.0.1:61884，采样单核 1%，RSS 12244 KiB。InvalidArgument: Source planning requires matching dimensions, cadence and authoritative SAR，退出 1。FFmpeg 1429517 单次 395 帧，退出 0。ffprobe 对 lingxi 报 SAR/DAR=N/A，trace_headers 证实 aspect_ratio_info_present_flag=0，保留原始失败。纯视频无漂移。
