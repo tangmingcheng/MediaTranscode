@@ -1,4 +1,6 @@
 #include "MediaRtpPresentationSource.h"
+#include "MediaRealtimeEdgePolicyPlanner.h"
+#include "MediaRealtimeRequestClassifier.h"
 #include "MediaRtpPreparedSurface.h"
 #include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
@@ -92,7 +94,7 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     const MediaSize size{raw.video.width, raw.video.height};
     auto target = MediaVideoCapabilityScanner::hardwareFrameTarget(device, size);
     if (!target) return Source::failure(target.error());
-    const auto& timing = observed.value().timing;
+    const auto timing = observed.value().timing;
     auto ranked = MediaPipelinePlanner::planVideoSourceCandidates(raw.video,
         {size, size, timing, true, raw.video.frameRate}, target.value());
     if (!ranked) return Source::failure(ranked.error());
@@ -178,11 +180,24 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     auto storage = MediaPreparedRtpInputStoragePlanner::plan(raw, &view.videoIngress, nullptr,
         &view.video, nullptr);
     if (!storage) return Source::failure(storage.error());
+    const auto& envelope = raw.videoAccessUnitEnvelope;
+    if (auto status = envelope.validate(); !status) return Source::failure(status.error());
+    if (envelope.maximumAccessUnitsPerPush > std::numeric_limits<std::size_t>::max())
+        return Source::failure(ErrorInfo::invalidArgument("RTP publication exceeds packet queue address space"));
+    MediaGraphQueueParameters queues{};
+    queues.metadata = 1; // One stream descriptor.
+    queues.packet = static_cast<std::size_t>(envelope.maximumAccessUnitsPerPush);
+    queues.frame = 1; // Synchronous source isolation consumes one decoded frame per call.
+    auto edges = MediaRealtimeEdgePolicyPlanner::plan(queues);
+    // Preserve inter-frame dependencies up to isolation. Only the display edge drops stale frames.
+    edges.videoPacket = edges.synchronizedPacket;
+    MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(edges);
     auto released = std::move(sealed).value().release();
     if (!released) return Source::failure(released.error());
     return Source::success({std::move(released.value().video), std::move(draft.input),
         std::move(storage).value(), std::move(raw), std::move(video),
-        std::move(replay).value(), format.value()});
+        std::move(replay).value(), format.value(), timing, queues, std::move(edges),
+        MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
 }
 
 } // namespace media::ffmpeg::graph

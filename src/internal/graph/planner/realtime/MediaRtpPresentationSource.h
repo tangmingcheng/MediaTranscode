@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MediaRtpDecoderPreparation.h"
+#include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
 #include "MediaStandaloneRtpVideoSource.h"
 #include "MediaPreparedRtpInputStoragePlanner.h"
 
@@ -15,6 +16,10 @@ struct MediaRtpPresentationSource final {
     MediaVideoSourcePlan video;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
     AVPixelFormat surfaceFormat;
+    MediaVideoSourceTiming timing;
+    MediaGraphQueueParameters queues;
+    MediaRealtimeEdgePolicySet edges;
+    bool requireKeyFrame;
 
     static Result<MediaRtpPresentationSource> prepare(
         const MediaRealtimeRtpTranscodeRequest& request, MediaHardwareDeviceKind device,
