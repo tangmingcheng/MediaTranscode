@@ -217,6 +217,7 @@ if(WIN32)
 endif()
 
 add_library(${TARGET_REALTIME_APPLICATION} STATIC
+    src/application/realtime/MediaRealtimePresentationRun.cpp
     src/application/realtime/MediaRealtimeCompositionDecoderContract.cpp
     src/application/realtime/MediaRealtimeCompositionInputPreparer.cpp
     src/application/realtime/MediaRealtimeCompositionPreparationState.cpp

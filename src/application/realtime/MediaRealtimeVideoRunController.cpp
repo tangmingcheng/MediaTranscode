@@ -653,6 +653,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 MediaRealtimeVideoRunEndReason::CallerStop);
         }
 
+        if (request.hdmiPortId)
+            return runPresentation(runtime, request, policy, control, observer);
+
         std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
         if (request.composition) {
             auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);

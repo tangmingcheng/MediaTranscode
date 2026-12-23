@@ -223,6 +223,10 @@ public:
         const MediaRealtimeVideoRunObserver& observer);
 
 private:
+    static MediaRealtimeVideoRunOutcome runPresentation(
+        MediaGraphRuntime& runtime, const MediaRealtimeRtpTranscodeRequest& request,
+        const MediaRealtimeVideoRunPolicy& policy, MediaRealtimeVideoRunControl& control,
+        const MediaRealtimeVideoRunObserver& observer);
     MediaRealtimeVideoRunController() = default;
 };
 
