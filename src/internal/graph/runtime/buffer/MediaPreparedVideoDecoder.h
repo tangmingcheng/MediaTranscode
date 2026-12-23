@@ -19,7 +19,7 @@ public:
     ::media::Status validateHardwareDevice(const AVBufferRef* device) const;
 
 private:
-    friend class MediaRtpSourceFirstFrameProbe;
+    friend struct MediaVideoDecoderReplay;
     static ::media::Result<std::shared_ptr<MediaPreparedVideoDecoder>> create(
         CodecResolverDecoderContextBuildResult decoder,
         MediaPreparationStorageLease storage,
