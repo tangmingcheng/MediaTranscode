@@ -8,7 +8,8 @@ namespace media::ffmpeg::graph {
 class VideoPresentationTarget {
 public:
     virtual ~VideoPresentationTarget() = default;
-    virtual Status submit(const MediaBufferRef& buffer) = 0;
+    virtual Status submit(const MediaBufferRef& buffer, bool refresh) = 0;
+    virtual bool waiting() const noexcept = 0;
     virtual Status clear() = 0;
 };
 
@@ -20,12 +21,17 @@ public:
     void abort(MediaGraphExecutionContext& context) noexcept override;
     std::uint64_t presented() const noexcept { return m_presented.load(); }
 
+    void requestRefresh() noexcept { m_refresh.store(true); }
+    bool waiting() const noexcept { return m_waiting.load(); }
+
 protected:
     Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
 
 private:
     std::unique_ptr<VideoPresentationTarget> m_target;
     std::atomic<std::uint64_t> m_presented{0};
+    std::atomic<bool> m_refresh{false};
+    std::atomic<bool> m_waiting{false};
     bool m_formatPending = false;
 };
 } // namespace media::ffmpeg::graph

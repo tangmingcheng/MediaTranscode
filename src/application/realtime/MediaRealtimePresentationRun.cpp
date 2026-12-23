@@ -60,7 +60,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             break;
         }
         const auto count = sink->presented();
-        if (count != frames) {
+        sink->requestRefresh();
+        const bool waiting = sink->waiting();
+        if (waiting || count != frames) {
             lastProgress = now;
             frames = count;
         } else if (now - lastProgress >= (frames ? policy.progressTimeout() : policy.firstOutputTimeout())) {
@@ -70,7 +72,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         if (auto sample = runtime.acceptanceCollector().sample(count); !sample)
             return failure(sample.error());
         mediaGraphDiagnosticLog(runtime.diagnosticsEnabled(), MediaGraphDiagnosticPhase::RuntimeNode,
-            "presentation completed_commits=" + std::to_string(count));
+            "presentation completed_commits=" + std::to_string(count) +
+                " waiting_device=" + std::to_string(waiting));
         if (observer.progress) observer.progress(MediaGraphRuntimeReporter::capture(runtime));
     }
     control.setActiveStage(Stage::RuntimeCompletion);

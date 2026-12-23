@@ -13,6 +13,7 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     if (!m_target || !context.findInputChannel(nodeId(), "frame"))
         return Status::failure(ErrorInfo::notInitialized("presentation requires a target and frame edge"));
     m_formatPending = context.findInputChannel(nodeId(), "format") != nullptr;
+    m_waiting = m_target->waiting();
     m_presented = 0;
     return FFmpegNodeRuntime::start(context);
 }
@@ -37,9 +38,10 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     }
     if (!FFmpegFrameView::isFrame(buffer))
         return Step::failure(ErrorInfo::invalidArgument("presentation received non-frame data"));
-    auto result = m_target->submit(buffer);
+    auto result = m_target->submit(buffer, m_refresh.exchange(false));
     if (!result) return Step::failure(result.error());
-    ++m_presented;
+    m_waiting = m_target->waiting();
+    if (!m_waiting) ++m_presented;
     return processProgress();
 }
 
