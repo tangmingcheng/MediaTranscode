@@ -506,3 +506,13 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 ### 2026-12-23 #59 HDMI IN 1080p60 → HDMI 4K30 与 TS/UDP HEVC 1080p60 12 Mbps CBR（失败）
 
 沿用 #58 三条命令，仅将 --video-codec h264 改为 --video-codec hevc。VLC 15160 监听，runuser/mpv 3569098/3569102，CLI 1912329。13:48:13.646 第 841 帧 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，编码 794518 B，TS 至少 811972 B，617 包计入 IP/UDP 后至少 132679680 ns，超过 100 ms。VLC 收首图，6 张抽帧中前 4 张动作变化，尺寸和切片警告，迟到 5 次（14–81 ms），orphaned video window 后再报 5 次（6729–6796 ms）及 SetThumbNailClip 0x800706F4。13:48:18.665 显示仍提交至 583，边 10 丢 591。采集 1184 帧序号连续，编码包入出 3403/3399，单核均值 36.65%，工作集 25735168→28598272 B，errors=1，未误报输入等待，无音频。mpv 和 MPP 警告同 #58，mpv 自然结束，CLI SIGINT caller_stop、VLC 关闭均退出 0，已恢复 Xorg master。网络分支失败保留。
+
+### 2026-12-23 #40 TS/UDP H.264 → HDMI 与 TS/UDP H.264 1440p60 12 Mbps CBR（首次预检失败）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+VLC 18992、CLI 1921484 确认监听后 FFmpeg 3584972 发 943 帧退出 0。CLI 报 MPP client 12 driver is not ready、Could not detect TS packet size, defaulting to non-FEC/DVHS 和 FFmpegFailure: failed to probe MPEG-TS input (native=-5)，自行退出 1。采样时已退出，无 CPU、内存、音频漂移及显示结果。VLC cannot peek，无抽帧，关闭退出 0。Xorg master 已恢复。未采首包时间。
