@@ -238,3 +238,18 @@ ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12
 ```
 
 CLI 1562189 绑定后 FFmpeg 3108180 单次发送 943 帧，15.70 秒退出 0。H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，直显无编码 RC。DRM 读回 NV12，完成 453 次提交，边 6 丢弃 490 帧，不能据此判定网络零丢包。107 次采样含断流等待，单核 CPU 均值 14.63%、峰值 29.95%，工作集初值及峰值 26165248 B。图内高水位 150265167 B、13 对象，压力失败与 workerErrors 均 0。纯视频无 A/V 漂移。保留 client 12 driver is not ready!。源停后超过进度窗口报 HardwareUnavailable: no completed display commit within the run policy，CLI 退出 1，清理时 11326 次预留与释放相等。未做热插拔或目视验收。LightDM 恢复，Xorg 1565122 持有 DRM master，3840×2160p30。
+
+### 2026-12-23 RTP 断流与新 SSRC 恢复复测
+
+本地 7d75cffc 同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 和 out/build/rk-release，重编 media_transcode_realtime_video_cli 验证实时恢复判定，退出 0。沿用已有网络输出等待状态，参考 [GStreamer udpsrc](https://gstreamer.freedesktop.org/documentation/udp/udpsrc.html) 的超时消息和 [RFC 3550 §6.3.4](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.3.4) 的成员离开语义。
+
+```bash
+# .229
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+# .174
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+CLI 1582199 仅启动一次。.174 按上述 FFmpeg 命令独立执行两次，3126795、3130196 各 943 帧、15.70 秒、退出 0。H.264 2560×1440p60 → RKMPP → RGA NV12 → Samsung 3840×2160p30，无重新编码和音频。首轮 452 次提交、边 6 丢 491 帧，12:19:43.971 进入 waiting_for_input。第二次 SSRC 从 4250351046 变为 4042782577，12:19:57.288 新时钟证据、57.778 完整关键帧、58.018 media_resumed。累计 910 次提交、边 6 丢 946 帧。差额 30 帧与关键帧等待窗口相符，未逐帧定位。12:20:25.106 再次等待输入。核对进程后 kill -INT 1582199，caller_stop 退出 0，非自然结束。LightDM 恢复，Xorg 1587420 为 DRM master，3840×2160p30。
+
+319 个采样含断流，单核均值 10.39%、峰值 33.68%，工作集 26263552 → 26374144 B，峰值 26374144 B。图内 150265167 B、13 对象高水位，24189 次预留全部释放，workerErrors、压力失败均 0。仍见 client 12 driver is not ready!。未覆盖目视、物理热插拔、持续长测或 Windows，未判定整链验收通过。
