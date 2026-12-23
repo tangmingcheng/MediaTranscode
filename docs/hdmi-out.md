@@ -829,3 +829,11 @@ Windows Release 全量重建成功。与 6e83a0d8 Windows 显式重启标记复�
 仅在上节 VLC 命令增加 --avcodec-threads=3，其余 CLI、FFmpeg、dumpcap 命令完全相同。[FFmpeg 帧线程延迟说明](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/avcodec.h#L1514-L1516)提示可能存在解码等待，本对照未证明迟显帧数等于线程数减一。.174 FFmpeg 71899、74834 各 943 帧退出 0。CLI 13424 丢弃 PTS 1537500 旧包，16:08:31.463 generation=2，31.597 media_resumed。dumpcap 31536 退出 0，输入 27082/0，回环 31006 报，结束刷新丢 1，未见 CC 跳变。输入中断标记 31.342004，回环恢复首个视频 PES 28365 于 31.503099 携带 SPS 和 IDR。
 
 16:08:59.428 回到 waiting_for_input 后 Ctrl+C，PowerShell 返回 1，无最终汇总。末次 workerErrors=0，droppedBuffers=0，单核平均/峰值 8.69/43.38%，工作集 96899072 → 259084288 B，峰值 273801216 B，图峰值 22464265 B / 17 对象，纯视频无 A/V 漂移。VLC 37084 确认 3 个帧线程和 RTX 4060 D3D11VA，切片警告 6/21，15 张抽查 4 张有变化，退出 0。短迟显 5 次 12–79 ms，长迟显 4 次 19183–19188 ms，EOF 后 3 次 36675–36698 ms。保留默认设置验收要求。
+
+### 2026-12-23 第 37 项 TS/UDP H.264 → HDMI 仅显示（a24ec5e1，预检失败）
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+.229 CLI 2456636 解析 input_type=3 后在预检报 Unsupported: Direct display currently supports HDMI or raw RTP input，退出 1，保留 MPP client 12 driver is not ready。未打开收流端口，未启动 FFmpeg、VLC 或运行图，未采到画面、CPU、内存与漂移数据。进程已退出，未停桌面。目标源 .174 shuishan H.264 2560×1440p60，直出无编码码率及 RC。

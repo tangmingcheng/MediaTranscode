@@ -40,10 +40,10 @@
 |34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|待验|未执行|
 |35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|未执行|
 |36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
-|37|RKMPP|TS/UDP|H.264|仅显示|—|—|未执行|
+|37|RKMPP|TS/UDP|H.264|仅显示|—|—|预检拒绝 TS 直出，待接入|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|未执行|
 |39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|未执行|
-|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，等待期 VLC 画面变化。另测 20 秒重入时间轴已衔接，35 个数据报过期及迟显待查|
+|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，等待期 VLC 画面变化。a24ec5e1 显式重启对照发送 38301 报无过期，VLC 迟显待查，待原条件复验|
 |41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|未执行|
 |42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
 |43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|
