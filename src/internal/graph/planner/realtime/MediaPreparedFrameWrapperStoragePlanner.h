@@ -15,6 +15,7 @@ struct MediaPreparedFrameWrapperStoragePlan final {
 };
 class MediaPreparedFrameWrapperStoragePlanner final {
 public:
+    static ::media::Result<std::uint64_t> hardwareWrapperBytes(std::uint64_t maximumWrappers);
     static ::media::Result<MediaPreparedFrameWrapperStoragePlan> plan(
         const MediaCompositionGraphTopology& topology, const MediaSourceLineageStoragePlan& lineage,
         const MediaVideoFrameProducerFacts& decoder,

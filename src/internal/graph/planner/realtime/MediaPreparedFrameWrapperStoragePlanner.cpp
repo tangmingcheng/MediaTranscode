@@ -4,6 +4,21 @@
 #include <new>
 
 namespace media::ffmpeg::graph {
+::media::Result<std::uint64_t> MediaPreparedFrameWrapperStoragePlanner::hardwareWrapperBytes(
+    std::uint64_t maximumWrappers)
+{
+    using R = ::media::Result<std::uint64_t>;
+    // publish() captures hardware readiness before wrapFrame(). Capture requires a
+    // non-null hw_frames_ctx, so this contract selects HardwareFrameBuffer.
+    // This charges only the raw wrapper/control allocation, not AVFrame or
+    // readiness/attachment storage already covered by ownership components.
+    auto geometry = FFmpegBufferFactory::frameAllocationGeometry(true);
+    if (!geometry) return R::failure(geometry.error());
+    auto unit = MediaPreparationMemoryResource::allocationFootprint(geometry.value().bytes, geometry.value().alignment);
+    if (!unit) return R::failure(unit.error());
+    return MediaCheckedArithmetic::multiply(unit.value(), maximumWrappers, "prepared frame wrapper bytes");
+}
+
 ::media::Result<MediaPreparedFrameWrapperStoragePlan> MediaPreparedFrameWrapperStoragePlanner::plan(
     const MediaCompositionGraphTopology& topology, const MediaSourceLineageStoragePlan& lineage,
     const MediaVideoFrameProducerFacts& decoder, const std::optional<MediaVideoFrameProducerFacts>& filter)
@@ -60,15 +75,7 @@ try {
     }
     if (decoderConstructions != 1 || filterConstructions != (filter ? 1u : 0u))
         return invalid("Prepared frame wrapper producers differ from readiness membership");
-    // publish() captures hardware readiness before wrapFrame(). Capture requires a
-    // non-null hw_frames_ctx, so this contract selects HardwareFrameBuffer.
-    // This charges only the raw wrapper/control allocation, not AVFrame or
-    // readiness/attachment storage already covered by ownership components.
-    auto geometry = FFmpegBufferFactory::frameAllocationGeometry(true);
-    if (!geometry) return R::failure(geometry.error());
-    auto unit = MediaPreparationMemoryResource::allocationFootprint(geometry.value().bytes, geometry.value().alignment);
-    if (!unit) return R::failure(unit.error());
-    auto bytes = MediaCheckedArithmetic::multiply(unit.value(), result.maximumWrappers, "prepared frame wrapper bytes");
+    auto bytes = hardwareWrapperBytes(result.maximumWrappers);
     if (!bytes) return R::failure(bytes.error());
     result.preparationBytes = bytes.value();
     return R::success(std::move(result));
