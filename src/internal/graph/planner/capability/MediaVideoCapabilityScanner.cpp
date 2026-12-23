@@ -290,6 +290,21 @@ MediaVideoSourcePlan makeSourceCandidate(
 
 } // namespace
 
+Result<MediaHardwareDescriptor> MediaVideoCapabilityScanner::hardwareFrameTarget(
+    MediaHardwareDeviceKind device, MediaSize size)
+{
+    using Target = Result<MediaHardwareDescriptor>;
+    if (size.width <= 0 || size.height <= 0)
+        return Target::failure(ErrorInfo::invalidArgument("Invalid hardware target size"));
+    for (const auto& profile : profiles) {
+        if (profile.device != device) continue;
+        auto target = makeFrameContract(device, profile.hwaccel, true, true);
+        target.size = size;
+        return Target::success(std::move(target));
+    }
+    return Target::failure(ErrorInfo::unsupported("No hardware frame profile for display device"));
+}
+
 ::media::Result<std::string> MediaVideoCapabilityScanner::planRkmppFilter(
     const MediaVideoSourcePlanningOptions& options)
 {
