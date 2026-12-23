@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
 #include "MediaRtpPresentationSource.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "MediaRealtimeEdgePolicyPlanner.h"
@@ -118,7 +119,7 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     if (!opened) return Source::failure(opened.error());
     auto& [descriptor, parameters, decoder] = opened.value();
     const auto* snapshot = descriptor->inputStreamSnapshot(raw.video.streamIndex);
-    if (auto status = MediaRtpDecoderPreparation::readRetention(decoder, video, timing); !status)
+    if (auto status = MediaVideoDecoderProbe::readRetention(decoder, video, timing); !status)
         return Source::failure(status.error());
     auto inputs = source.capture.resources();
     if (!inputs) return Source::failure(inputs.error());
@@ -150,7 +151,7 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
             if (!probed) return Source::failure(probed.error());
             auto& evidence = probed.value();
             if (evidence.disposition == MediaRtpSourceFirstFrameDisposition::FirstFrame) {
-                if (auto status = MediaRtpDecoderPreparation::inspect(evidence, video, timing); !status)
+                if (auto status = MediaVideoDecoderProbe::inspect(evidence.decoder, evidence.firstFrame.get(), video, timing); !status)
                     return Source::failure(status.error());
                 first.emplace(std::move(evidence));
                 break;

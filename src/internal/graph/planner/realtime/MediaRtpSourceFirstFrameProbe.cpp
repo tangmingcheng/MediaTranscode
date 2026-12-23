@@ -4,7 +4,7 @@
 #include "internal/graph/runtime/resource/MediaPreparationControl.h"
 #include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
 
-#include "internal/graph/nodes/video/MediaVideoFrameContractValidator.h"
+#include "MediaVideoDecoderProbe.h"
 #include "internal/graph/planner/capability/MediaDecoderInputRetentionAdapter.h"
 #include "internal/graph/protocol/rtp/MediaRtpVideoParameterSetValidator.h"
 #include "internal/graph/protocol/rtp/MediaRtpDepacketizerFactory.h"
@@ -141,38 +141,6 @@ template<class Consumer>
     return Result::success(true);
 }
 
-::media::Status validateFirstFrame(const MediaRtpSourceFirstFrameProbePlan& plan,
-    const CodecResolverDecoderContextBuildResult& decoder, const AVFrame& frame)
-{
-    if ((frame.flags & AV_FRAME_FLAG_CORRUPT) || frame.decode_error_flags) return ::media::Status::failure(
-        ::media::ErrorInfo::invalidArgument("RTP first-frame decoder reported damaged media"));
-    auto validated = MediaVideoFrameContractValidator::validate(
-        frame, *plan.source.decoder.outputFrame, "RTP first-frame evidence");
-    if (!validated) return ::media::Status::failure(validated.error());
-    if (frame.hw_frames_ctx || plan.source.decoder.outputFrame->requiresHardwareFramesContext) {
-        auto frames = MediaVideoFrameContractValidator::validateHardwareFrames(
-            frame.hw_frames_ctx, *plan.source.decoder.outputFrame, "RTP first-frame evidence");
-        if (!frames) return frames;
-    }
-    if (frame.sample_aspect_ratio.num <= 0 || frame.sample_aspect_ratio.den <= 0 ||
-        av_cmp_q(frame.sample_aspect_ratio, {plan.sampleAspectRatio.num, plan.sampleAspectRatio.den}) != 0 ||
-        (plan.source.decoder.effectiveColorRange &&
-         frame.color_range != plan.source.decoder.effectiveColorRange->range)) {
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "RTP first-frame SAR or color differs from prepared source facts"));
-    }
-    if (decoder.hardwareDevice) {
-        const auto* frames = frame.hw_frames_ctx
-            ? reinterpret_cast<const AVHWFramesContext*>(frame.hw_frames_ctx->data) : nullptr;
-        if (!frames || !frames->device_ref ||
-            frames->device_ref->data != decoder.hardwareDevice->data) {
-            return ::media::Status::failure(::media::ErrorInfo::hardwareUnavailable(
-                "RTP first-frame device differs from the opened decoder device"));
-        }
-    }
-    return ::media::Status::success();
-}
-
 } // namespace
 
 namespace {
@@ -279,7 +247,8 @@ namespace {
                 if (received < 0) return ::media::Result<ReceiveProgress>::failure(
                     evidence.decoder.context.get_deleter().callbackOwner->error(received, "RTP probe avcodec_receive_frame"));
                 produced = true;
-                auto valid = validateFirstFrame(plan, evidence.decoder, *frame);
+                auto valid = MediaVideoDecoderProbe::validateFirstFrame(plan.source, plan.sampleAspectRatio,
+                    evidence.decoder, *frame);
                 if (!valid) return ::media::Result<ReceiveProgress>::failure(valid.error());
                 if (evidence.identityProbe) {
                     auto matched = evidence.identityProbe->received(*frame, *evidence.decoder.context);

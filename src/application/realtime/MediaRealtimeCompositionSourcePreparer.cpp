@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
 #include "internal/graph/planner/realtime/MediaRtpDecoderPreparation.h"
 #include "internal/graph/planner/realtime/MediaRtpSourceProbeGoalPlanner.h"
 #include <new>
@@ -35,7 +36,7 @@ MediaRealtimeCompositionSourcePreparer::prepare(
         return Result::failure(status.error());
     if (auto status = control.check("composition decoder open"); !status)
         return Result::failure(status.error());
-    if (auto status = MediaRtpDecoderPreparation::readRetention(decoder, candidate, facts.timing); !status)
+    if (auto status = MediaVideoDecoderProbe::readRetention(decoder, candidate, facts.timing); !status)
         return Result::failure(status.error());
     if (captured.decoderContract) {
         if (!captured.decoderContract->matches(candidate))
@@ -92,7 +93,7 @@ MediaRealtimeCompositionSourcePreparer::prepare(
             evidence.emplace(std::move(probed).value());
         }
         if (evidence->disposition == MediaRtpSourceFirstFrameDisposition::FirstFrame) {
-            if (auto status = MediaRtpDecoderPreparation::inspect(*evidence, candidate, facts.timing); !status)
+            if (auto status = MediaVideoDecoderProbe::inspect(evidence->decoder, evidence->firstFrame.get(), candidate, facts.timing); !status)
                 return Result::failure(status.error());
             auto tile = MediaPreparedVideoSurface::prepare(candidate, *evidence->firstFrame,
                 captured.session->videoReferenceResource(), raw.video,
