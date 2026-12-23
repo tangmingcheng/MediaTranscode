@@ -6,14 +6,15 @@
 
 namespace media::ffmpeg::graph {
 
-struct MediaRtpPreparedSurface final {
+struct MediaPreparedVideoSurface final {
     ::media::ffmpeg::FramePtr frame;
     MediaVideoFrameReadiness readiness;
 
-    static ::media::Result<MediaRtpPreparedSurface> prepare(
+    static ::media::Result<MediaPreparedVideoSurface> prepare(
         MediaVideoSourcePlan& plan, AVFrame& firstFrame,
         const std::shared_ptr<MediaPreparationMemoryResource>& resource,
-        const MediaRealtimeRawInputPlan& raw, const MediaHardwareDescriptor& target,
+        const MediaInputVideoStreamInfo& stream, AVRational packetTimeBase,
+        const MediaHardwareDescriptor& target,
         const MediaVideoSourceTiming& timing);
 };
 

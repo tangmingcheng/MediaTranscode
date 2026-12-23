@@ -1,4 +1,4 @@
-#include "MediaRtpPreparedSurface.h"
+#include "MediaPreparedVideoSurface.h"
 #include "internal/graph/builder/video/VideoFilterGraphBuilder.h"
 #include "internal/graph/planner/capability/MediaVideoSourceProducerAdapter.h"
 #include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
@@ -13,13 +13,14 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
-::media::Result<MediaRtpPreparedSurface> MediaRtpPreparedSurface::prepare(
+::media::Result<MediaPreparedVideoSurface> MediaPreparedVideoSurface::prepare(
     MediaVideoSourcePlan& plan, AVFrame& firstFrame,
     const std::shared_ptr<MediaPreparationMemoryResource>& resource,
-    const MediaRealtimeRawInputPlan& raw, const MediaHardwareDescriptor& target,
+    const MediaInputVideoStreamInfo& stream, AVRational packetTimeBase,
+    const MediaHardwareDescriptor& target,
     const MediaVideoSourceTiming& timing)
 {
-    using Result = ::media::Result<MediaRtpPreparedSurface>;
+    using Result = ::media::Result<MediaPreparedVideoSurface>;
     if (!plan.decoderReadiness)
         return Result::failure(ErrorInfo::notInitialized("Prepared decoder producer authority missing"));
     auto ready = captureMediaVideoFrameReadiness(firstFrame, resource, *plan.decoderReadiness, nullptr);
@@ -30,9 +31,9 @@ namespace media::ffmpeg::graph {
             return Result::failure(::media::ErrorInfo::unsupported("Borrowed decoder surfaces require a planned independent tile filter"));
         auto frame = ::media::ffmpeg::FramePtr(av_frame_clone(&firstFrame));
         if (!frame) return Result::failure(::media::ErrorInfo::allocationFailed(
-            "RTP prepared tile reference"));
+            "Prepared tile reference"));
         if (auto valid = MediaVideoFrameContractValidator::validate(
-                *frame, target, "RTP prepared tile"); !valid)
+                *frame, target, "Prepared tile"); !valid)
             return Result::failure(valid.error());
         return Result::success({std::move(frame), inputReadiness});
     }
@@ -46,10 +47,10 @@ namespace media::ffmpeg::graph {
     if (const auto* cadence = std::get_if<MediaObservedVideoCadence>(&timing))
         frameRate = AVRational{cadence->rate.num, cadence->rate.den};
     const AVRational timeBase = std::holds_alternative<MediaSourcePresentationTiming>(timing)
-        ? firstFrame.time_base : AVRational{1, raw.videoTransport.clockRate};
+        ? firstFrame.time_base : packetTimeBase;
     auto filter = VideoFilterGraphBuilder::build({&options, &firstFrame,
         timeBase, frameRate,
-        {raw.video.sampleAspectRatio.num, raw.video.sampleAspectRatio.den}});
+        {stream.sampleAspectRatio.num, stream.sampleAspectRatio.den}});
     if (!filter) return Result::failure(filter.error());
     auto producer = MediaVideoSourceProducerAdapter::filter(*filter.value().graph,
         plan.filter.filterName, firstFrame, *plan.decoderReadiness);
@@ -69,19 +70,19 @@ namespace media::ffmpeg::graph {
     if (!inputAllocations) return Result::failure(inputAllocations.error());
     auto tile = ::media::ffmpeg::makeFrame();
     if (!tile) return Result::failure(::media::ErrorInfo::allocationFailed(
-        "RTP prepared filtered tile"));
+        "Prepared filtered tile"));
     MediaVideoProducerFailureScope failure(producer.value().producer);
     // The prepared frame is not published to the runtime and has no production
     // lineage. Execute the same negotiated filter implementation used by nodes.
     const int sent = av_buffersrc_add_frame_flags(filter.value().bufferSource,
         &firstFrame, AV_BUFFERSRC_FLAG_KEEP_REF);
     if (sent < 0) return Result::failure(FFmpegGraphError::fromCode(sent,
-        "RTP source prepared filter input"));
+        "Video source prepared filter input"));
     const int received = av_buffersink_get_frame(filter.value().bufferSink, tile.get());
     if (received < 0) return Result::failure(FFmpegGraphError::fromCode(received,
-        "RTP source prepared filter output"));
+        "Video source prepared filter output"));
     if (auto valid = MediaVideoFrameContractValidator::validate(
-            *tile, target, "RTP prepared filtered tile"); !valid)
+            *tile, target, "Prepared filtered tile"); !valid)
         return Result::failure(valid.error());
     if (plan.filterExecution->output.allocation == MediaVideoFilterAllocation::IndependentOutputPool &&
         (!tile->hw_frames_ctx || !firstFrame.hw_frames_ctx ||
