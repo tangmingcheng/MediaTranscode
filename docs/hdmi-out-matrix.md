@@ -43,7 +43,7 @@
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|未执行|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|未执行|
 |39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|未执行|
-|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|未通过|HDMI 提交 371，VLC 有运动及迟显，停源后 IoFailure -5，未拔插|
+|40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|未通过|静默进入等待，重入 PTS/DTS 回退退出，VLC 迟显，未拔插|
 |41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|未执行|
 |42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
 |43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|

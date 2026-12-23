@@ -582,3 +582,10 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 VLC 30156、tcpdump 1984028、CLI 1984032、.174 FFmpeg 3671981。14:08:43.664 确认监听，43.934 收到首包。943 帧发完退出 0。RKMPP 零拷贝，保留 client 12 driver is not ready! 和 cleaning misc group 告警。DRM 3840×2160p30 NV12，HDMI 提交 371，edge 17 丢弃 477，未现场观察或拔插。网络提交 16963 个数据报，最差调度迟到 17.430 ms。VLC 首图正常，7 张截图中检查前 4 张可见运动变化，迟显 9–75 ms，D3D11VA 切片告警，VLC 退出 0。CLI 机器 CPU 均值 6.152% 峰值 10.383%（70 次），工作集 28180480 → 52551680 B，载荷峰值 11687282 B，预留/释放 13776/13776，纯视频无 A/V 漂移。停源后 14:09:02.250 MpegTsDemuxNode 报 IoFailure: MPEG-TS av_read_frame lost its input source: Input/output error (native=-5)，CLI 自行退出 1。LightDM 已恢复，Xorg 1986705 为 DRM master。
+
+
+### 2026-12-23 第 40 项 TS/UDP 静默及重入（未通过）
+
+从 codex/hdmi-out 98cb2e82 同步到 .229 /home/tang/MediaTranscode，因分离探测超时与运行期等待，在 out/build/rk-release 重编同目录 media_transcode_realtime_video_cli，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。Ninja 2001437 完成链接，复查无待编项目且返回 0。Windows 同版本 VS2026 Release 全量重建 0，out/build/x64-release 下缓存、Ninja 文件和两个 CLI 齐全，未实测 Windows 输入。依据 [FFmpeg AVIO](https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/avio.c) 的超时 EIO 和 [GStreamer udpsrc](https://gstreamer.freedesktop.org/documentation/udp/udpsrc.html) 静默通知，保留单读者和取消机制，不吞真实 I/O 错误。首数据前受打开期限限制，后续探测另有读取期限，运行期靠进度窗口报告静默。
+
+逐字复用上一节三条媒体命令，首次沿用监听触发，停源进入等待后单独重启同一 FFmpeg 命令，日志追加。VLC 568、tcpdump 2033884、CLI 2033896、.174 FFmpeg 3727607、3731492 各 943 帧退出 0。14:20:06.437 确认监听，06.704 收包。4K30 NV12，14:20:34.580 waiting_for_input，427 次提交、workerErrors=0。重入报 Packet corrupt (stream = 0, dts = 1539000)，14:20:49.554 MpegTsDemuxNode 报 MPEG-TS PTS/DTS regression or unwrap failure，CLI 退出 1，最终 428 次提交，边 17 丢弃 424，网络提交 17839 个数据报。VLC 9 张中前 4 张画面变化，迟显 14–81 ms 及 25985 ms，切片告警，退出 0。机器 CPU 168 次均值 2.970% 峰值 9.896%，工作集 28139520→52502528 B，载荷峰值 11662020 B，18343 次预留全部释放。纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready! 和 cleaning misc group。未目视及拔插，LightDM 恢复，Xorg 2037837 为 DRM master。
