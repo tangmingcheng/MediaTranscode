@@ -304,10 +304,13 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!plannedStreamKind) return ::media::Result<MediaNodeProcessResult>::failure(
         ::media::ErrorInfo::invalidArgument("MpegTsDemuxNode packet stream/PID mismatch"));
     const MediaStreamKind streamKind = *plannedStreamKind;
-    if (!envelope.receivedAtNanoseconds || *envelope.receivedAtNanoseconds <= 0)
+    // Only a resolved origin can define a new video generation's ingress time.
+    const auto& receivedAt = envelope.provenance.readiness == MediaSourceClockReadiness::Locked
+        ? envelope.provenance.originReceivedAtNs : envelope.receivedAtNanoseconds;
+    if (!receivedAt || *receivedAt <= 0)
         return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
-            "MPEG-TS packet lacks receiver time")));
-    const auto receivedAtNs = *envelope.receivedAtNanoseconds;
+            "MPEG-TS packet lacks ingress timestamp evidence")));
+    const auto receivedAtNs = *receivedAt;
     if (packet->data && packet->size > 0 &&
         (streamKind == MediaStreamKind::Video || streamKind == MediaStreamKind::Audio)) {
         const auto activity = context.inputActivity();

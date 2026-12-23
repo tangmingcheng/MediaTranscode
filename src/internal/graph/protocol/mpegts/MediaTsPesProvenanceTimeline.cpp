@@ -136,7 +136,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
 }
 
 ::media::Status MediaTsPesProvenanceTimeline::onPacketPrefix(
-    const MediaTsPacketPrefixView& packet)
+    const MediaTsPacketPrefixView& packet, std::int64_t receivedAtNs)
 {
     auto aligned = validateObservedOffset(packet.byteOffset);
     if (!aligned) return aligned;
@@ -162,7 +162,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
     }
     auto status = appendRange(Range{packet.byteOffset, std::nullopt, packet.pid,
                                     packet.byteOffset, packet.byteOffset,
-                                    MediaTsPesProvenanceValidity::Valid});
+                                    MediaTsPesProvenanceValidity::Valid, receivedAtNs});
     if (status) m_lastPacketOffset = packet.byteOffset;
     return status;
 }
@@ -182,6 +182,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
         if (!current) return invalidate(event.byteOffset, event.pid);
         current->stateEvidenceByteOffset = event.byteOffset;
         current->originByteOffset = std::nullopt;
+        current->originReceivedAtNs.reset();
         current->validity = MediaTsPesProvenanceValidity::Invalid;
         return ::media::Status::success();
     }
@@ -274,6 +275,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
         }
         range->stateEvidenceByteOffset = byteOffset;
         range->originByteOffset = std::nullopt;
+        range->originReceivedAtNs.reset();
         range->validity = MediaTsPesProvenanceValidity::Invalid;
     }
     return ::media::Status::success();
@@ -312,7 +314,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
     }
     const MediaTsPesProvenanceAnchor anchor{
         pid, it->startByteOffset, it->stateEvidenceByteOffset,
-        it->originByteOffset, it->validity};
+        it->originByteOffset, it->validity, it->originReceivedAtNs};
     if (!m_queryHighWatermark || packetPosition > *m_queryHighWatermark) {
         m_queryHighWatermark = packetPosition;
         evictSafeRanges();
@@ -343,7 +345,7 @@ MediaTsPesProvenanceTimeline::stateForAnchor(
     return ::media::Result<MediaTsPesProvenanceAnchor>::success(
         MediaTsPesProvenanceAnchor{
             range->pid, range->startByteOffset, range->stateEvidenceByteOffset,
-            range->originByteOffset, range->validity});
+            range->originByteOffset, range->validity, range->originReceivedAtNs});
 }
 
 void MediaTsPesProvenanceTimeline::evictSafeRanges() const

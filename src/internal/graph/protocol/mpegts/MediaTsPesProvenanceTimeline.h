@@ -24,6 +24,7 @@ struct MediaTsPesProvenanceAnchor final {
     std::uint64_t stateEvidenceByteOffset = 0;
     std::optional<std::uint64_t> originByteOffset;
     MediaTsPesProvenanceValidity validity = MediaTsPesProvenanceValidity::Invalid;
+    std::optional<std::int64_t> originReceivedAtNs;
 };
 
 class MediaTsPesProvenanceTimeline final {
@@ -37,7 +38,8 @@ public:
     ::media::Status configureSelectedPids(
         std::span<const std::uint16_t> pids,
         MediaTsUnexpectedElementaryPidPolicy unexpectedPidPolicy);
-    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet);
+    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet,
+                                   std::int64_t receivedAtNs);
     ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event,
                                       bool beginsPayloadUnit);
     ::media::Status onSourceClockBoundary(std::uint64_t byteOffset);
@@ -62,6 +64,7 @@ private:
         std::uint64_t stateEvidenceByteOffset = 0;
         std::optional<std::uint64_t> originByteOffset;
         MediaTsPesProvenanceValidity validity = MediaTsPesProvenanceValidity::Invalid;
+        std::optional<std::int64_t> originReceivedAtNs = std::nullopt;
     };
 
     struct SelectionConfiguration final {

@@ -55,6 +55,7 @@ public:
     ::media::Status onBytes(std::uint64_t absoluteOffset,
                             std::span<const std::uint8_t> bytes) override
     {
+        const auto receivedAtNs = mediaSteadyClockNowNs();
         std::lock_guard lock(m_mutex);
         if (absoluteOffset != m_nextOffset) {
             return ::media::Status::failure(
@@ -65,6 +66,9 @@ public:
                 ::media::ErrorInfo::invalidArgument("MPEG-TS observed offset overflow"));
         }
         m_nextOffset += bytes.size();
+        // FFmpeg can return the preceding PES only after a later start arrives.
+        // Timestamp the input chunk that established the prefix before demux.
+        m_chunkReceivedAtNs = receivedAtNs;
         return m_parser->push(bytes);
     }
 
@@ -136,7 +140,7 @@ public:
                 if (!continuity) return continuity;
             }
         }
-        auto provenance = m_pesProvenance->onPacketPrefix(packet);
+        auto provenance = m_pesProvenance->onPacketPrefix(packet, m_chunkReceivedAtNs);
         if (provenance) m_pendingContinuityEvent.reset();
         return provenance;
     }
@@ -268,6 +272,7 @@ private:
     std::optional<MediaTsRuntimeBinding> m_runtimeBinding;
     bool m_inventoryDirty = false;
     mutable std::recursive_mutex m_mutex;
+    std::int64_t m_chunkReceivedAtNs = 0;
     std::uint64_t m_nextOffset = 0;
     std::uint64_t m_generation = 0;
     std::size_t m_packetStride;

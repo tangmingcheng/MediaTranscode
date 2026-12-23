@@ -32,6 +32,7 @@ struct MediaTsPacketProvenance final {
     std::optional<std::uint64_t> evidenceByteOffset;
     std::optional<std::uint64_t> originByteOffset;
     MediaSourceClockReadiness readiness = MediaSourceClockReadiness::Acquiring;
+    std::optional<std::int64_t> originReceivedAtNs = std::nullopt;
 };
 
 struct MediaTsReadFrameEnvelope final {
