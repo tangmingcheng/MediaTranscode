@@ -27,6 +27,11 @@ public:
         const MediaVideoSourcePlan& plan, MediaVideoSourceTiming timing,
         const std::optional<MediaRational>& maximumDuplicationGap);
 
+    static ::media::Result<void> applySourceCopyFacts(
+        MediaGraph& graph, MediaNodeId node, const std::optional<MediaHardwareDescriptor>& input,
+        const std::optional<MediaHardwareDescriptor>& output, const MediaVideoFilterExecutionPlan& copy,
+        MediaVideoFilterImplementation implementation);
+
     static ::media::Result<void> applyFilterExecutionPlan(
         MediaGraph& graph, MediaNodeId node, const MediaVideoFilterExecutionPlan& plan);
 

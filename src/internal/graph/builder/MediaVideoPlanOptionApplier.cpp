@@ -298,15 +298,11 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     if (auto status = applyEncoderPlan(graph, nodes, chain.encoder, chain.encoderAbortPolicy);
         !status) return status;
     if (nodes.sourceCopy.isValid()) {
-        if (!plan.sharedSource || !plan.sharedSource->copy ||
-            plan.sharedSource->copyImplementation == MediaVideoFilterImplementation::Unknown ||
-            plan.sharedSource->copyImplementation == MediaVideoFilterImplementation::None)
-            return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument("source copy lacks its planned filter implementation"));
-        if (auto status = setFrameContractOptions(graph, nodes.sourceCopy, "filter.pipeline.input", chain.decoder.outputFrame); !status) return status;
-        if (auto status = setFrameContractOptions(graph, nodes.sourceCopy, "filter.pipeline.output", chain.decoder.outputFrame); !status) return status;
-        if (auto status = setOption(graph, nodes.sourceCopy, "filter.pipeline.filter", plan.sharedSource->copy->output.filterDescription); !status) return status;
-        if (auto status = setOption(graph, nodes.sourceCopy, "filter.pipeline.implementation",
-                mediaVideoFilterImplementationName(plan.sharedSource->copyImplementation)); !status) return status;
+        if (!plan.sharedSource || !plan.sharedSource->copy)
+            return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument("Missing shared source copy"));
+        if (auto status = applySourceCopyFacts(graph, nodes.sourceCopy, chain.decoder.outputFrame,
+                chain.decoder.outputFrame, *plan.sharedSource->copy, plan.sharedSource->copyImplementation);
+            !status) return status;
     }
     if (auto status = applySourceExecution(graph, nodes, chain, MediaVideoFrameLineageProduct::CanonicalInterval); !status) return status;
     if (nodes.videoTimestamp.isValid()) {
@@ -384,6 +380,20 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     }
     return applySourceExecution(graph, nodes, plan, cadence
         ? MediaVideoFrameLineageProduct::CanonicalInterval : MediaVideoFrameLineageProduct::SourceDisplayPoint);
+}
+
+::media::Result<void> MediaVideoPlanOptionApplier::applySourceCopyFacts(
+    MediaGraph& graph, MediaNodeId node, const std::optional<MediaHardwareDescriptor>& input,
+    const std::optional<MediaHardwareDescriptor>& output, const MediaVideoFilterExecutionPlan& copy,
+    MediaVideoFilterImplementation implementation)
+{
+    if (!input || !output || implementation == MediaVideoFilterImplementation::Unknown ||
+        implementation == MediaVideoFilterImplementation::None)
+        return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument("Incomplete source copy frame facts"));
+    if (auto status = setFrameContractOptions(graph, node, "filter.pipeline.input", input); !status) return status;
+    if (auto status = setFrameContractOptions(graph, node, "filter.pipeline.output", output); !status) return status;
+    if (auto status = setOption(graph, node, "filter.pipeline.filter", copy.output.filterDescription); !status) return status;
+    return setOption(graph, node, "filter.pipeline.implementation", mediaVideoFilterImplementationName(implementation));
 }
 
 ::media::Result<void> MediaVideoPlanOptionApplier::applyFilterExecutionPlan(

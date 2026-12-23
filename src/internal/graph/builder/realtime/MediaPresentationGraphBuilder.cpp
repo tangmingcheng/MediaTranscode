@@ -1,4 +1,5 @@
 #include "MediaPresentationGraphBuilder.h"
+#include "internal/graph/builder/MediaVideoPlanOptionApplier.h"
 #include "MediaRealtimeInputGraphBuilder.h"
 #include "internal/graph/builder/segments/MediaVideoTranscodeBranchBuilder.h"
 #include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
@@ -37,6 +38,10 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendRtpSou
     auto copy = MediaVideoTranscodeBranchBuilder::addSourceCopy(graph, options.prefix,
         *source.video.filterExecution);
     if (!copy) return Nodes::failure(copy.error());
+    if (auto status = MediaVideoPlanOptionApplier::applySourceCopyFacts(graph, copy.value(),
+            source.video.decoder.outputFrame, source.video.filter.outputFrame,
+            *source.video.filterExecution, source.video.filterImplementation); !status)
+        return Nodes::failure(status.error());
     const auto& decoded = decoder.value().frame;
     if (!graph.connect(decoded.node, decoded.port, copy.value(), "frame",
             options.prefix + ".decoded", source.edges.synchronizedVideoFrame).isValid())
