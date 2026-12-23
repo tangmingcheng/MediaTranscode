@@ -478,3 +478,13 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 沿用 #62 命令，仅将 --video-codec h264 改为 --video-codec hevc。MediaMTX 1875324，CLI 1875348，VLC 9344，.174 runuser 3514977 / mpv 3514981。采集 3392 帧序号连续，编码 DRM PRIME 3391、软件帧 0，planner zero_copy=false，编码包入出各 3390。13:38:14.547 stop.begin 后，编码节点报 Cancelled: graph payload credit waiters were cancelled，采集节点报 Cancelled: FFmpegNodeRuntime output channel closed。计数差与停止时在途数据相符，未逐帧确认。提交至少 1682，边 9 丢 1694，单核均值 22.42%，工作集 24698880→27688960 B，errors=0，stalledIntervals=0，无音频。
 
 MediaMTX 提示 1472 > 1452 重新分包，播放前 13:37:31 reader is too slow，丢弃 51 frames（服务器口径）。VLC 抽 13 张，721 至 1441 间五张可辨运动和光效变化。一次 buffer deadlock prevented、D3D11VA 尺寸和切片警告、orphaned video window、SetThumbNailClip 0x800706F4。mpv、MPP 警告同 #62。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC、MediaMTX，均退出 0，已恢复 Xorg master。待目视及拔插。
+
+### 2026-12-23 #56 HDMI IN 1080p60 → HDMI 4K30 与裸 RTP H.264 1080p60 12 Mbps CBR（诊断）
+
+```bash
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-uri-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel.sdp
+```
+
+91e836b9，.174 runuser/mpv 3527013/3527017 先播，CLI 1885248 生成 SDP，核对 SHA-256 后启动 VLC 18996，再独立播放一次 3533027/3533040。采集 5281 帧序号连续，编码 DRM PRIME 5213、软件帧 0，planner zero_copy=false，编码包入出各 15642。网络 13:41:37.754 draining，38.255 retired，38.757 整图 stop.begin，采集和编码统计区间不同。显示至少提交 2608，边 10 丢 2639，平均单核 33.02%，工作集 26001408→33169408 B，errors=0，stalledIntervals=0，无音频。VLC 识别 H264，7 张中 181 至 901 五张人物动作变化。buffer deadlock prevented 两次、切片警告、迟到 3 次（10–26 ms）、SetThumbNailClip 0x800706F4。mpv 缺 libvdpau_rockchip.so，MPP client 12 driver is not ready、cleaning misc group。mpv 自然结束，CLI SIGINT caller_stop，关闭 VLC，均退出 0，Xorg 已恢复。待现场目视和拔插。
