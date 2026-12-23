@@ -609,9 +609,8 @@ compileLedger(
             std::vector<std::uint64_t> incidentCapacities;
             std::string filterInputRetentionAuthority;
             std::uint64_t retainedVideoSurfaces = 0;
-            if (node.kind == MediaNodeKind::VideoPresentation) {
-                retainedVideoSurfaces = MediaNodeReferenceRetentionPlanner::presentationSurfaces();
-            } else if (node.kind == MediaNodeKind::VideoFrameRate &&
+            // Presentation holds upstream frame references, never encoder input pool surfaces.
+            if (node.kind == MediaNodeKind::VideoFrameRate &&
                 !hasVideoFilter) {
                 retainedVideoSurfaces = 2;
             } else if (node.kind == MediaNodeKind::VideoFilter) {
