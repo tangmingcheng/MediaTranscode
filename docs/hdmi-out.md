@@ -306,3 +306,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ```
 
 沿用 3babc2b5 产物。v4l2-ctl -d /dev/video11 --query-dv-timings 确认 1920×1080p60。VLC 26960 绑定 62020，CLI 1673903 选择 h264_rkmpp 编码，报 Unsupported: Display requires a shared hardware video source，退出 1。硬件采集直接供帧，没有解码器输出描述，现有并行规划错误要求解码器。保留 client 12 driver is not ready!、selected_chain backend=unknown zero_copy=false。未启动 mpv 或运行图，无运行期 CPU、RSS、A/V 或出画证据。VLC 关闭退出 0，已恢复 LightDM，Xorg 1674607 为 DRM master。
+
+### 2026-12-23 矩阵 60 复测，HDMI IN 1080p60 → HDMI OUT 4K30 + TS/RTP H.264 1080p60 CBR 12000 kbps，网络失败
+
+本地 444fef98 同步至 .229 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 和 out/build/rk-release 重编 media_transcode_realtime_video_cli 验证硬件采集直接供帧，退出 0。参考 [tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 与 [kmssink](https://gstreamer.freedesktop.org/documentation/kms/index.html) 的独立队列和硬件表面输入。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/hdmi-parallel.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+VLC 31804、CLI 1685809、.174 runuser 3254412 / mpv 3254416。mpv 提示 libvdpau_rockchip.so 缺失，退出 0。图已启动。h264_rkmpp 接受 drm_prime、CBR 12000000 bps、60/1、GOP 120，planner 日志 backend=unknown zero_copy=false。网络分支在 mpv 播放前即因桌面采集关键帧失败，原始错误 TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES generation=1 stream=video canonical_sequence=121 random_access=1 encoded_bytes=715692 framed_bytes=715796 carries_dts=0 release_ns=2370768137 deadline_ns=2470768137 minimum_ts_bytes=731508 minimum_media_datagrams=556 minimum_media_service_ns=120599680 transport_window_ns=100000000。输出 1 failed → retired，初始 120 AU 已发 1560 数据报。VLC 收到 1920×1080 首帧，告警 decoding slices 6/24、迟到 81/64/47/31/14 ms、orphaned video window、SetThumbNailClip failed: 0x800706F4，退出 0。
+
+网络退出后 HDMI 仍推进至 1478 次提交，DRM NV12 3840×2160p30。采集 2986 帧，序号跳变 0，边 10 丢弃 1492。198 次采样含网络退出期，单核均值 13.85%、峰值 47.83%，工作集 26075136 → 29429760 B，workerErrors=1，6369 次预留全部释放。保留 client 12 driver is not ready! 和 mpp_buffer_service_deinit cleaning misc group。纯视频无 A/V 漂移。mpv 停止后仍有桌面信号，核对后 kill -INT 1685809，caller_stop 退出 0 不代表网络通过。LightDM 恢复，Xorg 1688783 为 DRM master，未拔插。

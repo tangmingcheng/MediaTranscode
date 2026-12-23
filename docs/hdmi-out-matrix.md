@@ -63,7 +63,7 @@
 |57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|未执行|
 |58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|未执行|
 |59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|未执行|
-|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|未执行|
+|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|显示持续，网络第 121 帧超过发送窗口|
 |61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|未执行|
 |62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|未执行|
 |63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|未执行|
