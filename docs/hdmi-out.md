@@ -425,3 +425,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 CLI 1795128，FFmpeg 3409265、3415153 各发 943 帧退出 0。VLC 32268 已绑定，live555 error: no data received in 10s, aborting，未产图，关闭退出 0。13:17:37.575 CLI media_resumed，准入 1856，提交 916，边 16 丢 940，编码包入出各 5439，单核平均 17.07%，工作集 26861568→30801920 B，errors=0，stalledIntervals=12。无音频，MPP 警告同上，SIGINT caller_stop 0，已恢复桌面。
+
+### 2026-12-23 #3 裸 RTP HEVC 1440p60 12 Mbps CBR 接收画面复核
+
+复用上节三条命令，第二次发流与 VLC 启动并行，重新获取当前 CLI 1811281 的 SDP 并核对散列。FFmpeg 3422241、3426209 各 943 帧退出 0。VLC 11936 识别 video/H265，Received first picture。检查 scene 序号 1、181、361、541、721 五张 384×216 缩略图，均可见草地和河岸，人物姿态、蓝色光效和视角有变化。仅证明接收端能解码不同画面，不能证明逐帧连续或 HDMI 现场效果。保留两次 buffer deadlock prevented、D3D11VA 尺寸及切片警告、一次迟到 12 ms 和 SetThumbNailClip 0x800706F4，VLC 退出 0。
+
+13:19:33.005 waiting_for_input，13:19:50.573 media_resumed，准入 1856，提交 458→916，边 16 丢 485→940。编码包入出各 5439，平均单核 23.78%（含等待），工作集 26906624→30568448 B，errors=0，stalledIntervals=7，无音频。MPP 警告同上，SIGINT caller_stop 0，Xorg master 已恢复。待现场目视、拔插。
