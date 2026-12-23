@@ -2,6 +2,24 @@
 
 [已批准设计](https://chatgpt.com/space/page_9a25e9e325a08191b5d172147ef68fe6) · [逐项矩阵](hdmi-out-matrix.md)
 
+## 如何填写 port_id
+
+在实际输出视频的 Linux 主机上执行以下命令。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices
+```
+
+找到目标接口所在行。复制 port_id= 之后、下一个空格之前的完整字符串。state=connected 表示已接屏。多个端口同时连接时，先核对物理接线。该字符串标识本机接口，无需打开对应文件。不要填 connector 数字、显卡设备、采集设备、显示器型号或 IP。换主机、换口或驱动拓扑变化后重新枚举。
+
+已批准的 CLI 参数片段如下，SDK 和 JSON 的 port_id 使用同一个字符串。目前仅枚举工具可用，播放入口尚未接入。
+
+```text
+--hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+2026-12-23 用 ae659536 的 tools/hdmi_devices/main.cpp 同步至 .229 原工程，沿用前述环境、前缀及构建目录，重编 media_transcode_hdmi_devices 核对字段。上述命令退出 0，HDMI-A-2 连接 Samsung U28E590，当前 3840×2160p30，HDMI-A-1 未连接。HDMI IN 为 /dev/video11，1920×1080p60。.111 的 4K 电视待接入，届时在该主机独立确认端口。
+
 ## 顺序与边界
 
 1. M1 先 Linux RKMPP 专用屏，再 Windows 登录桌面全屏。统一 Session 和 planner 契约，复用解码或采集帧分支，硬件像素禁止经 CPU。先直显再并行网络编码。硬件及资源证据不足时显式报告。
