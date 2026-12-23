@@ -173,3 +173,9 @@ VLC 15820 监听 UDP 62020，CLI 1401066 监听 127.0.0.1:61884 后 FFmpeg 14010
 ```
 
 ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12508 KiB，FFmpeg 1443125 发出 463 帧，双方退出 0。末次快照 2469 数据报、4 个访问单元，解出 h264_rkmpp 2560×1440 DRM PRIME。11:40:10.681 首开，11:40:13.836 末次重开，总计打开 171 次，其中重开 170 次。原片前两个关键帧 PTS 0、3.566667 秒。保留 client 12 driver is not ready! 警告。只测首帧，不含运行图、A/V 同步、显示和 VLC。
+
+### qilin 首帧探测重开复测
+
+287b99ec 从本地同步至 .229 /home/tang/MediaTranscode，在 out/build/rk-release 沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编 media_transcode_realtime_video_cli 与上述临时探针，退出 0。依据 [FFmpeg 收发状态机](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)，在探测器尚未遇到随机访问点、未进入送包循环时复用原解码器及其额度。已送包的快照仍须重开才能重放。
+
+与上节相同两条命令。探针 1452523、FFmpeg 1452585 均退出 0，发出 463 帧。末次快照检查 2504 数据报，提交 5 个访问单元，h264_rkmpp 解出 2560×1440 DRM PRIME。11:42:50.185 首开，11:42:53.307 和 11:42:53.381 重开，重开次数从 170 降为 2。首开到末次重开的时间仍约 3.2 秒。准备期 ps 单核采样 1.5%、18.6%、29.7%、35.2%，RSS 12420 → 20784 KiB，需进一步分析重复扫描快照开销，不能据此推断持续运行内存。保留 client 12 driver is not ready! 警告。纯视频无 A/V 漂移，仅验证准备阶段。
