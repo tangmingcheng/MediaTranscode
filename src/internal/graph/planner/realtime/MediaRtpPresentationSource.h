@@ -2,12 +2,15 @@
 
 #include "MediaRtpDecoderPreparation.h"
 #include "MediaStandaloneRtpVideoSource.h"
+#include "MediaPreparedRtpInputStoragePlanner.h"
 
 namespace media::ffmpeg::graph {
 
 // Sealed input and reset decoder are handed off together for a single replay.
 struct MediaRtpPresentationSource final {
-    MediaPreparedRtpSource ingress;
+    MediaPreparedRealtimeInput ingress;
+    MediaRealtimeRtpInputNodePlan input;
+    MediaPreparedRtpInputStorageFacts storage;
     MediaRealtimeRawInputPlan raw;
     MediaVideoSourcePlan video;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;

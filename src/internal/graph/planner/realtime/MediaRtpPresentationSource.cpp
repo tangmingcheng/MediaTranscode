@@ -59,6 +59,8 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     const MediaPreparationControl& control)
 {
     using Source = Result<MediaRtpPresentationSource>;
+    if (!request.input.openTimeoutMs || *request.input.openTimeoutMs <= 0 || request.mediaId.empty())
+        return Source::failure(ErrorInfo::invalidArgument("Missing RTP media identity or open deadline"));
     if (request.input.type != RealtimeInputType::RtpPort ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
         return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP source"));
@@ -154,7 +156,25 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     if (!replay) return Source::failure(replay.error());
     auto sealed = std::move(source.capture).seal();
     if (!sealed) return Source::failure(sealed.error());
-    return Source::success({std::move(sealed).value(), std::move(raw), std::move(video),
+    auto resources = sealed.value().resources();
+    if (!resources) return Source::failure(resources.error());
+    const auto& view = resources.value();
+    if (view.audio || view.audioIngress)
+        return Source::failure(ErrorInfo::invalidArgument("Unexpected audio on video-only presentation input"));
+    MediaRealtimeRtpTranscodePlanningDraft draft;
+    MediaRealtimeInputPlanner::applyNodePlans(bound, &raw, draft);
+    if (!draft.input.rtpTransport || draft.isolatedAudioInput)
+        return Source::failure(ErrorInfo::notInitialized("Missing video-only RTP transport contract"));
+    draft.input.requiresPreparedInput = true;
+    if (auto status = MediaPreparedRtpIngressPlanner::bind(view.videoIngress, *draft.input.rtpTransport); !status)
+        return Source::failure(status.error());
+    auto storage = MediaPreparedRtpInputStoragePlanner::plan(raw, &view.videoIngress, nullptr,
+        &view.video, nullptr);
+    if (!storage) return Source::failure(storage.error());
+    auto released = std::move(sealed).value().release();
+    if (!released) return Source::failure(released.error());
+    return Source::success({std::move(released.value().video), std::move(draft.input),
+        std::move(storage).value(), std::move(raw), std::move(video),
         std::move(replay).value(), format.value()});
 }
 
