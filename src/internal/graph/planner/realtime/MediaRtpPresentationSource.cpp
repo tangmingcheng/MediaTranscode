@@ -2,7 +2,7 @@
 #include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "MediaRealtimeEdgePolicyPlanner.h"
 #include "MediaRealtimeRequestClassifier.h"
-#include "MediaRtpPreparedSurface.h"
+#include "MediaPreparedVideoSurface.h"
 #include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include <limits>
@@ -16,7 +16,8 @@ namespace media::ffmpeg::graph {
 namespace {
 
 Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFrame& first,
-    const MediaRealtimeRawInputPlan& raw, const MediaHardwareDescriptor& target,
+    const MediaInputVideoStreamInfo& stream, AVRational packetTimeBase,
+    const MediaHardwareDescriptor& target,
     const MediaVideoSourceTiming& timing)
 {
     using Format = Result<AVPixelFormat>;
@@ -42,7 +43,8 @@ Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFr
     if (!budget) return Format::failure(budget.error());
     auto resource = MediaPreparationMemoryResource::create(budget.value());
     if (!resource) return Format::failure(resource.error());
-    auto surface = MediaRtpPreparedSurface::prepare(plan, first, resource.value(), raw, target, timing);
+    auto surface = MediaPreparedVideoSurface::prepare(plan, first, resource.value(),
+        stream, packetTimeBase, target, timing);
     if (!surface) return Format::failure(surface.error());
     if (auto ready = surface.value().readiness.ensureCompleted(); !ready)
         return Format::failure(ready.error());
@@ -55,8 +57,8 @@ Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFr
         return Format::failure(ErrorInfo::unsupported("Display frame pool lacks a surface format"));
     if (!plan.filterExecution)
         return Format::failure(ErrorInfo::notInitialized("Missing verified display filter execution"));
-    auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(raw.video.frameRate,
-        raw.video.sampleAspectRatio, plan.filterExecution->output);
+    auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(stream.frameRate,
+        stream.sampleAspectRatio, plan.filterExecution->output);
     if (!copy) return Format::failure(copy.error());
     if (!plan.filterExecution->inputConsumption)
         return Format::failure(ErrorInfo::notInitialized("Missing display filter consumption evidence"));
@@ -169,7 +171,8 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     // Release the ingress snapshot before probing the filter or sealing reception.
     auto allocation = readMediaVideoCanvasAllocation(*first->firstFrame);
     if (!allocation) return Source::failure(allocation.error());
-    auto format = verifyPresentationSurface(video, *first->firstFrame, raw, target.value(), timing);
+    auto format = verifyPresentationSurface(video, *first->firstFrame, raw.video,
+        {1, raw.videoTransport.clockRate}, target.value(), timing);
     if (!format) return Source::failure(format.error());
     auto replay = MediaRtpSourceFirstFrameProbe::prepareReplay(std::move(*first), *snapshot, video, control);
     if (!replay) return Source::failure(replay.error());

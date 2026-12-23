@@ -4,7 +4,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "application/realtime/MediaRealtimeCompositionSourcePreparer.h"
 
-#include "internal/graph/planner/realtime/MediaRtpPreparedSurface.h"
+#include "internal/graph/planner/realtime/MediaPreparedVideoSurface.h"
 #include "internal/graph/runtime/session/MediaPreparedRtpSourceSession.h"
 
 namespace media::ffmpeg::graph {
@@ -94,8 +94,9 @@ MediaRealtimeCompositionSourcePreparer::prepare(
         if (evidence->disposition == MediaRtpSourceFirstFrameDisposition::FirstFrame) {
             if (auto status = MediaRtpDecoderPreparation::inspect(*evidence, candidate, facts.timing); !status)
                 return Result::failure(status.error());
-            auto tile = MediaRtpPreparedSurface::prepare(candidate, *evidence->firstFrame,
-                captured.session->videoReferenceResource(), raw, target, facts.timing);
+            auto tile = MediaPreparedVideoSurface::prepare(candidate, *evidence->firstFrame,
+                captured.session->videoReferenceResource(), raw.video,
+                {1, raw.videoTransport.clockRate}, target, facts.timing);
             if (!tile) return Result::failure(tile.error());
             return Result::success({std::move(candidate), std::move(descriptor), std::move(*evidence),
                 std::move(tile.value().frame), std::move(tile.value().readiness)});
