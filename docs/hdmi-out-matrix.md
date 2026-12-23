@@ -9,7 +9,7 @@
 |3|RKMPP|RTP|H.264|RTP|HEVC|待验|未执行|
 |4|RKMPP|RTP|H.264|TS/UDP|H.264|待验|未执行|
 |5|RKMPP|RTP|H.264|TS/UDP|HEVC|待验|未执行|
-|6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|离线启动已抽帧，待在线及拔插|
+|6|RKMPP|RTP|H.264|TS/RTP|H.264|待验|离线已抽帧，在线提交 460 次，VLC 首图及 5 次迟到，待目视与拔插|
 |7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|已实测提交及 VLC 首帧，待整链验收|
 |8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|未执行|
 |9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|未执行|
@@ -58,13 +58,13 @@
 |52|RKMPP|TS/UDP|HEVC|TS/RTP|HEVC|待验|未执行|
 |53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
 |54|RKMPP|TS/UDP|HEVC|RTSP Publish|HEVC|待验|未执行|
-|55|RKMPP|HDMI IN|原始帧|仅显示|—|—|未执行|
+|55|RKMPP|HDMI IN|原始帧|仅显示|—|—|已现场确认运动画面及拔插恢复|
 |56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|未执行|
 |57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|未执行|
 |58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|未执行|
 |59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|未执行|
-|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|显示持续，网络第 121 帧超过发送窗口|
-|61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|未执行|
+|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|显示持续，网络分别在第 121、841 帧超限|
+|61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|第 614 帧超限，VLC 报丢 73 包|
 |62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|未执行|
 |63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|未执行|
 |64|Windows|RTP|H.264|仅显示|—|—|未执行|
