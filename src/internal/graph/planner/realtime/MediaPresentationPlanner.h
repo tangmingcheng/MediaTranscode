@@ -7,6 +7,8 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaPipelinePlan;
+
 struct MediaPresentationBranch {
     std::unique_ptr<VideoPresentationTarget> target;
     MediaEdgePolicy formatEdge;
@@ -26,6 +28,8 @@ class MediaPresentationPlanner final {
 public:
     static Result<MediaPresentationBranch> planBranch(
         const std::string& portId, int width, int height, AVPixelFormat surfaceFormat);
+    static Result<MediaPresentationBranch> planShared(
+        const MediaPipelinePlan& video, const std::string& portId);
     static Result<MediaPresentationPlan> planCapture(
         const MediaCaptureInputFacts& input, const std::string& portId);
 };

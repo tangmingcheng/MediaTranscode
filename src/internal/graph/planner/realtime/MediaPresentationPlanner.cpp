@@ -1,4 +1,8 @@
 #include "MediaPresentationPlanner.h"
+#include "internal/graph/planner/MediaPipelinePlanner.h"
+extern "C" {
+#include <libavutil/pixdesc.h>
+}
 #include "MediaNodeReferenceRetentionPlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #ifdef MT_HAVE_DRM_PRESENTATION
@@ -29,6 +33,27 @@ Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
 #else
     return Branch::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
 #endif
+}
+
+Result<MediaPresentationBranch> MediaPresentationPlanner::planShared(
+    const MediaPipelinePlan& video, const std::string& portId)
+{
+    using Branch = Result<MediaPresentationBranch>;
+    const auto& shared = video.sharedSource;
+    const auto& decoded = video.selected.decoder.outputFrame;
+    if (video.branchMode != MediaBranchMode::TranscodeFrame || !video.outputFanout ||
+        !shared || !decoded || !decoded->isHardwareBacked() || !decoded->size.isValid())
+        return Branch::failure(ErrorInfo::unsupported("Display requires a shared hardware video source"));
+    if (decoded->deviceKind != MediaHardwareDeviceKind::RKMPP ||
+        shared->allocation != MediaVideoSourceAllocation::IndependentFilterOutput ||
+        shared->copyImplementation != MediaVideoFilterImplementation::Rga ||
+        !shared->copy || !shared->copy->valid() ||
+        shared->copy->output.allocation != MediaVideoFilterAllocation::IndependentOutputPool ||
+        shared->copy->output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)
+        return Branch::failure(ErrorInfo::unsupported("Shared display lacks verified hardware surface isolation"));
+    // The source isolation pass preserves geometry and layout before any encoder scaling.
+    return planBranch(portId, decoded->size.width, decoded->size.height,
+        av_get_pix_fmt(decoded->surfacePixelFormat.c_str()));
 }
 
 Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
