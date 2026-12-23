@@ -1,5 +1,6 @@
 #include "MediaRtpPresentationSource.h"
 #include "MediaRtpPreparedSurface.h"
+#include "internal/graph/planner/MediaVideoFilterExecutionPlanner.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include <limits>
 #include "MediaRealtimeRtpVideoSignalingResolver.h"
@@ -49,6 +50,12 @@ Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFr
     const auto& pool = *reinterpret_cast<const AVHWFramesContext*>(frame.hw_frames_ctx->data);
     if (pool.sw_format == AV_PIX_FMT_NONE)
         return Format::failure(ErrorInfo::unsupported("Display frame pool lacks a surface format"));
+    if (!plan.filterExecution)
+        return Format::failure(ErrorInfo::notInitialized("Missing verified display filter execution"));
+    auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(raw.video.frameRate,
+        raw.video.sampleAspectRatio, plan.filterExecution->output);
+    if (!copy) return Format::failure(copy.error());
+    plan.filterExecution = std::move(copy).value();
     return Format::success(pool.sw_format);
 }
 
