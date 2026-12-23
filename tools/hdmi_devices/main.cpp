@@ -15,7 +15,7 @@ int main() try
 {
     const auto inventory = media::display::inspectHdmiConnectors();
     for (const auto& port : inventory.connectors) {
-        std::cout << port.port << " card=" << port.card << " connector=" << port.connectorId
+        std::cout << "port_id=" << port.port << " card=" << port.card << " connector=" << port.connectorId
                   << " state=" << (port.connection == DRM_MODE_CONNECTED ? "connected" :
                       port.connection == DRM_MODE_DISCONNECTED ? "disconnected" : "unknown")
                   << " modes=" << port.modes.size();
