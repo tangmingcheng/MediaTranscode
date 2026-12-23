@@ -1,4 +1,5 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 
 namespace media::ffmpeg::graph {
@@ -66,6 +67,10 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             return failure(ErrorInfo::hardwareUnavailable("no completed display commit within the run policy"),
                 frames ? End::ProgressTimeout : End::FirstOutputTimeout);
         }
+        if (auto sample = runtime.acceptanceCollector().sample(count); !sample)
+            return failure(sample.error());
+        mediaGraphDiagnosticLog(runtime.diagnosticsEnabled(), MediaGraphDiagnosticPhase::RuntimeNode,
+            "presentation completed_commits=" + std::to_string(count));
         if (observer.progress) observer.progress(MediaGraphRuntimeReporter::capture(runtime));
     }
     control.setActiveStage(Stage::RuntimeCompletion);
