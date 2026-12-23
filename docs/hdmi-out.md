@@ -162,3 +162,14 @@ VLC 15820 监听 UDP 62020，CLI 1401066 监听 127.0.0.1:61884 后 FFmpeg 14010
 ```
 
 同一临时诊断入口改为监听 192.168.130.229:61884。探针 1435356 启动采样单核 1%、RSS 12440 KiB，h264_rkmpp 实际打开，drm_prime，内部帧池，时基 1/90000。末次探测检查 804 个数据报，送入 5 个访问单元后取得 2560×1440 硬件帧，退出 0。计划隔离滤镜 scale_rkrga=w=2560:h=1440:format=nv12:async_depth=0，未执行滤镜和扫描输出。观察到多次解码器重开，需检查首帧准备成本。保留 client 12 driver is not ready! 警告。FFmpeg 2925183 发出 943 帧，退出 0。无持续内存、音视频同步及画面证据，不作完整验收。.229 原始码流按要求不补写 SAR。
+
+## 2026-12-23 .229 切换到 qilin
+
+后续 .229 使用 /home/tang/Video_weapon_skin_qilin.mp4，.174 继续使用 shuishan。lingxi 仅保留历史记录。qilin 的 SHA256 为 6302de76989f283e0dcd2317635ba942c8273f6539f193ab8e6b232df04515b2，H.264 2560×1440p30 8085874 bps，AAC 44100 Hz 双声道，15.433 秒。ffprobe 读到 SAR 1:1，trace_headers 确认 aspect_ratio_info_present_flag=1 和 aspect_ratio_idc=1，无需改写。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/hdmi-probe-qilin
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_qilin.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://127.0.0.1:61884?rtcpport=61885&pkt_size=1200'
+```
+
+ba527cae 同一首帧诊断，.229 探针 1443070 启动采样单核 1%、RSS 12508 KiB，FFmpeg 1443125 发出 463 帧，双方退出 0。末次快照 2469 数据报、4 个访问单元，解出 h264_rkmpp 2560×1440 DRM PRIME。11:40:10.681 首开，11:40:13.836 末次重开，总计打开 171 次，其中重开 170 次。原片前两个关键帧 PTS 0、3.566667 秒。保留 client 12 driver is not ready! 警告。只测首帧，不含运行图、A/V 同步、显示和 VLC。
