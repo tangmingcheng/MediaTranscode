@@ -1,0 +1,27 @@
+#pragma once
+
+#include "DrmConnectorSnapshot.h"
+#include "media_transcode/Result.h"
+
+#include <memory>
+#include <string_view>
+
+namespace media::display {
+
+// This lease belongs to the configured output, not to the current monitor.
+// Keep it across hotplug and independent of the DRM master file description.
+class DrmPortLease final {
+public:
+    static Result<std::unique_ptr<DrmPortLease>> acquire(std::string_view portId);
+    ~DrmPortLease();
+    DrmPortLease(const DrmPortLease&) = delete;
+    DrmPortLease& operator=(const DrmPortLease&) = delete;
+
+    Result<DrmConnectorSnapshot> snapshot() const;
+
+private:
+    explicit DrmPortLease(std::string port) : m_port(std::move(port)) {}
+    std::string m_port;
+    int m_directory = -1;
+};
+} // namespace media::display
