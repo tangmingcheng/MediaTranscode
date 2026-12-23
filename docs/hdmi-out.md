@@ -384,3 +384,13 @@ VLC 收 1440p 首图，orphaned video window 前迟到 9 次（8–124 ms），�
 FFmpeg 3343677 发 943 帧退出 0，CLI 1749208 提交 459 次，边 16 丢 484，单核平均 31.81%，工作集 26796032→30048256 B，errors=0，stalledIntervals=3，无音频。13:03:28.439 waiting_for_input，13:03:33.352 后 SIGINT，caller_stop 0，Xorg 已恢复。MPP 警告同上。编码包入队连续 69 次采样 3604，最终入出均 3608。
 
 tcpdump 1749207 抓 18898 包，内核丢 0。出口 13:03:01.124144–33.435077，最大间隔 84.218 ms。从 13:03:17 起全部 528 个 UDP 载荷均为单个 188 B TS 包，PID 0、256 各 165 包，PID 257 为 198 个仅适配字段且携带 PCR 的包（b7 10），无视频负载。可见最终计数增加不能直接解释为停机时发送旧视频。VLC 18236 收到 1440p 首图，迟到 5 次（10–77 ms），D3D11VA 切片、orphaned video window 和 SetThumbNailClip 0x800706F4，退出 0。本次先停止 CLI 后关闭 VLC，未复现上轮长迟到，不能倒推上轮根因。
+
+### 2026-12-23 #5 RTP H.264 → HDMI 4K30 与 TS/UDP HEVC 2560×1440p60 12 Mbps CBR（诊断）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 36416 和 CLI 1760098 监听后 FFmpeg 3359466 发 943 帧退出 0。h264_rkmpp → scale_rkrga → hevc_rkmpp，zero_copy=true。NV12 提交 459 次，边 16 丢 484，编码包入出各 3608。单核平均 33.42%，工作集 26841088→30105600 B，errors=0，stalledIntervals=2，无音频。13:06:41.744 waiting_for_input，SIGINT caller_stop 0。MPP client 12 driver is not ready、cleaning misc group。已恢复 Xorg master。VLC 识别 HEVC Main、1440p 首图，迟到 5 次（14–81 ms），D3D11VA 尺寸及切片警告，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。待目视与拔插。
