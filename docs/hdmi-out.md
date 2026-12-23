@@ -103,3 +103,19 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 CLI 1319076 持有 master，debugfs 显示 1920×1080 NV12 → 3840×2160p30。现场确认正常运动后拔 OUT。11:10:57.046 提交 1885 进入等待并释放 master，11:11:20.619 原进程线程 1319100 重新持有 master，提交 1887，现场确认运动画面恢复。23.573 秒为采样间隔跨度，含人工断开时间。最后采样 3611 次提交。runuser 2785939 / mpv 2785943 报 libvdpau_rockchip.so 缺失，未确认播放器解码后端，播放自然结束返回 0。HDMI 继续传桌面，核对身份后 kill -INT 1319076，caller_stop 退出 0。恢复 lightdm，Xorg 1327324 持有 master，2160p30，计时器撤销。
 
 约 144 秒采集 8658，V4L2 序号跳变 0，边丢弃 3637（60 Hz 输入与 30 Hz 显示），未逐帧验证选帧。574 次 CPU 采样，平均单核 10.89%，峰值 48%，RSS 首尾及峰值 19636224 B。图负载峰值 14467584 B，13688 次预留与释放相等，队列峰值 2，工作线程错误 0，4 个停顿区间均在等待拔插期间。纯视频无 A/V 漂移。本次仅确认单路显示及一次物理恢复，不覆盖网络并行、外测延迟或完整矩阵。
+
+## 2026-12-23 分支装配回归及新指定源
+
+按用户指定，以发流或播放主机区分，均单次读取，不循环。ffprobe 实测如下。
+
+- .229 /home/tang/Video_weapon_skin_lingxi.mp4，H.264 2560×1440p30 11034068 bps，双声道 MP3 44100 Hz，13.192 秒，SHA256 8f05a2d06306f129d0532f730e43aab15aee94443b683948fc54c0bfaa0f14b9。
+- .174 /home/tang/Video_weapon_skin_shuishan.mp4，H.264 2560×1440p60 8111248 bps，双声道 AAC 44100 Hz，15.717 秒，SHA256 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。
+
+7bec9c2a 从本地同步至 .229 /home/tang/MediaTranscode，使用 /home/tang/ffmpeg-rkmpp-bfe755c0，复用 out/build/rk-release 重编 media_transcode_realtime_video_cli 验证提取显示分支，退出 0。参考 [GStreamer tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 的分支隔离，呈现端复用独立工作线程与规划的有界 DropOldest 帧边，允许已消费格式的上游只交付帧。网络分支并行尚未实测。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-direct --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+```
+
+.174 runuser 2830340 / mpv 2830344 报 libvdpau_rockchip.so 缺失，播放自然退出 0。.229 以 150 秒恢复定时器保护，停 lightdm 后 CLI 1363078 接收 HDMI IN 1080p60，NV12 直显 2160p30，无编码、码率、RC 和音频漂移。含桌面共采集 2806，序号无跳变，最后采样提交 1388，丢弃 1402，停顿和工作线程错误均 0。平均单核 11.51%，RSS 始终 19320832 B，图负载峰值 14467584 B，4289 次预留全部释放。播放结束后 HDMI 仍有信号，kill -INT 1363078，caller_stop 退出 0。已恢复 lightdm，Xorg 1365701 取得 master，撤销定时器。本轮未取得现场画面确认，仅作运行回归。
