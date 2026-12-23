@@ -1,5 +1,6 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include "internal/graph/planner/realtime/MediaRtpPresentationSource.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 
 namespace media::ffmpeg::graph {
@@ -16,17 +17,33 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             std::nullopt, std::nullopt};
     };
     control.setActiveStage(Stage::Preflight);
-    if (request.composition || request.input.type != RealtimeInputType::Hdmi ||
-        request.output.transport || request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
-        return failure(ErrorInfo::unsupported("HDMI presentation currently requires video-only capture without network outputs"));
-    auto input = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
-    if (!input) return failure(input.error());
-    const auto* facts = input.value().captureFacts();
-    if (!facts) return failure(ErrorInfo::notInitialized("missing capture facts"));
-    auto plan = MediaPresentationPlanner::planCapture(*facts, *request.hdmiPortId);
-    if (!plan) return failure(plan.error());
-    control.setActiveStage(Stage::ExecutableGraphBuild);
-    auto built = MediaPresentationGraphBuilder::build(std::move(input).value(), std::move(plan).value());
+    if (request.composition || request.output.transport ||
+        request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
+        return failure(ErrorInfo::unsupported("Direct display requires a single video input without network outputs"));
+    auto prepare = [&]() -> Result<MediaPresentationGraph> {
+        using Built = Result<MediaPresentationGraph>;
+        if (request.input.type == RealtimeInputType::RtpPort) {
+            auto source = MediaRtpPresentationSource::prepare(request, control.stopToken());
+            if (!source) return Built::failure(source.error());
+            const auto& video = source.value().raw.video;
+            auto display = MediaPresentationPlanner::planBranch(*request.hdmiPortId,
+                video.width, video.height, source.value().surfaceFormat);
+            if (!display) return Built::failure(display.error());
+            control.setActiveStage(Stage::ExecutableGraphBuild);
+            return MediaPresentationGraphBuilder::build(std::move(source).value(), std::move(display).value());
+        }
+        if (request.input.type != RealtimeInputType::Hdmi)
+            return Built::failure(ErrorInfo::unsupported("Direct display currently supports HDMI or raw RTP input"));
+        auto input = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
+        if (!input) return Built::failure(input.error());
+        const auto* facts = input.value().captureFacts();
+        if (!facts) return Built::failure(ErrorInfo::notInitialized("missing capture facts"));
+        auto plan = MediaPresentationPlanner::planCapture(*facts, *request.hdmiPortId);
+        if (!plan) return Built::failure(plan.error());
+        control.setActiveStage(Stage::ExecutableGraphBuild);
+        return MediaPresentationGraphBuilder::build(std::move(input).value(), std::move(plan).value());
+    };
+    auto built = prepare();
     if (!built) return failure(built.error());
     auto& graph = built.value();
     control.setActiveStage(Stage::RuntimeCompile);

@@ -23,8 +23,7 @@ struct MediaRtpPresentationSource final {
     bool requireKeyFrame;
 
     static Result<MediaRtpPresentationSource> prepare(
-        const MediaRealtimeRtpTranscodeRequest& request, MediaHardwareDeviceKind device,
-        const MediaPreparationControl& control);
+        const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation);
 };
 
 } // namespace media::ffmpeg::graph

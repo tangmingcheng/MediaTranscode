@@ -68,8 +68,7 @@ Result<AVPixelFormat> verifyPresentationSurface(MediaVideoSourcePlan& plan, AVFr
 } // namespace
 
 Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
-    const MediaRealtimeRtpTranscodeRequest& request, MediaHardwareDeviceKind device,
-    const MediaPreparationControl& control)
+    const MediaRealtimeRtpTranscodeRequest& request, std::stop_token cancellation)
 {
     using Source = Result<MediaRtpPresentationSource>;
     if (!request.input.openTimeoutMs || *request.input.openTimeoutMs <= 0 || request.mediaId.empty())
@@ -79,6 +78,11 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
         return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP source"));
     if (auto status = control.check("RTP presentation source"); !status)
         return Source::failure(status.error());
+#ifndef MT_HAVE_DRM_PRESENTATION
+    return Source::failure(ErrorInfo::unsupported("No hardware RTP display backend in this build"));
+#endif
+    const MediaPreparationControl control{std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(*request.input.openTimeoutMs), cancellation};
     auto prepared = MediaStandaloneRtpVideoSource::begin(request.input,
         *request.parameters.execution.streamSet, control);
     if (!prepared) return Source::failure(prepared.error());
@@ -96,7 +100,7 @@ Result<MediaRtpPresentationSource> MediaRtpPresentationSource::prepare(
     auto& raw = transport.value();
     raw.video = std::move(source.video);
     const MediaSize size{raw.video.width, raw.video.height};
-    auto target = MediaVideoCapabilityScanner::hardwareFrameTarget(device, size);
+    auto target = MediaVideoCapabilityScanner::hardwareFrameTarget(MediaHardwareDeviceKind::RKMPP, size);
     if (!target) return Source::failure(target.error());
     const auto timing = observed.value().timing;
     auto ranked = MediaPipelinePlanner::planVideoSourceCandidates(raw.video,
