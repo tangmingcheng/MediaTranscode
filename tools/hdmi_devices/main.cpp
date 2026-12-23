@@ -18,7 +18,7 @@ int main() try
         std::cout << "port_id=" << port.port << " card=" << port.card << " connector=" << port.connectorId
                   << " state=" << (port.connection == DRM_MODE_CONNECTED ? "connected" :
                       port.connection == DRM_MODE_DISCONNECTED ? "disconnected" : "unknown")
-                  << " modes=" << port.modes.size();
+                  << " modes=" << port.modes.size() << " crtc=" << port.activeCrtcId;
         if (port.active) {
             std::cout << " active=";
             printMode(*port.active);
@@ -28,6 +28,16 @@ int main() try
             std::cout << "  ";
             printMode(mode);
             if (mode.type & DRM_MODE_TYPE_PREFERRED) std::cout << " preferred";
+            std::cout << '\n';
+        }
+        for (const auto& route : port.routes) {
+            std::cout << "  candidate_crtc=" << route.crtcId << " plane=" << route.planeId
+                      << " bound_crtc=" << route.boundCrtcId << " formats=";
+            for (auto format : route.formats) {
+                for (unsigned shift : {0u, 8u, 16u, 24u})
+                    std::cout << static_cast<char>((format >> shift) & 0x7f);
+                std::cout << ' ';
+            }
             std::cout << '\n';
         }
     }

@@ -7,6 +7,13 @@
 
 namespace media::display {
 
+struct DrmPlaneRoute {
+    unsigned crtcId;
+    unsigned planeId;
+    unsigned boundCrtcId;
+    std::vector<unsigned> formats;
+};
+
 struct DrmConnectorSnapshot {
     std::string card;
     std::string port;
@@ -14,6 +21,8 @@ struct DrmConnectorSnapshot {
     drmModeConnection connection;
     std::vector<drmModeModeInfo> modes;
     std::optional<drmModeModeInfo> active;
+    unsigned activeCrtcId;
+    std::vector<DrmPlaneRoute> routes;
 };
 
 struct DrmInventory {
