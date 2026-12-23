@@ -7,10 +7,14 @@
 
 namespace media::ffmpeg::graph {
 
-struct MediaPresentationPlan {
+struct MediaPresentationBranch {
     std::unique_ptr<VideoPresentationTarget> target;
     MediaEdgePolicy formatEdge;
     MediaEdgePolicy frameEdge;
+};
+
+struct MediaPresentationPlan {
+    MediaPresentationBranch display;
     MediaThreadingPolicy threading;
     std::uint32_t captureBuffers;
     std::uint64_t frameBytes;

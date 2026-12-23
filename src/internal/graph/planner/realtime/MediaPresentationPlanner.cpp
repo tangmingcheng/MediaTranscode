@@ -36,7 +36,7 @@ Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
     MediaThreadingPolicy workers{};
     workers.mode = MediaThreadingMode::PerNodeWorker;
     workers.maxWorkerThreads = 2; // One capture node and one presentation node.
-    return Plan::success({std::move(target).value(), edges.metadata, edges.videoFrame,
+    return Plan::success({{std::move(target).value(), edges.metadata, edges.videoFrame},
         workers, static_cast<std::uint32_t>(ring), input.videoImageBytes, retained});
 #else
     return Plan::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));

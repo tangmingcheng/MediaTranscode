@@ -6,11 +6,31 @@
 
 namespace media::ffmpeg::graph {
 
+Result<std::unique_ptr<VideoPresentationNode>> MediaPresentationGraphBuilder::append(
+    MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
+    const std::optional<MediaEndpoint>& format, MediaPresentationBranch branch)
+{
+    using Sink = Result<std::unique_ptr<VideoPresentationNode>>;
+    if (name.empty() || !branch.target || !frame.valid() || (format && !format->valid()))
+        return Sink::failure(ErrorInfo::invalidArgument("incomplete presentation branch"));
+    const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, name, "Video presentation");
+    if (!sink.isValid() ||
+        !graph.addInputPort(sink, "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame,
+            MediaPayloadKind::Frame).isValid() ||
+        !graph.connect(frame.node, frame.port, sink, "frame", name + ".frame", branch.frameEdge).isValid())
+        return Sink::failure(ErrorInfo::internalError("cannot bind presentation frame"));
+    if (format && (!graph.addInputPort(sink, "format", MediaStreamKind::Metadata, MediaEdgeKind::Metadata,
+            MediaPayloadKind::FormatContext).isValid() ||
+        !graph.connect(format->node, format->port, sink, "format", name + ".format", branch.formatEdge).isValid()))
+        return Sink::failure(ErrorInfo::internalError("cannot bind presentation format"));
+    return Sink::success(std::make_unique<VideoPresentationNode>(sink, std::move(branch.target)));
+}
+
 Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     MediaPreparedRealtimeInput input, MediaPresentationPlan plan)
 {
     using Built = Result<MediaPresentationGraph>;
-    if (!input.captureFacts() || !plan.target ||
+    if (!input.captureFacts() ||
         plan.frameBytes != input.captureFacts()->videoImageBytes)
         return Built::failure(ErrorInfo::invalidArgument("unmatched prepared input and presentation plan"));
     MediaPresentationGraph result;
@@ -19,16 +39,8 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
         MediaCaptureInputPlan{plan.captureBuffers, false, std::nullopt});
     if (!endpoints) return Built::failure(endpoints.error());
     const auto& source = endpoints.value().videoFrame;
-    const auto& format = endpoints.value().videoFormat;
-    const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, "output.display", "Video presentation");
-    if (!sink.isValid() ||
-        !graph.addInputPort(sink, "format", MediaStreamKind::Metadata, MediaEdgeKind::Metadata,
-            MediaPayloadKind::FormatContext).isValid() ||
-        !graph.addInputPort(sink, "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame,
-            MediaPayloadKind::Frame).isValid() ||
-        !graph.connect(format.node, format.port, sink, "format", "display.format", plan.formatEdge).isValid() ||
-        !graph.connect(source.node, source.port, sink, "frame", "display.frame", plan.frameEdge).isValid())
-        return Built::failure(ErrorInfo::internalError("cannot bind presentation edges"));
+    auto sink = append(graph, "output.display", source, endpoints.value().videoFormat, std::move(plan.display));
+    if (!sink) return Built::failure(sink.error());
     const auto* producer = graph.findNode(source.node);
     if (!producer) return Built::failure(ErrorInfo::internalError("presentation source absent"));
     auto contract = MediaGraphFrameCreditContractPlanner::plan(*producer,
@@ -46,7 +58,7 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
         return Built::failure(ErrorInfo::internalError("presentation payload credit binding failed"));
     result.executable.inputBindings.push_back({source.node, MediaPreparedRealtimeInputKind::Capture,
         std::move(input)});
-    result.sink = std::make_unique<VideoPresentationNode>(sink, std::move(plan.target));
+    result.sink = std::move(sink).value();
     result.threading = plan.threading;
     return Built::success(std::move(result));
 }
