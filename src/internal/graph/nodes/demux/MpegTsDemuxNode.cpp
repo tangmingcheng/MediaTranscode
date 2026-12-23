@@ -328,13 +328,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         !status) {
         return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     }
-    if (envelope.provenance.readiness == MediaSourceClockReadiness::Acquiring) {
-        if (envelope.provenance.evidenceByteOffset ||
-            envelope.provenance.originByteOffset) {
-            return ::media::Result<MediaNodeProcessResult>::failure(
-                ::media::ErrorInfo::invalidArgument(
-                    "MpegTsDemuxNode acquiring provenance cannot identify a PES"));
-        }
+    const auto retainInitialPacket = [&]() -> ::media::Result<MediaNodeProcessResult> {
         if (auto status = m_acquiringPackets->retain(
                 std::move(packet), streamKind,
                 std::move(reservation).value()); !status) {
@@ -347,6 +341,15 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
             return processProgress(emitOutput(context, "clock", state));
         }
         return processProgress();
+    };
+    if (envelope.provenance.readiness == MediaSourceClockReadiness::Acquiring) {
+        if (envelope.provenance.evidenceByteOffset ||
+            envelope.provenance.originByteOffset) {
+            return ::media::Result<MediaNodeProcessResult>::failure(
+                ::media::ErrorInfo::invalidArgument(
+                    "MpegTsDemuxNode acquiring provenance cannot identify a PES"));
+        }
+        return retainInitialPacket();
     }
     if (!envelope.provenance.evidenceByteOffset) {
         return ::media::Result<MediaNodeProcessResult>::failure(
@@ -357,6 +360,14 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         *envelope.provenance.evidenceByteOffset);
     if (!checkpoint) {
         return ::media::Result<MediaNodeProcessResult>::failure(checkpoint.error());
+    }
+    // A PES origin can be exact before the initial PCR calibration is ready.
+    if (!m_lockedSourceGeneration &&
+        checkpoint.value().generation == m_initialSourceGeneration &&
+        checkpoint.value().readiness == MediaSourceClockReadiness::Acquiring &&
+        envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+        envelope.provenance.originByteOffset == envelope.provenance.evidenceByteOffset) {
+        return retainInitialPacket();
     }
     const bool invalidPesProvenance =
         envelope.provenance.readiness ==
