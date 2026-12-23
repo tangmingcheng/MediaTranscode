@@ -520,3 +520,7 @@ VLC 18992、CLI 1921484 确认监听后 FFmpeg 3584972 发 943 帧退出 0。CLI
 ### 2026-12-23 #40 中途接入 TS 失败
 
 沿用上节命令，VLC 26992，FFmpeg 3595649，CLI 1930256。板端 `timeout 10 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884'`（timeout 1930201，子进程在 ps 前退出，未取得独立 PID）。首包 13:53:05.574573，CLI 启动前时间 05.779293，05.934205 确认监听。预检选择 RKMPP，但 MpegTsDemuxNode locked PES provenance requires locked exact origin，CLI 自行退出 1，单样本单核 29.02%，工作集 28139520→38903808 B，errors=3，编码和显示均 0。MPP client 12 driver is not ready。FFmpeg 15.70 秒退出 0，VLC cannot peek，无图，关闭退出 0，无音频。Xorg 已恢复。
+
+### 2026-12-23 #40 首包晚到复现
+
+同 #40 命令，VLC 34684，CLI 1936119，FFmpeg 3604400。板端 tcpdump -i eth0 -nn -c 1 'udp and dst port 61884'（1936113）。13:54:47.486 确认监听，49.984 失败日志末次写入，50.566 才收到首个 1316 B 包。CLI 自行退出 1，Could not detect TS packet size，failed to probe MPEG-TS input (native=-5)，MPP client 12 driver is not ready。采样前已退出，无 CPU、内存、音频和显示数据。FFmpeg 完成 15.70 秒，VLC cannot peek 无图，均退出 0，已恢复桌面。
