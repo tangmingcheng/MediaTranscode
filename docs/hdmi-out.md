@@ -855,3 +855,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 ### 2026-12-23 第 37 项直出准备进度
 
 本地 codex/hdmi-out 的 2f7fdd0e 将首帧硬件表面准备改为接收视频流事实与包时基，RTP 合成和直接显示沿用原时基选择。首次 SCP 连接关闭，校验未通过，未解包。重传四个变更文件并校验 SHA256 后，在 .229 的 /home/tang/MediaTranscode 使用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编，产物 out/build/rk-release/media_transcode_realtime_video_cli 链接成功。Windows 4c902a08 和 2f7fdd0e 均在 out/build/x64-release 完成 VS2026 Release 全量重建。尚需接入 TS 首帧探测与回放、资源规划和显示 DAG，未作上屏验收。
+
+### 2026-12-23 TS 预检回放与首帧检查
+
+8ad5aa7b 为视频预检提供同步只读借用，沿用单次读取和原序回放，按 planner 给出的探测字节数、源包数、选中包数和原有读超时约束。170227ff 抽取解码保留量、首帧设备、SAR、色彩和表面分配检查。参考 [FFmpeg 探测缓存](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 和 [解码收发状态机](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)。现有网络路径未传探测器，TS 显示仍需接入实际解码回调、上下文重开及 DAG。
+
+本地 codex/hdmi-out 依次同步上述提交至 .229 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。8ad5aa7b 构建返回 0。170227ff 首次增量构建返回 0 但 nm -C 同时检出新旧校验符号，归档时间早于旧对象。改用 tar -xmzf 更新解包时间，11 步重编后返回 0，仅保留 MediaVideoDecoderProbe 的 readRetention、validateFirstFrame、inspect。Windows 首次构建期间源码变化，退出 1，具体错误未保留。固定 170227ff 后 out/build/x64-release 全量重建返回 0。两端均未计为媒体验收。
