@@ -76,3 +76,13 @@ RealtimeVideoOutputOptions.h 在解析网络 transport 前强制要求码率和 
 ## 2026-12-23 连接器独占
 
 ba424d23 同步至 .229 原工程，使用前述环境与构建目录重编 libmedia_transcode_drm.a，核查连接器目录的非阻塞独占锁。参考 [flock](https://man7.org/linux/man-pages/man2/flock.2.html)。临时 C++ 探针 `/home/tang/MediaTranscode/out/build/rk-release/hdmi-lease-ba424d23` 返回 0。进程 1202367 持有未接屏的 HDMI-A-1。进程 1202368 再申请同口收到 WouldBlock，申请 HDMI-A-2 成功，数字 211 被拒绝。持有者直接退出后进程 1202365 重新申请成功。只验证遵守同一锁协议的进程，第三方和驱动重新注册不在本次实测内。
+
+## 2026-12-23 直显 DAG 与桌面占用反例
+
+.229 从本地分支同步源码至 /home/tang/MediaTranscode，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 和 libdrm 2.4.101。out/build/rk-release 中 c4cc856d 重编呈现器和 CLI、7afe3002 重编图节点及实时入口、2b2cc9e1 增量更新平面选择、统计和重连，均退出 0，产物 media_transcode_realtime_video_cli，最后同步重编 media_transcode_hdmi_devices。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-direct --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+仅检查桌面占用，输入为 .174 桌面 1080p60，未播放测试片。PID 1309883 在 Xorg 1191900 持有 master 时仍提交 NV12，debugfs clients 显示 CLI master=n，summary 显示 Esmart2 活动。占用保护失败。约 50 秒采集 3018，序号无跳变，边丢弃 1508，平均单核 11.33%，RSS 19070976 B 不变，图负载峰值 14467584 B，纯视频无 A/V 漂移。kill -INT 1309883 后 caller_stop 退出 0。未作为成功链路。
