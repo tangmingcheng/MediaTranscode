@@ -762,3 +762,17 @@ D:/Wireshark/dumpcap.exe -i "\Device\NPF_{A0811EF8-0715-41D7-B26D-BA0B299F3086}"
 .174 FFmpeg 4100570、4103514 间隔 20 s，各 943 帧退出 0。tcpdump 4097078 在第二段结束后 SIGINT，过滤器收到 27082，落盘 26900，内核丢 0，第二段尾部不全。dumpcap 39484 收 26931 丢 0 退出 0。以 D:/Wireshark/tshark.exe -n -r 文件 -Y 'udp.srcport==34979' -T fields -e ip.id -e udp.payload 导出完整首段，用 git diff --no-index --unified=0 比对。发送 13541、接收 13469，缺发送序号 162–218、11253–11261、13456–13461（分别始于 0.002469、12.987227、15.493691 秒），其余逐字节同序。以 -d udp.port==61884,mp2t -Y mp2t.cc.drop 检查发送侧无跳变，接收侧两段均有跳变。缺口在接收抓包点已存在，无法精确定位丢包设备。.174 vlan1-1 1000 Mbps，Windows 以太网 100 Mbps。
 
 CLI 32140 CUDA/NVENC 报 Packet corrupt dts=126000、1296000、1521000、1539000，generation=3 间隔 20403480900 ns，恢复后到 generation=4，回到 waiting_for_input 后 Ctrl+C，PowerShell 退出 1，无最终汇总。末次单核平均/峰值 8.74/53.08%，工作集 96976896 → 258805760 B，峰值 274235392 B，图峰值 22449164 B / 16 对象，workerErrors=0，droppedBuffers=0，纯视频无 A/V 漂移。VLC 30196 退出 0，14 张抽看 4 张有变化，迟显 11 次最大 19425 ms，D3D11VA slices 6/24。
+
+### 2026-12-23 Windows TS/UDP → TS/UDP H.264 → H.264 2560×1440p60 12 Mbps CBR 发包节奏对照（6e83a0d8，诊断）
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/hdmi-parallel-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=hdmi-hevc3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.96.122:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://127.0.0.1:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.96.122:61884?pkt_size=1316&bitrate=50000000&burst_bits=10528'
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_{A0811EF8-0715-41D7-B26D-BA0B299F3086}" -f "udp and src host 192.168.130.174 and dst host 192.168.96.122 and dst port 61884" -a duration:115 -w D:/Code/MyCode/MediaTranscode/out/acceptance/ts40-rx.pcapng -q
+/usr/sbin/tcpdump -i vlan1-1 -s 0 -w /tmp/ts40-tx.pcap 'udp and src host 192.168.130.174 and dst host 192.168.96.122 and dst port 61884'
+```
+
+仅控制 .174 UDP 发送节奏，未改视频码流。FFmpeg 4124132、4127213 间隔 20 s 各 943 帧退出 0。结束后多等 2 s 再 SIGINT tcpdump 4120420，过滤器收到 27083，落盘 27082，内核丢 0。dumpcap 35524 收 27082 丢 0 退出 0。两端按上节 tshark 命令去掉源端口筛选，全部 ip.id 和 udp.payload 顺序导出 SHA256 均为 f18582acc01ec35327d6a463005a9fa9682d00fd3fe71ee03cda3bbc2c8d219d，接收端按 UDP 会话解析未见 mp2t.cc.drop。与突发相关的段内损坏未复现。独立发送器重启边界仍有 Packet corrupt dts=1539000，不能归因于这两处抓包点之间的丢包。
+
+CUDA/NVENC CLI 30280 generation=2 间隔 20200012000 ns，15:41:00.034 media_resumed，15:41:27.841 waiting_for_input，Ctrl+C 后 PowerShell 返回 1，缺最终汇总。末次单核平均/峰值 8.75/53.23%，工作集 96931840 → 260059136 B，峰值 273924096 B，图峰值 22449917 B / 23 对象，workerErrors=0，droppedBuffers=0，编码队列进出均 7116，纯视频无 A/V 漂移。VLC 37916 退出 0，14 张抽查 4 张画面变化，D3D11VA slices 6/24，迟显前 5 次 11–78 ms，后 5 次 19095–19326 ms。输入逐报一致时仍有迟显，不能将其等同于外部显示延迟。
