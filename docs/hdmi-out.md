@@ -66,3 +66,9 @@ RealtimeVideoOutputOptions.h 在解析网络 transport 前强制要求码率和 
 712f20d8 的两份 DRM 文件和设备工具入口同步至 .229 原工程，沿用前述环境、前缀、目录和设备工具产物。重编用于检查 CRTC 和 plane 的候选关系。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，桌面运行和停止时均退出 0。HDMI-A-2 对应 CRTC 88，平面 54、74、94、114 列出 NV12。该格式列表不能证明带实际布局和缩放的提交可用。
 
 先用 systemd-run 设置 90 秒后启动 lightdm 的独立保护，确认计时器 active 后执行 systemctl stop lightdm。/sys/kernel/debug/dri/0/clients 无持有者，summary 仍为 3840×2160p30，平面 74 保持绑定。执行 systemctl start lightdm 后服务 active，Xorg 1176483 重新持有 master，屏幕模式不变，随后撤销定时器。v4l2-ctl -d /dev/video11 --query-dv-timings 检出 1080p60。未运行媒体链路。
+
+## 2026-12-23 RKMPP 帧导入与原子预检
+
+484d74f1 增加线性单对象帧缓冲导入，541e5e81 增加活动 CRTC 平面预检与提交。两次均从本地同步改动至 .229 原工程，复用上述环境和 Release 目录，产物 out/build/rk-release/libmedia_transcode_drm.a。参考 [Linux DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html)，私有描述符串行导入，创建 FB 后关闭导入的 GEM 句柄，保留 AVFrame 引用。
+
+临时 C++ 探针由标准输入编译，不进入仓库。独立恢复定时器生效后临时停止 lightdm，执行 `/home/tang/MediaTranscode/out/build/rk-release/hdmi-check-541e5e81`。PID 1191794，退出 0，保留原警告 mpp_platform: client 12 driver is not ready!。RKMPP 硬件池分配 1920×1080 NV12，导入得 FB 314，对 HDMI-A-2 当前 3840×2160p30 的 CRTC 88 逐个检查 plane 54、74、94、114，DRM_MODE_ATOMIC_TEST_ONLY 均返回 0。没有实际显示该帧。重新启动 lightdm 后 Xorg 1191900 持有 master，显示模式不变，计时器已撤销。未经媒体验收，不能据此推断扫描输出成功或持续帧率。
