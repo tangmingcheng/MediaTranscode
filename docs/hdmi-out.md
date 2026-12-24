@@ -1821,3 +1821,22 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 临时 MediaMTX 配置从 hdmi.yml 派生，仅本机读写 source 和发布 hdmi，192.168.96.122 读取 hdmi。MediaMTX 3369281 两路重分包 1472 > 1452，16:00:30 确认 TCP 读 H.264。FFmpeg 3369296 发 943 帧退出 0，CLI 3369587 两次 RTSP EOF 后自然退出 0，监控 3369588。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 339，边 16 丢 354，编码包推弹各 694。CPU 平均 4.51%，工作集 25358336 → 28745728 B，额度 12134 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3370481 恢复 DRM master。
 
 VLC 7984 四张场景图动作不同，buffer deadlock prevented，live555 lost 26716 bytes 后扩至 500000。播放迟显 7 次最高 872 ms，10 秒无数据和 EOF 后另五次 9344 至 9277 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+### 2026-12-24 第36项 RTSP HEVC → RKMPP HDMI + RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 水扇原片与 HEVC 派生文件哈希同第 28 项。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt-rtsp-pair.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt35-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt36 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt36.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt36- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+沿用第 35 项临时配置。MediaMTX 3374719 两路重分包 1472 > 1452，16:02:06 确认 TCP 读 H.265。FFmpeg 3374734 发 943 帧退出 0，CLI 3374982 两次 RTSP EOF 后自然退出 0，监控 3374983。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 324，边 16 丢 369，编码包推弹各 694。CPU 平均 4.40%，工作集 26107904 → 28979200 B，额度 11516 对，运行时错误计数和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3376369 恢复 DRM master。
+
+首帧前 MPP 报 pps: invalid pps id 0、nal: parse unit #0 failed ret -1004、H265d: current stream is no right skip it (nil)（跳过提示 68 次），随后 missing ref poc -11、-13、-16、-18。16:02:00.151 首帧 PTS 147000，00.185 首次显示。下列命令查得源关键包在 0、4.166667、8.333333、12.5 秒，CLI 在发布约 2 秒后接入。693 等于 943 减 250，与第二个关键包开始输出相符，仍需查明首帧前参数集和随机接入处理。
+
+`D:/mabs/local64/bin-video/ffprobe.exe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4`
+
+VLC 38352 两张场景图动作不同，buffer deadlock prevented，live555 lost 4576 bytes 后扩至 500000。播放迟显 34、17、22 ms，10 秒无数据和 EOF 后另五次 10941 至 10874 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
