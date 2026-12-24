@@ -18,6 +18,7 @@ struct MediaRealtimeInputGraph final {
     MediaEndpoint videoFormat;
     MediaEndpoint audioFormat;
     MediaEndpoint videoPacket;
+    MediaNodeId videoPacketProducer;
     MediaEndpoint videoFrame;
     MediaEndpoint videoSourceCodec;
     MediaEndpoint audioFrame;

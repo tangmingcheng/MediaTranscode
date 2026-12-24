@@ -19,7 +19,8 @@ Result<MediaPacketPresentationResources> MediaPacketPresentationResourcePlanner:
     constexpr auto video = MediaStreamKind::Video;
     constexpr auto frame = MediaPayloadKind::Frame;
     const auto* envelope = source.payload.find(video);
-    const auto producer = source.input.mpegTs ? MediaNodeKind::MpegTsDemux : MediaNodeKind::RawRtpInput;
+    const auto producer = source.type == RealtimeInputType::Url ? MediaNodeKind::Demux :
+        source.input.mpegTs ? MediaNodeKind::MpegTsDemux : MediaNodeKind::RawRtpInput;
     const auto& stages = source.video;
     const auto* decoded = graph.findNode(decoder);
     const auto* input = graph.findNode(packet);

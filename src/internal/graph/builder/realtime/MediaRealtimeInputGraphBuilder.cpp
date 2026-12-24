@@ -507,7 +507,11 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
     if (audioBranchEnabled) result.audioFormat = {isolateRawRtpAudio ? audioInputChain.input : videoInputChain.value().input, "format"};
     if (avRuntime && std::holds_alternative<MediaDecodedVideoAssemblyTiming>(avRuntime->assembly.video.timing))
         result.videoFrame = {videoPacketSourceNode, videoPacketSourcePort};
-    else result.videoPacket = {videoPacketSourceNode, videoPacketSourcePort};
+    else {
+        result.videoPacket = {videoPacketSourceNode, videoPacketSourcePort};
+        const auto& selection = videoInputChain.value().packetSelect;
+        result.videoPacketProducer = inputType == RealtimeInputType::RtpPort ? selection.split : selection.demux;
+    }
     if (audioBranchEnabled) result.audioPacket = {audioPacketSourceNode, audioPacketSourcePort};
     result.synchronized = std::move(synchronizedInput);
     if (registration) result.sourceMembers = std::move(registration->processing.source);

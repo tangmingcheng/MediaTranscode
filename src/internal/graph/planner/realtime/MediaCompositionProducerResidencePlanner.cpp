@@ -41,7 +41,8 @@ namespace media::ffmpeg::graph {
         retained = MediaCheckedArithmetic::add(retained.value(), 1, "source decoder pending packet");
         if (!retained) return Result::failure(retained.error());
         minimumProgress = retained.value();
-        if (producer == MediaNodeKind::RawRtpInput || producer == MediaNodeKind::MpegTsDemux) {
+        if (producer == MediaNodeKind::RawRtpInput || producer == MediaNodeKind::MpegTsDemux ||
+            producer == MediaNodeKind::Demux) {
             retained = MediaCheckedArithmetic::add(minimumProgress, holders->maximumAtomicInputCompletion,
                 "prepared source atomic input completion");
             if (!retained) return Result::failure(retained.error());

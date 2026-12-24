@@ -26,7 +26,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         return failure(ErrorInfo::unsupported("Direct display requires a single video input without network outputs"));
     auto prepare = [&]() -> Result<MediaPresentationGraph> {
         using Built = Result<MediaPresentationGraph>;
-        if (MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)) {
+        if (request.input.type != RealtimeInputType::Hdmi) {
             auto source = MediaPacketPresentationSource::prepare(request, control.stopToken());
             if (!source) return Built::failure(source.error());
             const auto& video = source.value().stream;
@@ -36,8 +36,6 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             control.setActiveStage(Stage::ExecutableGraphBuild);
             return MediaPresentationGraphBuilder::build(std::move(source).value(), std::move(display).value());
         }
-        if (request.input.type != RealtimeInputType::Hdmi)
-            return Built::failure(ErrorInfo::unsupported("Direct display currently supports HDMI, raw RTP or MPEG-TS/UDP input"));
         auto input = MediaPreparedRealtimeInput::openCapture(request.input.captureDeviceId);
         if (!input) return Built::failure(input.error());
         const auto* facts = input.value().captureFacts();

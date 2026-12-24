@@ -19,7 +19,8 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     using Nodes = Result<MediaPresentationSourceNodes>;
     if ((source.video.filterActive && (!source.video.filterReadiness || !source.video.filterExecution)) ||
         !source.decoder || !source.ingress.valid() ||
-        source.ingress.kind() != (source.input.mpegTs ? MediaPreparedRealtimeInputKind::MpegTs : MediaPreparedRealtimeInputKind::RawRtp))
+        source.ingress.kind() != (source.type == RealtimeInputType::Url ? MediaPreparedRealtimeInputKind::Generic :
+            source.input.mpegTs ? MediaPreparedRealtimeInputKind::MpegTs : MediaPreparedRealtimeInputKind::RawRtp))
         return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared packet display source"));
     const auto stream = source.stream.streamIndex;
     auto input = MediaRealtimeInputGraphBuilder::appendVideoPackets(graph, "input",
@@ -43,7 +44,7 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     if (!decoder) return Nodes::failure(decoder.error());
     const auto& decoded = decoder.value().frame;
     if (!source.video.filterActive)
-        return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacket.node,
+        return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacketProducer,
             decoder.value().codecResolver, decoded.node, decoded});
     auto copy = MediaVideoTranscodeBranchBuilder::addSourceCopy(graph, options.prefix,
         *source.video.filterExecution);
@@ -57,7 +58,7 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     if (!graph.connect(decoded.node, decoded.port, copy.value(), "frame",
             options.prefix + ".decoded", source.edges.synchronizedVideoFrame).isValid())
         return Nodes::failure(ErrorInfo::internalError("Cannot bind display isolation filter"));
-    return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacket.node,
+    return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacketProducer,
         decoder.value().codecResolver, decoded.node, {copy.value(), "frame"}});
 }
 

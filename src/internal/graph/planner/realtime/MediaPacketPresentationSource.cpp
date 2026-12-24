@@ -1,3 +1,4 @@
+#include "internal/graph/utils/MediaUrlUtils.h"
 #include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
 #include "MediaPacketPresentationSource.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
@@ -19,9 +20,10 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     using Source = Result<MediaPacketPresentationSource>;
     if (!request.input.openTimeoutMs || *request.input.openTimeoutMs <= 0 || request.mediaId.empty())
         return Source::failure(ErrorInfo::invalidArgument("Missing display media identity or open deadline"));
-    if (!request.input.type || !MediaRealtimeRequestClassifier::unreliablePacketBoundary(request) ||
+    const bool rtsp = MediaRealtimeRequestClassifier::realtimeUrlInput(request) && isRtspUrl(request.input.url);
+    if ((!rtsp && !MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)) ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
-        return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP or MPEG-TS/UDP source"));
+        return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTSP, RTP or MPEG-TS/UDP source"));
 #if !defined(MT_HAVE_DRM_PRESENTATION) && !defined(_WIN32)
     return Source::failure(ErrorInfo::unsupported("No hardware packet display backend in this build"));
 #endif
@@ -50,6 +52,22 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
             std::move(video), std::move(decoder), format, decoderBytes, timing, queues,
             std::move(edges), MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
     };
+    if (rtsp) {
+        auto probe = MediaDemuxPresentationProbe::prepareRtsp(request, control);
+        if (!probe) return Source::failure(probe.error());
+        auto& product = probe.value();
+        MediaRealtimeRtpTranscodePlanningDraft draft;
+        MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
+        draft.input.requiresPreparedInput = true;
+        const auto count = product.input.prepared.genericPreparationSession()->replay.size();
+        MediaPreparedInputPayloadEnvelope envelope{MediaPreparedInputPayloadSource::GenericDemuxPacket,
+            1, "av_read_frame-produces-at-most-one-packet-per-successful-call",
+            {{MediaStreamKind::Video, product.maximumPacketBytes, "prepared-video-surface-payload-limit"}}};
+        return finish(std::move(product.input.prepared), std::move(draft.input),
+            std::move(product.input.streams.video), std::move(envelope), count, std::nullopt,
+            std::move(product.video), std::move(product.decoder), product.surface,
+            product.decoderSurfaceBytes, product.timing);
+    }
     if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
         auto probe = MediaDemuxPresentationProbe::prepareMpegTs(request, control);
         if (!probe) return Source::failure(probe.error());
