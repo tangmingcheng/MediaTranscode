@@ -725,6 +725,20 @@ void MediaRealtimeInputPlanner::applyNodePlans(
     }
 }
 
+::media::Status MediaRealtimeInputPlanner::applyNetworkOptions(
+    const MediaRealtimeRtpTranscodeRequest& request, MediaPipelinePlannerOptions& plannerOptions)
+{
+    if (!request.input.openTimeoutMs || !request.input.readTimeoutMs ||
+        !request.input.analyzeDurationUs || !request.input.probeSizeBytes)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Incomplete network input options"));
+    plannerOptions.rtspTransport = request.input.rtspTransport;
+    plannerOptions.openTimeoutMs = *request.input.openTimeoutMs;
+    plannerOptions.readTimeoutMs = *request.input.readTimeoutMs;
+    plannerOptions.analyzeDurationUs = *request.input.analyzeDurationUs;
+    plannerOptions.probeSizeBytes = *request.input.probeSizeBytes;
+    return ::media::Status::success();
+}
+
 ::media::Result<MediaPreparedRealtimeInputScan> MediaRealtimeInputPlanner::prepare(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaPipelinePlannerOptions& options,

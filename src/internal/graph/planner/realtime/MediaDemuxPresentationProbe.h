@@ -20,6 +20,8 @@ struct MediaDemuxPresentationProbe final {
     std::uint64_t decoderSurfaceBytes;
     std::size_t maximumPacketBytes;
 
+    static Result<MediaDemuxPresentationProbe> prepareRtsp(
+        const MediaRealtimeRtpTranscodeRequest& request, const MediaPreparationControl& control);
     static Result<MediaDemuxPresentationProbe> prepareMpegTs(
         const MediaRealtimeRtpTranscodeRequest& request, const MediaPreparationControl& control);
 };

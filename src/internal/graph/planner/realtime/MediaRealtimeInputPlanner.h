@@ -34,6 +34,8 @@ struct MediaRealtimeRawInputPlan final {
 
 class MediaRealtimeInputPlanner final {
 public:
+    static ::media::Status applyNetworkOptions(const MediaRealtimeRtpTranscodeRequest& request,
+                                              MediaPipelinePlannerOptions& plannerOptions);
     static ::media::Result<MediaRealtimeRawInputPlan> planRawRtp(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaAvSyncPlan* avSync);

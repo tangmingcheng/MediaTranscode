@@ -12,7 +12,7 @@ namespace media::ffmpeg::graph {
 Status MediaPresentationFirstFrame::open(const FFmpegInputStreamSnapshot& source, MediaInputVideoStreamInfo stream)
 {
     if (m_source || !source.codecParametersComplete() || source.index != stream.streamIndex ||
-        !source.time.timeBase.isValid())
+        source.time.timeBase.num <= 0 || source.time.timeBase.den <= 0)
         return Status::failure(ErrorInfo::invalidArgument("Invalid display probe stream"));
     m_source = &source;
     m_stream = std::move(stream);

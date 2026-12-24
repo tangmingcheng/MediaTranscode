@@ -185,11 +185,8 @@ preparedDemuxTimestampFacts(
     plannerOptions.diagnosticLogEnabled = options.parameters.execution.diagnosticLogEnabled;
     if (options.input.type == RealtimeInputType::Hdmi)
         return ::media::Result<MediaPipelinePlannerOptions>::success(std::move(plannerOptions));
-    plannerOptions.rtspTransport = options.input.rtspTransport;
-    plannerOptions.openTimeoutMs = *options.input.openTimeoutMs;
-    plannerOptions.readTimeoutMs = *options.input.readTimeoutMs;
-    plannerOptions.analyzeDurationUs = *options.input.analyzeDurationUs;
-    plannerOptions.probeSizeBytes = *options.input.probeSizeBytes;
+    if (auto status = MediaRealtimeInputPlanner::applyNetworkOptions(options, plannerOptions); !status)
+        return ::media::Result<MediaPipelinePlannerOptions>::failure(status.error());
     return ::media::Result<MediaPipelinePlannerOptions>::success(std::move(plannerOptions));
 }
 
