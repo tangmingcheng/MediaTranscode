@@ -28,6 +28,7 @@ public:
         std::shared_ptr<MediaProtocolOutputRuntimeAuthority> outputAuthority);
     FileMuxNode(MediaNodeId nodeId,
                 std::unique_ptr<MediaMuxSessionFactory> sessionFactory);
+    bool awaitingRepublication() const noexcept { return m_awaitingRepublication.load(); }
     std::int64_t firstVideoKeyWriteNs() const noexcept { return m_firstVideoKeyWriteNs.load(); }
     static MediaNodeKind staticKind() noexcept;
     static constexpr std::string_view generationPurgeIdentity() noexcept
@@ -51,6 +52,7 @@ protected:
 
 private:
     std::atomic_bool m_interrupted{false};
+    std::atomic_bool m_awaitingRepublication{false};
     std::atomic<std::int64_t> m_firstVideoKeyWriteNs{0};
     enum class Phase : std::uint8_t {
         AcquiringBindings,

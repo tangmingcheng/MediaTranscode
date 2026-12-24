@@ -162,12 +162,17 @@ MediaNodeKind FileMuxNode::staticKind() noexcept
         }
         return terminalResult();
     }
-    if (m_phase == Phase::Streaming && buffer->streamKind() == MediaStreamKind::Video &&
-        m_firstVideoKeyWriteNs.load(std::memory_order_relaxed) == 0) {
-        const auto* packet = FFmpegPacketView::muxPacket(buffer);
-        if (packet && (packet->flags & AV_PKT_FLAG_KEY))
-            m_firstVideoKeyWriteNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count());
+    if (m_phase == Phase::Streaming && buffer->streamKind() == MediaStreamKind::Video) {
+        const bool ready = m_session->bindingsReady();
+        m_awaitingRepublication.store(!ready);
+        if (ready && m_firstVideoKeyWriteNs.load(std::memory_order_relaxed) == 0) {
+            const auto* packet = FFmpegPacketView::muxPacket(buffer);
+            if (packet && (packet->flags & AV_PKT_FLAG_KEY))
+                m_firstVideoKeyWriteNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count());
+        }
+    } else if (m_phase == Phase::Streaming && !m_session->bindingsReady()) {
+        m_awaitingRepublication.store(true);
     }
     if (m_phase == Phase::AcquiringBindings &&
         allBindingChannelsSatisfied() && m_session->bindingsReady()) {
@@ -505,6 +510,8 @@ void FileMuxNode::releaseSession() noexcept
     m_completion.reset();
     m_bindingInputs.clear();
     m_terminalFailure.reset();
+    m_firstVideoKeyWriteNs.store(0);
+    m_awaitingRepublication.store(false);
     m_phase = Phase::AcquiringBindings;
     m_abortForwarded = false;
 }

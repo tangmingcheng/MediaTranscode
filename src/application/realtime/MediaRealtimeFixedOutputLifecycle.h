@@ -45,7 +45,6 @@ public:
 
     ::media::Status poll(MediaGraphRuntime& runtime)
     {
-        if (m_snapshot.state == MediaRealtimeOutputState::Running) return ::media::Status::success();
         if (m_rtspPublication) {
             if (!m_publicationDeadline) return ::media::Status::failure(
                 ::media::ErrorInfo::notInitialized("RTSP publication deadline is absent"));
@@ -55,7 +54,12 @@ public:
                 const auto* mux = dynamic_cast<const FileMuxNode*>(node);
                 const auto submitted = mux ? mux->firstVideoKeyWriteNs() : 0;
                 if (submitted > 0 && submitted < deadlineNs) {
-                    m_snapshot.state = MediaRealtimeOutputState::Running;
+                    const auto state = mux->awaitingRepublication()
+                        ? MediaRealtimeOutputState::WaitingForRandomAccess
+                        : MediaRealtimeOutputState::Running;
+                    if (m_snapshot.state == state && m_snapshot.stage == MediaRealtimeOutputFailureStage::Runtime)
+                        return ::media::Status::success();
+                    m_snapshot.state = state;
                     m_snapshot.stage = MediaRealtimeOutputFailureStage::Runtime;
                     return publish();
                 }
@@ -65,6 +69,7 @@ public:
                     "RTSP publication did not write a video key packet before the startup deadline"));
             return ::media::Status::success();
         }
+        if (m_snapshot.state == MediaRealtimeOutputState::Running) return ::media::Status::success();
         if (!m_startedAt || !m_deadline) return ::media::Status::failure(
             ::media::ErrorInfo::notInitialized("fixed output lifecycle has not started"));
         auto authority = runtime.protocolOutputAuthority();
