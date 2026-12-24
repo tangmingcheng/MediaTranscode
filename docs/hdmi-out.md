@@ -1865,3 +1865,11 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 ```
 
 MediaMTX 3450126 确认两路 TCP H.265，已退出。FFmpeg 29172 发 943 帧退出 0，CLI 13632 晚 2 秒启动，首包与 CUDA 首帧 PTS 58500，NVENC CBR 12000000、60/1、GOP 120，软件帧 0，编码包推弹各 694。滤镜提示 range unknown → tv，RTSP 两次 EOF 后自然退出 0。CPU 均值 0.66%，工作集 88965120 → 245940224 B，峰值 255590400 B，额度 8474 对，错误与停滞 0，纯视频无 A/V 漂移。VLC 6512 晚 6 秒启动，四张图动作不同，buffer deadlock prevented，10 秒无数据和 EOF 后迟显 9449 至 9382 ms 五次，关窗 SetThumbNailClip failed: 0x800706F4。
+
+### 2026-12-24 第 36 项 RTSP HEVC → RKMPP HDMI + RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s 前导图像对照
+
+3a42efaf Git 归档同步至 .229 /home/tang/MediaTranscode，验证首次 CRA 后按 [RFC 7798](https://www.rfc-editor.org/rfc/rfc7798.html) 排除 RASL 的效果。out/build/rk-release 重编成功，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。第 35 项派生方式、第 36 项原命令和哈希不变。
+
+MediaMTX 3456111 两路重分包 1472 > 1452，16:22:37 发布，39 秒接入，42 秒确认读取 hdmi。FFmpeg 3456125 发 943 帧退出 0，CLI 3456173 两次 RTSP EOF 自然退出 0，监控 3456174。41.149 开门，首包、首帧 PTS 145500。PPS 和跳过提示 0，四条 missing ref 仍在。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 344，边 17 丢 349，编码包推弹各 694。CPU 4.27%，工作集 25030656 → 28332032 B，额度 12174 对，错误与停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3457308 恢复 DRM master。VLC 38132 四张不同图，lost 4576 bytes，播放迟显 9 次最高 43 ms，10 秒无数据和 EOF 后另五次 10936 至 10870 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+按前次 trace_headers 命令，第二处 CRA 的 POC LSB 250，日志 cur_frm -6，delta_poc_s0_minus1 为 4、1、2、1，依次减去 5、2、3、2 正好得到 -11、-13、-16、-18，四个 used_by_curr_pic_s0_flag 均为 0。.229 日志与 Git 对应 560734e83，mpp/codec/dec/h265/h265d_dpb.c:245、258、276、315、321 与[上游](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/dec/h265/h265d_dpb.c)一致，ST_FOLL 也查找并记录缺失，仅 cur_used 为真才据此置 miss_ref_flag。不能据此判定当前 CRA 丢失所需参考。过滤无收益且整包丢弃可能影响附带参数集，撤回实验，保留关键帧门控。
