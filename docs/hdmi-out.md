@@ -1451,3 +1451,7 @@ f=/tmp/mt10e.run; /home/tang/MediaTranscode/out/build/rk-release/media_transcode
 ```
 
 .229 CLI 2949134、采样 2949135，.174 FFmpeg 1356717 发 943 帧 15.66 s 退出 0。第 1 个快照 259 报，无中断，跳过 0 个非关键单元，提交 5 个取得首帧。DRM PRIME 输出、运行准入 943，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。未接屏 waiting_device=1、提交 0。源停后保持运行，SIGINT caller_stop 退出 0。MPP client 12 driver is not ready、filter range unknown → tv、Cancelled: RTP runtime receive was stopped。113 样本单核均峰 11.888382/29.319372%，工作集 25530368 → 25587712 B，图峰值 9673379 B / 7 对象，9887 次预留均释放，workerErrors、errors、droppedBuffers 均 0，stalledIntervals=5。原 5000000 B 探测预算内完成。纯视频无 VLC、输出编码 RC 或音频漂移。未验收实屏及丢包恢复。
+
+### 2026-12-24 第 19 项共用硬件首帧探测构建
+
+本地 codex/hdmi-out 3de681b7 相对 a03baa99 的源文件同步至 .229 /home/tang/MediaTranscode。为复用 TS 首帧探测编译 out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，5/5 链接 media_transcode_realtime_video_cli，退出 0。仅构建，未验收 RTSP。
