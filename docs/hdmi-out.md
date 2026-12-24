@@ -1805,3 +1805,19 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 VLC 17924 先绑定 62020，收到首帧，五张图动作不同。迟显 79、62、45、29、12 ms，停止输入后 Can't read TS packet at 16546068，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
 
 MediaMTX 3357086 重分包 1472 > 1452，FFmpeg 3357251 发 943 帧退出 0，CLI 3357271 两次 RTSP EOF 后自然退出 0，监控 3357272。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 656，软件帧 0，末次显示 333，边 17 丢 360。编码包推弹各 2628，SDP PT 33 MP2T/90000，提交 13151 个数据报，16704112 B，超期、过期未交和 would_block 均 0。CPU 平均 6.76%，工作集 28553216 → 32002048 B，额度 11808 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3358368 恢复 DRM master。
+
+### 2026-12-24 第35项 RTSP HEVC → RKMPP HDMI + RTSP Publish H.264 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 水扇原片与 HEVC 派生文件哈希同第 28 项。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt35-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt-rtsp-pair.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt35-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt35 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt35.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt35- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+临时 MediaMTX 配置从 hdmi.yml 派生，仅本机读写 source 和发布 hdmi，192.168.96.122 读取 hdmi。MediaMTX 3369281 两路重分包 1472 > 1452，16:00:30 确认 TCP 读 H.264。FFmpeg 3369296 发 943 帧退出 0，CLI 3369587 两次 RTSP EOF 后自然退出 0，监控 3369588。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 339，边 16 丢 354，编码包推弹各 694。CPU 平均 4.51%，工作集 25358336 → 28745728 B，额度 12134 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3370481 恢复 DRM master。
+
+VLC 7984 四张场景图动作不同，buffer deadlock prevented，live555 lost 26716 bytes 后扩至 500000。播放迟显 7 次最高 872 ms，10 秒无数据和 EOF 后另五次 9344 至 9277 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。

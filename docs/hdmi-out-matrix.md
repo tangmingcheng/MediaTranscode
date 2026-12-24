@@ -38,7 +38,7 @@
 |32|RKMPP|RTSP|HEVC|TS/UDP|HEVC|待验|提交 346，VLC 5 图变化，播放迟显最高 81 ms，待拔插|
 |33|RKMPP|RTSP|HEVC|TS/RTP|H.264|待验|提交 346，VLC 5 图变化，编码包计数差 1 待查，待拔插|
 |34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|待验|提交 333，VLC 5 图变化，播放迟显最高 79 ms，待拔插|
-|35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|未执行|
+|35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|提交 339，VLC 4 图变化，lost 26716 B，待拔插和接收核查|
 |36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|提交 453→922，断流恢复，抓包及离线分帧核对 34 帧差额，待目视及旧包去向核查|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
