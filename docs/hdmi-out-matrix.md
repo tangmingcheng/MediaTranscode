@@ -46,7 +46,7 @@
 |40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，等待期 VLC 画面变化。a24ec5e1 显式重启对照发送 38301 报无过期，VLC 迟显待查，待原条件复验|
 |41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|断流恢复，HDMI 提交 895 次，发送 37688 报无过期，待目视、拔插及 VLC 迟显核查|
 |42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|HDMI 与 VLC 均有恢复证据，待目视拔插及迟显核查|
-|43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|未执行|
+|43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|HDMI 与 VLC 均有恢复证据，待目视拔插及迟显核查|
 |44|RKMPP|TS/UDP|H.264|RTSP Publish|H.264|待验|未执行|
 |45|RKMPP|TS/UDP|H.264|RTSP Publish|HEVC|待验|未执行|
 |46|RKMPP|TS/UDP|HEVC|仅显示|—|—|未执行|
