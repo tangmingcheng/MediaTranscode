@@ -45,7 +45,7 @@ public:
         MediaPreparedGenericInput input);
     static ::media::Result<MediaPreparedRealtimeInput> createMpegTs(
         std::unique_ptr<MediaTsInputSession> preflightSession,
-        MediaTsRuntimeSessionFactory runtimeSessionFactory);
+        MediaTsSessionHandoff handoff);
     static ::media::Result<MediaPreparedRealtimeInput> createRawRtp(
         MediaPreparedRawRtpInput prepared);
 

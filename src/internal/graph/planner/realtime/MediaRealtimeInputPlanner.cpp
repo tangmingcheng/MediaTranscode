@@ -399,12 +399,14 @@ openMpegTsRuntimeSession(
         result.streams.audio.selectedDecoder = std::move(decoder).value();
     }
     const auto plannedBinding = runtimeBinding.value();
-    auto prepared = MediaPreparedRealtimeInput::createMpegTs(
-        std::move(session),
-        [openSettings, plannedBinding, sessionOpener]() mutable {
+    MediaTsSessionHandoff handoff = MediaTsReusePreflight{};
+    if (!videoProbe) {
+        handoff = [openSettings, plannedBinding, sessionOpener]() mutable {
             return openMpegTsRuntimeSession(
                 openSettings, plannedBinding, sessionOpener);
-        });
+        };
+    }
+    auto prepared = MediaPreparedRealtimeInput::createMpegTs(std::move(session), std::move(handoff));
     if (!prepared) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(prepared.error());
     result.prepared = std::move(prepared).value();
     result.selectedTsProgram = std::move(selectedProgram).value();
