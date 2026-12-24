@@ -6,7 +6,7 @@
 namespace media::ffmpeg::graph {
 FFmpegFormatContextBuffer::FFmpegFormatContextBuffer(InputTag, ::media::ffmpeg::InputFormatContextPtr context)
     : m_ownership(FFmpegFormatContextOwnership::Input)
-    , m_inputContext(std::move(context))
+    , m_session{std::move(context), {}, 0}
 {
     setPayloadKind(MediaPayloadKind::FormatContext);
     setStreamKind(MediaStreamKind::Metadata);
@@ -57,7 +57,7 @@ FFmpegFormatContextBuffer::FFmpegFormatContextBuffer(
 
 ::media::Status FFmpegFormatContextBuffer::buildInputSnapshot()
 {
-    AVFormatContext* input = m_inputContext.get();
+    AVFormatContext* input = m_session.context.get();
     if (!input) {
         return ::media::Status::failure(
             ::media::ErrorInfo::notInitialized("input snapshot requires owned format context"));
@@ -92,8 +92,8 @@ MediaBufferType FFmpegFormatContextBuffer::type() const noexcept
 
 AVFormatContext* FFmpegFormatContextBuffer::context() noexcept
 {
-    if (m_inputContext) {
-        return m_inputContext.get();
+    if (m_session.context) {
+        return m_session.context.get();
     }
 
     if (m_outputContext) {
@@ -105,8 +105,8 @@ AVFormatContext* FFmpegFormatContextBuffer::context() noexcept
 
 const AVFormatContext* FFmpegFormatContextBuffer::context() const noexcept
 {
-    if (m_inputContext) {
-        return m_inputContext.get();
+    if (m_session.context) {
+        return m_session.context.get();
     }
 
     if (m_outputContext) {
@@ -132,23 +132,21 @@ bool FFmpegFormatContextBuffer::inputSnapshotComplete() const noexcept
     return m_inputSnapshotComplete;
 }
 
-::media::ffmpeg::InputFormatContextPtr FFmpegFormatContextBuffer::takeInputContext() noexcept
+MediaDemuxInputSession* FFmpegFormatContextBuffer::preparationSession() noexcept
 {
-    m_ownership = m_inputContext ? FFmpegFormatContextOwnership::Transferred : FFmpegFormatContextOwnership::Empty;
-    return std::move(m_inputContext);
+    return m_session.context ? &m_session : nullptr;
 }
 
 ::media::Result<MediaDemuxInputSession>
 FFmpegFormatContextBuffer::takeDemuxSession()
 {
-    auto context = takeInputContext();
-    if (!context) {
+    if (!m_session.context) {
         return ::media::Result<MediaDemuxInputSession>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "FFmpeg format buffer has no input demux session"));
     }
-    return ::media::Result<MediaDemuxInputSession>::success(
-        MediaDemuxInputSession{std::move(context), {}, 0});
+    m_ownership = FFmpegFormatContextOwnership::Transferred;
+    return ::media::Result<MediaDemuxInputSession>::success(std::move(m_session));
 }
 
 ::media::ffmpeg::OutputFormatContextPtr FFmpegFormatContextBuffer::takeOutputContext() noexcept

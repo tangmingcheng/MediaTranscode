@@ -51,6 +51,10 @@ public:
 
     static ::media::Result<MediaPreparedRealtimeInput> openCapture(const std::string& deviceId);
     const MediaCaptureInputFacts* captureFacts() const noexcept;
+    MediaDemuxInputSession* genericPreparationSession() noexcept
+    {
+        return m_genericBuffer ? m_genericBuffer->preparationSession() : nullptr;
+    }
     bool valid() const noexcept;
     std::optional<MediaPreparedRealtimeInputKind> kind() const noexcept;
     const FFmpegInputStreamSnapshot* inputStreamSnapshot(int streamIndex) const noexcept;
