@@ -1552,3 +1552,15 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pca
 tcpdump 3179490 与 dumpcap 36792 各捕获 13118 包，捕获丢弃 0。两端有序 UDP 载荷文本 Git 哈希均 6de63dfd127c7240733e5a1b7c243be58d90a1fb，RTP 13114 包无序号缺口，另有 4 个 RTCP 复合包。按 [RFC 6184 FU-A](https://www.rfc-editor.org/rfc/rfc6184#section-5.8)，序号 1954–2134，时间戳 2047260413，起止 7c85/7c45，重组 IDR NAL 为 180×(1480−8−12−2)+(351−8−12−2)+1=262770 B。VLC 3.0.24 PID 7160 的 [live555 截断回调](https://raw.githubusercontent.com/videolan/vlc/3.0.x/modules/access/live555.cpp) 报 lost 12770 bytes，扩容至 500000。数值与原缓冲 250000 的差额完全相符，本次不归因于网络丢包。首个 SR 在 3.065 s，四次 SR 相邻 RTP 与 NTP 增量在 90 kHz 下相符。迟显 9 次最大 881 ms，原因未定。四张场景图动作有变化，关窗 SetThumbNailClip failed: 0x800706F4。
 
 MediaMTX 3179982 报 1472 > 1452 重分包，FFmpeg 3180003 单次 943 帧退出 0。CLI 3180019 自然退出 0，监控 3180020 采样 49 次，CPU 平均 6.58%，工作集 29900800 → 33988608 B，显示提交 377，边 17 丢 386，编码包推弹各 2229，额度 14332 对，错误与停滞 0。纯视频无 A/V 漂移。板端任务退出，LightDM active，Xorg 3181186 取回 DRM master。
+
+### 2026-12-24 第 21 项 RTSP H.264 → RKMPP HDMI-A-2 + RTP HEVC 2560×1440p60 CBR 12000 kb/s 首轮
+
+.229 b7f43523，.174 水扇同一临时副本。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt20-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt21 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt21.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+MediaMTX 3188620 重分包 1472 > 1452。FFmpeg 3188801 单次 943 帧退出 0，CLI 3188970 两次 RTSP EOF 后自然退出 0，监控 3188971 采样 49 次。DRM PRIME 解码 763、编码 744，软件帧 0。显示末次 377，边 17 丢 386，编码包推弹各 2235。CPU 平均 6.80%，工作集 35090432 → 38592512 B，额度 13695 对，错误与停滞 0，无 A/V 漂移。首次检查时 SDP 尚未生成，未启动 VLC，结束后取得 H265/90000 PT 96 的 SDP 供下一轮。四个 PID 已退出，LightDM active，Xorg 3190382 恢复 DRM master。未通过。
