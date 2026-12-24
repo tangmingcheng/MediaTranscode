@@ -1497,3 +1497,15 @@ MediaMTX 3070942 报告 1472 > 1452 重分包。FFmpeg 3070962 先发，943 帧�
 ```
 
 MediaMTX 3090612 报告 1472 > 1452 重分包。FFmpeg 3090632 发 943 帧退出 0。CLI 3090789 解码和 RGA 各 763 帧 DRM PRIME，软件帧 0，显示边 7 推 764、取 377、丢弃 387，60 fps 输入与 30 Hz 显示不同，末次采样提交 375 次。源停两次 RTSP EOF 后 CLI 自然退出 0。监控 3090790 采样 47 次，CLI 49 个 CPU 样本整机口径平均 3.00%、峰值 3.76%，工作集 26349568 → 27377664 B。额度申请释放均 8225，错误、停滞和额度失败均 0。纯视频直显无 VLC、编码 RC 和 A/V 漂移。进程均已退出，LightDM active，Xorg 3092098 已取回 DRM master。仅确认指定原片单次直显，未证明长稳或外部延迟。
+
+### 2026-12-24 第 20 项 RTSP H.264 → RKMPP HDMI-A-2 + RTP H.264 2560×1440p60 CBR 12000 kb/s 建图失败
+
+.229 deab0245，.174 水扇原片临时副本与第 19 项 SHA256 相同。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt20-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt20 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt20.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+MediaMTX 3101810，FFmpeg 3101992 单次 943 帧退出 0。CLI 3102094 建图退出 1，Unsupported: producer registry lacks a prepared input allocation envelope。未生成 SDP，VLC 未启动。监控 3102095 采样 3 次，CPU 首尾 0%，RSS 17760 → 21912 KiB，不能判定趋势，纯视频无 A/V 漂移。四个 PID 已退出，LightDM active，Xorg 3102650 恢复 DRM master。
