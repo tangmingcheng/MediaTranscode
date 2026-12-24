@@ -1642,3 +1642,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 ```
 
 MediaMTX 3232785 两路径均重分包 1472 > 1452，15:23:54 确认 Windows 读取 hdmi H.264。FFmpeg 3232806 发 943 帧退出 0，CLI 3232819 两次 RTSP EOF 自然退出 0，监控 3232820 采样 47 次。MPP 回读 CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 763，软件帧 0，末次 HDMI 提交 380，边 16 丢 383，编码包推弹各 764。整机 CPU 均值 4.64%，工作集 27545600 → 30146560 B，额度 14398 对，错误与停滞 0，纯视频无 A/V 漂移。四个板端 PID 已退出，LightDM active，Xorg 3233985 恢复 DRM master。VLC 36680 取得三张不同动作图，lost 334 bytes 后扩至 500000，buffer deadlock prevented，迟显 17、16、17 ms，10 秒无数据和 EOF 后另五次 9376 至 9310 ms，关窗 SetThumbNailClip failed: 0x800706F4。待拔插和接收异常核查。
+
+### 2026-12-24 第 27 项 RTSP H.264 → RKMPP HDMI-A-2 + RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 /home/tang/Video_weapon_skin_shuishan.mp4 副本 SHA256 与第 19 项相同。临时配置沿用 hdmi.yml，仅允许本机发布及读取 source、本机发布 hdmi、192.168.96.122 读取 hdmi。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt-rtsp-pair.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt26-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt27 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt27.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt27- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+MediaMTX 3239194 两路径均重分包 1472 > 1452，15:25:36 确认 Windows 读取 hdmi H.265。FFmpeg 3239212 发 943 帧退出 0，CLI 3239235 两次 RTSP EOF 自然退出 0，监控 3239236 采样 46 次。MPP 回读 CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 763，软件帧 0，末次 HDMI 提交 379，边 16 丢 384，编码包推弹各 764。整机 CPU 均值 4.57%，工作集 27795456 → 30867456 B，额度 14401 对，错误与停滞 0，纯视频无 A/V 漂移。四个板端 PID 已退出，LightDM active，Xorg 3240392 恢复 DRM master。VLC 24800 收到首帧，四张场景图动作变化，lost 10121 bytes，播放迟显 9 次最高 935 ms，10 秒无数据和 EOF 后另五次 9444 至 9378 ms，关窗 SetThumbNailClip failed: 0x800706F4。待拔插和接收异常核查。
