@@ -1086,3 +1086,20 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 VLC 36232、29432 分别收 3、5 张截图，首尾动作均有变化。首段 lost 15651 bytes，两段均有 buffer deadlock prevented，10 秒无数据 EOF，迟显 10–18 和 9338–9541 ms，SetThumbNailClip 0x800706F4。MediaMTX 1472 > 1452 重新分包。
 
 纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready、cleaning misc group、Packet corrupt dts=1539000、隔离旧 PTS 1537500、RTSP EOF 与 Broken pipe -32。发流结束后对 CLI 发 SIGINT，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed，caller_stop 退出 0。VLC 与 MediaMTX 关闭退出 0。未目视或拔插。
+
+### 2026-12-24 RKMPP 第 44 项 TS/UDP H.264 → HDMI + RTSP H.264 2560×1440p60 12 Mbps CBR 重连状态复验
+
+复用本项原 MediaMTX、CLI、触发和两次 FFmpeg 命令，间隔 20 秒，两次各 943 帧 15.70 秒退出 0。前后两个独立接收端如下。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt44a.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt44a- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt44b.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt44b- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+本地 0220441b 已同步到 .229 /home/tang/MediaTranscode，为消除时间戳影响在 out/build/rk-release 强制重编 FileMuxNode 和 MediaRealtimeVideoRunController，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。7/7 退出 0，media_transcode_realtime_video_cli SHA256 d99b151de5cbbbfb1929771f5a9a3d7a0464515d667561f75c865b1bb0b58f71。
+
+CLI 2285987，FFmpeg 574526、577488，MediaMTX 2285429 发布 426ef560 于 11:02:51 超时。11:03:02.233 等待，03.456 关键帧恢复到 27ac2f56。output_id=1 于 02.347 waiting_for_random_access、03.601 running。等待期间 HDMI 提交 445、452、460、467、475，最终 910。单核均峰 18.462965/85.279188%，工作集 27475968 → 74354688 B，图峰值 11616047 B / 15 对象，37984 次预留全部释放，workerErrors=0，编码包入出各 1822，边 16 丢 912，Xorg 2290057 恢复 master。
+
+VLC 26256、6708 各收 3、4 张截图，首尾均有变化，live555 分别报 lost 15490、1538 bytes，不能直接折算网络丢包。两段均有 buffer deadlock prevented、10 秒无数据 EOF、迟显 10–28 和 9348–9452 ms，第二段另有 862–870 ms，SetThumbNailClip 0x800706F4。MediaMTX 1472 > 1452 重新分包。
+
+纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready、cleaning misc group、Packet corrupt dts=1539000、隔离旧 PTS 1537500、RTSP EOF 与 Broken pipe -32。发流结束后对 CLI 发 SIGINT，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed，caller_stop 退出 0。VLC 与 MediaMTX 关闭退出 0。未目视或拔插。
