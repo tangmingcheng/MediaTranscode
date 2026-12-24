@@ -1655,3 +1655,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 ```
 
 MediaMTX 3239194 两路径均重分包 1472 > 1452，15:25:36 确认 Windows 读取 hdmi H.265。FFmpeg 3239212 发 943 帧退出 0，CLI 3239235 两次 RTSP EOF 自然退出 0，监控 3239236 采样 46 次。MPP 回读 CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 763，软件帧 0，末次 HDMI 提交 379，边 16 丢 384，编码包推弹各 764。整机 CPU 均值 4.57%，工作集 27795456 → 30867456 B，额度 14401 对，错误与停滞 0，纯视频无 A/V 漂移。四个板端 PID 已退出，LightDM active，Xorg 3240392 恢复 DRM master。VLC 24800 收到首帧，四张场景图动作变化，lost 10121 bytes，播放迟显 9 次最高 935 ms，10 秒无数据和 EOF 后另五次 9444 至 9378 ms，关窗 SetThumbNailClip failed: 0x800706F4。待拔插和接收异常核查。
+
+### 2026-12-24 第 28 项 RTSP HEVC → RKMPP HDMI-A-2 2560×1440p60 直显，无输出编码及 RC
+
+.229 b7f43523，.174 水扇原片副本派生 HEVC，SAR 1:1，943 帧，15.716667 秒，两端 SHA256 e00954bcfdd77621b68e9c5fc24a33001426dcf1417acf1df6dbddbf5f2b4021。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt26-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt28-shuishan.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt-rtsp-pair.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt28-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt28 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+MediaMTX 3252639 重分包 1472 > 1452。FFmpeg 3252702 发 943 帧退出 0，CLI 3252722 在发布约 2 秒后启动，两次 RTSP EOF 后自然退出 0。监控 3252723 采样 46 次。DRM PRIME 解码及 RGA 各 693，软件帧 0，显示提交采样从 7 到 338，边 7 丢 349。进程占整机 CPU 平均 3.19%，工作集 23752704 → 25022464 B，额度 6548 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3253924 重新持有 DRM master。仅直显，无 VLC 网络分支，待现场目视。
