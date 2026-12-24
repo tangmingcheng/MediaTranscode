@@ -1455,3 +1455,9 @@ f=/tmp/mt10e.run; /home/tang/MediaTranscode/out/build/rk-release/media_transcode
 ### 2026-12-24 第 19 项共用硬件首帧探测构建
 
 本地 codex/hdmi-out 3de681b7 相对 a03baa99 的源文件同步至 .229 /home/tang/MediaTranscode。为复用 TS 首帧探测编译 out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，5/5 链接 media_transcode_realtime_video_cli，退出 0。仅构建，未验收 RTSP。
+
+### 2026-12-24 第 19 项 RTSP 单视频流预读与 DAG 绑定
+
+沿用 [FFmpeg 解封装](https://ffmpeg.org/doxygen/trunk/group__lavf__decoding.html) 的同会话读取。预检在调用线程使用截止时间和取消信号，按 probeSizeBytes 扣减回放包载荷、边数据、包头及填充；从关键包到首帧的原始包与后续序号一起移交 DemuxNode。运行图由 Demux 申请额度，StreamSplit 转发，直显独立丢弃过期画面。通用探测保留编码参数中的 SAR。
+
+本地 codex/hdmi-out 同步 .229 /home/tang/MediaTranscode，out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。4d3db7f2 预读 180/180，03867206 与 a8262d59 接图和 URL 预检 14/14，3c305ed4 SAR 传递 3/3，重连后日志均到 media_transcode_realtime_video_cli 链接，未取得中断期间退出码。5f8f6ef9 单流绑定在 Windows out/build/x64-release 使用 3rds/ffmpeg 全量构建退出 0，两款 CLI 均存在，保留 WIN32_LEAN_AND_MEAN 重定义警告。尚未据此判定实机通过。
