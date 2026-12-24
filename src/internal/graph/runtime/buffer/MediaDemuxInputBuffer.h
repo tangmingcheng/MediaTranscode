@@ -6,8 +6,6 @@
 
 #include <cstdint>
 #include <deque>
-#include <optional>
-#include "internal/graph/protocol/codec/MediaHevcRandomAccess.h"
 
 namespace media::ffmpeg::graph {
 
@@ -20,15 +18,6 @@ struct MediaDemuxInputSession final {
     ::media::ffmpeg::InputFormatContextPtr context;
     std::deque<MediaDemuxPreparedPacket> replay;
     std::uint64_t nextLiveOrdinal = 0;
-    std::optional<MediaHevcRandomAccess> hevcAccess{};
-
-    ::media::Result<bool> admitLivePacket(const AVPacket& packet)
-    {
-        if (!hevcAccess || !packet.data || packet.size <= 0)
-            return ::media::Result<bool>::success(true);
-        return hevcAccess->admit(packet.stream_index, (packet.flags & AV_PKT_FLAG_KEY) != 0,
-            {packet.data, static_cast<std::size_t>(packet.size)});
-    }
 };
 
 class MediaDemuxInputBuffer {

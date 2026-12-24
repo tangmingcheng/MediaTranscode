@@ -112,10 +112,6 @@ MediaNodeKind DemuxNode::staticKind() noexcept
         if (!activity) return processProgress(::media::Status::failure(
             ::media::ErrorInfo::notInitialized("Demux input requires runtime activity evidence")));
         activity->observe(*receivedAtNs);
-        // Prepared replay was already admitted by the probe on this same session.
-        auto admitted = m_session->admitLivePacket(*packet);
-        if (!admitted) return processProgress(::media::Status::failure(admitted.error()));
-        if (!admitted.value()) return processProgress();
     }
 
     auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
