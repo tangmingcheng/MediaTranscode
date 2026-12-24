@@ -20,6 +20,14 @@
 
 2026-12-23 用 ae659536 的 tools/hdmi_devices/main.cpp 同步至 .229 原工程，沿用前述环境、前缀及构建目录，重编 media_transcode_hdmi_devices 核对字段。上述命令退出 0，HDMI-A-2 连接 Samsung U28E590，当前 3840×2160p30，HDMI-A-1 未连接。HDMI IN 为 /dev/video11，1920×1080p60。.111 的 4K 电视待接入，届时在该主机独立确认端口。
 
+### Windows 桌面接口查询
+
+在已登录桌面运行 `D:\Code\MyCode\MediaTranscode\out\build\x64-release\media_transcode_hdmi_devices.exe`。当前仅查询端口，尚未接入 Windows 视频呈现。
+
+复制 `port_id=win-hdmi-...` 等号右侧完整值，保留所有 `~` 转义。前段数字是 HDMI 实例，余下是显卡设备路径。不能只填接口序号。按 [Microsoft 接口实例定义](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_target_device_name)，同类接口仅一个时实例可为 0。显卡、驱动或拓扑变化后需重新枚举。
+
+`state=connected` 表示驱动报告目标可用，`desktop=active` 表示该路径正在输出。刷新率以分数表示。工具按 [QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 枚举候选路径，按显卡和目标去重，优先活动路径。与 [Chromium](https://github.com/chromium/chromium/blob/main/ui/display/win/display_config_helper.cc) 相同，拓扑变化导致缓冲不足时重新查询。仅列出明确标识为 HDMI 的目标。未列出接口不能证明机器没有物理插座，驱动可能只在接屏后提供目标。标识冲突时不输出有歧义的端口。
+
 ## 顺序与边界
 
 1. M1 先 Linux RKMPP 专用屏，再 Windows 登录桌面全屏。统一 Session 和 planner 契约，复用解码或采集帧分支，硬件像素禁止经 CPU。先直显再并行网络编码。硬件及资源证据不足时显式报告。
