@@ -16,6 +16,7 @@ class MediaPreparedVideoDecoder final {
 public:
     ::media::Result<CodecResolverDecoderContextBuildResult> claim(
         const FFmpegInputStreamSnapshot& source, const MediaNodeOptions& options);
+    ::media::Result<::media::ffmpeg::BufferRefPtr> retainHardwareDevice() const;
     ::media::Status validateHardwareDevice(const AVBufferRef* device) const;
 
 private:

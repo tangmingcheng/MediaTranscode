@@ -157,6 +157,21 @@ MediaPreparedVideoDecoder::claim(const FFmpegInputStreamSnapshot& source,
     return Result::success(std::move(decoder));
 }
 
+::media::Result<::media::ffmpeg::BufferRefPtr> MediaPreparedVideoDecoder::retainHardwareDevice() const
+{
+    using Result = ::media::Result<::media::ffmpeg::BufferRefPtr>;
+    std::scoped_lock lock(m_mutex);
+    if (!m_decoder) return Result::failure(::media::ErrorInfo::invalidArgument(
+        "Prepared decoder has already been claimed"));
+    if (!m_decoder->hardwareDevice || !m_decoder->hardwareDevice->data)
+        return Result::failure(::media::ErrorInfo::hardwareUnavailable(
+            "Prepared decoder has no hardware device to retain"));
+    auto device = ::media::ffmpeg::makeBufferRef(m_decoder->hardwareDevice.get());
+    if (!device) return Result::failure(::media::ErrorInfo::allocationFailed(
+        "Failed to retain prepared decoder hardware device"));
+    return Result::success(std::move(device));
+}
+
 ::media::Status MediaPreparedVideoDecoder::validateHardwareDevice(const AVBufferRef* device) const
 {
     std::scoped_lock lock(m_mutex);
