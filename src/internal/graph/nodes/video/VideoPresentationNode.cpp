@@ -15,6 +15,7 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     m_formatPending = context.findInputChannel(nodeId(), "format") != nullptr;
     m_waiting = m_target->waiting();
     m_presented = 0;
+    m_skipped = 0;
     return FFmpegNodeRuntime::start(context);
 }
 
@@ -41,7 +42,8 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     auto result = m_target->submit(buffer, m_refresh.exchange(false));
     if (!result) return Step::failure(result.error());
     m_waiting = m_target->waiting();
-    if (!m_waiting) ++m_presented;
+    if (m_target->submitted()) ++m_presented;
+    else if (!m_waiting) ++m_skipped;
     return processProgress();
 }
 

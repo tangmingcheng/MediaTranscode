@@ -96,6 +96,7 @@ public:
               int width, int height)
         : m_lease(std::move(lease)), m_scanout(std::move(scanout)), m_width(width), m_height(height) {}
 
+    bool submitted() const noexcept override { return !waiting(); }
     bool waiting() const noexcept override { return !m_scanout; }
 
     Status submit(const ffmpeg::graph::MediaBufferRef& frame, bool refresh) override
