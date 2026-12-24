@@ -8,6 +8,7 @@
 namespace media::display {
 
 struct WindowsDesktopMode {
+    bool operator==(const WindowsDesktopMode&) const = default;
     std::wstring sourceName;
     std::int32_t desktopX;
     std::int32_t desktopY;

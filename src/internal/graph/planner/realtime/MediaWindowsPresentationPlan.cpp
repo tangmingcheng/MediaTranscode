@@ -2,6 +2,7 @@
 #include "MediaWindowsPresentationPlan.h"
 
 #include <utility>
+#include <algorithm>
 extern "C" {
 #include <libavutil/csp.h>
 #include <libavutil/pixdesc.h>
@@ -47,6 +48,16 @@ Result<display::Nv12Conversion> planConversion(MediaPresentationSurface surface,
     return Conversion::success(matrix);
 }
 } // namespace
+
+D3D11_VIEWPORT MediaWindowsPresentationPlan::fitViewport(const display::WindowsDesktopMode& mode, double aspect)
+{
+    const double width = mode.desktopWidth;
+    const double height = mode.desktopHeight;
+    const double fittedWidth = std::min(width, height * aspect);
+    const double fittedHeight = std::min(height, width / aspect);
+    return {static_cast<float>((width - fittedWidth) / 2), static_cast<float>((height - fittedHeight) / 2),
+            static_cast<float>(fittedWidth), static_cast<float>(fittedHeight), 0, 1};
+}
 
 Result<std::unique_ptr<display::WindowsSwapChain>> MediaWindowsPresentationPlan::openDesktop(
     const display::WindowsDesktopMode& mode) const

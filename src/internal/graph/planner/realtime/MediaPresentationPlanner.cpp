@@ -7,19 +7,27 @@ extern "C" {
 #include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #ifdef MT_HAVE_DRM_PRESENTATION
 #include "internal/display/drm/DrmPresentationTarget.h"
+#elif defined(_WIN32)
+#include "internal/display/windows/WindowsPresentationTarget.h"
 #endif
 #include <limits>
 
 namespace media::ffmpeg::graph {
 
 Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
-    const std::string& portId, int width, int height, AVPixelFormat surfaceFormat)
+    const std::string& portId, int width, int height, AVPixelFormat surfaceFormat,
+    [[maybe_unused]] const MediaPacketPresentationSource* packet)
 {
     using Branch = Result<MediaPresentationBranch>;
     if (portId.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
         return Branch::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
 #ifdef MT_HAVE_DRM_PRESENTATION
     auto target = media::display::planDrmPresentation(portId, width, height, surfaceFormat);
+#elif defined(_WIN32)
+    if (!packet) return Branch::failure(ErrorInfo::unsupported("Windows display requires a prepared CUDA packet source"));
+    auto target = media::display::planWindowsPresentation(portId, *packet);
+#endif
+#if defined(MT_HAVE_DRM_PRESENTATION) || defined(_WIN32)
     if (!target) return Branch::failure(target.error());
     MediaGraphQueueParameters queues{};
     queues.metadata = 1; // Single format publication.
@@ -43,7 +51,7 @@ Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
     if (video.branchMode != MediaBranchMode::TranscodeFrame || !shared)
         return Branch::failure(ErrorInfo::unsupported("Display requires a planned shared video source"));
     const auto bind = [&](MediaVideoBranchRole producer, int width, int height, AVPixelFormat format) {
-        auto display = planBranch(portId, width, height, format);
+        auto display = planBranch(portId, width, height, format, nullptr);
         if (!display) return Branch::failure(display.error());
         return Branch::success({std::move(display).value(), producer});
     };
@@ -78,7 +86,7 @@ Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
         return Plan::failure(ErrorInfo::invalidArgument("missing capture buffer or timing facts"));
     if (!input.hardwareSurfaceFormat)
         return Plan::failure(ErrorInfo::unsupported("capture has no independent hardware surfaces"));
-    auto branch = planBranch(portId, input.width, input.height, *input.hardwareSurfaceFormat);
+    auto branch = planBranch(portId, input.width, input.height, *input.hardwareSurfaceFormat, nullptr);
     if (!branch) return Plan::failure(branch.error());
     // The receiver rotates its own buffers plus one dequeued and one completion.
     constexpr unsigned completion = 1;

@@ -1,0 +1,91 @@
+#include "internal/display/windows/WindowsPresentationTarget.h"
+#include "internal/graph/planner/realtime/MediaPacketPresentationSource.h"
+#include "internal/graph/planner/realtime/MediaWindowsPresentationPlan.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+
+#include <utility>
+
+namespace media::display {
+namespace {
+using namespace ffmpeg::graph;
+using Planned = Result<std::unique_ptr<VideoPresentationTarget>>;
+
+class WindowsTarget final : public VideoPresentationTarget {
+public:
+    WindowsTarget(MediaWindowsPresentationPlan plan, double aspect)
+        : m_plan(std::move(plan)), m_aspect(aspect) {}
+
+    bool submitted() const noexcept override { return m_submitted; }
+    bool waiting() const noexcept override { return !m_chain; }
+
+    Status clear() override
+    {
+        m_chain.reset();
+        m_mode.reset();
+        m_submitted = false;
+        return Status::success();
+    }
+
+    Status refreshDesktop()
+    {
+        auto snapshot = m_plan.lease->snapshot();
+        if (!snapshot) return Status::failure(snapshot.error());
+        const auto& port = snapshot.value();
+        if (!port.connected || !port.active) return clear();
+        const auto id = m_plan.device.identity();
+        if (id.low != port.adapter.low || id.high != port.adapter.high)
+            return Status::failure(ErrorInfo::hardwareUnavailable("HDMI adapter changed after preparation"));
+        if (m_chain && !m_chain->invalidated() && m_mode == port.active) return Status::success();
+        if (auto status = clear(); !status) return status;
+        auto opened = m_plan.openDesktop(*port.active);
+        if (!opened) return Status::failure(opened.error());
+        m_mode = port.active;
+        m_chain = std::move(opened).value();
+        m_viewport = m_plan.fitViewport(*m_mode, m_aspect);
+        return Status::success();
+    }
+
+    Status submit(const MediaBufferRef& buffer, bool refresh) override
+    {
+        m_submitted = false;
+        if (refresh || (m_chain && m_chain->invalidated())) {
+            if (auto status = refreshDesktop(); !status) return status;
+        }
+        if (!m_chain) return Status::success();
+        const auto* frame = FFmpegFrameView::frame(buffer);
+        if (!frame || MediaPresentationSurface::read(m_plan.surface.format, *frame) != m_plan.surface)
+            return Status::failure(ErrorInfo::unsupported("HDMI frame colorimetry changed"));
+        if (auto status = m_plan.textures->transfer(buffer); !status) return status;
+        m_plan.renderer->draw(m_chain->target(), m_viewport, m_plan.textures->luma(), m_plan.textures->chroma());
+        auto result = m_chain->present();
+        if (!result) return Status::failure(result.error());
+        if (result.value() == WindowsPresentResult::TopologyChanged) return clear();
+        m_submitted = result.value() == WindowsPresentResult::Submitted;
+        return Status::success();
+    }
+
+private:
+    MediaWindowsPresentationPlan m_plan;
+    double m_aspect;
+    std::optional<WindowsDesktopMode> m_mode;
+    D3D11_VIEWPORT m_viewport{};
+    std::unique_ptr<WindowsSwapChain> m_chain;
+    bool m_submitted{};
+};
+} // namespace
+
+Planned planWindowsPresentation(const std::string& port, const ffmpeg::graph::MediaPacketPresentationSource& source)
+{
+    const auto& stream = source.stream;
+    const auto sar = stream.sampleAspectRatio;
+    if (!source.decoder || sar.num <= 0 || sar.den <= 0)
+        return Planned::failure(ErrorInfo::invalidArgument("Desktop display requires prepared decoder and verified SAR"));
+    auto plan = ffmpeg::graph::MediaWindowsPresentationPlan::prepare(
+        port, stream.width, stream.height, source.surface, *source.decoder);
+    if (!plan) return Planned::failure(plan.error());
+    const auto aspect = (double(stream.width) * sar.num) / (double(stream.height) * sar.den);
+    auto target = std::make_unique<WindowsTarget>(std::move(plan).value(), aspect);
+    if (auto status = target->refreshDesktop(); !status) return Planned::failure(status.error());
+    return Planned::success(std::move(target));
+}
+} // namespace media::display

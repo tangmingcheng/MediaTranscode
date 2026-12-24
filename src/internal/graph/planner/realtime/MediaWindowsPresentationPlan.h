@@ -20,6 +20,7 @@ struct MediaWindowsPresentationPlan final {
 
     Result<std::unique_ptr<display::WindowsSwapChain>> openDesktop(
         const display::WindowsDesktopMode& mode) const;
+    static D3D11_VIEWPORT fitViewport(const display::WindowsDesktopMode& mode, double aspect);
     static Result<MediaWindowsPresentationPlan> prepare(const std::string& port,
         int width, int height, MediaPresentationSurface surface, const MediaPreparedVideoDecoder& decoder);
 };

@@ -340,6 +340,7 @@ if(WIN32)
     target_link_libraries(media_transcode_windows_display PUBLIC user32 d3d11 dxgi)
     target_sources(${TARGET_CORE} PRIVATE
         src/internal/display/windows/CudaD3D11Textures.cpp
+        src/internal/display/windows/WindowsPresentationTarget.cpp
         src/internal/display/windows/WindowsPortLease.cpp)
     target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_windows_display)
 endif()

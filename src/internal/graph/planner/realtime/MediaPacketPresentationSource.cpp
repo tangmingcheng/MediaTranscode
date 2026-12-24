@@ -21,7 +21,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     if (!request.input.type || !MediaRealtimeRequestClassifier::unreliablePacketBoundary(request) ||
         request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly)
         return Source::failure(ErrorInfo::invalidArgument("Expected a video-only RTP or MPEG-TS/UDP source"));
-#ifndef MT_HAVE_DRM_PRESENTATION
+#if !defined(MT_HAVE_DRM_PRESENTATION) && !defined(_WIN32)
     return Source::failure(ErrorInfo::unsupported("No hardware packet display backend in this build"));
 #endif
     const MediaPreparationControl control{std::chrono::steady_clock::now() +

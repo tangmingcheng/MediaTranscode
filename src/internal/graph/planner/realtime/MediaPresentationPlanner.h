@@ -9,6 +9,7 @@
 namespace media::ffmpeg::graph {
 
 struct MediaPipelinePlan;
+struct MediaPacketPresentationSource;
 
 struct MediaPresentationBranch {
     std::unique_ptr<VideoPresentationTarget> target;
@@ -33,7 +34,8 @@ struct MediaPresentationPlan {
 class MediaPresentationPlanner final {
 public:
     static Result<MediaPresentationBranch> planBranch(
-        const std::string& portId, int width, int height, AVPixelFormat surfaceFormat);
+        const std::string& portId, int width, int height, AVPixelFormat surfaceFormat,
+        const MediaPacketPresentationSource* packet);
     static Result<MediaSharedPresentationPlan> planShared(
         const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, const std::string& portId);
     static Result<MediaPresentationPlan> planCapture(
