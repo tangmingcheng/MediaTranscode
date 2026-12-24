@@ -315,6 +315,22 @@ if(WIN32)
         src/internal/display/windows/WindowsPresentationWindow.cpp
         src/internal/display/windows/WindowsConnectorSnapshot.cpp
         src/internal/display/windows/D3D11PresentationDevice.cpp)
+    find_program(MT_FXC_EXECUTABLE NAMES fxc REQUIRED)
+    set(mt_shader "${CMAKE_CURRENT_SOURCE_DIR}/src/internal/display/windows/Nv12Presentation.hlsl")
+    foreach(stage IN ITEMS vertex pixel)
+        if(stage STREQUAL "vertex")
+            set(profile vs_4_0)
+        else()
+            set(profile ps_4_0)
+        endif()
+        set(header "${CMAKE_CURRENT_BINARY_DIR}/Nv12Presentation_${stage}.h")
+        add_custom_command(OUTPUT "${header}"
+            COMMAND "${MT_FXC_EXECUTABLE}" /nologo /WX /T ${profile} /E ${stage}Main
+                /Vn mt_nv12_${stage} /Fh "${header}" "${mt_shader}"
+            DEPENDS "${mt_shader}" VERBATIM)
+        target_sources(media_transcode_windows_display PRIVATE "${header}")
+    endforeach()
+    target_include_directories(media_transcode_windows_display PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(media_transcode_windows_display PUBLIC cxx_std_20)
     target_include_directories(media_transcode_windows_display PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include"
