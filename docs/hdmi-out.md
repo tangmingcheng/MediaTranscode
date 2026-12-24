@@ -1461,3 +1461,15 @@ f=/tmp/mt10e.run; /home/tang/MediaTranscode/out/build/rk-release/media_transcode
 沿用 [FFmpeg 解封装](https://ffmpeg.org/doxygen/trunk/group__lavf__decoding.html) 的同会话读取。预检在调用线程使用截止时间和取消信号，按 probeSizeBytes 扣减回放包载荷、边数据、包头及填充；从关键包到首帧的原始包与后续序号一起移交 DemuxNode。运行图由 Demux 申请额度，StreamSplit 转发，直显独立丢弃过期画面。通用探测保留编码参数中的 SAR。
 
 本地 codex/hdmi-out 同步 .229 /home/tang/MediaTranscode，out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。4d3db7f2 预读 180/180，03867206 与 a8262d59 接图和 URL 预检 14/14，3c305ed4 SAR 传递 3/3，重连后日志均到 media_transcode_realtime_video_cli 链接，未取得中断期间退出码。5f8f6ef9 单流绑定在 Windows out/build/x64-release 使用 3rds/ffmpeg 全量构建退出 0，两款 CLI 均存在，保留 WIN32_LEAN_AND_MEAN 重定义警告。尚未据此判定实机通过。
+
+### 2026-12-24 第 19 项 RTSP/TCP H.264 2560×1440p60 8111 kb/s 原码流 → RKMPP HDMI-A-1 建图失败
+
+本地 codex/hdmi-out 5f8f6ef9 同步 .229 /home/tang/MediaTranscode，单视频流绑定重编 out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，138/138 链接 media_transcode_realtime_video_cli 退出 0。三星 U28E590 在 HDMI-A-1，3840×2160p30。使用 .174 /home/tang/Video_weapon_skin_shuishan.mp4 的临时副本，SHA256 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt19-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtsp-direct --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1
+```
+
+MediaMTX 3062110 报告 1472 > 1452 重分包。FFmpeg 3063281 单次 943 帧退出 0。CLI 3063608，监控 3063609 每 250 ms 采样共 3 次，CPU 首尾 0%，RSS 16952 → 22280 KiB，样本不足判断趋势。h264_rkmpp 回放重开 same_device=1，packet_bytes=11059536，owner_bytes=1290。建图退出 1，InvalidArgument: prepared-input ownership is valid only for raw RTP input。纯视频直显无 VLC、编码 RC 和 A/V 漂移。MediaMTX 已停，LightDM 已恢复。
