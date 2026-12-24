@@ -1509,3 +1509,14 @@ MediaMTX 3090612 报告 1472 > 1452 重分包。FFmpeg 3090632 发 943 帧退出
 ```
 
 MediaMTX 3101810，FFmpeg 3101992 单次 943 帧退出 0。CLI 3102094 建图退出 1，Unsupported: producer registry lacks a prepared input allocation envelope。未生成 SDP，VLC 未启动。监控 3102095 采样 3 次，CPU 首尾 0%，RSS 17760 → 21912 KiB，不能判定趋势，纯视频无 A/V 漂移。四个 PID 已退出，LightDM active，Xorg 3102650 恢复 DRM master。
+
+### 2026-12-24 第 20 项 HDMI 与 RTP 并发运行，VLC 未见首帧
+
+本地 codex/hdmi-out b7f43523 同步 .229 /home/tang/MediaTranscode，为单视频 URL 选流和载荷容量重编 out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，7/7 链接 media_transcode_realtime_video_cli 退出 0。Windows 3rds/ffmpeg，out/build/x64-release 全量重编退出 0，保留 C4005 警告。选流沿用 [AVStream discard](https://ffmpeg.org/doxygen/trunk/structAVStream.html)，每次成功的 [av_read_frame](https://ffmpeg.org/doxygen/trunk/group__lavf__decoding.html) 只产生一个包，转码使用账本已准入的 videoUnitBytes，直显仍用表面上限。
+
+与上节相同三条命令，按新生成的 SDP 启动接收。
+```
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt20- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.sdp
+```
+
+MediaMTX 3145031 重分包 1472 > 1452，FFmpeg 3145049 943 帧退出 0。CLI 3145237 两次 RTSP EOF 后自然退出 0，监控 3145238 采样 48 次。DRM PRIME 解码 762、编码 742，软件帧 0。显示末次 378，边 17 丢弃 384，编码包推弹各 2229。整机口径 CPU 均值 6.21%，工作集 35020800 → 38842368 B，额度 14245 对，错误与停滞 0，无 A/V 漂移。VLC 1116 缓冲 1016 ms 后报 buffer deadlock prevented，无首帧及截图，关窗退出。板端 PID 已退出，LightDM active，Xorg 3147224 取回 DRM master。未通过。
