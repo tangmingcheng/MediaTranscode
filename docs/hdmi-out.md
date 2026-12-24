@@ -1892,3 +1892,13 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt36-liv
 MediaMTX 3498231 两路重分包 1472 > 1452，16:33:50 发布，52 秒接入，58 秒读取输出。FFmpeg 3498406 发 943 帧退出 0，CLI 3498452 两次 RTSP EOF 后自然退出 0，监控 3498453。54.491 开门，首包与首帧 PTS 148500，未见 PPS 及跳过错误。四条 missing ref 与前次 CRA 未使用的 ST_FOLL 项一致。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 345，边 17 丢 348，编码包推弹各 694。CPU 均值 4.51%，工作集 25473024 → 28237824 B，额度 12333 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3499534 恢复 DRM master。
 
 dumpcap 32348 退出 0，接收侧 RTP 序号 8577–16148 共 7572 个连续。SDP H265/90000 PT 96，无 sprop-max-don-diff。时间戳 2306357632，14534 是聚合包，14535–14712 是同一 IDR_W_RADL 的 178 个 FU，起、中、尾 620193、620113、620153。按 [RFC 7798 §4.4.3](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.3) 重组为 177×(1440−3)+(228−3)+2=254576 B。比 [VLC 3.0.24 live555 初始缓冲](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp) 多 4576 B，与 VLC 8080 的 lost 4576 bytes 后扩至 500000 吻合。该次截断发生在接收缓冲，不能推广到其他链路或证明无网络重传。三张图动作变化，buffer deadlock prevented，播放迟显 18、11 ms，10 秒无数据和 EOF 后另五次 10925 至 10858 ms，关窗 SetThumbNailClip failed: 0x800706F4。仍待实际拔插。
+
+### RKMPP 46 首测失败（2026-12-24，29a0bc71）
+
+```sh
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt46-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt46-hevc.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt46 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt46-hevc.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+.174 水扇原片派生 HEVC 2560×1440p60，x265 ABR 12000k，943 帧。TS/UDP → HDMI-A-2。CLI 3513908 监听后，.174 FFmpeg 2156967 发完 943 帧，12534.6 kb/s，退出 0。CLI 报 `MPEG-TS video probe replay payload exceeds admission`，另见 MPP client 12 driver is not ready，建图前退出 1。监控 3513909 共 51 次，CPU 峰值 2.9%，RSS 峰值/末值 32376/28628 KiB。间隔 20 秒再发 2160312 退出 0，监听已消失，不能验证恢复。纯视频直显，无 VLC 或音画漂移。已核对进程退出及 lightdm 恢复，Xorg 3516586。
