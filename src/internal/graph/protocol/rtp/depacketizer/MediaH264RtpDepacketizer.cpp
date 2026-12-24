@@ -39,7 +39,7 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
             parsed.error());
     }
     if (parsed.value().discardedFragment) {
-        discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
+        discardAssembly(packet.timestamp);
         return ::media::Result<MediaRtpDepacketizerResult>::success(MediaRtpDepacketizerResult{allocation()});
     }
     for (const auto& nal : parsed.value().nalUnits) {
@@ -88,7 +88,12 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
 void MediaH264RtpDepacketizer::discontinuity(
     MediaRtpDiscontinuityReason) noexcept
 {
-    m_continuity.markLost();
+    discardAssembly(std::nullopt);
+}
+
+void MediaH264RtpDepacketizer::discardAssembly(std::optional<std::uint32_t> damagedTimestamp) noexcept
+{
+    m_continuity.markLost(damagedTimestamp);
     m_nalParser.discontinuity();
     m_accessUnit.clear();
     m_timestamp.reset();

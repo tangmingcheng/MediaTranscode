@@ -21,6 +21,7 @@ public:
     }
 
 private:
+    void discardAssembly(std::optional<std::uint32_t> damagedTimestamp) noexcept;
     ::media::Result<MediaRtpDepacketizerResult> pushValidated(const MediaRtpPacket& packet);
     ::media::Result<MediaRtpDepacketizerResult> finish(const MediaRtpPacket& packet);
     MediaRtpDepacketizerConfig m_config;

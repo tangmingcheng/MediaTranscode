@@ -7,10 +7,10 @@ namespace media::ffmpeg::graph {
 
 class MediaRtpAccessUnitContinuity final {
 public:
-    void markLost() noexcept
+    void markLost(std::optional<std::uint32_t> damagedTimestamp) noexcept
     {
         m_waitingForBoundary = true;
-        m_unprovenTimestamp.reset();
+        m_unprovenTimestamp = damagedTimestamp;
     }
 
     bool accept(std::uint32_t timestamp) noexcept
