@@ -1,5 +1,7 @@
 #include "internal/graph/protocol/mpegts/MediaTsPreflightDurationProbe.h"
 
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include <algorithm>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -131,6 +133,18 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope,
         videoReady = ready.value();
     }
     if (m_videoEvidence && !audioVideo && videoReady) {
+        if (videoProbe) {
+            const auto key = std::find_if(m_replay.begin(), m_replay.end(), [](const auto& item) {
+                return (item.packet->flags & AV_PKT_FLAG_KEY) != 0;
+            });
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "ts_video_probe replay_packets=" + std::to_string(m_replay.size()) +
+                " payload_bytes=" + std::to_string(m_replayPayloadBytes) +
+                " first_pts=" + std::to_string(m_replay.front().packet->pts) +
+                " before_first_key=" + std::to_string(key - m_replay.begin()) +
+                " first_key_pts=" + (key == m_replay.end() ? "none" : std::to_string(key->packet->pts)) +
+                " last_pts=" + std::to_string(m_replay.back().packet->pts));
+        }
         m_complete = true;
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
