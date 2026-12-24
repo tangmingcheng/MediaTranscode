@@ -1840,3 +1840,15 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 `D:/mabs/local64/bin-video/ffprobe.exe -v error -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4`
 
 VLC 38352 两张场景图动作不同，buffer deadlock prevented，live555 lost 4576 bytes 后扩至 500000。播放迟显 34、17、22 ms，10 秒无数据和 EOF 后另五次 10941 至 10874 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+### 2026-12-24 第 36 项 RTSP HEVC → RKMPP HDMI + RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s 接入复测
+
+bade145d 由 Git 归档同步规划器至 .229 /home/tang/MediaTranscode，因 RTSP 中途接入首帧前 PPS 解析错误在 out/build/rk-release 重编，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，产物 out/build/rk-release/media_transcode_realtime_video_cli。Windows VS2026 x64 Release 全量构建成功，仍有 C4005，未做 Windows 实机验证。
+
+参考 [GStreamer rtph265depay](https://gstreamer.freedesktop.org/documentation/rtp/rtph265depay.html) 丢包后等待关键帧的边界，单视频 RTSP 中途接入由 planner 复用 PacketStartGate，按 FFmpeg AV_PKT_FLAG_KEY 开门，逐包释放前置非关键包，不额外缓存媒体。原有同步音视频启动窗口保持不变。关键包标志不能排除开放 GOP 前导图像。
+
+首次 SCP 重置，派生时 Permission denied。重传核对原片与派生哈希均一致后，按第 35 项派生命令、第 36 项原命令复测。MediaMTX 3413320 两路重分包 1472 > 1452，16:11:05 发布，07 秒接入，12 秒确认读取 hdmi。FFmpeg 3413379 发 943 帧退出 0，CLI 3413401 两次 RTSP EOF 后自然退出 0，监控 3413402。16:11:09.351 开门，09.372 首包与 09.396 首帧 PTS 均 151389。PPS、parse unit、skip it 均 0，仍报 missing ref poc -11、-13、-16、-18。离线检查第二处参数集后为 CRA 21、RASL 9/8/8/8，需继续检查随机接入时的前导图像处理。
+
+`D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4 -map 0:v:0 -an -c:v copy -bsf:v trace_headers -f null -`
+
+MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 345，边 17 丢 348，编码包推弹各 694。CPU 平均 4.36%，工作集 25452544 → 28602368 B，额度 12335 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3414561 恢复 DRM master。VLC 19384 三张不同动作图，live555 lost 4576 bytes，播放迟显 7 次最高 53 ms，10 秒无数据和 EOF 后另五次 10958 至 10892 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
