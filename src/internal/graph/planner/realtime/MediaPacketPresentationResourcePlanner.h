@@ -17,6 +17,6 @@ class MediaPacketPresentationResourcePlanner final {
 public:
     static Result<MediaPacketPresentationResources> plan(const MediaGraph& graph,
         const MediaPacketPresentationSource& source, MediaNodeId packet, MediaNodeId decoder,
-        MediaNodeId filter, std::uint64_t displayResidence);
+        MediaNodeId frameProducer, std::uint64_t displayResidence);
 };
 } // namespace media::ffmpeg::graph

@@ -17,7 +17,8 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     MediaGraph& graph, const MediaPacketPresentationSource& source)
 {
     using Nodes = Result<MediaPresentationSourceNodes>;
-    if (!source.video.filterReadiness || !source.video.filterExecution || !source.decoder || !source.ingress.valid() ||
+    if ((source.video.filterActive && (!source.video.filterReadiness || !source.video.filterExecution)) ||
+        !source.decoder || !source.ingress.valid() ||
         source.ingress.kind() != (source.input.mpegTs ? MediaPreparedRealtimeInputKind::MpegTs : MediaPreparedRealtimeInputKind::RawRtp))
         return Nodes::failure(ErrorInfo::notInitialized("Incomplete prepared packet display source"));
     const auto stream = source.stream.streamIndex;
@@ -40,6 +41,10 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     options.packetSourcePort = endpoints.videoPacket.port;
     auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(graph, options, std::nullopt);
     if (!decoder) return Nodes::failure(decoder.error());
+    const auto& decoded = decoder.value().frame;
+    if (!source.video.filterActive)
+        return Nodes::success({endpoints.videoFormat.node, endpoints.videoPacket.node,
+            decoder.value().codecResolver, decoded.node, decoded});
     auto copy = MediaVideoTranscodeBranchBuilder::addSourceCopy(graph, options.prefix,
         *source.video.filterExecution);
     if (!copy) return Nodes::failure(copy.error());
@@ -49,7 +54,6 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
         return Nodes::failure(status.error());
     if (auto status = MediaVideoPlanOptionApplier::applyReadiness(graph, copy.value(),
             *source.video.filterReadiness); !status) return Nodes::failure(status.error());
-    const auto& decoded = decoder.value().frame;
     if (!graph.connect(decoded.node, decoded.port, copy.value(), "frame",
             options.prefix + ".decoded", source.edges.synchronizedVideoFrame).isValid())
         return Nodes::failure(ErrorInfo::internalError("Cannot bind display isolation filter"));
@@ -102,16 +106,18 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     if (!references) return Built::failure(references.error());
     auto resolver = std::make_unique<CodecResolverNode>(nodes.resolver);
     auto decoder = std::make_unique<VideoDecodeNode>(nodes.decoder);
-    auto filter = std::make_unique<VideoFilterNode>(nodes.frame.node);
     if (auto status = resolver->bindPreparedDecoder(std::move(source.decoder)); !status)
         return Built::failure(status.error());
     if (auto status = decoder->bindSourceReferenceResource(references.value()); !status)
         return Built::failure(status.error());
-    if (auto status = filter->bindSourceReferenceResource(references.value()); !status)
-        return Built::failure(status.error());
     result.sourceNodes.push_back(std::move(resolver));
     result.sourceNodes.push_back(std::move(decoder));
-    result.sourceNodes.push_back(std::move(filter));
+    if (source.video.filterActive) {
+        auto filter = std::make_unique<VideoFilterNode>(nodes.frame.node);
+        if (auto status = filter->bindSourceReferenceResource(references.value()); !status)
+            return Built::failure(status.error());
+        result.sourceNodes.push_back(std::move(filter));
+    }
     result.executable.inputBindings.push_back({nodes.input, *source.ingress.kind(),
         std::move(source.ingress)});
     result.sink = std::move(sink).value();
