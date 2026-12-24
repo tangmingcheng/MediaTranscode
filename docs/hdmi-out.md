@@ -1852,3 +1852,16 @@ bade145d 由 Git 归档同步规划器至 .229 /home/tang/MediaTranscode，因 R
 `D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -i D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4 -map 0:v:0 -an -c:v copy -bsf:v trace_headers -f null -`
 
 MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 345，边 17 丢 348，编码包推弹各 694。CPU 平均 4.36%，工作集 25452544 → 28602368 B，额度 12335 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3414561 恢复 DRM master。VLC 19384 三张不同动作图，live555 lost 4576 bytes，播放迟显 7 次最高 53 ms，10 秒无数据和 EOF 后另五次 10958 至 10892 ms，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+### 2026-12-24 Windows RTSP HEVC → RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s 共享路径复核
+
+3a42efaf，VS2026 x64 Release 全量重建成功，C4005 仍在。仅验证共享接入逻辑，无 Windows HDMI。首次传输重置，重传后 .174 原片和第 35 项同命令派生文件哈希均与第 28 项一致。.229 MediaMTX 临时配置仅允许 192.168.96.122 发布及读取 source 和 hdmi。板端同时在编译，不用于性能验收。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt-win36.yml
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -re -i D:/Code/MyCode/MediaTranscode/out/mt35-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/source
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id mtwin36 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://192.168.130.229:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://192.168.130.229:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtwin36.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtwin36- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+MediaMTX 3450126 确认两路 TCP H.265，已退出。FFmpeg 29172 发 943 帧退出 0，CLI 13632 晚 2 秒启动，首包与 CUDA 首帧 PTS 58500，NVENC CBR 12000000、60/1、GOP 120，软件帧 0，编码包推弹各 694。滤镜提示 range unknown → tv，RTSP 两次 EOF 后自然退出 0。CPU 均值 0.66%，工作集 88965120 → 245940224 B，峰值 255590400 B，额度 8474 对，错误与停滞 0，纯视频无 A/V 漂移。VLC 6512 晚 6 秒启动，四张图动作不同，buffer deadlock prevented，10 秒无数据和 EOF 后迟显 9449 至 9382 ms 五次，关窗 SetThumbNailClip failed: 0x800706F4。
