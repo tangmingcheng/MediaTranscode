@@ -1,3 +1,4 @@
+#include "internal/graph/runtime/channel/MediaChannel.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRequestClassifier.h"
 #include "application/realtime/MediaRealtimeVideoRunController.h"
 #include "application/realtime/MediaRealtimeRecoveryWait.h"
@@ -105,6 +106,21 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
     }
     control.setActiveStage(Stage::RuntimeCompletion);
     if (auto status = runtime.stop(); !status) return failure(status.error());
+    if (runtime.diagnosticsEnabled()) {
+        for (const auto* channel : runtime.context().channels().channels()) {
+            if (!channel) continue;
+            const auto& binding = channel->binding();
+            if (binding.streamKind != MediaStreamKind::Video) continue;
+            const auto& queue = channel->metrics().queue;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "presentation_edge edge=" + std::to_string(binding.edgeId.value) +
+                " from=" + std::to_string(binding.from.nodeId.value) +
+                " to=" + std::to_string(binding.to.nodeId.value) +
+                " pushed=" + std::to_string(queue.pushed.load()) +
+                " popped=" + std::to_string(queue.popped.load()) +
+                " dropped=" + std::to_string(queue.dropped.load()));
+        }
+    }
     control.setActiveStage(Stage::Completed);
     return {Status::success(), Stage::Completed, reason, std::nullopt, MediaGraphRuntimeReporter::capture(runtime)};
 }
