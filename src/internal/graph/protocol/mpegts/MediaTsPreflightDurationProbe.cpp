@@ -115,8 +115,10 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope,
                     ::media::ErrorInfo::invalidArgument(
                         "selected MPEG-TS video packet duration must be positive"));
         }
-        m_videoEvidence = MediaTsPacketDurationEvidence{
-            video.streamIndex, video.pid, duration, video.timeBase};
+        if (retain) {
+            m_videoEvidence = MediaTsPacketDurationEvidence{
+                video.streamIndex, video.pid, duration, video.timeBase};
+        }
     } else if (audio && streamIndex == audio->audio.streamIndex &&
                !m_audioEvidence) {
         if (duration <= 0) {
