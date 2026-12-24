@@ -34,8 +34,8 @@ Result<std::unique_ptr<WindowsPortLease>> WindowsPortLease::acquire(const std::s
     SetLastError(ERROR_SUCCESS);
     lease->m_handle = CreateEventW(nullptr, TRUE, FALSE, name.c_str());
     const auto error = GetLastError();
-    if (error == ERROR_ALREADY_EXISTS || (!lease->m_handle && error == ERROR_ACCESS_DENIED))
-        return Lease::failure(ErrorInfo::wouldBlock("HDMI port already reserved or inaccessible"));
+    if (lease->m_handle && error == ERROR_ALREADY_EXISTS)
+        return Lease::failure(ErrorInfo::wouldBlock("HDMI port already reserved"));
     if (!lease->m_handle)
         return Lease::failure(ErrorInfo::ioFailure("CreateEventW HDMI port lease", error));
     return Lease::success(std::move(lease));
