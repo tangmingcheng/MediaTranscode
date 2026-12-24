@@ -5,7 +5,7 @@
 #include "MediaRealtimeEdgePolicyPlanner.h"
 #include "MediaRealtimeRequestClassifier.h"
 #include "MediaPresentationVideoPlanner.h"
-#include "MediaTsPresentationProbe.h"
+#include "MediaDemuxPresentationProbe.h"
 #include "MediaRealtimeTsInputPlanner.h"
 #include <limits>
 #include "MediaRealtimeRtpVideoSignalingResolver.h"
@@ -51,7 +51,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
             std::move(edges), MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
     };
     if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
-        auto probe = MediaTsPresentationProbe::prepare(request, control);
+        auto probe = MediaDemuxPresentationProbe::prepareMpegTs(request, control);
         if (!probe) return Source::failure(probe.error());
         auto& ts = probe.value();
         auto products = MediaRealtimeTsInputPlanner::plan(request, *ts.input.selectedTsProgram,
