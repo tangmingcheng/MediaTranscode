@@ -1564,3 +1564,12 @@ MediaMTX 3179982 报 1472 > 1452 重分包，FFmpeg 3180003 单次 943 帧退出
 ```
 
 MediaMTX 3188620 重分包 1472 > 1452。FFmpeg 3188801 单次 943 帧退出 0，CLI 3188970 两次 RTSP EOF 后自然退出 0，监控 3188971 采样 49 次。DRM PRIME 解码 763、编码 744，软件帧 0。显示末次 377，边 17 丢 386，编码包推弹各 2235。CPU 平均 6.80%，工作集 35090432 → 38592512 B，额度 13695 对，错误与停滞 0，无 A/V 漂移。首次检查时 SDP 尚未生成，未启动 VLC，结束后取得 H265/90000 PT 96 的 SDP 供下一轮。四个 PID 已退出，LightDM active，Xorg 3190382 恢复 DRM master。未通过。
+
+### 2026-12-24 第 21 项 HEVC 接收画面复核
+
+同上三条命令与版本，使用首轮生成的 SDP 并发启动接收，复核 VPS/SPS/PPS、SSRC 与 CNAME 一致。
+```
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt21.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt21- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt21.sdp
+```
+
+VLC 26940 绑定 62020，收到首帧，2560×1440，场景图 1、181、361、541 动作与特效变化。迟显两次各 12 ms，未见 lost bytes，关窗 SetThumbNailClip failed: 0x800706F4。MediaMTX 3193904 仍重分包，FFmpeg 3193923 发 943 帧退出 0，CLI 3193939 两次 RTSP EOF 自然退出 0，监控 3193940 采样 49 次。MPP 回读 60/1、CBR 12000000、GOP 120。DRM PRIME 解码 763、编码 742，软件帧 0，末次显示 377，边 17 丢 386，编码包推弹各 2229。CPU 平均 6.29%，工作集 29458432 → 33005568 B，额度 14369 对，错误与停滞 0，无 A/V 漂移。四个 PID 已退出，LightDM active，Xorg 3195112 恢复 DRM master。待现场拔插。
