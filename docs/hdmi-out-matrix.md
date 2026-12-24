@@ -29,9 +29,9 @@
 |23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|提交 379，VLC 5 图有变化，buffer deadlock prevented 待查，待目视拔插|
 |24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|提交 379，VLC 6 图有变化，迟显最大 80 ms，待目视拔插|
 |25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|提交 378，VLC 6 图有变化，迟显最大 78 ms，待目视拔插|
-|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|未执行|
-|27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|未执行|
-|28|RKMPP|RTSP|HEVC|仅显示|—|—|未执行|
+|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|提交 380，VLC 3 图变化，截断 334 B，待拔插及接收核查|
+|27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|提交 379，VLC 4 图变化，截断 10121 B，播放迟显最高 935 ms，待拔插及接收核查|
+|28|RKMPP|RTSP|HEVC|仅显示|—|—|提交 338，DRM PRIME 解码 693，待目视|
 |29|RKMPP|RTSP|HEVC|RTP|H.264|待验|未执行|
 |30|RKMPP|RTSP|HEVC|RTP|HEVC|待验|未执行|
 |31|RKMPP|RTSP|HEVC|TS/UDP|H.264|待验|未执行|
