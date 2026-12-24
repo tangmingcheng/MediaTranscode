@@ -885,3 +885,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 第 40 项同一 Python 触发方式，间隔 20 秒再发。.174 FFmpeg 295420、298937 各 943 帧 15.70 秒 16885 KiB，TS 8810.4 kbit/s，退出 0。tcpdump -i eth0 -nn -c 1 'udp and dst port 61884' PID 2612158，捕获 1、内核丢 0。CLI 2612160 在 16:53:21.220 监听，21.486 首包，22.054 h264_rkmpp 同设备重开，23.006 关键帧门打开，23.160 首次观察到 4 次提交。DRM PRIME → scale_rkrga 2560×1440 NV12 → DRM 3840×2160p30。未编码、无 RC、VLC 或 A/V 漂移。
 
 提交 427 → 896，49.514 等待，57.542 恢复，generation=2，接收间隔 20219218509 ns。保留 client 12 driver is not ready、Packet corrupt dts=1539000、隔离旧 PTS 1537500。16:54:25.385 再次等待，SIGINT 后 caller_stop 退出 0，停止时 MpegTsDemuxNode 报 Cancelled: FFmpegNodeRuntime output channel closed。单核平均/峰值 11.58/55.03%，工作集 28098560 → 56713216 B，图峰值 5797910 B / 10 对象，22816 次预留全部释放，workerErrors=0，边 7 丢 896，编码包 0。lightdm 已恢复，Xorg 2616514 为 DRM master。待目视及启动阶段帧数核查。
+
+### 2026-12-24 第 37 项 TS/UDP H.264 2560×1440p60 → HDMI 2160p30 启动核查
+
+本地 codex/hdmi-out 9883e603 同步 .229 /home/tang/MediaTranscode，核对变更文件 SHA256，沿用 /home/tang/ffmpeg-rkmpp-bfe755c0 重编 out/build/rk-release/media_transcode_realtime_video_cli 成功。前版 Windows 全量重建超时，重试中断且无 CLI，9883e603 在 out/build/x64-release 全量重建退出 0。
+
+```bash
+/usr/bin/ffprobe -v error -select_streams v:0 -show_packets -show_entries packet=pts_time,dts_time,flags -of csv=p=0 /home/tang/Video_weapon_skin_shuishan.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(90);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+前一日 .174 离线探测经 awk 汇总（管道末端 PID 317789，ffprobe PID 未留存），共 943 包，第 1 包起每 30 包一个关键帧。今日 .229 CLI 2044200 绑定 61884 后 printf start > /dev/udp/192.168.130.174/61889，.174 PID 298630 exec FFmpeg 原码流 943 帧 15.70 秒 8810.4 kbit/s，退出 0。纯视频直出无编码 RC、VLC 和 A/V 漂移。
+
+09:55:45.086 回放 12 包 420421 B，首 PTS 157500，9 包后首关键帧 171000，末包 174000。46.045 开门，提交 93 → 426，边 7 丢 425。09:56:12.520 等待输入，SIGINT 后 caller_stop 退出 0。保留 client 12 driver is not ready 和停止时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。含等待期单核平均/峰值 4.28/41.88%，工作集 28061696 → 48418816 B，图峰值 5727628 B / 9 对象，15773 次预留全部释放，workerErrors=0。lightdm active，Xorg 2050752 为 DRM master。未目视。源包数与提交及丢弃缓冲合计相差 92，计量对象不同，仍需核对解复用、关键帧门和解码器。项目回放起点晚于 avformat_find_stream_info，[FFmpeg 源码](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 显示 nobuffer 跳过探测包缓存，不能据此确定全部差额。
