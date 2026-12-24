@@ -1536,3 +1536,19 @@ b7f43523，命令与第 20 项并发启动相同，沿用同参数 CLI SDP，核
 15:04:48.291 至 15:04:54.061 采样 waiting_device=1，显示提交保持 30，图内编码包弹出 179 → 1213；54.311 已恢复到 35 次提交，末次 195。现场确认插回后运动恢复。边 17 丢 233，编码包推弹均 2229。CPU 整机口径均值 6.39%、峰值 10.22%，工作集 29405184 → 33476608 B，载荷额度 13804 对，错误、停滞与额度失败均 0。纯视频无 A/V 漂移。
 
 VLC 35284 绑定 62020，Received first picture，2560×1440，场景图 1、181、361、541 动作与特效变化。live555 报 lost 12770 bytes 后扩至 500000，首次 RTCP 同步日志后出现 922 ms 迟显，共 9 次迟显，关窗 SetThumbNailClip failed: 0x800706F4。不能据此判定线路丢包或具体成因。四个板端 PID 已退出，LightDM active，Xorg 3167934 恢复 DRM master。确认物理恢复，接收异常仍待查。
+
+### 2026-12-24 第 20 项双端抓包复现 VLC 截断
+
+b7f43523，命令同第 20 项并发启动，原水扇和上次 CLI 的 SDP。另启动以下抓包。
+```
+/usr/sbin/tcpdump -ni eth0 -s 0 -w /tmp/mt20.pcap 'udp and dst host 192.168.96.122 and dst portrange 62020-62021'
+D:/Wireshark/dumpcap.exe -i 6 -f "udp and src host 192.168.130.229 and dst portrange 62020-62021" -a duration:55 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pcapng -q
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pcapng -d udp.port==62020,rtp -T fields -e udp.payload | git hash-object --stdin
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pcap -d udp.port==62020,rtp -T fields -e udp.payload | git hash-object --stdin
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt20.pcapng -d udp.port==62020,rtp -Y 'rtp.seq >=1954 && rtp.seq <=2134' -T fields -e udp.length
+```
+
+tcpdump 3179490 与 dumpcap 36792 各捕获 13118 包，捕获丢弃 0。两端有序 UDP 载荷文本 Git 哈希均 6de63dfd127c7240733e5a1b7c243be58d90a1fb，RTP 13114 包无序号缺口，另有 4 个 RTCP 复合包。按 [RFC 6184 FU-A](https://www.rfc-editor.org/rfc/rfc6184#section-5.8)，序号 1954–2134，时间戳 2047260413，起止 7c85/7c45，重组 IDR NAL 为 180×(1480−8−12−2)+(351−8−12−2)+1=262770 B。VLC 3.0.24 PID 7160 的 [live555 截断回调](https://raw.githubusercontent.com/videolan/vlc/3.0.x/modules/access/live555.cpp) 报 lost 12770 bytes，扩容至 500000。数值与原缓冲 250000 的差额完全相符，本次不归因于网络丢包。首个 SR 在 3.065 s，四次 SR 相邻 RTP 与 NTP 增量在 90 kHz 下相符。迟显 9 次最大 881 ms，原因未定。四张场景图动作有变化，关窗 SetThumbNailClip failed: 0x800706F4。
+
+MediaMTX 3179982 报 1472 > 1452 重分包，FFmpeg 3180003 单次 943 帧退出 0。CLI 3180019 自然退出 0，监控 3180020 采样 49 次，CPU 平均 6.58%，工作集 29900800 → 33988608 B，显示提交 377，边 17 丢 386，编码包推弹各 2229，额度 14332 对，错误与停滞 0。纯视频无 A/V 漂移。板端任务退出，LightDM active，Xorg 3181186 取回 DRM master。
