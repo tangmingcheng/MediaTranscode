@@ -9,6 +9,11 @@ namespace media::display {
 
 struct WindowsDesktopMode {
     std::wstring sourceName;
+    std::int32_t desktopX;
+    std::int32_t desktopY;
+    std::uint32_t desktopWidth;
+    std::uint32_t desktopHeight;
+    bool cloned;
     std::uint32_t width;
     std::uint32_t height;
     std::uint32_t refreshNumerator;

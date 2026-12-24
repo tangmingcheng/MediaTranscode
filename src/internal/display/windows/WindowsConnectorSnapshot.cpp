@@ -85,7 +85,22 @@ WindowsDesktopMode activeMode(const Topology& topology, const DISPLAYCONFIG_PATH
     const auto name = deviceInfo<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(
         DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, source.adapterId, source.id);
     if (!name.viewGdiDeviceName[0]) throw std::runtime_error("Missing HDMI desktop source name");
-    return {name.viewGdiDeviceName, signal.activeSize.cx, signal.activeSize.cy,
+    if (source.modeInfoIdx >= topology.modes.size())
+        throw std::runtime_error("Active HDMI target has no desktop mode");
+    const auto& desktop = topology.modes[source.modeInfoIdx];
+    if (desktop.infoType != DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE || desktop.id != source.id ||
+        desktop.adapterId.HighPart != source.adapterId.HighPart ||
+        desktop.adapterId.LowPart != source.adapterId.LowPart ||
+        !desktop.sourceMode.width || !desktop.sourceMode.height)
+        throw std::runtime_error("Invalid HDMI desktop source geometry");
+    const auto shared = std::count_if(topology.paths.begin(), topology.paths.end(), [&](const auto& other) {
+        return (other.flags & DISPLAYCONFIG_PATH_ACTIVE) && other.sourceInfo.id == source.id &&
+            other.sourceInfo.adapterId.HighPart == source.adapterId.HighPart &&
+            other.sourceInfo.adapterId.LowPart == source.adapterId.LowPart;
+    });
+    const auto& area = desktop.sourceMode;
+    return {name.viewGdiDeviceName, area.position.x, area.position.y, area.width, area.height,
+            shared > 1, signal.activeSize.cx, signal.activeSize.cy,
             signal.vSyncFreq.Numerator, signal.vSyncFreq.Denominator};
 }
 
