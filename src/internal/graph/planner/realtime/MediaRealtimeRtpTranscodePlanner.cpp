@@ -1,3 +1,4 @@
+#include "MediaPreparedGenericInputPlanner.h"
 extern "C" {
 #include <libavutil/pixdesc.h>
 }
@@ -784,20 +785,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         preparedInputPayload.emplace(std::move(payload));
     } else if (preparedResource && preparedResource->genericPlan()) {
         const auto& generic = *preparedResource->genericPlan();
-        preparedInputPayload.emplace(MediaPreparedInputPayloadEnvelope{
-            MediaPreparedInputPayloadSource::GenericDemuxPacket,
-            1,
-            "av_read_frame-produces-at-most-one-packet-per-successful-call",
-            {
-                MediaPreparedInputPayloadBound{
-                    MediaStreamKind::Video,
-                    generic.maximumVideoPacketBytes,
-                    "prepared-generic-input-maximum-video-packet"},
-                MediaPreparedInputPayloadBound{
-                    MediaStreamKind::Audio,
-                    generic.maximumAudioPacketBytes,
-                    "prepared-generic-input-maximum-audio-packet"}
-            }});
+        preparedInputPayload.emplace(MediaPreparedGenericInputPlanner::videoPayload(
+            generic.maximumVideoPacketBytes, "prepared-generic-input-maximum-video-packet"));
+        preparedInputPayload->streams.push_back({MediaStreamKind::Audio,
+            generic.maximumAudioPacketBytes, "prepared-generic-input-maximum-audio-packet"});
+    } else if (preparedResource && preparedResource->kind() == MediaPreparedRealtimeInputKind::Generic &&
+               options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly) {
+        auto capacity = MediaRealtimeMediaCapacityPlanner::plan(resourceLedger.value());
+        if (!capacity) return PlanResult::failure(capacity.error());
+        preparedInputPayload.emplace(MediaPreparedGenericInputPlanner::videoPayload(
+            capacity.value().videoUnitBytes, "admitted-video-unit-bytes"));
     } else if (rawInput) {
         auto storage = MediaPreparedRtpInputStoragePlanner::plan(
             *rawInput, preparedVideoIngress, preparedAudioIngress, preparedResource, preparedAudioResource);
@@ -935,6 +932,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
     plan.videoInputStartRequiresKeyFrame = MediaRealtimeRequestClassifier::unreliablePacketBoundary(options);
     MediaRealtimeInputPlanner::applyNodePlans(options, rawInput ? &*rawInput : nullptr, plan);
+    if (plan.requiredPreparedInputKind == MediaPreparedRealtimeInputKind::Generic &&
+        options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly)
+        plan.input.selectedDemuxVideoStream = plan.videoPlan.sourceStreamIndex;
     if (MediaRealtimeRequestClassifier::rawRtpInput(options)) {
         plan.input.requiresPreparedInput =
             plan.requiredPreparedInputKind == MediaPreparedRealtimeInputKind::RawRtp;

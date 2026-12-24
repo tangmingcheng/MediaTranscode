@@ -2,6 +2,15 @@
 
 namespace media::ffmpeg::graph {
 
+MediaPreparedInputPayloadEnvelope MediaPreparedGenericInputPlanner::videoPayload(
+    std::uint64_t maximumPacketBytes, std::string authority)
+{
+    return {MediaPreparedInputPayloadSource::GenericDemuxPacket, 1,
+        "av_read_frame-produces-at-most-one-packet-per-successful-call",
+        {{MediaStreamKind::Video, maximumPacketBytes, std::move(authority)}}};
+}
+
+
 ::media::Result<MediaPreparedGenericInputPlan>
 MediaPreparedGenericInputPlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,

@@ -1,3 +1,4 @@
+#include "MediaPreparedGenericInputPlanner.h"
 #include "internal/graph/utils/MediaUrlUtils.h"
 #include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
 #include "MediaPacketPresentationSource.h"
@@ -60,9 +61,8 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
         draft.input.selectedDemuxVideoStream = product.input.streams.video.streamIndex;
         const auto count = product.input.prepared.genericPreparationSession()->replay.size();
-        MediaPreparedInputPayloadEnvelope envelope{MediaPreparedInputPayloadSource::GenericDemuxPacket,
-            1, "av_read_frame-produces-at-most-one-packet-per-successful-call",
-            {{MediaStreamKind::Video, product.maximumPacketBytes, "prepared-video-surface-payload-limit"}}};
+        auto envelope = MediaPreparedGenericInputPlanner::videoPayload(
+            product.maximumPacketBytes, "prepared-video-surface-payload-limit");
         return finish(std::move(product.input.prepared), std::move(draft.input),
             std::move(product.input.streams.video), std::move(envelope), count, std::nullopt,
             std::move(product.video), std::move(product.decoder), product.surface,
