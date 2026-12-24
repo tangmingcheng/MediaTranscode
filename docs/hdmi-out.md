@@ -1710,3 +1710,17 @@ MediaMTX 3282770 重分包 1472 > 1452，FFmpeg 3282940 发送 943 帧退出 0�
 同首轮命令同步启动，VLC 36856 绑定 62020，SDP 去掉 o= 行后一致，收到首帧及三张不同动作图。live555 lost 22627 bytes，迟显 8 次最高 896 ms，关闭时 SetThumbNailClip failed: 0x800706F4。无双端抓包，不能判定网络丢包。全程采样未见等待设备，不能计入同轮拔插。
 
 MediaMTX 3289026 重分包 1472 > 1452，FFmpeg 3289049 发 943 帧退出 0，CLI 3289065 两次 RTSP EOF 后自然退出 0，监控 3289066。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 686，软件帧 0，末次显示 346，边 17 丢 347，编码包推弹各 2061。CPU 平均 5.96%，工作集 28409856 → 31891456 B，额度 12124 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3290233 恢复 DRM master。
+
+### 2026-12-24 第30项 RTSP HEVC → RKMPP HDMI + RTP HEVC 2560×1440p60 CBR 12000 kb/s 首轮
+
+.229 b7f43523，.174 水扇原片与 HEVC 派生文件哈希同第 28 项，VLC 读取本轮 CLI SDP。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt30-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt30-hevc.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt30-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt30 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt30.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt30.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt30- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt30.sdp
+```
+
+MediaMTX 3300071 重分包 1472 > 1452，FFmpeg 3300090 发 943 帧退出 0，CLI 3300277 两次 RTSP EOF 后自然退出 0，监控 3300278。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 687，软件帧 0，末次显示 346，边 17 丢 347，编码包推弹各 2064。CPU 平均 5.95%，工作集 27672576 → 31584256 B，额度 12444 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3301508 恢复 DRM master。VLC 33420 绑定 62020，收到首帧，场景图 1、181 动作不同，buffer deadlock prevented，迟显 11 次最高 516 ms，关窗 SetThumbNailClip failed: 0x800706F4。保留本轮 SDP 供同步启动复核。
