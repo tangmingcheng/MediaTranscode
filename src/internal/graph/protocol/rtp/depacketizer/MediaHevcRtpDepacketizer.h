@@ -29,7 +29,7 @@ private:
     MediaHevcRtpNalUnitParser m_nalParser;
     std::vector<uint8_t> m_accessUnit;
     std::optional<uint32_t> m_timestamp;
-    bool m_keyFrame = false;
+    std::optional<std::uint8_t> m_firstSliceType;
 };
 
 } // namespace media::ffmpeg::graph

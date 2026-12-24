@@ -361,9 +361,10 @@ namespace {
             auto depacketizer = MediaRtpDepacketizerFactory::create(
                 plan.depacketizer, storage.value().maximumAccessUnitBytes, MediaRuntimeLineageAllocation{});
             if (!depacketizer) return ::media::Status::failure(depacketizer.error());
-            // Snapshot start is not an AU boundary. Preserve the shared
-            // continuity algorithm used by the raw probe path.
-            depacketizer.value()->discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
+            // HEVC assembly verifies the first slice and marker even for the
+            // first timestamp. Other packetizations still need a prior boundary.
+            if (plan.packetization != MediaRtpVideoPacketizationPolicy::HevcNonInterleavedNoDonl)
+                depacketizer.value()->discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
             return visitSnapshot(*lease, plan, storage.value(), [&](const MediaRtpReorderResult& ordered)
                 -> ::media::Result<bool> {
                 using Result = ::media::Result<bool>;
