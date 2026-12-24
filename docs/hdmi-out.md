@@ -905,3 +905,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 本地 codex/hdmi-out 533da93f 同步 .229 /home/tang/MediaTranscode，核对变更文件 SHA256，/home/tang/ffmpeg-rkmpp-bfe755c0 重编 out/build/rk-release/media_transcode_realtime_video_cli 成功。沿用上节完整 CLI、Python 单次触发与 FFmpeg 命令，未运行 ffprobe。.174 PID 322637 发 943 帧、15.70 秒，退出 0。.229 CLI 2063624，10:01:28.663 预检 12 包 420421 B，首 PTS 157500，首关键帧前 9 包，10:01:29.620 门打开。边 4 解复用送出 880，边 5 门后 851，边 6 解码后 851，边 7 滤镜送出 851、显示提交 427、丢弃 424。预检与运行时并非同一会话，MediaTsPreparedInputBuffer::create 克隆快照后关闭预检会话，之前所述回放包没有交给运行时。源端与解复用相差 63，门跳过 29，尚不能把前 63 个全部归为探测消耗。
 
 10:01:56.098 等待，SIGINT 后 caller_stop 退出 0，保留 client 12 driver is not ready 和 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。单核平均/峰值 9.55/41.88%，工作集 28098560 → 48480256 B，图峰值 5727628 B / 9 对象，11480 次预留全部释放，workerErrors=0。纯视频无编码 RC、VLC 或 A/V 漂移。lightdm active，Xorg 2066727 为 DRM master。未目视。
+
+### 2026-12-24 第 37 项 TS/UDP H.264 2560×1440p60 8810.4 kbit/s → HDMI 2160p30 会话交接复测
+
+本地 codex/hdmi-out 56cb8990 将探测会话一次性交给显示图。同步 .229 /home/tang/MediaTranscode，核对归档 SHA256，/home/tang/ffmpeg-rkmpp-bfe755c0 重编 out/build/rk-release/media_transcode_realtime_video_cli 成功。533da93f、56cb8990 均在 out/build/x64-release 完成 Windows 全量重建，退出 0。Windows 未实测上屏。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(90);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+sleep 20
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+.229 CLI 2104952 监听后 printf start > /dev/udp/192.168.130.174/61889。.174 PID 368265、371720 各 943 帧 15.70 秒，退出 0。10:12:20.885 同一 12 包预检，21.001 关键帧门打开，间隔 116 ms，上一轮为 957 ms。第一轮提交 453，48.348 等待，56.380 自动恢复，累计提交 922，10:13:24.269 再次等待。解复用送出 1861，门跳过 9 与预检吻合，解码和滤镜各 1852，显示边丢弃 930。源端与解复用计数仍差 25，未证明无损。保留 client 12 driver is not ready、Packet corrupt dts=1539000、旧 PES PTS 1537500 隔离和 SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。caller_stop 退出 0，单核平均/峰值 11.91/34.59%，工作集 29868032 → 33894400 B，峰值 38395904 B，图峰值 5797910 B / 12 对象，23452 次预留全部释放，workerErrors=0。纯视频无编码 RC、VLC 或 A/V 漂移。lightdm active，Xorg 2109407 为 DRM master。未目视，未做拔插。
