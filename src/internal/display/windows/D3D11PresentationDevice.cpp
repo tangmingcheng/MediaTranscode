@@ -6,28 +6,34 @@
 #include <utility>
 
 namespace media::display {
-namespace {
-ErrorInfo unavailable(const char* operation, int code)
+ErrorInfo D3D11PresentationDevice::unavailable(const char* operation, int code)
 {
     return ErrorInfo::make(ErrorCode::HardwareUnavailable, operation, code);
 }
-} // namespace
+using Adapter = Microsoft::WRL::ComPtr<IDXGIAdapter>;
+
+Result<Adapter> D3D11PresentationDevice::currentAdapter(WindowsAdapterId id)
+{
+    Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+    auto hr = CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()));
+    if (FAILED(hr)) return Result<Adapter>::failure(unavailable("CreateDXGIFactory1", hr));
+    Adapter adapter;
+    hr = factory->EnumAdapterByLuid(LUID{id.low, id.high}, IID_PPV_ARGS(adapter.GetAddressOf()));
+    if (FAILED(hr)) return Result<Adapter>::failure(unavailable("EnumAdapterByLuid", hr));
+    return Result<Adapter>::success(std::move(adapter));
+}
 
 Result<D3D11PresentationDevice> D3D11PresentationDevice::open(WindowsAdapterId adapter)
 {
     using Device = Result<D3D11PresentationDevice>;
-    Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
-    auto hr = CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()));
-    if (FAILED(hr)) return Device::failure(unavailable("CreateDXGIFactory1", hr));
-
-    D3D11PresentationDevice target;
-    hr = factory->EnumAdapterByLuid(LUID{adapter.low, adapter.high},
-                                    IID_PPV_ARGS(target.m_adapter.GetAddressOf()));
-    if (FAILED(hr)) return Device::failure(unavailable("EnumAdapterByLuid", hr));
+    auto current = currentAdapter(adapter);
+    if (!current) return Device::failure(current.error());
+    D3D11PresentationDevice target(adapter);
+    target.m_adapter = std::move(current).value();
 
     // The connector chooses the adapter. A default or software device cannot
     // establish that this specific display can consume the decoder surface.
-    hr = D3D11CreateDevice(target.m_adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0,
+    const auto hr = D3D11CreateDevice(target.m_adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0,
                            nullptr, 0, D3D11_SDK_VERSION, target.m_device.GetAddressOf(), nullptr, nullptr);
     if (FAILED(hr)) return Device::failure(unavailable("D3D11CreateDevice", hr));
     return Device::success(std::move(target));
