@@ -1021,3 +1021,21 @@ sleep 20
 VLC 33412 绑定 62020。CLI 2167231 监听后 printf start > /dev/udp/192.168.130.174/61889，.174 FFmpeg 442466、445678 各 943 帧 15.70 秒退出 0。SDP MP2T/90000 PT33。18 张截图抽查 181、721、2521、3061，前两张不同，末两张近似，不能推断独立帧数。迟显 10 次，其中 5 次 11–78 ms，5 次 19316–19359 ms。SetThumbNailClip failed 0x800706F4，关闭退出 0。
 
 h264_rkmpp → scale_rkrga → hevc_rkmpp 零拷贝。10:30:51.199 等待，10:30:59.488 恢复。HDMI 427 → 896。发送 37660 报，超期、未提交过期及恢复请求均 0，最大提交迟到 19171642 ns。单核平均/峰值 30.245438/80%，工作集 29532160 → 53710848 B，图峰值 11775975 B / 18 对象，37688 次预留全部释放，workerErrors=0，边 17 丢 896。lightdm active，Xorg 2171403 为 DRM master。 保留 client 12 driver is not ready、Packet corrupt dts=1539000、旧 PTS 1537500 隔离、cleaning misc group、SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed。caller_stop 退出 0。纯视频无 A/V 漂移。待目视、拔插和迟显核查。
+
+### 2026-12-24 RKMPP 第 44 项 TS/UDP H.264 → HDMI + RTSP H.264 2560×1440p60 12 Mbps CBR 断流失败
+
+56cb8990。CLI 监听后由 .229 触发 .174，发布后启动 Windows VLC。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt44 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(90);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+printf start >/dev/udp/192.168.130.174/61889
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt44.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt44- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+sleep 20
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+MediaMTX 2181881 报 1472 > 1452 重分包，10:35:00 TCP 读 H264，10:35:18 发布端 i/o timeout，关闭读会话。CLI 2182667 在 10:35:20.957 waiting_for_input，10:35:29.139 FileMuxNode av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，VideoFilterNode、VideoEncodeNode 等待取消，输出 failed → retired，CLI 退出 1。HDMI 426 → 427 后终止，未目视或拔插。Packet corrupt dts=1539000，ts_retired_pes pts=1537500，MPP client 12 driver is not ready、cleaning misc group。单核均峰 16.365397/58.638743%，工作集 27766784 → 51261440 B，图峰值 11615731 B / 15 对象，18115 次预留全部释放，workerErrors=1，边 16 丢 430，编码包入出各 852，纯视频无 A/V 漂移。
+
+FFmpeg 461093、464032 各 943 帧 15.70 秒退出 0。VLC 20476 截图 1、181、361 动作不同，buffer deadlock prevented，live555 lost 15651 bytes，10 秒无数据 EOF，迟显 10–23 和 9505–9572 ms，SetThumbNailClip 0x800706F4。VLC 与 MediaMTX 关闭退出 0，lightdm active，Xorg 2185800 持有 DRM master。
