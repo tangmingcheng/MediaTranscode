@@ -1902,3 +1902,9 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/
 ```
 
 .174 水扇原片派生 HEVC 2560×1440p60，x265 ABR 12000k，943 帧。TS/UDP → HDMI-A-2。CLI 3513908 监听后，.174 FFmpeg 2156967 发完 943 帧，12534.6 kb/s，退出 0。CLI 报 `MPEG-TS video probe replay payload exceeds admission`，另见 MPP client 12 driver is not ready，建图前退出 1。监控 3513909 共 51 次，CPU 峰值 2.9%，RSS 峰值/末值 32376/28628 KiB。间隔 20 秒再发 2160312 退出 0，监听已消失，不能验证恢复。纯视频直显，无 VLC 或音画漂移。已核对进程退出及 lightdm 恢复，Xorg 3516586。
+
+### RKMPP 46 复测仍失败（2026-12-24）
+
+按当前分支 Git 源码 5bca2844、b30a0e2c 依次重编 TS 回放筛选与时长证据。工程 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，构建目录 out/build/rk-release，产物 media_transcode_realtime_video_cli。两名审查者复审 b30a0e2c 均通过。依据 [FFmpeg 解复用关键帧筛选](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 和 [逐包时长](https://ffmpeg.org/doxygen/trunk/structAVPacket.html)，原线程按首个保留包确定时长，前导包计入读取限额，释放其所有权，未扩大回放预算。
+
+与首测同一 CLI 和 FFmpeg 命令，仅发一次。CLI 3561611、监控 3561612、FFmpeg 2218148。发送完成退出 0，12534.6 kb/s。跳过 225 包，回放 3 包 191066 字节，首末 PTS 504000、498000。MpegTsDemuxNode 随后报 `MPEG-TS PTS/DTS regression or unwrap failure`，CLI 退出 1，未验证显示与恢复。59 样本 CPU 峰值 2.8%，RSS 峰值/末值 30364/30004 KiB。纯视频无漂移项，无 VLC。lightdm active，Xorg 3564775 恢复 DRM master。

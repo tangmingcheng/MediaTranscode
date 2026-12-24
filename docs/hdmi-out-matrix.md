@@ -49,7 +49,7 @@
 |43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|HDMI 与 VLC 均有恢复证据，待目视拔插及迟显核查|
 |44|RKMPP|TS/UDP|H.264|RTSP Publish|H.264|待验|RTSP 关键帧恢复，等待期间 HDMI 445→475，待目视拔插及迟显核查|
 |45|RKMPP|TS/UDP|H.264|RTSP Publish|HEVC|待验|RTSP 关键帧恢复，等待期间 HDMI 430→475，待目视拔插及迟显核查|
-|46|RKMPP|TS/UDP|HEVC|仅显示|—|—|未执行|
+|46|RKMPP|TS/UDP|HEVC|仅显示|—|—|预读超限已消除，解复用时间戳映射失败|
 |47|RKMPP|TS/UDP|HEVC|RTP|H.264|待验|未执行|
 |48|RKMPP|TS/UDP|HEVC|RTP|HEVC|待验|未执行|
 |49|RKMPP|TS/UDP|HEVC|TS/UDP|H.264|待验|未执行|
