@@ -899,3 +899,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --f
 前一日 .174 离线探测经 awk 汇总（管道末端 PID 317789，ffprobe PID 未留存），共 943 包，第 1 包起每 30 包一个关键帧。今日 .229 CLI 2044200 绑定 61884 后 printf start > /dev/udp/192.168.130.174/61889，.174 PID 298630 exec FFmpeg 原码流 943 帧 15.70 秒 8810.4 kbit/s，退出 0。纯视频直出无编码 RC、VLC 和 A/V 漂移。
 
 09:55:45.086 回放 12 包 420421 B，首 PTS 157500，9 包后首关键帧 171000，末包 174000。46.045 开门，提交 93 → 426，边 7 丢 425。09:56:12.520 等待输入，SIGINT 后 caller_stop 退出 0。保留 client 12 driver is not ready 和停止时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。含等待期单核平均/峰值 4.28/41.88%，工作集 28061696 → 48418816 B，图峰值 5727628 B / 9 对象，15773 次预留全部释放，workerErrors=0。lightdm active，Xorg 2050752 为 DRM master。未目视。源包数与提交及丢弃缓冲合计相差 92，计量对象不同，仍需核对解复用、关键帧门和解码器。项目回放起点晚于 avformat_find_stream_info，[FFmpeg 源码](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 显示 nobuffer 跳过探测包缓存，不能据此确定全部差额。
+
+### 2026-12-24 第 37 项 TS/UDP H.264 2560×1440p60 8810.4 kbit/s → HDMI 2160p30 分段核查
+
+本地 codex/hdmi-out 533da93f 同步 .229 /home/tang/MediaTranscode，核对变更文件 SHA256，/home/tang/ffmpeg-rkmpp-bfe755c0 重编 out/build/rk-release/media_transcode_realtime_video_cli 成功。沿用上节完整 CLI、Python 单次触发与 FFmpeg 命令，未运行 ffprobe。.174 PID 322637 发 943 帧、15.70 秒，退出 0。.229 CLI 2063624，10:01:28.663 预检 12 包 420421 B，首 PTS 157500，首关键帧前 9 包，10:01:29.620 门打开。边 4 解复用送出 880，边 5 门后 851，边 6 解码后 851，边 7 滤镜送出 851、显示提交 427、丢弃 424。预检与运行时并非同一会话，MediaTsPreparedInputBuffer::create 克隆快照后关闭预检会话，之前所述回放包没有交给运行时。源端与解复用相差 63，门跳过 29，尚不能把前 63 个全部归为探测消耗。
+
+10:01:56.098 等待，SIGINT 后 caller_stop 退出 0，保留 client 12 driver is not ready 和 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。单核平均/峰值 9.55/41.88%，工作集 28098560 → 48480256 B，图峰值 5727628 B / 9 对象，11480 次预留全部释放，workerErrors=0。纯视频无编码 RC、VLC 或 A/V 漂移。lightdm active，Xorg 2066727 为 DRM master。未目视。
