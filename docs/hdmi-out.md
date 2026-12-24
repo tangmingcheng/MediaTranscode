@@ -1473,3 +1473,11 @@ f=/tmp/mt10e.run; /home/tang/MediaTranscode/out/build/rk-release/media_transcode
 ```
 
 MediaMTX 3062110 报告 1472 > 1452 重分包。FFmpeg 3063281 单次 943 帧退出 0。CLI 3063608，监控 3063609 每 250 ms 采样共 3 次，CPU 首尾 0%，RSS 16952 → 22280 KiB，样本不足判断趋势。h264_rkmpp 回放重开 same_device=1，packet_bytes=11059536，owner_bytes=1290。建图退出 1，InvalidArgument: prepared-input ownership is valid only for raw RTP input。纯视频直显无 VLC、编码 RC 和 A/V 漂移。MediaMTX 已停，LightDM 已恢复。
+
+### 2026-12-24 第 19 项 RTSP/TCP H.264 2560×1440p60 8111 kb/s 原码流 → RKMPP HDMI-A-1 运行证据，待目视
+
+本地 codex/hdmi-out deab0245 同步 .229 /home/tang/MediaTranscode，仅移除 RTSP 误设的裸 RTP 专用所有权选项。out/build/rk-release，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，3/3 链接 media_transcode_realtime_video_cli 退出 0。命令和原片同上。
+
+MediaMTX 3070942 报告 1472 > 1452 重分包。FFmpeg 3070962 先发，943 帧退出 0。CLI 3071019 约两秒后加入，首帧 PTS 55500，h264_rkmpp DRM PRIME 763 帧，RGA 输入输出 763 帧，软件帧 0。源端帧数与加入后解码数不可直接相减判丢包。显示边 7 推入 764、取出 378、丢弃 386（含结束控制在内的边计数），上游边 2、5、6 零丢弃。4K30 屏最后采样 completed_commits=375，waiting_device=0，skipped_connected=0。源结束两次 Failed reading RTSP data: End of file，CLI 自然退出 0。
+
+监控 3071020 采样 47 次。CLI 49 个 CPU 样本，整机口径平均 2.96%、峰值 3.78%，单核口径平均 23.69%。工作集 26062848 → 27152384 B，短时样本不能证明长期稳定。载荷额度 8216 次申请与释放，峰值 5727638 B，结束占用 0，压力失败、workerErrors、errors、stalledIntervals 均 0。纯视频直显无编码 RC、VLC 或 A/V 漂移。四个 PID 已退出，LightDM active，Xorg 3073138 恢复 DRM master。缺少现场目视，未判完整通过。
