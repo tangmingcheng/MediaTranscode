@@ -23,12 +23,12 @@
 |17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
 |18|RKMPP|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |19|RKMPP|RTSP|H.264|仅显示|—|—|deab0245，HDMI-A-2 4K30，末次采样 375 次提交，现场确认全屏运动正常，源停自然退出|
-|20|RKMPP|RTSP|H.264|RTP|H.264|已拔插|现场恢复，等待时编码包弹出 179 → 1213，VLC 4 图有变化，lost 12770 bytes 与迟显待查|
-|21|RKMPP|RTSP|H.264|RTP|HEVC|待验|未执行|
-|22|RKMPP|RTSP|H.264|TS/UDP|H.264|待验|未执行|
-|23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|未执行|
-|24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|未执行|
-|25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|未执行|
+|20|RKMPP|RTSP|H.264|RTP|H.264|已拔插|现场拔插恢复，双端 UDP 载荷一致，VLC 截断 12770 B，迟显待查|
+|21|RKMPP|RTSP|H.264|RTP|HEVC|待验|提交 377，VLC 4 图有变化，迟显 2 次各 12 ms，待目视拔插|
+|22|RKMPP|RTSP|H.264|TS/UDP|H.264|待验|提交 379，VLC 5 图有变化，播放迟显最大 81 ms，待目视拔插|
+|23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|提交 379，VLC 5 图有变化，buffer deadlock prevented 待查，待目视拔插|
+|24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|提交 379，VLC 6 图有变化，迟显最大 80 ms，待目视拔插|
+|25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|提交 378，VLC 6 图有变化，迟显最大 78 ms，待目视拔插|
 |26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|未执行|
 |27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|未执行|
 |28|RKMPP|RTSP|HEVC|仅显示|—|—|未执行|
