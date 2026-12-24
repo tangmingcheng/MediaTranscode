@@ -1207,3 +1207,16 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 Windows CLI 35176 绑定后累计 CPU 0.05 s，工作集 16588800 B，预检退出 1，来不及取得趋势。Packet corrupt dts=126000，error while decoding MB 55 58, bytestream -16，concealing 5114 DC, 5114 AC, 5114 MV errors in I frame。已打开 h264 hwaccel=cuda，12:23:27.541 报 Unsupported: Display decoder is not in the target frame domain。未到渲染阶段。.174 FFmpeg 906836 单次 943 帧 15.70 s 退出 0。纯视频直显无 VLC、编码 RC 或 A/V 漂移。两端进程均结束，无临时产物，未通过。
+
+### 2026-12-24 第 100 项 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → Windows HDMI 色彩预检失败
+
+本地 codex/hdmi-out 757d2597 工作树消除等尺寸直显的缩放请求，3rds/ffmpeg，out/build/x64-release 全量重建并输出 Release，885/885 退出 0。CLI 和发流复用上节完整命令。
+
+CLI 1244 初始累计 CPU 0.03 s、工作集 16568320 B，预检退出 1，未取得趋势。concealing 8894 DC, 8894 AC, 8894 MV errors in I frame。12:29:04.755 CUDA 重开 same_device=1，packet_bytes=5529768 owner_bytes=1364，TS 回放 10 包 379758 B，首 PTS 157500，首关键帧前 9 包，关键帧 PTS 171000。原帧域拒绝消失，现报 Unsupported: Desktop SDR shader requires explicit BT.709 colorimetry。.174 FFmpeg 929943 单次发送 943 帧 15.70 s 退出 0。双方 PID 均已退出，无临时产物。纯视频直显无 VLC、编码 RC 或 A/V 漂移。未验收通过。
+
+```
+/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=color_range,color_space,color_transfer,color_primaries,chroma_location -of default=nw=1 /home/tang/Video_weapon_skin_shuishan.mp4
+/usr/bin/ffmpeg -nostdin -hide_banner -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v trace_headers -f null - 2>&1 | grep -E 'video_signal_type_present_flag|colour_description_present_flag|video_full_range_flag|colour_primaries|matrix_coefficients|transfer_characteristics' | sort -u | head
+```
+
+原片 range、space、transfer、primaries 均 unknown，chroma_location=left，SPS video_signal_type_present_flag=0。未修改源或推断矩阵。
