@@ -59,6 +59,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         MediaRealtimeRtpTranscodePlanningDraft draft;
         MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
         draft.input.requiresPreparedInput = true;
+        draft.input.selectedDemuxVideoStream = product.input.streams.video.streamIndex;
         const auto count = product.input.prepared.genericPreparationSession()->replay.size();
         MediaPreparedInputPayloadEnvelope envelope{MediaPreparedInputPayloadSource::GenericDemuxPacket,
             1, "av_read_frame-produces-at-most-one-packet-per-successful-call",

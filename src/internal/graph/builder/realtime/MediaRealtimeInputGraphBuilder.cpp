@@ -174,6 +174,7 @@ struct RealtimePacketInputChain {
     packetSelectOptions.formatSourcePort = "format";
     packetSelectOptions.metadataPolicy = edgePolicies.metadata;
     packetSelectOptions.packetPolicy = genericPacketPolicy;
+    packetSelectOptions.selectedDemuxVideoStream = inputPlan.selectedDemuxVideoStream;
     packetSelectOptions.videoOutput = videoOutput;
     packetSelectOptions.audioOutput = audioOutput;
     auto packetSelect = MediaPacketSelectSegmentBuilder::buildDemuxStreamSplit(graph, packetSelectOptions);

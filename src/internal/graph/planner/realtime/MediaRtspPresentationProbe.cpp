@@ -21,6 +21,11 @@ Result<MediaDemuxPresentationProbe> MediaDemuxPresentationProbe::prepareRtsp(
     auto* session = input.prepared.genericPreparationSession();
     if (!session || !snapshot || !session->replay.empty() || session->nextLiveOrdinal)
         return Probe::failure(ErrorInfo::notInitialized("Missing fresh RTSP demux session"));
+    // Keep the selected stream identical across preflight, replay and live demux.
+    for (unsigned i = 0; i < session->context->nb_streams; ++i) {
+        auto* stream = session->context->streams[i];
+        if (stream->index != video.streamIndex) stream->discard = AVDISCARD_ALL;
+    }
     MediaPresentationFirstFrame frame(control);
     if (auto status = frame.open(*snapshot, video); !status) return Probe::failure(status.error());
     std::atomic_bool stopped{false};

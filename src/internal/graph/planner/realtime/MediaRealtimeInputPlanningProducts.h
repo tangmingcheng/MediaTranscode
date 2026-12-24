@@ -157,6 +157,7 @@ struct MediaRealtimeRtpInputNodePlan final {
     bool lowLatency;
     std::string mediaId;
     std::optional<bool> requiresPreparedInput;
+    std::optional<int> selectedDemuxVideoStream;
     std::optional<MediaRealtimeRtpTransportPlan> rtpTransport;
     std::optional<MediaRtpDepacketizerConfig> rtpDepacketizer;
     std::optional<MediaPreparedRtpAccessUnitEnvelope> rtpAccessUnitEnvelope;
