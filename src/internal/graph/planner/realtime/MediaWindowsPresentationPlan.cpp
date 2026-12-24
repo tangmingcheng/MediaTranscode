@@ -10,25 +10,19 @@ Result<MediaWindowsPresentationPlan> MediaWindowsPresentationPlan::prepare(
     const MediaPreparedVideoDecoder& decoder)
 {
     using Plan = Result<MediaWindowsPresentationPlan>;
-    if (port.empty()) return Plan::failure(ErrorInfo::invalidArgument("Missing HDMI port identity"));
     if (format != AV_PIX_FMT_NV12)
         return Plan::failure(ErrorInfo::unsupported("CUDA desktop presentation requires NV12"));
-    const auto inventory = display::inspectHdmiConnectors();
-    const display::WindowsConnectorSnapshot* selected = nullptr;
-    for (const auto& connector : inventory.connectors) {
-        if (connector.port != port) continue;
-        if (selected) return Plan::failure(ErrorInfo::hardwareUnavailable("Ambiguous HDMI port identity"));
-        selected = &connector;
-    }
-    if (!selected) return Plan::failure(ErrorInfo::hardwareUnavailable(
-        inventory.errors.empty() ? "Unknown HDMI port: " + port : inventory.errors.front()));
+    auto lease = display::WindowsPortLease::acquire(port);
+    if (!lease) return Plan::failure(lease.error());
+    auto selected = lease.value()->snapshot();
+    if (!selected) return Plan::failure(selected.error());
     auto cuda = decoder.retainHardwareDevice();
     if (!cuda) return Plan::failure(cuda.error());
-    auto target = display::D3D11PresentationDevice::open(selected->adapter);
+    auto target = display::D3D11PresentationDevice::open(selected.value().adapter);
     if (!target) return Plan::failure(target.error());
     auto planes = display::CudaD3D11Textures::open(target.value(), cuda.value().get(), width, height);
     if (!planes) return Plan::failure(planes.error());
-    return Plan::success({port, selected->adapter, std::move(target).value(), std::move(planes).value()});
+    return Plan::success({std::move(lease).value(), selected.value().adapter, std::move(target).value(), std::move(planes).value()});
 }
 
 } // namespace media::ffmpeg::graph

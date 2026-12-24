@@ -319,7 +319,9 @@ if(WIN32)
         PRIVATE "${THIRD_PARTY_DIR}/include")
     target_compile_definitions(media_transcode_windows_display PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
     target_link_libraries(media_transcode_windows_display PUBLIC user32 d3d11 dxgi)
-    target_sources(${TARGET_CORE} PRIVATE src/internal/display/windows/CudaD3D11Textures.cpp)
+    target_sources(${TARGET_CORE} PRIVATE
+        src/internal/display/windows/CudaD3D11Textures.cpp
+        src/internal/display/windows/WindowsPortLease.cpp)
     target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_windows_display)
 endif()
 
