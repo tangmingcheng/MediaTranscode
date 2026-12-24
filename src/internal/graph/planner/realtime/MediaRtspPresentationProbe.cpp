@@ -42,6 +42,9 @@ Result<MediaDemuxPresentationProbe> MediaDemuxPresentationProbe::prepareRtsp(
         if (!bytes || remaining < owner || *bytes > remaining - owner)
             return Probe::failure(ErrorInfo::invalidArgument("RTSP display replay exceeds probe capacity"));
         remaining -= owner + *bytes;
+        auto admitted = session->admitLivePacket(*packet);
+        if (!admitted) return Probe::failure(admitted.error());
+        if (!admitted.value()) continue;
         auto ready = frame.observe(*packet);
         if (!ready) return Probe::failure(ready.error());
         session->replay.push_back({std::move(packet),

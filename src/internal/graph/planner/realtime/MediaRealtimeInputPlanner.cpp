@@ -796,13 +796,23 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
             startup.error());
     }
-    return io
+    auto scan = io
         ? MediaPipelineCapabilityScanner::prepareRealtimeInput(
               request.input.url, options, *request.parameters.execution.streamSet,
               io->openGeneric, request, startup.value())
         : MediaPipelineCapabilityScanner::prepareRealtimeInput(
               request.input.url, options, *request.parameters.execution.streamSet,
               request, startup.value());
+    if (scan && request.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly &&
+        MediaRealtimeRequestClassifier::realtimeUrlInput(request) && isRtspUrl(request.input.url) &&
+        scan.value().streams.video.codecName == "hevc") {
+        auto* session = scan.value().prepared.genericPreparationSession();
+        if (!session || session->nextLiveOrdinal || !session->replay.empty())
+            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
+                ::media::ErrorInfo::notInitialized("HEVC random access requires a fresh RTSP session"));
+        session->hevcAccess.emplace(scan.value().streams.video.streamIndex);
+    }
+    return scan;
 }
 
 ::media::Result<MediaPreparedRawRtpProbe>
