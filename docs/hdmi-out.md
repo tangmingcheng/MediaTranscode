@@ -1355,3 +1355,18 @@ PY
 ```
 
 MediaMTX 2661650 会话 c0c5295f 已发布单轨 H264，1472 > 1452 触发重分包。CLI 2662316 启动抽样 CPU 0%、RSS 3296 KiB，MPP client 12 driver is not ready，预检 Unsupported: Direct display currently supports HDMI, raw RTP or MPEG-TS/UDP input，退出 1。未发起读取会话、无运行趋势。FFmpeg 2662013 单次 943 帧 15.71 s 退出 0，服务端收到 EOF 后 SIGINT 退出 0。原码流无编码 RC、音频漂移或 VLC，桌面未停止。需扩展现有 URL 输入准备及 DAG 接线，未计通过。
+
+### 2026-12-24 RKMPP 第 10 项 RTP HEVC 2560×1440p60 ABR 12000 kb/s → HDMI 预检失败
+
+.174 从指定原片单次离线派生 HEVC 后实时复制，.229 使用 6f34c75a 产物，先确认 UDP 61884 监听。
+
+```
+/usr/bin/ffmpeg -hide_banner -nostdin -n -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 /tmp/mt10-shuishan.mp4
+/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,bit_rate,nb_frames,time_base -of default=nw=1 /tmp/mt10-shuishan.mp4; /usr/bin/ffprobe -v error -select_streams v:0 -show_entries packet=pts,dts,flags -of csv=p=0 /tmp/mt10-shuishan.mp4 |awk -F, '$3~/K/{print NR,$0} {a[$1]++} END{print NR,length(a)}'
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-hevc --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt10.run 2>&1 &
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt10-shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+派生 PID 984978 退出 0，x265 无线程池，WPP 与 lookahead-slices 禁用，耗时 1427.30 s，I/P/B=4/186/753，Main SAR 1:1、60/1、实际 11539197 bps，943 个不同 PTS，关键包序号 1、247、497、747。临时文件 SHA256 5f5b21d470dc02ab31f247f80e2e13008fbed006021d949f7a9158f2a1211fec。FFmpeg 1092910 单次发送 943 帧 15.66 s 退出 0。
+
+CLI 2745565 报 MPP client 12 driver is not ready，13:09:21.148 已开 hevc_rkmpp，13:09:24.421 capacity_stop 后退出 1。AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。保留 85777101 / 1015116486 B，4212 个数据报占用线上预算 4935170 / 5000000 B，剩余 64830 B 小于下次接收上限 65507 B，probe_active=1。不能推断物理内存不足。首次资源抽样前进程已退出，无 CPU、RSS 趋势、HDMI 提交或音频漂移，直显无 VLC。恢复 lightdm，Xorg 2747540 持有 master。未通过。
