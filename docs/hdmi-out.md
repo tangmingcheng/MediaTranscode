@@ -1196,3 +1196,14 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices
 本地 codex/hdmi-out d1ea13d8，工作树源码与 3rds/ffmpeg 依赖，新增交换链与适配器重新枚举后在 out/build/x64-release 全量重建 Release，881/881 退出 0，产物位于同目录。按 [DXGI 翻转模型](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model) 规划双缓冲，按原适配器 LUID 获取新工厂快照并绑定目标桌面输出。[Present 标志](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-present) 限定目标屏幕并请求非阻塞提交，区分繁忙、遮挡、拓扑变化和失败。交换链必须先于窗口释放。
 
 D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两个 HDMI 离线，NVIDIA cuda_device=0、nv12_block_mapping=1，Intel native=100。未执行交换链创建、绘制或 Present，待接入实际视频节点验证。
+
+### 2026-12-24 第 100 项 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → Windows HDMI 离线启动失败
+
+本地 codex/hdmi-out 工作树 2eb3e7bc 加入 NV12 着色器、90836aed 接入呈现节点，3rds/ffmpeg，out/build/x64-release 全量重建并输出 Release，分别 884/884 和 885/885 退出 0。
+
+```
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-ts-hdmi --input-type mpegts-udp --input udp://192.168.96.122:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out win-hdmi-0-~005C~005C~003F~005CPCI~0023VEN_10DE~0026DEV_28E0~0026SUBSYS_35F81043~0026REV_A1~00234~00266AD973D~00260~00260008~0023~007B5B45201D-F2F2-4F3B-85BB-30FF1F953599~007D
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.96.122:61884?pkt_size=1316'
+```
+
+Windows CLI 35176 绑定后累计 CPU 0.05 s，工作集 16588800 B，预检退出 1，来不及取得趋势。Packet corrupt dts=126000，error while decoding MB 55 58, bytestream -16，concealing 5114 DC, 5114 AC, 5114 MV errors in I frame。已打开 h264 hwaccel=cuda，12:23:27.541 报 Unsupported: Display decoder is not in the target frame domain。未到渲染阶段。.174 FFmpeg 906836 单次 943 帧 15.70 s 退出 0。纯视频直显无 VLC、编码 RC 或 A/V 漂移。两端进程均结束，无临时产物，未通过。
