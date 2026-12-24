@@ -918,3 +918,45 @@ sleep 20
 ```
 
 .229 CLI 2104952 监听后 printf start > /dev/udp/192.168.130.174/61889。.174 PID 368265、371720 各 943 帧 15.70 秒，退出 0。10:12:20.885 同一 12 包预检，21.001 关键帧门打开，间隔 116 ms，上一轮为 957 ms。第一轮提交 453，48.348 等待，56.380 自动恢复，累计提交 922，10:13:24.269 再次等待。解复用送出 1861，门跳过 9 与预检吻合，解码和滤镜各 1852，显示边丢弃 930。源端与解复用计数仍差 25，未证明无损。保留 client 12 driver is not ready、Packet corrupt dts=1539000、旧 PES PTS 1537500 隔离和 SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。caller_stop 退出 0，单核平均/峰值 11.91/34.59%，工作集 29868032 → 33894400 B，峰值 38395904 B，图峰值 5797910 B / 12 对象，23452 次预留全部释放，workerErrors=0。纯视频无编码 RC、VLC 或 A/V 漂移。lightdm active，Xorg 2109407 为 DRM master。未目视，未做拔插。
+
+### 2026-12-24 第 37 项 TS/UDP H.264 2560×1440p60 8810.4 kbit/s → HDMI 2160p30 收包核查
+
+沿用上节 56cb8990 产物及三条完整命令（含 sleep 20），.229 先执行 `tcpdump -i eth0 -B 16384 -s 0 -w "$cap" 'udp and src host 192.168.130.174 and dst port 61884'`，cap=out/mt-restore-1798078523.pcap。tcpdump 2115572 捕获 27082，过滤器接收 27087，内核丢 0，退出 0。CLI 2115582 监听后 printf start > /dev/udp/192.168.130.174/61889，.174 FFmpeg 380017、384367 各 943 帧 15.70 秒，退出 0。原始码流，无编码 RC、VLC 或 A/V 漂移。
+
+按 Ethernet/IPv4/UDP 逐 188 字节 TS 核对。源端口 37274、35636 各 17290360 B，PID 256 各 943 个视频 PES 起点，PTS 126000 至 1539000，步长均为 1500，带载荷包 CC 未见跳变。10:15:25.833 预检首 PTS 157500 对应第 22 包，前 21 包在回放范围外。首个回放关键帧 PTS 171000，25.927 开门。首轮 previous_high_water=1536000，末两包 1537500 被隔离、1539000 报 Packet corrupt。次轮 raw_pts=126000，接收间隔 20216237945 ns，10:16:01.323 恢复。解复用输出 1861，差 25，其中 21+2 有上述证据，余 2 与第二轮末尾未排空相符，尚无第二轮末包的直接证据。门后 1852、解码后 1852、滤镜后 1852，显示 453 → 922，显示边丢弃 930。未目视。
+
+保留 client 12 driver is not ready 及 SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。caller_stop 退出 0，单核平均/峰值 11.97/34.59%，工作集 30019584 → 34050048 B，峰值 38113280 B，图峰值 5797910 B / 12 对象，23499 次预留全部释放，workerErrors=0。lightdm active，Xorg 2119727 为 DRM master。
+
+本轮离线解析通过 python3 -c exec 传入，参数为上述抓包路径，未落盘脚本。
+
+```python
+import sys,struct
+f=open(sys.argv[1],"rb")
+assert f.read(4)==bytes.fromhex("d4c3b2a1")
+f.read(20)
+pts={};cc={};bad={};sizes={}
+while True:
+ h=f.read(16)
+ if not h: break
+ b=f.read(struct.unpack("<4I",h)[2])
+ u=14+4*(b[14]&15)
+ port=int.from_bytes(b[u:u+2],"big")
+ d=b[u+8:u+int.from_bytes(b[u+4:u+6],"big")]
+ assert len(d)%188==0
+ sizes[port]=sizes.get(port,0)+len(d)
+ for i in range(0,len(d),188):
+  t=d[i:i+188]
+  assert t[0]==71 and not t[1]&128
+  if not t[3]&16:continue
+  k=(port,(t[1]&31)*256+t[2])
+  if k in cc and (cc[k]+1)%16!=t[3]%16:bad[k]=bad.get(k,0)+1
+  cc[k]=t[3]%16
+  if not t[1]&64:continue
+  p=t[5+t[4] if t[3]&32 else 4:]
+  if p[:3]!=bytes([0,0,1]) or p[3]>>4!=14:continue
+  assert p[7]&128
+  a,b,c,e,g=p[9:14]
+  pts.setdefault(k,[]).append(((a&14)<<29)+(b<<22)+((c&254)<<14)+(e<<7)+(g>>1))
+print(sizes,bad)
+for k,v in pts.items():print(k,len(v),v[:2],v[21],v[-4:],set(y-x for x,y in zip(v,v[1:])))
+```
