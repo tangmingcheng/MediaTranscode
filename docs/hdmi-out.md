@@ -1877,3 +1877,18 @@ MediaMTX 3456111 两路重分包 1472 > 1452，16:22:37 发布，39 秒接入，
 ### 2026-12-24 Windows RTSP HEVC → RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s 撤回过滤复测
 
 29a0bc71，VS2026 x64 Release 全量重建成功，C4005 仍在。命令、临时配置和原片与 3a42efaf Windows 复核一致，.229 仍在编译，不计性能或 HDMI 验收。MediaMTX 3486991 确认两路 TCP H.265，已退出。FFmpeg 12020 发 943 帧退出 0，CLI 9504 晚 2 秒启动，首包与 CUDA 首帧 PTS 226500，NVENC CBR 12000000、60/1、GOP 120，编码包推弹各 694，图内丢弃 0。滤镜提示 range unknown → tv，RTSP 两次 EOF 后自然退出 0。CPU 均值 0.75%，工作集 89186304 → 254668800 B，峰值 255242240 B，额度 8605 对，错误与停滞 0，纯视频无 A/V 漂移。VLC 9924 晚 6 秒启动，四张图动作不同，buffer deadlock prevented，迟显 14 ms 和收尾五次 9434 至 9368 ms，关窗 SetThumbNailClip failed: 0x800706F4。
+
+### 2026-12-24 第 36 项 RTSP HEVC → RKMPP HDMI + RTSP Publish HEVC 2560×1440p60 CBR 12000 kb/s 接收端抓包
+
+29a0bc71 撤回前导图像过滤，src 与 bade145d 一致，保留关键帧门控。Git 归档同步 .229 /home/tang/MediaTranscode，四处恢复文件哈希与本机一致，删除两份实验源码。基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，重编产物 out/build/rk-release/media_transcode_realtime_video_cli。使用第 36 项原命令及同一份水扇 HEVC 文件。Windows 增加以下抓包与解析命令。
+
+```powershell
+D:/Wireshark/dumpcap.exe -i "\Device\NPF_{A0811EF8-0715-41D7-B26D-BA0B299F3086}" -f "host 192.168.130.229 and tcp port 8554" -a duration:55 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt36-live.pcapng -q
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt36-live.pcapng -d tcp.port==8554,rtsp -Y 'rtp && tcp.srcport == 8554' -T fields -e rtp.seq -e rtp.timestamp -e rtsp.length -e rtp.marker
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt36-live.pcapng -d tcp.port==8554,rtsp -Y 'rtp.timestamp == 2306357632' -T fields -e rtp.seq -e rtp.payload -e rtp.ext -e rtp.cc -e rtp.padding
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt36-live.pcapng -d tcp.port==8554,rtsp -Y "sdp" -V
+```
+
+MediaMTX 3498231 两路重分包 1472 > 1452，16:33:50 发布，52 秒接入，58 秒读取输出。FFmpeg 3498406 发 943 帧退出 0，CLI 3498452 两次 RTSP EOF 后自然退出 0，监控 3498453。54.491 开门，首包与首帧 PTS 148500，未见 PPS 及跳过错误。四条 missing ref 与前次 CRA 未使用的 ST_FOLL 项一致。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码和编码各 693，软件帧 0，末次显示 345，边 17 丢 348，编码包推弹各 694。CPU 均值 4.51%，工作集 25473024 → 28237824 B，额度 12333 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3499534 恢复 DRM master。
+
+dumpcap 32348 退出 0，接收侧 RTP 序号 8577–16148 共 7572 个连续。SDP H265/90000 PT 96，无 sprop-max-don-diff。时间戳 2306357632，14534 是聚合包，14535–14712 是同一 IDR_W_RADL 的 178 个 FU，起、中、尾 620193、620113、620153。按 [RFC 7798 §4.4.3](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.3) 重组为 177×(1440−3)+(228−3)+2=254576 B。比 [VLC 3.0.24 live555 初始缓冲](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp) 多 4576 B，与 VLC 8080 的 lost 4576 bytes 后扩至 500000 吻合。该次截断发生在接收缓冲，不能推广到其他链路或证明无网络重传。三张图动作变化，buffer deadlock prevented，播放迟显 18、11 ms，10 秒无数据和 EOF 后另五次 10925 至 10858 ms，关窗 SetThumbNailClip failed: 0x800706F4。仍待实际拔插。
