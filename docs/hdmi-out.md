@@ -1065,3 +1065,9 @@ FFmpeg 469931、472897 各 943 帧 15.70 秒退出 0。VLC 31960 加入时首段
 090e3cb8 提取输出上下文工厂。7e0228c3 由 planner 按 RTSP 包驻留预算限制恢复 I/O，图校验 TCP 与预算。2078d7e8 在首次写头前复制每轨编码参数和时基，连接错误关闭旧会话，等待时丢弃该分支音视频包。关键帧到达后重建上下文，成功写入才恢复。0220441b 将恢复等待与启动截止时间分开，复用现有输出事件。初始发布失败、非传输错误、收尾失败仍须报告。Windows 与 RKMPP 共享此路径。
 
 仍需核实服务器长时间不可用、慢握手对上游背压的影响、A/V 恢复、重复断线资源趋势及两平台实测。中断依赖 FFmpeg 检查回调，尚无硬实时保证。
+
+### 2026-12-24 RTSP 重连构建记录
+
+Windows 本地 codex/hdmi-out 分别为 2078d7e8 重连和 0220441b 状态上报全量重建，VS2026 Release 871/871 均退出 0。工程依赖取自 3rds/ffmpeg，产物在 out/build/x64-release。未进行 Windows HDMI 实机测试。
+
+RKMPP 从本地对应提交以 git archive 同步更改到 .229 /home/tang/MediaTranscode。沿用 out/build/rk-release、/home/tang/ffmpeg-rkmpp-bfe755c0，目标为该构建目录下的 media_transcode_realtime_video_cli。2078d7e8 的 cmake PID 2231839 最后观测到 159/269。0220441b 差异包已传输，解包与重编命令已排队，断线前未看到启动。以太网断开后 SSH 失联，两个版本均待检查构建日志、进程和真实产物。恢复连接后核对 out/rt2078.tar、out/rt022.tar、out/rt2078-build.log、out/rt022-build.log 并按项清理。未启动新媒体测试。
