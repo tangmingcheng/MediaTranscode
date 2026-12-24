@@ -1428,3 +1428,14 @@ PY
 ```
 
 </details>
+
+### 2026-12-24 RKMPP 第 1 项 RTP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 离线诊断
+
+本地 codex/hdmi-out 4eb11cd4、a03baa99 分别同步到 .229 /home/tang/MediaTranscode。因 HEVC 首片边界证明及 RTP 受损时间戳处理，在 out/build/rk-release 两次重编并输出 CLI，依赖 /home/tang/ffmpeg-rkmpp-bfe755c0，均 6/6 退出 0。参照 [FFmpeg HEVC parser](https://ffmpeg.org/doxygen/trunk/hevc_2parser_8c_source.html) 的 first_slice_segment_in_pic_flag 与 [RFC 7798](https://www.rfc-editor.org/rfc/rfc7798.html) 的 FU、marker 边界。保留真实缺口保护和原探测预算。
+
+```
+f=/tmp/mt1d.run; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-h264 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >$f 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=; do sleep 0.25; done) >$f.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp|grep 61884; tail -2 $f
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.229 CLI 2873108，采样 2873109，.174 FFmpeg 1253056 单次 943 帧 15.70 s 退出 0，源机同时离线编码，不作性能验收。快照 24 共 804 报，跳过 29 个非关键单元，提交 5 个后首帧成立。运行时准入 943，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0，DRM PRIME 输出，未接屏 waiting_device=1、提交 0。停流后继续运行，SIGINT caller_stop 退出 0。MPP client 12 driver is not ready、filter range unknown → tv、Cancelled: RTP runtime receive was stopped。134 样本单核均峰 10.033236/30.107527%，工作集 27291648 B，图峰值 150265167 B / 10 对象，11253 次预留均释放，workerErrors、errors、droppedBuffers 均 0，stalledIntervals=6。纯视频无 VLC、音频漂移、输出编码 RC。未验证接屏和受损续片。
