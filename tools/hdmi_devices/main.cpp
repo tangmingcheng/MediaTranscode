@@ -1,5 +1,5 @@
 #if defined(_WIN32)
-#include "internal/display/windows/D3D11PresentationDevice.h"
+#include "internal/display/windows/CudaD3D11Textures.h"
 #else
 #include "internal/display/drm/DrmConnectorSnapshot.h"
 #endif
@@ -28,9 +28,11 @@ void printConnector(const media::display::WindowsConnectorSnapshot& port)
     auto device = media::display::D3D11PresentationDevice::open(port.adapter);
     if (device) {
         std::cout << " d3d11=available";
-        printProbe("cuda_device", device.value().cudaDevice());
+        auto cuda = device.value().cudaDevice();
+        printProbe("cuda_device", cuda);
         printProbe("sample_r8", device.value().supportsTextureSampling(DXGI_FORMAT_R8_UNORM));
         printProbe("sample_rg8", device.value().supportsTextureSampling(DXGI_FORMAT_R8G8_UNORM));
+        if (cuda) printProbe("nv12_block_mapping", media::display::CudaD3D11Textures::probeNv12Mapping(device.value()));
     } else {
         std::cout << " d3d11=unavailable (" << device.error().describe() << ')';
     }

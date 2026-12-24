@@ -1,11 +1,13 @@
 #include "internal/display/windows/CudaD3D11Textures.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoFrameReadiness.h"
 #include "internal/graph/runtime/ffmpeg/platform/MediaCudaCanvasResources.h"
 
 extern "C" {
 #include <libavutil/hwcontext_cuda.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
 }
 
 #include <array>
@@ -156,6 +158,28 @@ struct CudaD3D11Textures::State {
 
 CudaD3D11Textures::CudaD3D11Textures() : m_state(std::make_unique<State>()) {}
 CudaD3D11Textures::~CudaD3D11Textures() = default;
+
+Result<bool> CudaD3D11Textures::probeNv12Mapping(const D3D11PresentationDevice& target)
+{
+    using Probe = Result<bool>;
+    auto ordinal = target.cudaDevice();
+    if (!ordinal) return Probe::failure(ordinal.error());
+    const auto name = std::to_string(ordinal.value());
+    AVBufferRef* raw = nullptr;
+    const int code = av_hwdevice_ctx_create(&raw, AV_HWDEVICE_TYPE_CUDA, name.c_str(), nullptr, 0);
+    if (code < 0) return Probe::failure(ffmpeg::graph::FFmpegGraphError::fromCode(code, "CUDA display probe"));
+    ffmpeg::BufferRefPtr device(raw);
+
+    // Test the format's smallest complete chroma block, independent of monitor
+    // presence. Session admission still has to map the actual source dimensions.
+    const auto* format = av_pix_fmt_desc_get(AV_PIX_FMT_NV12);
+    if (!format) return Probe::failure(ErrorInfo::unsupported("NV12 descriptor unavailable"));
+    auto pair = open(target, device.get(), 1 << format->log2_chroma_w, 1 << format->log2_chroma_h);
+    if (!pair) return Probe::failure(pair.error());
+    auto closed = pair.value()->close();
+    if (!closed) return Probe::failure(closed.error());
+    return Probe::success(true);
+}
 
 Textures CudaD3D11Textures::open(const D3D11PresentationDevice& target, AVBufferRef* cudaDevice, int width, int height)
 {

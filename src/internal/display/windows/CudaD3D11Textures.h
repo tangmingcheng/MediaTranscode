@@ -13,6 +13,7 @@ namespace media::display {
 // reference must outlive the graphics registrations and the private stream.
 class CudaD3D11Textures final {
 public:
+    static Result<bool> probeNv12Mapping(const D3D11PresentationDevice& target);
     static Result<std::unique_ptr<CudaD3D11Textures>> open(
         const D3D11PresentationDevice& target, AVBufferRef* cudaDevice, int width, int height);
     ~CudaD3D11Textures();
