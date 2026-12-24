@@ -13,6 +13,7 @@ public:
     static Result<D3D11PresentationDevice> open(WindowsAdapterId adapter);
     Result<int> cudaDevice() const;
     Result<bool> supportsTextureSampling(DXGI_FORMAT format) const;
+    IDXGIAdapter* adapter() const noexcept { return m_adapter.Get(); }
     ID3D11Device* device() const noexcept { return m_device.Get(); }
 
 private:
