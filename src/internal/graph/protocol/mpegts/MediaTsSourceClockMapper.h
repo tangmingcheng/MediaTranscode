@@ -28,6 +28,7 @@ private:
     ::media::Result<MediaRunningTime> sourceTime(std::int64_t aligned) const;
 
     MediaTsPcrCalibration m_calibration;
+    std::int64_t m_epochAnchor;
     MediaTimestampUnwrapper m_dtsUnwrapper;
     std::optional<std::int64_t> m_dtsEpochOffset;
 };
