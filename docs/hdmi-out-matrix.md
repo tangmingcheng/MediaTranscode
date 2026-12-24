@@ -22,7 +22,7 @@
 |16|RKMPP|RTP|HEVC|TS/RTP|HEVC|待验|未执行|
 |17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
 |18|RKMPP|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
-|19|RKMPP|RTSP|H.264|仅显示|—|—|RTSP H.264 已发布，直显预检拒绝 URL 输入，待接入|
+|19|RKMPP|RTSP|H.264|仅显示|—|—|deab0245，HDMI-A-2 4K30，末次采样 375 次提交，现场确认全屏运动正常，源停自然退出|
 |20|RKMPP|RTSP|H.264|RTP|H.264|待验|未执行|
 |21|RKMPP|RTSP|H.264|RTP|HEVC|待验|未执行|
 |22|RKMPP|RTSP|H.264|TS/UDP|H.264|待验|未执行|
