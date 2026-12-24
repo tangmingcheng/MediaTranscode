@@ -1681,3 +1681,16 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/
 ```
 
 现场确认三星屏全屏运动正常。MediaMTX 3266738 重分包 1472 > 1452，FFmpeg 3266769 单次 943 帧退出 0，CLI 3266794 晚约 2 秒接入，RTSP EOF 两次后自然退出 0。监控 3266795 共 46 次，进程占整机 CPU 平均 3.09%，工作集 24055808 → 25284608 B，额度 6894 对，错误与停滞 0。DRM PRIME 解码、RGA 各 693，软件帧 0，显示提交采样 7 → 337，边 7 丢 349。仅视频，无 A/V 漂移及 VLC 分支。四个进程均退出，LightDM active，Xorg 3267929 恢复 DRM master。
+
+### 2026-12-24 第29项 RTSP HEVC → RKMPP HDMI + RTP H.264 2560×1440p60 CBR 12000 kb/s 首轮
+
+.229 b7f43523，原片和派生方式同第 28 项现场复核，VLC 读取本轮 CLI SDP。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt29-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt29 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt29.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt29.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt29- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt29.sdp
+```
+
+MediaMTX 3271180 重分包 1472 > 1452，FFmpeg 3271202 发送 943 帧退出 0，CLI 3271289 两次 RTSP EOF 后自然退出 0，监控 3271290 采样 48 次。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 687，软件帧 0，边 17 丢 329。15:34:56.781 提交 321 后开始等待，至 57.534 编码包弹出从 1936 增至 2064，源停前仍在等待。现场插回未见运动恢复，事后接口 connected，需提前拔插重测。CPU 均值 5.95%，工作集 27725824 → 31711232 B，额度 12340 对，错误与停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3272892 恢复 DRM master。VLC 30064 启动 2 秒查询未找到端口，随后有首帧和一张图，迟显 9 ms，关闭时 SetThumbNailClip failed: 0x800706F4。保留 SDP 用于紧接着的同参数复核。
