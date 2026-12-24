@@ -1343,3 +1343,15 @@ PY
 ```
 
 </details>
+
+### 2026-12-24 RKMPP 第 19 项 RTSP/TCP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 预检失败
+
+.174 /home/tang/Video_weapon_skin_shuishan.mp4 临时复制到 .229，SHA256 均为 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。使用 6f34c75a 产物。先发布再运行直显。
+
+```
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt19-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtsp-direct --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+MediaMTX 2661650 会话 c0c5295f 已发布单轨 H264，1472 > 1452 触发重分包。CLI 2662316 启动抽样 CPU 0%、RSS 3296 KiB，MPP client 12 driver is not ready，预检 Unsupported: Direct display currently supports HDMI, raw RTP or MPEG-TS/UDP input，退出 1。未发起读取会话、无运行趋势。FFmpeg 2662013 单次 943 帧 15.71 s 退出 0，服务端收到 EOF 后 SIGINT 退出 0。原码流无编码 RC、音频漂移或 VLC，桌面未停止。需扩展现有 URL 输入准备及 DAG 接线，未计通过。
