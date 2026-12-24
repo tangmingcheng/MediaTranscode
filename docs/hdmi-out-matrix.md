@@ -13,7 +13,7 @@
 |7|RKMPP|RTP|H.264|TS/RTP|HEVC|待验|已实测提交及 VLC 首帧，待整链验收|
 |8|RKMPP|RTP|H.264|RTSP Publish|H.264|待验|提交 461 次，VLC 抽查 2 帧有变化，重分包及缓冲异常待查，待目视与拔插|
 |9|RKMPP|RTP|H.264|RTSP Publish|HEVC|待验|提交 459 次，VLC 抽查 2 帧有变化，重分包及缓冲异常待查，待目视与拔插|
-|10|RKMPP|RTP|HEVC|仅显示|—|—|首帧探测触达线上容量上限，待核查首关键帧、RTP 序号缺口和解码提交数|
+|10|RKMPP|RTP|HEVC|仅显示|—|—|同源复测首快照 259 报取得首帧，准入 943，离线等待，待接屏及丢包恢复验证|
 |11|RKMPP|RTP|HEVC|RTP|H.264|待验|未执行|
 |12|RKMPP|RTP|HEVC|RTP|HEVC|待验|未执行|
 |13|RKMPP|RTP|HEVC|TS/UDP|H.264|待验|未执行|
