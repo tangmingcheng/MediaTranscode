@@ -1166,3 +1166,9 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 ```
 
 .229 CLI 2430850，监听后触发 .174 发送。控制连接意外中断，FFmpeg PID 和双方退出码未取回，日志止于 305 帧 5.06 秒。HDMI 已提交 128，单核均峰 27.759709/34.408602%，工作集 29929472 → 33447936 B，峰值 38191104 B，workerErrors=0，MPP client 12 driver is not ready。直显无 VLC、音频或 A/V 漂移。重连后已核实进程结束，恢复 lightdm 和 Xorg 2436058 master。未计通过。
+
+### 2026-12-24 第 37 项 TS/UDP H.264 2560×1440p60 → HDMI 3840×2160p30 断流复验
+
+沿用上一节 2fddf7b5 产物与两条命令，.229 CLI 2439241 确认监听后，.174 执行 FFmpeg 两次，中间 sleep 20。PID 746370、748810，各 943 帧 15.70 秒、8810.4 kbit/s，退出 0。原码流直显无编码 RC、VLC 或 A/V 漂移。
+
+第一段 HDMI 提交 454，11:44:40.737 waiting_for_input，11:44:48.600 隔离旧 PTS 1537500，11:44:48.773 media_resumed，最终提交 923，11:45:16.623 再次等待。保留 Packet corrupt dts=1539000、MPP client 12 driver is not ready，SIGINT 时 Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0。单核均峰 12.096658/34.594595%，工作集 29863936 → 33890304 B，峰值 37961728 B，图峰值 5797910 B / 10 对象，23272 次预留全部释放，workerErrors、errors、压力失败均 0，stalledIntervals=6，边 7 丢 929。两次源端共 1886 帧，提交加丢弃 1852，差额 34 仍待核对。恢复 lightdm，Xorg 2443872 持有 DRM master。未目视或拔插，不计完整通过。
