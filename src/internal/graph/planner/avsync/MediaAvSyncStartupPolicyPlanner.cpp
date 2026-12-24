@@ -197,7 +197,8 @@ MediaAvSyncStartupPolicyPlanner::planInputPreflight(
     const auto members = request.parameters.execution.streamSet;
     const bool hasAudio = members == MediaTranscodeStreamSet::AudioVideo;
     if ((!hasAudio && !(members == MediaTranscodeStreamSet::VideoOnly &&
-                       request.input.type == RealtimeInputType::RtpPort)) ||
+                       (request.input.type == RealtimeInputType::RtpPort ||
+                        request.input.type == RealtimeInputType::Url))) ||
         !request.input.probeSizeBytes || *request.input.probeSizeBytes <= 0 ||
         !request.input.readTimeoutMs || *request.input.readTimeoutMs <= 0) {
         return ::media::Result<MediaAvSyncStartupPolicy>::failure(
