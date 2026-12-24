@@ -335,9 +335,10 @@ MediaVideoCapabilityScanner::enumerateSourceCandidates(
     const MediaHardwareDescriptor& target)
 {
     using Result = ::media::Result<std::vector<MediaVideoSourcePlan>>;
-    if (inputCodecName.empty() || options.sourceSize.width <= 0 || options.sourceSize.height <= 0 ||
-        !options.targetSize || options.targetSize->width <= 0 || options.targetSize->height <= 0 ||
-        target.size.width != options.targetSize->width || target.size.height != options.targetSize->height ||
+    // A native-size consumer supplies an explicit frame domain but requests no scale stage.
+    const auto outputSize = options.targetSize.value_or(options.sourceSize);
+    if (inputCodecName.empty() || !options.sourceSize.isValid() || !outputSize.isValid() ||
+        target.size != outputSize ||
         target.deviceKind == MediaHardwareDeviceKind::Unknown || target.pixelFormat.empty())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Source candidates require explicit input dimensions and a resolved target frame domain"));

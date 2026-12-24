@@ -22,7 +22,7 @@ Result<MediaPresentationVideoPlan> MediaPresentationVideoPlanner::select(
     auto target = MediaVideoCapabilityScanner::hardwareFrameTarget(device, size);
     if (!target) return Source::failure(target.error());
     auto ranked = MediaPipelinePlanner::planVideoSourceCandidates(stream,
-        {size, size, timing, true, stream.frameRate}, target.value());
+        {size, std::nullopt, timing, true, stream.frameRate}, target.value());
     if (!ranked) return Source::failure(ranked.error());
     auto selected = std::find_if(ranked.value().begin(), ranked.value().end(),
         [](const auto& plan) { return plan.available && plan.allHardware &&
