@@ -10,7 +10,7 @@ namespace media::ffmpeg::graph {
 namespace {
 void drainUnattachedProducer(CUcontext context, CUstream stream) noexcept
 {
-    cuda_canvas::Library library;
+    MediaCudaDriverLibrary library;
     auto* push = library.symbol<tcuCtxPushCurrent_v2>("cuCtxPushCurrent_v2");
     auto* pop = library.symbol<tcuCtxPopCurrent_v2>("cuCtxPopCurrent_v2");
     auto* drain = library.symbol<tcuStreamSynchronize>("cuStreamSynchronize");
@@ -133,7 +133,7 @@ public:
     }
 private:
     std::shared_ptr<MediaPreparationMemoryResource> resource_;
-    cuda_canvas::Library library_;
+    MediaCudaDriverLibrary library_;
     BufferRefPtr device_;
     std::shared_ptr<const MediaFfmpegPayloadReferences> consumedInputs_;
     CUcontext context_;

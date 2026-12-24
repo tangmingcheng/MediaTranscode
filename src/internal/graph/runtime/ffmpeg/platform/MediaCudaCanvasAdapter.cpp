@@ -203,7 +203,7 @@ private:
         if (!restored) return restored;
         return ::media::Status::success();
     }
-    cuda_canvas::Library library_;
+    MediaCudaDriverLibrary library_;
     MediaCanvasTransferObservation observation_;
     BufferRefPtr frames_;
     tcuCtxPushCurrent_v2* push_ = nullptr;

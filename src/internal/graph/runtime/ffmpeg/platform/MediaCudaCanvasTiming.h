@@ -18,7 +18,7 @@ public:
         if (end_) reportCleanup(destroy_(end_), "timing_end_destroy");
         if (start_) reportCleanup(destroy_(start_), "timing_start_destroy");
     }
-    ::media::Status initialize(const Library& library, CUcontext context) {
+    ::media::Status initialize(const MediaCudaDriverLibrary& library, CUcontext context) {
         auto* create = library.symbol<tcuEventCreate>("cuEventCreate");
         record_ = library.symbol<tcuEventRecord>("cuEventRecord");
         elapsed_ = library.symbol<Elapsed>("cuEventElapsedTime");

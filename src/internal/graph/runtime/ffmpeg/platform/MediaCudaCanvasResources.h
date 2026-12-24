@@ -3,13 +3,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "media_transcode/Result.h"
 #include <ffnvcodec/dynlink_cuda.h>
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "internal/graph/runtime/ffmpeg/platform/MediaCudaDriverLibrary.h"
 #include <sstream>
 
 namespace media::ffmpeg::graph::cuda_canvas {
@@ -31,18 +25,6 @@ inline void reportCleanup(CUresult code, const char* operation) noexcept
             MediaGraphDiagnosticPhase::RuntimeNode, out.str());
     } catch (...) {}
 }
-
-class Library final {
-public:
-    Library() : handle_(LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {}
-    ~Library() { if (handle_) FreeLibrary(handle_); }
-    Library(const Library&) = delete;
-    Library& operator=(const Library&) = delete;
-    template<class T> T* symbol(const char* name) const
-    { return handle_ ? reinterpret_cast<T*>(GetProcAddress(handle_, name)) : nullptr; }
-private:
-    HMODULE handle_;
-};
 
 class ContextScope final {
 public:
@@ -108,7 +90,7 @@ public:
         reportCleanup(sync_(stream_), "stream_completion");
         reportCleanup(destroy_(stream_), "stream_destroy");
     }
-    ::media::Status initialize(const Library& library, CUcontext context)
+    ::media::Status initialize(const MediaCudaDriverLibrary& library, CUcontext context)
     {
         using GetFlags = CUresult CUDAAPI(CUstream, unsigned int*);
         auto* create = library.symbol<tcuStreamCreate>("cuStreamCreate");
