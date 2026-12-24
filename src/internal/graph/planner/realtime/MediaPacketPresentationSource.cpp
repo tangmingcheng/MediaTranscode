@@ -32,7 +32,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         MediaInputVideoStreamInfo stream, MediaPreparedInputPayloadEnvelope envelope,
         std::size_t acquiringPackets, std::optional<MediaPreparedRtpStorageReservation> reservation,
         MediaVideoSourcePlan video, std::shared_ptr<MediaPreparedVideoDecoder> decoder,
-        AVPixelFormat format, std::uint64_t decoderBytes, MediaVideoSourceTiming timing) -> Source {
+        MediaPresentationSurface format, std::uint64_t decoderBytes, MediaVideoSourceTiming timing) -> Source {
         if (auto status = envelope.validate(); !status) return Source::failure(status.error());
         if (envelope.maximumPayloadsPerInputCompletion > std::numeric_limits<std::size_t>::max())
             return Source::failure(ErrorInfo::invalidArgument("Packet publication exceeds packet queue address space"));
@@ -61,7 +61,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         draft.input.mpegTs = std::move(products.value().demux);
         return finish(std::move(ts.input.prepared), std::move(draft.input), std::move(ts.input.streams.video),
             std::move(products.value().payload), products.value().retention.video.maximumUnits, std::nullopt,
-            std::move(ts.video), std::move(ts.decoder), ts.surfaceFormat, ts.decoderSurfaceBytes, ts.timing);
+            std::move(ts.video), std::move(ts.decoder), ts.surface, ts.decoderSurfaceBytes, ts.timing);
     }
     auto prepared = MediaStandaloneRtpVideoSource::begin(request.input,
         *request.parameters.execution.streamSet, control);

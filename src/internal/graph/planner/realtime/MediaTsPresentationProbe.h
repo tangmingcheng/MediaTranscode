@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaPresentationSurface.h"
 
 #include "MediaRealtimeInputPlanner.h"
 #include "internal/graph/runtime/resource/MediaPreparationControl.h"
@@ -12,7 +13,7 @@ struct MediaTsPresentationProbe final {
     MediaVideoSourcePlan video;
     MediaVideoSourceTiming timing;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
-    AVPixelFormat surfaceFormat;
+    MediaPresentationSurface surface;
     std::uint64_t decoderSurfaceBytes;
     std::size_t maximumPacketBytes;
 

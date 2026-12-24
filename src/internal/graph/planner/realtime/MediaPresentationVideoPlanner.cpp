@@ -32,12 +32,12 @@ Result<MediaPresentationVideoPlan> MediaPresentationVideoPlanner::select(
     return Source::success({std::move(target).value(), std::move(*selected)});
 }
 
-Result<AVPixelFormat> MediaPresentationVideoPlanner::verifySurface(MediaVideoSourcePlan& plan, AVFrame& first,
+Result<MediaPresentationSurface> MediaPresentationVideoPlanner::verifySurface(MediaVideoSourcePlan& plan, AVFrame& first,
     const MediaInputVideoStreamInfo& stream, AVRational packetTimeBase,
     const MediaHardwareDescriptor& target,
     const MediaVideoSourceTiming& timing)
 {
-    using Format = Result<AVPixelFormat>;
+    using Format = Result<MediaPresentationSurface>;
     if (!plan.decoderReadiness || !plan.decoderOutputAllocation || !first.hw_frames_ctx)
         return Format::failure(ErrorInfo::notInitialized("Missing display decoder allocation or readiness"));
     const bool independent = plan.decoderOutputAllocation->independentOfDecoderSurfaces();
@@ -101,7 +101,7 @@ Result<AVPixelFormat> MediaPresentationVideoPlanner::verifySurface(MediaVideoSou
     const auto& pool = *reinterpret_cast<const AVHWFramesContext*>(frame.hw_frames_ctx->data);
     if (pool.sw_format == AV_PIX_FMT_NONE)
         return Format::failure(ErrorInfo::unsupported("Display frame pool lacks a surface format"));
-    if (independent) return Format::success(pool.sw_format);
+    if (independent) return Format::success(MediaPresentationSurface::read(pool.sw_format, frame));
     if (!plan.filterExecution)
         return Format::failure(ErrorInfo::notInitialized("Missing verified display filter execution"));
     auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(stream.frameRate,
@@ -111,7 +111,7 @@ Result<AVPixelFormat> MediaPresentationVideoPlanner::verifySurface(MediaVideoSou
         return Format::failure(ErrorInfo::notInitialized("Missing display filter consumption evidence"));
     copy.value().inputConsumption = plan.filterExecution->inputConsumption;
     plan.filterExecution = std::move(copy).value();
-    return Format::success(pool.sw_format);
+    return Format::success(MediaPresentationSurface::read(pool.sw_format, frame));
 }
 
 } // namespace media::ffmpeg::graph

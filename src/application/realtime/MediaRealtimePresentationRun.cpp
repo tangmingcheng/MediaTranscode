@@ -31,7 +31,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             if (!source) return Built::failure(source.error());
             const auto& video = source.value().stream;
             auto display = MediaPresentationPlanner::planBranch(*request.hdmiPortId,
-                video.width, video.height, source.value().surfaceFormat);
+                video.width, video.height, source.value().surface.format);
             if (!display) return Built::failure(display.error());
             control.setActiveStage(Stage::ExecutableGraphBuild);
             return MediaPresentationGraphBuilder::build(std::move(source).value(), std::move(display).value());

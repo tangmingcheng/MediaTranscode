@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaPresentationSurface.h"
 
 #include "MediaRtpDecoderPreparation.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
@@ -18,7 +19,7 @@ struct MediaPacketPresentationSource final {
     std::optional<MediaPreparedRtpStorageReservation> rtpReservation;
     MediaVideoSourcePlan video;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
-    AVPixelFormat surfaceFormat;
+    MediaPresentationSurface surface;
     std::uint64_t decoderSurfaceBytes;
     MediaVideoSourceTiming timing;
     MediaGraphQueueParameters queues;
