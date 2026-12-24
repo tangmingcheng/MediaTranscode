@@ -311,10 +311,14 @@ endif()
 
 if(WIN32)
     add_library(media_transcode_windows_display STATIC
-        src/internal/display/windows/WindowsConnectorSnapshot.cpp)
+        src/internal/display/windows/WindowsConnectorSnapshot.cpp
+        src/internal/display/windows/D3D11PresentationDevice.cpp)
     target_compile_features(media_transcode_windows_display PUBLIC cxx_std_20)
-    target_include_directories(media_transcode_windows_display PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_link_libraries(media_transcode_windows_display PUBLIC user32)
+    target_include_directories(media_transcode_windows_display PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        PRIVATE "${THIRD_PARTY_DIR}/include")
+    target_compile_definitions(media_transcode_windows_display PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(media_transcode_windows_display PUBLIC user32 d3d11 dxgi)
 endif()
 
 if(MEDIA_TRANSCODE_BUILD_GRAPH_TOOLS)

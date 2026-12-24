@@ -1,5 +1,5 @@
 #if defined(_WIN32)
-#include "internal/display/windows/WindowsConnectorSnapshot.h"
+#include "internal/display/windows/D3D11PresentationDevice.h"
 #else
 #include "internal/display/drm/DrmConnectorSnapshot.h"
 #endif
@@ -7,6 +7,14 @@
 
 namespace {
 #if defined(_WIN32)
+template<typename T>
+void printProbe(const char* label, const media::Result<T>& probe)
+{
+    std::cout << ' ' << label << '=';
+    if (probe) std::cout << probe.value();
+    else std::cout << "unavailable (" << probe.error().describe() << ')';
+}
+
 void printConnector(const media::display::WindowsConnectorSnapshot& port)
 {
     std::cout << "port_id=" << port.port
@@ -16,6 +24,15 @@ void printConnector(const media::display::WindowsConnectorSnapshot& port)
         const auto& mode = *port.active;
         std::cout << " active=" << mode.width << 'x' << mode.height
                   << " refresh_hz=" << mode.refreshNumerator << '/' << mode.refreshDenominator;
+    }
+    auto device = media::display::D3D11PresentationDevice::open(port.adapter);
+    if (device) {
+        std::cout << " d3d11=available";
+        printProbe("cuda_device", device.value().cudaDevice());
+        printProbe("sample_r8", device.value().supportsTextureSampling(DXGI_FORMAT_R8_UNORM));
+        printProbe("sample_rg8", device.value().supportsTextureSampling(DXGI_FORMAT_R8G8_UNORM));
+    } else {
+        std::cout << " d3d11=unavailable (" << device.error().describe() << ')';
     }
     std::cout << '\n';
 }

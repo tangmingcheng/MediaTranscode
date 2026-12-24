@@ -15,7 +15,14 @@ struct WindowsDesktopMode {
     std::uint32_t refreshDenominator;
 };
 
+// Snapshot-local identity for DXGI lookup. Never persist across boots.
+struct WindowsAdapterId {
+    std::uint32_t low;
+    std::int32_t high;
+};
+
 struct WindowsConnectorSnapshot {
+    WindowsAdapterId adapter;
     std::string port;
     bool connected;
     std::optional<WindowsDesktopMode> active;

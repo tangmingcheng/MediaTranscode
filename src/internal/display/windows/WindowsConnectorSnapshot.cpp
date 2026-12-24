@@ -115,7 +115,8 @@ WindowsInventory inspectHdmiConnectors()
                 ambiguous.insert(port);
                 throw std::runtime_error("Ambiguous HDMI connector instance");
             }
-            WindowsConnectorSnapshot snapshot{std::move(port), target.targetAvailable != FALSE, std::nullopt};
+            WindowsConnectorSnapshot snapshot{{target.adapterId.LowPart, target.adapterId.HighPart},
+                                              std::move(port), target.targetAvailable != FALSE, std::nullopt};
             if (path.flags & DISPLAYCONFIG_PATH_ACTIVE)
                 snapshot.active = activeMode(topology, path);
             inventory.connectors.push_back(std::move(snapshot));
