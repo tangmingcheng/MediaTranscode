@@ -1908,3 +1908,9 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/
 按当前分支 Git 源码 5bca2844、b30a0e2c 依次重编 TS 回放筛选与时长证据。工程 /home/tang/MediaTranscode，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，构建目录 out/build/rk-release，产物 media_transcode_realtime_video_cli。两名审查者复审 b30a0e2c 均通过。依据 [FFmpeg 解复用关键帧筛选](https://ffmpeg.org/doxygen/trunk/demux_8c_source.html) 和 [逐包时长](https://ffmpeg.org/doxygen/trunk/structAVPacket.html)，原线程按首个保留包确定时长，前导包计入读取限额，释放其所有权，未扩大回放预算。
 
 与首测同一 CLI 和 FFmpeg 命令，仅发一次。CLI 3561611、监控 3561612、FFmpeg 2218148。发送完成退出 0，12534.6 kb/s。跳过 225 包，回放 3 包 191066 字节，首末 PTS 504000、498000。MpegTsDemuxNode 随后报 `MPEG-TS PTS/DTS regression or unwrap failure`，CLI 退出 1，未验证显示与恢复。59 样本 CPU 峰值 2.8%，RSS 峰值/末值 30364/30004 KiB。纯视频无漂移项，无 VLC。lightdm active，Xorg 3564775 恢复 DRM master。
+
+### RKMPP 46 时间戳修订后复测（2026-12-24，待目视和帧率复核）
+
+同上构建路径及依赖，按功能分支 8a83b212、392a9489 重编，分别处理重排和 DTS 缺失。后者双人复审通过，Windows VS2026 Release 全量构建退出 0，有 WIN32_LEAN_AND_MEAN 重定义警告，未验证 Windows 实屏。依据 [FFmpeg 的 AVPacket 时间戳](https://ffmpeg.org/doxygen/trunk/structAVPacket.html) 与 [模差实现](https://ffmpeg.org/doxygen/trunk/mathematics_8c_source.html)，沿用每流每代时钟，只有 DTS 推进解码顺序，PTS 按最近周期对齐，映射失败不提交状态。无新增线程或队列。相邻有效 DTS 超过半周期的恢复未经验证。
+
+392a9489 复用首测命令，TS/UDP HEVC 2560×1440p60，x265 ABR 12000k → HDMI-A-2，无再编码、VLC 或音画漂移。CLI 3588949 监听，监控 3588950。FFmpeg 2255382 和 2259329 各发一遍，均退出 0，12534.6 kb/s。首轮预读跳过 225 包，保留 3 包 191066 字节。16:56:29 已提交 345，16:56:39.229 media_resumed，最终 816。DRM PRIME 解码和 RGA 各 1632，软件帧 0。显示边 7 推入 1632、取出 816、丢弃 816，不能据此认定 60 fps 实屏通过。680 次 ps 采样 CPU 峰值 12.7%，RSS 峰值与末值 31108 KiB，图载荷峰值 5829933 字节，压力失败 0，预留与释放各 26229。源结束后仍监听，核实身份后 kill -INT 3588949，收尾出现 Cancelled: FFmpegNodeRuntime output channel closed，最终 errors=0，退出 0，非自然退出。进程已清，lightdm active，Xorg 3601315 恢复 DRM master。现场错过，待重放。
