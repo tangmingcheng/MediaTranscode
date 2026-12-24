@@ -84,10 +84,12 @@ AVRational packetTimeBase(const MediaBufferRef& buffer) noexcept
 
 } // namespace
 
-FFmpegFileMuxSession::FFmpegFileMuxSession(bool expectVideo, bool expectAudio) noexcept
+FFmpegFileMuxSession::FFmpegFileMuxSession(bool expectVideo, bool expectAudio,
+                                           std::optional<RtspRecoveryOptions> recovery) noexcept
     : m_expectVideo(expectVideo)
     , m_expectAudio(expectAudio)
 {
+    if (recovery) m_recovery.emplace(std::move(*recovery));
 }
 
 FFmpegFileMuxSession::~FFmpegFileMuxSession()
@@ -169,11 +171,38 @@ FFmpegFileMuxSession::~FFmpegFileMuxSession()
             ::media::ErrorInfo::invalidArgument(
                 "FFmpegFileMuxSession requires packet input")));
     }
+    const bool restarting = m_recovery && m_recovery->waiting();
+    if (restarting) {
+        const auto* packet = FFmpegPacketView::muxPacket(buffer);
+        if (buffer->streamKind() != MediaStreamKind::Video || !(packet->flags & AV_PKT_FLAG_KEY))
+            return ::media::Status::success();
+        if (interrupted()) return ::media::Status::success();
+        auto output = m_recovery->reopen();
+        if (!output) return preserve(::media::Status::failure(output.error()));
+        m_outputContextOwner = std::move(output).value();
+        m_outputContext = m_outputContextOwner.get();
+        m_trailerAttempted = false;
+        auto header = writeHeaderIfReady();
+        if (!header) return handleDeliveryError(std::move(header));
+    }
     if (!m_headerWritten) {
         return preserve(::media::Status::failure(::media::ErrorInfo::notInitialized(
             "FFmpeg mux packet arrived before resource and stream bindings completed")));
     }
-    return preserve(writePacketNow(buffer));
+    auto written = writePacketNow(buffer);
+    if (!written) return handleDeliveryError(std::move(written));
+    if (restarting) m_recovery->resumed();
+    return written;
+}
+
+::media::Status FFmpegFileMuxSession::handleDeliveryError(::media::Status status)
+{
+    if (!m_recovery || interrupted() || !m_recovery->retryable(status.error().nativeCode))
+        return preserve(std::move(status));
+    m_recovery->disconnected(status.error());
+    release();
+    m_headerWritten = false;
+    return ::media::Status::success();
 }
 
 ::media::Result<MediaMuxSessionPollResult> FFmpegFileMuxSession::poll(
@@ -205,6 +234,10 @@ bool FFmpegFileMuxSession::bindingsReady() const noexcept
     MediaMuxCompletionIntent intent)
 {
     if (m_terminalFailure) return terminalStatus();
+    if (m_recovery && m_recovery->waiting() && !m_outputContext) {
+        m_finished = true;
+        return ::media::Status::success();
+    }
     if (m_preparationCancelled) return intent == MediaMuxCompletionIntent::RequestedStop
         ? ::media::Status::success()
         : preserve(::media::Status::failure(::media::ErrorInfo::notInitialized(
@@ -373,10 +406,23 @@ void FFmpegFileMuxSession::abort() noexcept
         return ::media::Status::success();
     }
     if (m_outputContextOwner && std::string_view(m_outputContext->oformat->name) == "rtsp") {
+        if (m_recovery && !m_recovery->waiting()) {
+            auto snapshot = m_recovery->snapshot(*m_outputContext);
+            if (!snapshot) return preserve(std::move(snapshot));
+        }
+        m_ioExpired = false;
+        if (m_recovery) m_recovery->beginIo();
         m_outputContext->interrupt_callback = AVIOInterruptCB{
             [](void* opaque) noexcept -> int {
                 auto& session = *static_cast<FFmpegFileMuxSession*>(opaque);
-                if (!session.interrupted()) return 0;
+                if (!session.interrupted()) {
+                    if (session.m_recovery && (session.m_headerWritten || session.m_recovery->waiting()) &&
+                        session.m_recovery->expired()) {
+                        session.m_ioExpired = true;
+                        return 1;
+                    }
+                    return 0;
+                }
                 session.m_ioInterrupted.store(true);
                 return 1;
             }, this};
@@ -386,9 +432,14 @@ void FFmpegFileMuxSession::abort() noexcept
     if (ret < 0 && m_ioInterrupted.load())
         return preserve(::media::Status::failure(::media::ErrorInfo::make(
             ::media::ErrorCode::Cancelled, "RTSP session setup interrupted", ret)));
-    return ret < 0
-        ? preserve(muxFailure(*m_outputContext->oformat, ret, "avformat_write_header", "session setup"))
-        : (m_headerWritten = true, ::media::Status::success());
+    if (ret < 0) {
+        auto failure = muxFailure(*m_outputContext->oformat, m_ioExpired ? AVERROR(ETIMEDOUT) : ret,
+                                  "avformat_write_header", "session setup");
+        if (m_recovery && m_recovery->waiting()) return failure;
+        return preserve(std::move(failure));
+    }
+    m_headerWritten = true;
+    return ::media::Status::success();
 }
 
 ::media::Status FFmpegFileMuxSession::writePacketNow(const MediaBufferRef& buffer)
@@ -431,12 +482,14 @@ void FFmpegFileMuxSession::abort() noexcept
     av_packet_rescale_ts(packet.get(), sourceTimeBase, muxTimeBase);
     packet->stream_index = targetIndex;
     m_ioInterrupted.store(false);
+    m_ioExpired = false;
+    if (m_recovery) m_recovery->beginIo();
     const int writeRet = av_interleaved_write_frame(m_outputContext, packet.get());
     if (writeRet < 0 && m_ioInterrupted.load())
         return ::media::Status::failure(::media::ErrorInfo::make(
             ::media::ErrorCode::Cancelled, "RTSP media delivery interrupted", writeRet));
     return writeRet < 0
-        ? muxFailure(*m_outputContext->oformat, writeRet, "av_interleaved_write_frame", "media delivery")
+        ? muxFailure(*m_outputContext->oformat, m_ioExpired ? AVERROR(ETIMEDOUT) : writeRet, "av_interleaved_write_frame", "media delivery")
         : ::media::Status::success();
 }
 
@@ -452,6 +505,7 @@ int FFmpegFileMuxSession::finalizeMuxer() noexcept
     if (!m_outputContext || !m_headerWritten || m_trailerAttempted) return 0;
     // Even a failed trailer consumes the muxer's private state.
     m_trailerAttempted = true;
+    if (m_recovery) m_recovery->beginIo();
     return av_write_trailer(m_outputContext);
 }
 

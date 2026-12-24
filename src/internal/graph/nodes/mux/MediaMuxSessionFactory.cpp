@@ -55,8 +55,17 @@ ExplicitMediaMuxSessionFactory::ExplicitMediaMuxSessionFactory(
                 ::media::ErrorInfo::invalidArgument(
                     "FFmpeg file mux session requires at least one stream"));
         }
+        std::optional<RtspRecoveryOptions> recovery;
+        if (options.has("rtsp_transport") || options.has("rtsp_recovery_io_ns")) {
+            using Result = ::media::Result<std::unique_ptr<MediaMuxSession>>;
+            auto transport = requiredNodeOption(&options, "MediaMuxSessionFactory", "rtsp_transport");
+            auto budget = requiredPositiveInt64NodeOption(&options, "MediaMuxSessionFactory", "rtsp_recovery_io_ns");
+            if (!transport) return Result::failure(transport.error());
+            if (!budget) return Result::failure(budget.error());
+            recovery.emplace(RtspRecoveryOptions{transport.value(), std::chrono::nanoseconds(budget.value())});
+        }
         return ::media::Result<std::unique_ptr<MediaMuxSession>>::success(
-            std::make_unique<FFmpegFileMuxSession>(video.value(), audio.value()));
+            std::make_unique<FFmpegFileMuxSession>(video.value(), audio.value(), std::move(recovery)));
     }
     case MediaMuxSessionKind::ProjectMpegTs: {
         if (!m_generationState || !m_outputAuthority || !producerWakeup) {
