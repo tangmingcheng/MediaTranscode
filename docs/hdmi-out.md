@@ -1132,3 +1132,13 @@ VLC 35004、30492 各收 3、4 张截图，首尾均有变化，首段 live555 l
 6ba1d599 本地 VS2026 Release 全量重建退出 0，产物 out/build/x64-release。两次执行 `D:\Code\MyCode\MediaTranscode\out\build\x64-release\media_transcode_hdmi_devices.exe` 均退出 0，VEN_10DE / DEV_28E0 和 VEN_8086 / DEV_7D55 各报告实例 0，标识相互不同且两次一致，均 disconnected、inactive。WmiMonitorConnectionParams 的两个活动目标类型为 10、11，按 [Microsoft 定义](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ne-wingdi-displayconfig_video_output_technology) 分别为外接和内嵌 DisplayPort，未列作 HDMI。驱动报告的两个目标不能据此认定对应两个物理插座，待接屏核查。驱动 nvcuda.dll 导出 cuD3D11GetDevice、cuGraphicsD3D11RegisterResource、映射、解映射与注销接口，仍需验证 [CUDA 与 D3D11 资源互操作](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__D3D11.html) 的实际设备匹配和纹理格式。
 
 为验证工具共用入口，本地同提交同步到 .229 /home/tang/MediaTranscode，复用 out/build/rk-release 和 /home/tang/ffmpeg-rkmpp-bfe755c0 重编设备工具退出 0。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，PID 2309938 退出 0。HDMI-A-1 断开，HDMI-A-2 已连接，19 个模式，当前 3840×2160p30，297000 kHz，CRTC 88，保留 client 12 driver is not ready。未播放媒体或切换模式。
+
+### 2026-12-24 Windows HDMI 显卡匹配与采样能力
+
+de00a1b7 复用 CUDA 驱动加载器，62cbed97 用 [EnumAdapterByLuid](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgifactory4-enumadapterbyluid) 将当前拓扑的目标映射到显卡，按 [D3D11CreateDevice](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice) 显式指定适配器，复用 [CUDA D3D11](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__D3D11.html) 设备查询。LUID 只在当次快照使用，不能作为 port_id 持久化。
+
+本地 VS2026 Release 全量重建退出 0。执行 `D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe` 退出 0。两个目标均 disconnected、inactive，D3D11 设备创建成功，R8_UNORM 和 R8G8_UNORM 均可作为二维纹理采样。NVIDIA 返回 cuda_device=0，Intel 返回 HardwareUnavailable: cuD3D11GetDevice (native=100)。这些事实尚不能证明纹理可注册或实际显示。禁止将默认显卡代入未匹配目标。
+
+下一步沿用 MediaDecoderOutputAllocationAdapter 的独立解码表面判断和 MediaVideoFrameReadiness 事件，按实际帧尺寸验证两平面纹理映射、复制及解映射。显示线程消费已有有界帧边，GPU 工作完成前保留帧所有权。当前 MediaPresentationVideoPlanner 仍要求同步生产者，MediaPacketPresentationResourcePlanner 仍要求隔离滤镜，Windows 直显链路尚未接通。
+
+同版本从本地同步到 .229 /home/tang/MediaTranscode，为复核条件编译在 out/build/rk-release 重编设备工具，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，PID 2361342 退出 0，HDMI-A-1 断开，HDMI-A-2 连接，19 个模式，3840×2160p30，CRTC 88。保留 client 12 driver is not ready。
