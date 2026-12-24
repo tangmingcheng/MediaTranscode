@@ -1,5 +1,6 @@
 #include "internal/graph/planner/realtime/MediaVideoDecoderProbe.h"
 #include "MediaPacketPresentationSource.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoCanvasAdapter.h"
 #include "MediaRealtimeEdgePolicyPlanner.h"
 #include "MediaRealtimeRequestClassifier.h"
@@ -105,6 +106,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         ? MediaRtpVideoPacketizationPolicy::H264NonInterleaved
         : MediaRtpVideoPacketizationPolicy::HevcNonInterleavedNoDonl;
     std::optional<MediaRtpSourceFirstFrameEvidence> first;
+    MediaGraphDiagnosticSampler samples(MediaGraphDiagnosticLevel::State);
     for (;;) {
         std::uint64_t frontier;
         {
@@ -118,6 +120,19 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
                 control.deadline, control.cancellation, input}, std::move(*owner));
             if (!probed) return Source::failure(probed.error());
             auto& evidence = probed.value();
+            const auto sample = samples.sample(bool(evidence.firstFrame));
+            if (sample.shouldLog) {
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                    "rtp_display_probe attempt=" + std::to_string(sample.sequence) +
+                    " snapshot_datagrams=" + std::to_string(evidence.inspectedDatagrams) +
+                    " discontinuities=" + std::to_string(evidence.discontinuities) +
+                    " skipped_before_key=" + std::to_string(evidence.skippedBeforeRandomAccess) +
+                    " key_timestamp=" + (evidence.firstRandomAccessTimestamp
+                        ? std::to_string(*evidence.firstRandomAccessTimestamp) : "none") +
+                    " submitted_units=" + std::to_string(evidence.submittedAccessUnits) +
+                    " first_frame=" + std::to_string(bool(evidence.firstFrame)) +
+                    " detail=" + evidence.insufficiency);
+            }
             if (evidence.disposition == MediaRtpSourceFirstFrameDisposition::FirstFrame) {
                 if (auto status = MediaVideoDecoderProbe::inspect(evidence.decoder, evidence.firstFrame.get(), video, timing); !status)
                     return Source::failure(status.error());

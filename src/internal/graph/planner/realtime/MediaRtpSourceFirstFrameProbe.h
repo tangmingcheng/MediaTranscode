@@ -80,6 +80,9 @@ struct MediaRtpSourceFirstFrameEvidence final {
     std::size_t maximumAccessUnitBytes;
     MediaVideoDecoderPreparationStoragePlan decoderStorage;
     std::size_t inspectedDatagrams = 0;
+    // Per snapshot, never accumulate counts over replayed prefixes.
+    std::size_t discontinuities = 0;
+    std::size_t skippedBeforeRandomAccess = 0;
     std::size_t submittedAccessUnits = 0;
     bool decoderMayHavePendingOutput = false;
     std::optional<std::uint32_t> firstRandomAccessTimestamp;

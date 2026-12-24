@@ -298,7 +298,10 @@ namespace {
                     {packet.data, static_cast<std::size_t>(packet.size)}, plan.signaling.facts, false); !valid)
                 return Result::failure(valid.error());
             if (!evidence.firstRandomAccessTimestamp) {
-                if (!(packet.flags & AV_PKT_FLAG_KEY)) return Result::success(true);
+                if (!(packet.flags & AV_PKT_FLAG_KEY)) {
+                    ++evidence.skippedBeforeRandomAccess;
+                    return Result::success(true);
+                }
                 evidence.firstRandomAccessTimestamp = rtpTimestamp;
             }
             ::media::ffmpeg::PacketPtr cloned;
@@ -365,6 +368,7 @@ namespace {
                 -> ::media::Result<bool> {
                 using Result = ::media::Result<bool>;
                 for (const auto& gap : ordered.discontinuities) {
+                    ++evidence.discontinuities;
                     depacketizer.value()->discontinuity(gap.reason);
                     if (evidence.submittedAccessUnits) {
                         interrupted = true;
