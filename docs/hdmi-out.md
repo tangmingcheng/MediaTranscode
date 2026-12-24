@@ -1126,3 +1126,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --networ
 VLC 35004、30492 各收 3、4 张截图，首尾均有变化，首段 live555 lost 9115 bytes。两段均有 buffer deadlock prevented、10 秒无数据 EOF、迟显 9375–9588 ms，第二段另有 11、17 ms，SetThumbNailClip 0x800706F4。MediaMTX 1472 > 1452 重新分包。
 
 纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready、cleaning misc group、Packet corrupt dts=1539000、隔离旧 PTS 1537500、RTSP EOF 与 Broken pipe -32。发流结束后对 CLI 发 SIGINT，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed，caller_stop 退出 0。VLC 与 MediaMTX 关闭退出 0。未目视或拔插。
+
+### 2026-12-24 双平台 HDMI 设备枚举验证
+
+6ba1d599 本地 VS2026 Release 全量重建退出 0，产物 out/build/x64-release。两次执行 `D:\Code\MyCode\MediaTranscode\out\build\x64-release\media_transcode_hdmi_devices.exe` 均退出 0，VEN_10DE / DEV_28E0 和 VEN_8086 / DEV_7D55 各报告实例 0，标识相互不同且两次一致，均 disconnected、inactive。WmiMonitorConnectionParams 的两个活动目标类型为 10、11，按 [Microsoft 定义](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ne-wingdi-displayconfig_video_output_technology) 分别为外接和内嵌 DisplayPort，未列作 HDMI。驱动报告的两个目标不能据此认定对应两个物理插座，待接屏核查。驱动 nvcuda.dll 导出 cuD3D11GetDevice、cuGraphicsD3D11RegisterResource、映射、解映射与注销接口，仍需验证 [CUDA 与 D3D11 资源互操作](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__D3D11.html) 的实际设备匹配和纹理格式。
+
+为验证工具共用入口，本地同提交同步到 .229 /home/tang/MediaTranscode，复用 out/build/rk-release 和 /home/tang/ffmpeg-rkmpp-bfe755c0 重编设备工具退出 0。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，PID 2309938 退出 0。HDMI-A-1 断开，HDMI-A-2 已连接，19 个模式，当前 3840×2160p30，297000 kHz，CRTC 88，保留 client 12 driver is not ready。未播放媒体或切换模式。
