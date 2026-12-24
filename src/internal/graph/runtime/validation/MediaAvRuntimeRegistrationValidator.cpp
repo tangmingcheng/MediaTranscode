@@ -239,7 +239,12 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         case MediaNodeKind::ScheduledTsAccessUnitAdapter:
         case MediaNodeKind::MpegTsDatagramMaterializer:
         case MediaNodeKind::MpegTsRtpSdpPublisher:
+            break;
         case MediaNodeKind::FileMux:
+            if (binding.plan.rtspPublication &&
+                (node.options.value("rtsp_transport") != binding.plan.rtspPublication->transportName() ||
+                 node.options.value("rtsp_recovery_io_ns") != std::to_string(binding.plan.rtspPublication->recoveryIoBudgetNs)))
+                return invalid("A/V mux recovery must match the planned RTSP publication");
             break;
         case MediaNodeKind::FileOutput:
             if (!binding.plan.rtspPublication || node.options.value("format") != "rtsp" ||

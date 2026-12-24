@@ -217,6 +217,12 @@ const char* boolOption(bool value) noexcept
             "rtsp_transport", publication.transportName()); !status)
         return ::media::Result<FileOutputSegment>::failure(status.error());
     const auto mux = segment.value().mux;
+    if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, output.prefix, mux,
+            "rtsp_recovery_io_ns", std::to_string(publication.recoveryIoBudgetNs)); !status)
+        return ::media::Result<FileOutputSegment>::failure(status.error());
+    if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, output.prefix, mux,
+            "rtsp_transport", publication.transportName()); !status)
+        return ::media::Result<FileOutputSegment>::failure(status.error());
     auto connected = connectTrack(graph, mux, video, output.prefix + ".video", edges.metadata, edges.videoMux);
     if (connected && audio)
         connected = connectTrack(graph, mux, *audio, output.prefix + ".audio", edges.metadata, edges.audioMux);

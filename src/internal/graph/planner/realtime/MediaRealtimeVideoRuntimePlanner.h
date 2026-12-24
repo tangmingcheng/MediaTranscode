@@ -18,7 +18,8 @@ public:
         const MediaRealtimeRtpTranscodeRequest& request,
         MediaRational sourceTimeBase,
         MediaRational outputFrameRate,
-        const MediaPreparedRealtimeEmissionSet& preparedEmission);
+        const MediaPreparedRealtimeEmissionSet& preparedEmission,
+        const std::optional<MediaRtspPublicationPlan>& publication);
 
 private:
     MediaRealtimeVideoRuntimePlanner() = delete;

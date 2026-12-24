@@ -412,7 +412,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
     auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
         draft, std::move(output), request, sessionPlan.sourceTimeBase,
-        cadence, emission.value());
+        cadence, emission.value(), std::nullopt);
     if (!runtime) return Result::failure(runtime.error());
     if (!runtime.value().datagramTransport) return Result::failure(::media::ErrorInfo::unsupported(
         "Dynamic datagram output admission requires a datagram transport plan"));
@@ -751,6 +751,12 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         residence = MediaRealtimeGraphResidence{datagram->transportTiming.encodedReservationLead,
                      datagram->transportTiming.senderTransportLead, inputGap};
     }
+    const auto publication = publish
+        ? std::optional{MediaRtspPublicationPlan::interleavedTcp(
+            options.output.url, residence->packetResidence.nanoseconds())}
+        : std::nullopt;
+    if (publication && !publication->valid())
+        return PlanResult::failure(ErrorInfo::invalidArgument("Invalid RTSP recovery I/O budget or destination"));
     auto resourceLedger = MediaRealtimeGraphResourceLedgerPlanner::plan(*residence, emission.value(),
         videoSurfaces.value(), videoPlan.selected.encoder.hardware());
     if (!resourceLedger) {
@@ -1051,7 +1057,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             : nullptr;
         const MediaAvOutputTimingFacts outputTiming = publish
             ? MediaAvOutputTimingFacts{MediaAvRtspSynchronizationFacts{
-                MediaRtspPublicationPlan::interleavedTcp(options.output.url), residence->packetResidence}}
+                *publication, residence->packetResidence}}
             : MediaAvOutputTimingFacts{std::cref(*plan.deployment)};
         auto outputSynchronization = MediaAvOutputSynchronizationPlanner::plan(
             {options.mediaId, options.output.streamLayout, options.output.transport,
@@ -1171,7 +1177,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         }
         auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
             plan, std::move(output), options, sourceTimeBase,
-            outputFrameRate, emission.value());
+            outputFrameRate, emission.value(), publication);
         if (!runtime) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 runtime.error());

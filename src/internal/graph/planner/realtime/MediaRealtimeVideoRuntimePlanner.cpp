@@ -303,7 +303,8 @@ MediaRealtimeVideoRuntimePlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     MediaRational sourceTimeBase,
     MediaRational outputFrameRate,
-    const MediaPreparedRealtimeEmissionSet& preparedEmission)
+    const MediaPreparedRealtimeEmissionSet& preparedEmission,
+    const std::optional<MediaRtspPublicationPlan>& publication)
 {
     if (!sourceTimeBase.isKnown() || sourceTimeBase.num <= 0 ||
         sourceTimeBase.den <= 0 || !outputFrameRate.isKnown() ||
@@ -359,12 +360,15 @@ MediaRealtimeVideoRuntimePlanner::plan(
         planLineageEdges(edgePolicies, startup.value());
 
     if (request.output.transport == MediaOutputTransportKind::RtspPublish) {
+        if (!publication || !publication->valid() || publication->url != request.output.url)
+            return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(
+                ::media::ErrorInfo::invalidArgument("Missing or inconsistent RTSP publication plan"));
         const auto zero = MediaRunningTime::fromNanoseconds(0);
         return ::media::Result<MediaRealtimeVideoRuntimePlan>::success({
             std::move(startup).value(),
             {sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode},
             {false, zero, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
-            output.packetCopyNormalizationRequired, MediaRtspPublicationPlan::interleavedTcp(request.output.url),
+            output.packetCopyNormalizationRequired, *publication,
             std::nullopt, outer.queues, std::move(edgePolicies), std::move(lineageEdgePolicies), outer.threadingPolicy});
     }
     std::optional<MediaRealtimeVideoOutputAdapterPlan> adapter;
