@@ -15,6 +15,7 @@ class MediaTsVideoPacketProbe {
 public:
     virtual ~MediaTsVideoPacketProbe() = default;
     virtual ::media::Status begin(const FFmpegInputStreamSnapshot& video) = 0;
+    virtual bool retainForReplay(const AVPacket& packet) const noexcept = 0;
     virtual ::media::Result<bool> observe(const AVPacket& packet,
         const MediaTsPacketDurationEvidence& duration) = 0;
 };

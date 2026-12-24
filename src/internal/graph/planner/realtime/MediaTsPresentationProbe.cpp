@@ -14,12 +14,16 @@ public:
         return m_control.check("TS display probe");
     }
 
+    bool retainForReplay(const AVPacket& packet) const noexcept override
+    {
+        return m_open || (packet.flags & AV_PKT_FLAG_KEY) != 0;
+    }
+
     Result<bool> observe(const AVPacket& packet, const MediaTsPacketDurationEvidence& duration) override
     {
         if (!m_source || packet.stream_index != m_source->index || m_source->time.timeBase != duration.timeBase)
             return Result<bool>::failure(ErrorInfo::invalidArgument("Invalid TS display probe stream or time base"));
         if (!m_open) {
-            if (!(packet.flags & AV_PKT_FLAG_KEY)) return Result<bool>::success(false);
             auto stream = MediaRealtimeTsInputPlanner::videoStream(*m_source, duration);
             if (!stream) return Result<bool>::failure(stream.error());
             if (auto status = frame.open(*m_source, std::move(stream).value()); !status)
