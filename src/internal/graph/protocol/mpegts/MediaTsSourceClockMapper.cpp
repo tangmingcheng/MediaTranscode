@@ -89,10 +89,8 @@ std::uint64_t distance(std::int64_t lhs, std::int64_t rhs) noexcept
 
 MediaTsSourceClockMapper::MediaTsSourceClockMapper(
     MediaTsPcrCalibration calibration,
-    MediaTimestampUnwrapper ptsUnwrapper,
     MediaTimestampUnwrapper dtsUnwrapper) noexcept
     : m_calibration(calibration)
-    , m_ptsUnwrapper(std::move(ptsUnwrapper))
     , m_dtsUnwrapper(std::move(dtsUnwrapper))
 {
 }
@@ -104,78 +102,87 @@ MediaTsSourceClockMapper::MediaTsSourceClockMapper(
         return ::media::Result<MediaTsSourceClockMapper>::failure(
             ::media::ErrorInfo::notInitialized("Locked non-negative PCR evidence is required for source mapping"));
     }
-    auto pts = MediaTimestampUnwrapper::create(
-        MediaTimestampCounterKind::MpegTsPtsDts33, calibration->generation);
     auto dts = MediaTimestampUnwrapper::create(
         MediaTimestampCounterKind::MpegTsPtsDts33, calibration->generation);
-    if (!pts) return ::media::Result<MediaTsSourceClockMapper>::failure(pts.error());
     if (!dts) return ::media::Result<MediaTsSourceClockMapper>::failure(dts.error());
     return ::media::Result<MediaTsSourceClockMapper>::success(
-        MediaTsSourceClockMapper(*calibration, std::move(pts.value()), std::move(dts.value())));
+        MediaTsSourceClockMapper(*calibration, std::move(dts.value())));
 }
 
 ::media::Result<MediaTsMappedSourceTiming> MediaTsSourceClockMapper::map(
     std::optional<std::uint64_t> pts33,
     std::optional<std::uint64_t> dts33)
 {
+    using Result = ::media::Result<MediaTsMappedSourceTiming>;
+    MediaTsMappedSourceTiming result{std::nullopt, std::nullopt, m_calibration.generation};
+    if (!pts33 && !dts33) return Result::success(result);
+    if ((pts33 && *pts33 >= ptsModulus) || (dts33 && *dts33 >= ptsModulus))
+        return Result::failure(::media::ErrorInfo::invalidArgument("MPEG-TS PTS/DTS is outside 33-bit range"));
+
+    // Decode order is monotonic. A PTS-only PES carries no separate decode timestamp.
     MediaTsSourceClockMapper candidate = *this;
-    auto pts = candidate.mapOne(
-        pts33, candidate.m_ptsUnwrapper, candidate.m_ptsEpochOffset);
-    if (!pts) return ::media::Result<MediaTsMappedSourceTiming>::failure(pts.error());
-    auto dts = candidate.mapOne(
-        dts33, candidate.m_dtsUnwrapper, candidate.m_dtsEpochOffset);
-    if (!dts) return ::media::Result<MediaTsMappedSourceTiming>::failure(dts.error());
-    MediaTsMappedSourceTiming result{pts.value(), dts.value(), m_calibration.generation};
+    auto anchor = candidate.extendDecodeClock(dts33 ? *dts33 : *pts33);
+    if (!anchor) return Result::failure(anchor.error());
+    if (dts33) {
+        auto decode = sourceTime(anchor.value());
+        if (!decode) return Result::failure(decode.error());
+        result.decodeTime = decode.value();
+    }
+    if (pts33) {
+        const auto delay = dts33 ? (*pts33 + ptsModulus - *dts33) % ptsModulus : 0;
+        if (delay >= ptsModulus / 2)
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "MPEG-TS presentation precedes decode or has ambiguous epoch"));
+        auto aligned = checkedAdd(anchor.value(), static_cast<std::int64_t>(delay));
+        if (!aligned) return Result::failure(aligned.error());
+        auto presentation = sourceTime(aligned.value());
+        if (!presentation) return Result::failure(presentation.error());
+        result.presentationTime = presentation.value();
+    }
     *this = std::move(candidate);
-    return ::media::Result<MediaTsMappedSourceTiming>::success(std::move(result));
+    return Result::success(std::move(result));
 }
 
-::media::Result<std::optional<MediaRunningTime>> MediaTsSourceClockMapper::mapOne(
-    std::optional<std::uint64_t> raw,
-    MediaTimestampUnwrapper& unwrapper,
-    std::optional<std::int64_t>& epochOffset)
+::media::Result<std::int64_t> MediaTsSourceClockMapper::extendDecodeClock(std::uint64_t raw)
 {
-    if (!raw) {
-        return ::media::Result<std::optional<MediaRunningTime>>::success(std::nullopt);
-    }
-    if (*raw >= static_cast<std::uint64_t>(ptsModulus)) {
-        return ::media::Result<std::optional<MediaRunningTime>>::failure(
-            ::media::ErrorInfo::invalidArgument("MPEG-TS PTS/DTS is outside 33-bit range"));
-    }
-    auto timestamp = MediaProtocolTimestamp::create(static_cast<std::int64_t>(*raw), 1, 90'000);
-    if (!timestamp) return ::media::Result<std::optional<MediaRunningTime>>::failure(timestamp.error());
-    auto unwrapped = unwrapper.unwrap(timestamp.value());
+    auto timestamp = MediaProtocolTimestamp::create(static_cast<std::int64_t>(raw), 1, 90'000);
+    if (!timestamp) return ::media::Result<std::int64_t>::failure(timestamp.error());
+    auto unwrapped = m_dtsUnwrapper.unwrap(timestamp.value());
     if (unwrapped.status != MediaTimestampUnwrapStatus::Value || !unwrapped.timestamp) {
-        return ::media::Result<std::optional<MediaRunningTime>>::failure(
-            ::media::ErrorInfo::invalidArgument("MPEG-TS PTS/DTS regression or unwrap failure"));
+        return ::media::Result<std::int64_t>::failure(
+            ::media::ErrorInfo::invalidArgument("MPEG-TS decode clock regression or unwrap failure"));
     }
 
     const std::int64_t pcrAnchor90Khz = m_calibration.pcr27Mhz / 300;
     std::int64_t aligned = 0;
-    if (!epochOffset) {
+    if (!m_dtsEpochOffset) {
         auto initial = alignToNearestEpoch(unwrapped.timestamp->ticks(), pcrAnchor90Khz);
         if (!initial) {
-            return ::media::Result<std::optional<MediaRunningTime>>::failure(initial.error());
+            return ::media::Result<std::int64_t>::failure(initial.error());
         }
         aligned = initial.value();
-        epochOffset = aligned - unwrapped.timestamp->ticks();
+        m_dtsEpochOffset = aligned - unwrapped.timestamp->ticks();
     } else {
-        auto extended = checkedAdd(unwrapped.timestamp->ticks(), *epochOffset);
+        auto extended = checkedAdd(unwrapped.timestamp->ticks(), *m_dtsEpochOffset);
         if (!extended) {
-            return ::media::Result<std::optional<MediaRunningTime>>::failure(extended.error());
+            return ::media::Result<std::int64_t>::failure(extended.error());
         }
         aligned = extended.value();
     }
+    return ::media::Result<std::int64_t>::success(aligned);
+}
+
+::media::Result<MediaRunningTime> MediaTsSourceClockMapper::sourceTime(std::int64_t aligned) const
+{
+    const std::int64_t pcrAnchor90Khz = m_calibration.pcr27Mhz / 300;
     auto deltaTicks = checkedSubtract(aligned, pcrAnchor90Khz);
     if (!deltaTicks) {
-        return ::media::Result<std::optional<MediaRunningTime>>::failure(deltaTicks.error());
+        return ::media::Result<MediaRunningTime>::failure(deltaTicks.error());
     }
     auto delta = MediaRunningTime::checkedFromTicks(
         deltaTicks.value(), 1, 90'000);
-    if (!delta) return ::media::Result<std::optional<MediaRunningTime>>::failure(delta.error());
-    auto sourceTime = m_calibration.sourceTime.checkedAdd(delta.value());
-    if (!sourceTime) return ::media::Result<std::optional<MediaRunningTime>>::failure(sourceTime.error());
-    return ::media::Result<std::optional<MediaRunningTime>>::success(sourceTime.value());
+    if (!delta) return ::media::Result<MediaRunningTime>::failure(delta.error());
+    return m_calibration.sourceTime.checkedAdd(delta.value());
 }
 
 } // namespace media::ffmpeg::graph

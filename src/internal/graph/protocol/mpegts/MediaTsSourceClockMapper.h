@@ -23,17 +23,12 @@ public:
 
 private:
     MediaTsSourceClockMapper(MediaTsPcrCalibration calibration,
-                             MediaTimestampUnwrapper ptsUnwrapper,
                              MediaTimestampUnwrapper dtsUnwrapper) noexcept;
-    ::media::Result<std::optional<MediaRunningTime>> mapOne(
-        std::optional<std::uint64_t> raw,
-        MediaTimestampUnwrapper& unwrapper,
-        std::optional<std::int64_t>& epochOffset);
+    ::media::Result<std::int64_t> extendDecodeClock(std::uint64_t raw);
+    ::media::Result<MediaRunningTime> sourceTime(std::int64_t aligned) const;
 
     MediaTsPcrCalibration m_calibration;
-    MediaTimestampUnwrapper m_ptsUnwrapper;
     MediaTimestampUnwrapper m_dtsUnwrapper;
-    std::optional<std::int64_t> m_ptsEpochOffset;
     std::optional<std::int64_t> m_dtsEpochOffset;
 };
 
