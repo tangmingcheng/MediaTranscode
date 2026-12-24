@@ -1668,3 +1668,16 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/
 ```
 
 MediaMTX 3252639 重分包 1472 > 1452。FFmpeg 3252702 发 943 帧退出 0，CLI 3252722 在发布约 2 秒后启动，两次 RTSP EOF 后自然退出 0。监控 3252723 采样 46 次。DRM PRIME 解码及 RGA 各 693，软件帧 0，显示提交采样从 7 到 338，边 7 丢 349。进程占整机 CPU 平均 3.19%，工作集 23752704 → 25022464 B，额度 6548 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3253924 重新持有 DRM master。仅直显，无 VLC 网络分支，待现场目视。
+
+### 2026-12-24 第 28 项 RTSP HEVC → RKMPP HDMI-A-2 2560×1440p60 现场复核，无输出编码、码率及 RC
+
+.229 b7f43523，.174 水扇原片和派生文件 SHA256 分别与第 19、28 项一致。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt29-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt29-hevc.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt29-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt28 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+现场确认三星屏全屏运动正常。MediaMTX 3266738 重分包 1472 > 1452，FFmpeg 3266769 单次 943 帧退出 0，CLI 3266794 晚约 2 秒接入，RTSP EOF 两次后自然退出 0。监控 3266795 共 46 次，进程占整机 CPU 平均 3.09%，工作集 24055808 → 25284608 B，额度 6894 对，错误与停滞 0。DRM PRIME 解码、RGA 各 693，软件帧 0，显示提交采样 7 → 337，边 7 丢 349。仅视频，无 A/V 漂移及 VLC 分支。四个进程均退出，LightDM active，Xorg 3267929 恢复 DRM master。
