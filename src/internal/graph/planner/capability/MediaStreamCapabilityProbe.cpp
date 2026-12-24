@@ -53,6 +53,7 @@ MediaRational frameRate(const AVStream& stream) noexcept
     info.codecName = canonicalCodecName(codecName);
     info.width = parameters->width;
     info.height = parameters->height;
+    info.sampleAspectRatio = {parameters->sample_aspect_ratio.num, parameters->sample_aspect_ratio.den};
     info.bitrateBitsPerSecond = parameters->bit_rate;
     info.sourceColorRange = parameters->color_range;
     info.frameRate = frameRate(*stream);
