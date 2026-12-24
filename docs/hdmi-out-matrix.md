@@ -103,7 +103,7 @@
 |97|Windows|RTSP|HEVC|TS/RTP|HEVC|待验|未执行|
 |98|Windows|RTSP|HEVC|RTSP Publish|H.264|待验|未执行|
 |99|Windows|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
-|100|Windows|TS/UDP|H.264|仅显示|—|—|未执行|
+|100|Windows|TS/UDP|H.264|仅显示|—|—|CUDA 纹理格式探测成功，直显预检因缺少 Windows 后端退出 1，未发流|
 |101|Windows|TS/UDP|H.264|RTP|H.264|待验|未执行|
 |102|Windows|TS/UDP|H.264|RTP|HEVC|待验|未执行|
 |103|Windows|TS/UDP|H.264|TS/UDP|H.264|待验|未执行|

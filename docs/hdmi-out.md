@@ -1142,3 +1142,16 @@ de00a1b7 复用 CUDA 驱动加载器，62cbed97 用 [EnumAdapterByLuid](https://
 下一步沿用 MediaDecoderOutputAllocationAdapter 的独立解码表面判断和 MediaVideoFrameReadiness 事件，按实际帧尺寸验证两平面纹理映射、复制及解映射。显示线程消费已有有界帧边，GPU 工作完成前保留帧所有权。当前 MediaPresentationVideoPlanner 仍要求同步生产者，MediaPacketPresentationResourcePlanner 仍要求隔离滤镜，Windows 直显链路尚未接通。
 
 同版本从本地同步到 .229 /home/tang/MediaTranscode，为复核条件编译在 out/build/rk-release 重编设备工具，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0。执行 `/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices`，PID 2361342 退出 0，HDMI-A-1 断开，HDMI-A-2 连接，19 个模式，3840×2160p30，CRTC 88。保留 client 12 driver is not ready。
+
+### 2026-12-24 Windows NV12 纹理互操作与第 100 项预检
+
+本地 d04546cb、735faf32 新增双平面传递及设备映射探测，VS2026 Release 全量重建退出 0。参考 [NVIDIA D3D11 示例](https://github.com/NVIDIA/cuda-samples/blob/master/cpp/5_Domain_Specific/simpleD3D11Texture/simpleD3D11Texture.cpp) 和 [CUDA 图形互操作同步规则](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__GRAPHICS.html)。按显卡与 CUDA 上下文匹配创建一对 R8、RG8 采样纹理。两平面一次映射，每次重新取得数组，独立流执行设备到数组复制，解映射并等待完成再归还输入帧。无 CPU 像素中转。显示节点尚未调用此传递方法。
+
+```powershell
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_video_cli.exe --media-id win-ts-hdmi --input-type mpegts-udp --input udp://192.168.96.122:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out win-hdmi-0-~005C~005C~003F~005CPCI~0023VEN_10DE~0026DEV_28E0~0026SUBSYS_35F81043~0026REV_A1~00234~00266AD973D~00260~00260008~0023~007B5B45201D-F2F2-4F3B-85BB-30FF1F953599~007D
+```
+
+枚举退出 0。NVIDIA 目标断开、CUDA 设备 0，nv12_block_mapping=1，仅证明按 NV12 描述符确定的最小完整色度块可注册、映射、取得数组、解映射并注销。未复制真实像素。Intel 目标断开，cuD3D11GetDevice native=100，未进入映射。
+
+实时 CLI 退出 1，原始错误 `Unsupported: No hardware packet display backend in this build`。MediaPacketPresentationSource 在打开输入前按 DRM 编译开关拒绝请求。进程在预检阶段退出，未采集 PID、CPU、内存，未启动 FFmpeg 或 VLC，无媒体帧或漂移数据。第 100 项未通过。
