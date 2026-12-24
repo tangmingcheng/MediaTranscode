@@ -1172,3 +1172,9 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 沿用上一节 2fddf7b5 产物与两条命令，.229 CLI 2439241 确认监听后，.174 执行 FFmpeg 两次，中间 sleep 20。PID 746370、748810，各 943 帧 15.70 秒、8810.4 kbit/s，退出 0。原码流直显无编码 RC、VLC 或 A/V 漂移。
 
 第一段 HDMI 提交 454，11:44:40.737 waiting_for_input，11:44:48.600 隔离旧 PTS 1537500，11:44:48.773 media_resumed，最终提交 923，11:45:16.623 再次等待。保留 Packet corrupt dts=1539000、MPP client 12 driver is not ready，SIGINT 时 Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0。单核均峰 12.096658/34.594595%，工作集 29863936 → 33890304 B，峰值 37961728 B，图峰值 5797910 B / 10 对象，23272 次预留全部释放，workerErrors、errors、压力失败均 0，stalledIntervals=6，边 7 丢 929。两次源端共 1886 帧，提交加丢弃 1852，差额 34 仍待核对。恢复 lightdm，Xorg 2443872 持有 DRM master。未目视或拔插，不计完整通过。
+
+### 2026-12-24 Windows 直显设备规划
+
+本地 codex/hdmi-out 9e7fe125 在 out/build/x64-release 使用 3rds/ffmpeg 全量重建，新增解码设备引用和按物理端口创建 NV12 纹理的规划代码，VS2026 Release 878/878 退出 0。设备引用按 [FFmpeg AVBuffer](https://ffmpeg.org/doxygen/trunk/group__lavu__buffer.html) 规则在解码器移交前持有，纹理通过已有互操作层验证 CUDA 与 D3D11 设备一致性。
+
+运行 D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两端口均 disconnected、desktop=inactive。NVIDIA cuda_device=0、nv12_block_mapping=1，Intel cuD3D11GetDevice native=100。仅验证设备枚举和最小块映射。新规划尚未接入呈现节点，实际尺寸纹理、真实帧传输、桌面显示与热插拔待验。
