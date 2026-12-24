@@ -23,7 +23,7 @@
 |17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
 |18|RKMPP|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |19|RKMPP|RTSP|H.264|仅显示|—|—|deab0245，HDMI-A-2 4K30，末次采样 375 次提交，现场确认全屏运动正常，源停自然退出|
-|20|RKMPP|RTSP|H.264|RTP|H.264|待验|未执行|
+|20|RKMPP|RTSP|H.264|RTP|H.264|已拔插|现场恢复，等待时编码包弹出 179 → 1213，VLC 4 图有变化，lost 12770 bytes 与迟显待查|
 |21|RKMPP|RTSP|H.264|RTP|HEVC|待验|未执行|
 |22|RKMPP|RTSP|H.264|TS/UDP|H.264|待验|未执行|
 |23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|未执行|
