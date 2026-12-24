@@ -1057,3 +1057,11 @@ sleep 20
 MediaMTX 2189821 提示 1472 > 1452 重分包，10:37:20 TCP 读 H265，10:37:31 发布端 i/o timeout。CLI 2190507 在 10:37:33.755 waiting_for_input，10:37:41.942 FileMuxNode av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，VideoEncodeNode 等待取消，CLI 退出 1。HDMI 442 → 443 后终止，未目视或拔插。Packet corrupt dts=1539000，ts_retired_pes pts=1537500，MPP client 12 driver is not ready、cleaning misc group。单核均峰 17.076486/84.210526%，工作集 27639808 → 74199040 B，图峰值 11601976 B / 15 对象，18591 次预留全部释放，workerErrors=1，边 16 丢 445，编码包入出各 882，纯视频无 A/V 漂移。
 
 FFmpeg 469931、472897 各 943 帧 15.70 秒退出 0。VLC 31960 加入时首段接近结束，未取得截图，live555 lost 29252 bytes，10 秒无数据 EOF，buffer deadlock prevented。VLC 与 MediaMTX 关闭退出 0，lightdm active，Xorg 2193858 持有 DRM master。
+
+### 2026-12-24 RTSP 发布中断隔离设计与实施
+
+第 44、45 项均在服务器关闭 TCP 后由 FileMuxNode 上报 EPIPE，工作线程主失败触发整图停止。目标为保留同一输出 ID，其他输出继续工作。参考 [FFmpeg FIFO](https://ffmpeg.org/ffmpeg-formats.html#fifo) 的可恢复错误分类与关键帧重启、[RTSP muxer](https://ffmpeg.org/doxygen/trunk/rtspenc_8c_source.html) 的会话生命周期。沿用 DAG 已有复用线程和有界包边，避免额外 FIFO、线程及历史包重放。恢复按视频关键帧到达驱动，无输入时不主动重拨。
+
+090e3cb8 提取输出上下文工厂。7e0228c3 由 planner 按 RTSP 包驻留预算限制恢复 I/O，图校验 TCP 与预算。2078d7e8 在首次写头前复制每轨编码参数和时基，连接错误关闭旧会话，等待时丢弃该分支音视频包。关键帧到达后重建上下文，成功写入才恢复。0220441b 将恢复等待与启动截止时间分开，复用现有输出事件。初始发布失败、非传输错误、收尾失败仍须报告。Windows 与 RKMPP 共享此路径。
+
+仍需核实服务器长时间不可用、慢握手对上游背压的影响、A/V 恢复、重复断线资源趋势及两平台实测。中断依赖 FFmpeg 检查回调，尚无硬实时保证。
