@@ -1184,3 +1184,9 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 本地 codex/hdmi-out 75139005，源码来自当前工作树，依赖 3rds/ffmpeg。为验证 WindowsPortLease 在 out/build/x64-release 全量重建 Release，879/879 退出 0，产物位于同目录。
 
 Linux 以 DRM 接口目录 flock 独占。Windows 采用 [全局对象命名空间](https://learn.microsoft.com/en-us/windows/win32/termserv/kernel-object-namespaces) 与 [CreateEventW](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw)，完整 port_id 的 SHA-256 用于限制对象名长度。规划持有不可继承句柄，先释放纹理和设备再关闭句柄，不依赖线程归属。已有对象返回 WouldBlock，访问被拒保留系统错误。该机制仅协调遵循相同约定的进程。待 Windows 呈现节点接入后验证离线占用、并发争用、异常退出与重新申请。
+
+### 2026-12-24 Windows 全屏窗口
+
+本地 codex/hdmi-out 8b59e14f，工作树源码与 3rds/ffmpeg 依赖，因新增桌面区域探测和窗口线程在 out/build/x64-release 全量重建 Release，880/880 退出 0，产物位于同目录。依据 [DXGI 多线程注意事项](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/d3d10-graphics-programming-guide-dxgi) 和 [DestroyWindow 线程约束](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroywindow)，每个窗口独立泵送消息，创建线程负责销毁。窗口不接收媒体队列。显示源镜像时拒绝单屏开窗，拓扑或 DPI 变化时隐藏，呈现端需在释放交换链后再释放窗口。
+
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两个 HDMI 仍离线，NVIDIA 最小块映射成功，Intel cuD3D11GetDevice native=100。未执行活动桌面路径，尚未接入交换链，窗口行为未实测。
