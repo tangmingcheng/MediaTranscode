@@ -1231,3 +1231,17 @@ CLI 1244 初始累计 CPU 0.03 s、工作集 16568320 B，预检退出 1，未�
 ```
 
 .229 CLI 2610006 监听后 .174 FFmpeg 947695 单次 943 帧退出 0。保留 MPP client 12 driver is not ready、filter range unknown → tv、Packet corrupt dts=250500、旧 PTS 249000。CLI 后台进入 T，fg 后主线程 n_tty_read，停止源后 SIGINT 并回车，caller_stop 退出 0，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。最后观测提交 7，边 7 丢 65，进程抽样 CPU 2.8%，工作集 30031872 B，内部 cpuSamples=0 无趋势，图峰值 5785949 B，3125 次预留全部释放。纯视频直显无编码 RC、VLC 或音频漂移。重启 lightdm 确认 Xorg 2614763 为 master。未计通过。
+
+### 2026-12-24 RKMPP 第 37 项 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 断流恢复诊断
+
+沿用上节 6f34c75a 产物。先确认 .229 CLI 2617503 绑定，再于 .174 启动两次独立发送。
+
+```
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt-6f34c75a-b.run 2>&1 &
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' & sp=$!; echo SRC=$sp; wait $sp; echo RC=$?; sleep 20; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' & sp=$!; echo SRC=$sp; wait $sp; echo RC=$?
+/usr/bin/ffprobe -v error -select_streams v:0 -show_entries packet=pts,dts,flags -of csv=p=0 /home/tang/Video_weapon_skin_shuishan.mp4 | awk 'NR<=2 || NR==31 || NR>940 || $1!=(NR-1)*1000"" {if(NR<=2||NR==31||NR>940)print NR,$0}'
+```
+
+FFmpeg 956462、958902 各 943 帧 15.70 s 退出 0。首帧 drm_prime=1 software_frame=0。12:35:48.786 等待，12:35:56.813 media_resumed，generation=2 间隔 20200262434 ns，12:36:24.665 再次等待。先停止源，SIGINT 后 caller_stop 退出 0。单核均峰 11.980657/34.972678%，273 次采样，工作集 30756864 → 34885632 B，峰值 39350272 B，图峰值 5797910 B / 11 对象，23293 次预留全部释放，workerErrors、errors、压力失败均 0，stalledIntervals=6。保留 MPP client 12 driver is not ready、filter range unknown → tv、Packet corrupt dts=1539000、MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。Xorg 2622028 恢复 master。
+
+首段提交 453、边 7 丢 458，共 911。累计提交 922、边 7 丢 930，skipped_connected=0，第二段增量 941。原片第 1、31 包关键帧 PTS 0、30000，末包 942000。按第二段起点 126000 和每帧 1500 个 90 kHz 时钟单位回推，第一段首回放 PTS 157500 前 21 帧，再有 9 包才到关键帧 171000，与首段起播差 30 帧吻合。首段 previous_high_water=1536000，旧 PES 1537500 被隔离，末包 1539000 报损坏。两个末尾各差 2 帧的具体归属尚需逐包核实，不能据此判定网络丢包。无编码 RC、VLC 或 A/V 漂移。未目视或拔插，不计完整通过。
