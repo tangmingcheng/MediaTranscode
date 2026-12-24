@@ -1103,3 +1103,18 @@ CLI 2285987，FFmpeg 574526、577488，MediaMTX 2285429 发布 426ef560 于 11:0
 VLC 26256、6708 各收 3、4 张截图，首尾均有变化，live555 分别报 lost 15490、1538 bytes，不能直接折算网络丢包。两段均有 buffer deadlock prevented、10 秒无数据 EOF、迟显 10–28 和 9348–9452 ms，第二段另有 862–870 ms，SetThumbNailClip 0x800706F4。MediaMTX 1472 > 1452 重新分包。
 
 纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready、cleaning misc group、Packet corrupt dts=1539000、隔离旧 PTS 1537500、RTSP EOF 与 Broken pipe -32。发流结束后对 CLI 发 SIGINT，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed，caller_stop 退出 0。VLC 与 MediaMTX 关闭退出 0。未目视或拔插。
+
+### 2026-12-24 RKMPP 第 45 项 TS/UDP H.264 → HDMI + RTSP HEVC 2560×1440p60 12 Mbps CBR 重连诊断
+
+复用本项原 MediaMTX、CLI、触发和两次 FFmpeg 命令，间隔 20 秒，两次各 943 帧 15.70 秒退出 0。前后两个独立接收端如下。
+
+```bash
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt45a.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt45a- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt45b.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt45b- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+与第 44 项重连状态复验同一 0220441b 产物。CLI 2294703，FFmpeg 584667、587624，MediaMTX 2294097 发布 08b62b92 于 11:05:21 超时。11:05:31.395 等待，33.121 关键帧恢复到 6541fa22。output_id=1 于 31.518 waiting_for_random_access、33.276 running。等待期间 HDMI 提交 430、437、445、453、460、468、475，最终 895。单核均峰 18.549579/50.261780%，工作集 28012544 → 51871744 B，图峰值 11599143 B / 15 对象，36658 次预留全部释放，workerErrors=0，编码包入出各 1792，边 16 丢 897，Xorg 2298627 恢复 master。
+
+VLC 35004、30492 各收 3、4 张截图，首尾均有变化，首段 live555 lost 9115 bytes。两段均有 buffer deadlock prevented、10 秒无数据 EOF、迟显 9375–9588 ms，第二段另有 11、17 ms，SetThumbNailClip 0x800706F4。MediaMTX 1472 > 1452 重新分包。
+
+纯视频无 A/V 漂移。保留 MPP client 12 driver is not ready、cleaning misc group、Packet corrupt dts=1539000、隔离旧 PTS 1537500、RTSP EOF 与 Broken pipe -32。发流结束后对 CLI 发 SIGINT，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed，caller_stop 退出 0。VLC 与 MediaMTX 关闭退出 0。未目视或拔插。
