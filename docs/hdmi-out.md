@@ -1520,3 +1520,7 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 MediaMTX 3145031 重分包 1472 > 1452，FFmpeg 3145049 943 帧退出 0。CLI 3145237 两次 RTSP EOF 后自然退出 0，监控 3145238 采样 48 次。DRM PRIME 解码 762、编码 742，软件帧 0。显示末次 378，边 17 丢弃 384，编码包推弹各 2229。整机口径 CPU 均值 6.21%，工作集 35020800 → 38842368 B，额度 14245 对，错误与停滞 0，无 A/V 漂移。VLC 1116 缓冲 1016 ms 后报 buffer deadlock prevented，无首帧及截图，关窗退出。板端 PID 已退出，LightDM active，Xorg 3147224 取回 DRM master。未通过。
+
+### 2026-12-24 第 20 项提前监听超时
+
+同 b7f43523 和上节命令，先启动 VLC 25548 并确认绑定 62020。SDP 与本轮只差 o= 会话编号。live555 error: no data received in 10s, aborting，无首帧，关窗退出。MediaMTX 3152988 仍重分包，FFmpeg 3153007 943 帧退出 0，CLI 3153096 两次 RTSP EOF，收尾期间已发起恢复桌面，未主动终止 CLI，退出 0。监控 3153097。DRM PRIME 解码 763、编码 743，软件帧 0，显示末次 375，边 17 丢 385，编码包推弹各 2232。CPU 平均 6.26%，工作集 35037184 → 38801408 B，额度 14275 对，错误与停滞 0，无 A/V 漂移。四个 PID 已退出，Xorg 3154264 恢复 DRM master。未通过。
