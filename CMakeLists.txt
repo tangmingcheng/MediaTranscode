@@ -311,6 +311,7 @@ endif()
 
 if(WIN32)
     add_library(media_transcode_windows_display STATIC
+        src/internal/display/windows/D3D11Nv12Renderer.cpp
         src/internal/display/windows/WindowsSwapChain.cpp
         src/internal/display/windows/WindowsPresentationWindow.cpp
         src/internal/display/windows/WindowsConnectorSnapshot.cpp
