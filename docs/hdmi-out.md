@@ -1744,3 +1744,18 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 MediaMTX 3324323 重分包 1472 > 1452，FFmpeg 3324342 发 943 帧退出 0，CLI 3324358 两次 RTSP EOF 后自然退出 0，监控 3324359。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 672，软件帧 0，末次显示 337，边 17 丢 356，编码包推弹 2693/2692，未见逐边终值，差 1 原因待核查。CPU 平均 6.38%，工作集 28319744 → 31141888 B，额度 12067 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3326180 恢复 DRM master。板端 15:47:55.133 发送结束，提交 13715 个数据报、17253512 B，过期及超期 0。VLC 24160 绑定 62020，日志创建时间为 Windows 15:48:02，未收到首帧，关闭后 cannot peek，跨机时差未校准。改为确认监听后再发。
+
+### 2026-12-24 第31项 RTSP HEVC → RKMPP HDMI + TS/UDP H.264 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 水扇原片与 HEVC 派生文件哈希同第 28 项。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt31-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt31 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt31.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt31- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+```
+
+复测先确认 VLC 27060 绑定 62020，收到首帧，五张场景图动作变化。播放迟显 83、66、50、33、16 ms，关闭后 stopping current input、Can't read TS packet at 16549452、EOF 后另五次 16425 至 16360 ms，SetThumbNailClip failed: 0x800706F4。未拔插。
+
+MediaMTX 3332306 重分包 1472 > 1452，FFmpeg 3332390 发 943 帧退出 0，CLI 3332729 两次 RTSP EOF 后自然退出 0，监控 3332730。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 654，软件帧 0，末次显示 332，边 17 丢 361，编码包推弹各 2620，首轮差 1 未复现。CPU 平均 6.83%，工作集 28430336 → 31903744 B，额度 12007 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3333505 恢复 DRM master。
