@@ -58,7 +58,6 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         auto& product = probe.value();
         MediaRealtimeRtpTranscodePlanningDraft draft;
         MediaRealtimeInputPlanner::applyNodePlans(request, nullptr, draft);
-        draft.input.requiresPreparedInput = true;
         draft.input.selectedDemuxVideoStream = product.input.streams.video.streamIndex;
         const auto count = product.input.prepared.genericPreparationSession()->replay.size();
         MediaPreparedInputPayloadEnvelope envelope{MediaPreparedInputPayloadSource::GenericDemuxPacket,
