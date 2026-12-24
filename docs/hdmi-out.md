@@ -1220,3 +1220,14 @@ CLI 1244 初始累计 CPU 0.03 s、工作集 16568320 B，预检退出 1，未�
 ```
 
 原片 range、space、transfer、primaries 均 unknown，chroma_location=left，SPS video_signal_type_present_flag=0。未修改源或推断矩阵。
+
+### 2026-12-24 RKMPP 第 37 项 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 终端干扰中止
+
+本地 codex/hdmi-out 6f34c75a 相对 c36e9934 的 src、CMakeLists.txt 归档同步至 .229 /home/tang/MediaTranscode。因直显源规划、呈现计数变动在 out/build/rk-release 重编，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，29/29 退出 0，产物与命令如下。
+
+```
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 >/tmp/mt-6f34c75a.run 2>&1 &
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' & sp=$!; echo SRC=$sp; wait $sp; echo RC=$?
+```
+
+.229 CLI 2610006 监听后 .174 FFmpeg 947695 单次 943 帧退出 0。保留 MPP client 12 driver is not ready、filter range unknown → tv、Packet corrupt dts=250500、旧 PTS 249000。CLI 后台进入 T，fg 后主线程 n_tty_read，停止源后 SIGINT 并回车，caller_stop 退出 0，MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。最后观测提交 7，边 7 丢 65，进程抽样 CPU 2.8%，工作集 30031872 B，内部 cpuSamples=0 无趋势，图峰值 5785949 B，3125 次预留全部释放。纯视频直显无编码 RC、VLC 或音频漂移。重启 lightdm 确认 Xorg 2614763 为 master。未计通过。
