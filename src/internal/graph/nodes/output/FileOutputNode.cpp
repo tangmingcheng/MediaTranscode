@@ -6,55 +6,16 @@
 #include "internal/graph/runtime/buffer/MediaOutputByteSinkBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegAvioOutputByteSink.h"
-#include "internal/graph/runtime/ffmpeg/FFmpegGraphError.h"
+#include "internal/graph/runtime/ffmpeg/FFmpegOutputContextFactory.h"
 
 extern "C" {
-#include <libavutil/error.h>
 #include <libavformat/avio.h>
-#include <libavutil/opt.h>
 }
 
 #include <utility>
 
 namespace media::ffmpeg::graph {
 namespace {
-
-::media::Result<MediaBufferRef> createFormatContextResource(
-    const std::string& url,
-    const std::string& formatName, const std::string& transport)
-{
-    if (formatName.empty()) {
-        return ::media::Result<MediaBufferRef>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "FFmpeg format-context output requires format"));
-    }
-    AVFormatContext* raw = nullptr;
-    const int allocRet = avformat_alloc_output_context2(
-        &raw, nullptr, formatName.c_str(), url.c_str());
-    if (allocRet < 0 || !raw) {
-        return ::media::Result<MediaBufferRef>::failure(
-            FFmpegGraphError::fromCode(
-                allocRet < 0 ? allocRet : AVERROR_UNKNOWN,
-                "avformat_alloc_output_context2"));
-    }
-    ::media::ffmpeg::OutputFormatContextPtr context(raw);
-    if (formatName == "rtsp") {
-        if (transport.empty() || !raw->priv_data)
-            return ::media::Result<MediaBufferRef>::failure(
-                ::media::ErrorInfo::invalidArgument("RTSP publication requires planned transport"));
-        const int ret = av_opt_set(raw->priv_data, "rtsp_transport", transport.c_str(), 0);
-        if (ret < 0)
-            return ::media::Result<MediaBufferRef>::failure(FFmpegGraphError::fromCode(ret, "rtsp_transport"));
-    }
-    if (context->oformat && !(context->oformat->flags & AVFMT_NOFILE)) {
-        const int openRet = avio_open(&context->pb, url.c_str(), AVIO_FLAG_WRITE);
-        if (openRet < 0) {
-            return ::media::Result<MediaBufferRef>::failure(
-                FFmpegGraphError::fromCode(openRet, "avio_open"));
-        }
-    }
-    return FFmpegBufferFactory::wrapOutputFormatContext(std::move(context));
-}
 
 ::media::Result<MediaBufferRef> createByteSinkResource(const std::string& url)
 {
@@ -112,8 +73,12 @@ MediaNodeKind FileOutputNode::staticKind() noexcept
     auto url = requiredNodeOption(nodeOptions(context), "FileOutputNode", "url");
     if (!url) return ::media::Result<MediaBufferRef>::failure(url.error());
     switch (kind.value()) {
-    case MediaOutputResourceKind::FFmpegFormatContext:
-        return createFormatContextResource(url.value(), nodeOption(context, "format"), nodeOption(context, "rtsp_transport"));
+    case MediaOutputResourceKind::FFmpegFormatContext: {
+        auto output = FFmpegOutputContextFactory::open(
+            url.value(), nodeOption(context, "format"), nodeOption(context, "rtsp_transport"));
+        if (!output) return ::media::Result<MediaBufferRef>::failure(output.error());
+        return FFmpegBufferFactory::wrapOutputFormatContext(std::move(output).value());
+    }
     case MediaOutputResourceKind::ByteSink:
         return createByteSinkResource(url.value());
     }
