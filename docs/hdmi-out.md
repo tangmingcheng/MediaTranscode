@@ -1245,3 +1245,101 @@ CLI 1244 初始累计 CPU 0.03 s、工作集 16568320 B，预检退出 1，未�
 FFmpeg 956462、958902 各 943 帧 15.70 s 退出 0。首帧 drm_prime=1 software_frame=0。12:35:48.786 等待，12:35:56.813 media_resumed，generation=2 间隔 20200262434 ns，12:36:24.665 再次等待。先停止源，SIGINT 后 caller_stop 退出 0。单核均峰 11.980657/34.972678%，273 次采样，工作集 30756864 → 34885632 B，峰值 39350272 B，图峰值 5797910 B / 11 对象，23293 次预留全部释放，workerErrors、errors、压力失败均 0，stalledIntervals=6。保留 MPP client 12 driver is not ready、filter range unknown → tv、Packet corrupt dts=1539000、MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。Xorg 2622028 恢复 master。
 
 首段提交 453、边 7 丢 458，共 911。累计提交 922、边 7 丢 930，skipped_connected=0，第二段增量 941。原片第 1、31 包关键帧 PTS 0、30000，末包 942000。按第二段起点 126000 和每帧 1500 个 90 kHz 时钟单位回推，第一段首回放 PTS 157500 前 21 帧，再有 9 包才到关键帧 171000，与首段起播差 30 帧吻合。首段 previous_high_water=1536000，旧 PES 1537500 被隔离，末包 1539000 报损坏。两个末尾各差 2 帧的具体归属尚需逐包核实，不能据此判定网络丢包。无编码 RC、VLC 或 A/V 漂移。未目视或拔插，不计完整通过。
+
+### 2026-12-24 RKMPP 第 37 项 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 接收边界诊断
+
+沿用 6f34c75a 产物。先在 .229 启动抓包和 CLI，核实绑定后在 .174 发送，源结束并再次等待后向本轮抓包和 CLI 发 SIGINT。
+
+```bash
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt37c.pcap 'udp and src host 192.168.130.174 and dst port 61884' </dev/null 2>/tmp/mt37c.cap &
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt37c.run 2>&1 &
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' & sp=$!; echo SRC=$sp; wait $sp; echo RC=$?; sleep 20; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' & sp=$!; echo SRC=$sp; wait $sp; echo RC=$?
+```
+
+.174 FFmpeg 969257、971701 各 943 帧 15.70 s 退出 0。.229 tcpdump 2628253 退出 0，捕获 27082、过滤器报告 27083、内核丢弃 0。源端口 35161、42274 各 17290360 B，重组 TS SHA256 均为 fe618aca811fc8f8a60882a035fca73f01b315b6af2cbf8a32be0ee0b0db9ff2。视频 PID 256 每段 943 个 PES，长度字段均 0，连续计数无跳变，PTS 126000 至 1539000 步长 1500。抓包不证明应用套接字零丢包。
+
+CLI 2628258 首段提交 453、边 7 丢 458，12:38:58.624 等待，12:39:06.652 恢复，generation=2 间隔 20212635351 ns，12:39:34.253 再等待。累计提交 922、边 7 丢 930、skipped_connected=0。单核均峰 11.467342/34.594595%，286 样本，工作集 29958144 → 33718272 B，峰值 38281216 B，图峰值 5797910 B / 11 对象，23463 次预留全部释放，workerErrors、errors、压力失败均 0，stalledIntervals=7。保留 MPP client 12 driver is not ready、filter range unknown → tv、Packet corrupt dts=1539000 和 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed。caller_stop 退出 0，Xorg 2632762 恢复 master。视频直显无 VLC、编码 RC 或音频漂移，未目视或插拔，不计通过。
+
+离线对照使用同前缀 ffprobe 2635487，退出 0。保持管道打开时第一段释放 941 包至 PTS 1536000。接入第二段再输出 943 包，前两包属于旧段 1537500（标记 C）、1539000，随后新段 126000 至 1536000。记录 Packet corrupt dts=1539000、DTS 126000 < 1539000 out of order。关闭管道才释放最后 2 包。符合 [FFmpeg MPEG-TS 解封装](https://ffmpeg.org/doxygen/trunk/mpegts_8c_source.html) 和 [H.264 分帧](https://ffmpeg.org/doxygen/trunk/h264__parser_8c_source.html) 的边界等待行为。
+
+首段 943 − 起播前 21 − 回放首关键帧前 9 − 尾部 2 = 911，第二段 943 − 尾部 2 = 941，合计 1852 与提交加队列丢弃一致。生产日志证实第一段高水位 1536000、隔离 1537500、下一代首包 126000，未单独记录旧段 1539000 最终丢弃位置。离线 EOF 与实时 UDP 静默语义不同，不能把静默作为 EOF。
+
+<details><summary>接收端离线解析命令（仅标准输入，未落盘脚本）</summary>
+
+```bash
+python3 - <<'PY'
+import struct,hashlib
+f=open('/tmp/mt37c.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+streams={}
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ assert len(b)==size-8 and len(b)%188==0
+ streams.setdefault(src,bytearray()).extend(b)
+for port,b in streams.items():
+ pts=[];cc=[];lens=[]
+ for i in range(0,len(b),188):
+  t=b[i:i+188]
+  assert t[0]==71 and not t[1]&128
+  if (t[1]&31)*256+t[2]!=256 or not t[3]&16:continue
+  cc.append(t[3]&15)
+  if not t[1]&64:continue
+  j=5+t[4] if t[3]&32 else 4
+  assert t[j:j+3]==b'\0\0\1' and t[j+7]&128
+  lens.append(int.from_bytes(t[j+4:j+6],'big'))
+  a,c,d,e,g=t[j+9:j+14]
+  pts.append(((a&14)<<29)+(c<<22)+((d&254)<<14)+(e<<7)+(g>>1))
+ print(port,len(b),hashlib.sha256(b).hexdigest(),len(pts),pts[:2],pts[-3:],set(lens),sum((x+1)%16!=y for x,y in zip(cc,cc[1:])),sum(y-x!=1500 for x,y in zip(pts,pts[1:])))
+PY
+python3 - <<'PY'
+import struct,hashlib
+f=open('/tmp/mt37c.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+streams={}
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ assert len(b)==size-8 and len(b)%188==0
+ streams.setdefault(src,bytearray()).extend(b)
+import subprocess,os,select
+p=subprocess.Popen(['/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffprobe','-v','warning','-f','mpegts','-select_streams','v:0','-show_entries','packet=pts,flags','-of','csv=p=0','pipe:0'],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+print('probe',p.pid)
+def drain():
+ b=bytearray()
+ while select.select([p.stdout],[],[],1)[0]:
+  chunk=os.read(p.stdout.fileno(),65536)
+  if not chunk:break
+  b.extend(chunk)
+ rows=[x for x in b.splitlines() if x[:1].isdigit()]
+ print(len(rows),rows[:3],rows[-3:])
+import threading
+def send(data):
+ p.stdin.write(data)
+ p.stdin.flush()
+for data in streams.values():
+ t=threading.Thread(target=send,args=(data,))
+ t.start()
+ drain()
+ t.join()
+p.stdin.close()
+drain()
+print('exit',p.wait())
+PY
+```
+
+</details>
