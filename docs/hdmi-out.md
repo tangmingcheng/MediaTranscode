@@ -1370,3 +1370,61 @@ MediaMTX 2661650 会话 c0c5295f 已发布单轨 H264，1472 > 1452 触发重分
 派生 PID 984978 退出 0，x265 无线程池，WPP 与 lookahead-slices 禁用，耗时 1427.30 s，I/P/B=4/186/753，Main SAR 1:1、60/1、实际 11539197 bps，943 个不同 PTS，关键包序号 1、247、497、747。临时文件 SHA256 5f5b21d470dc02ab31f247f80e2e13008fbed006021d949f7a9158f2a1211fec。FFmpeg 1092910 单次发送 943 帧 15.66 s 退出 0。
 
 CLI 2745565 报 MPP client 12 driver is not ready，13:09:21.148 已开 hevc_rkmpp，13:09:24.421 capacity_stop 后退出 1。AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。保留 85777101 / 1015116486 B，4212 个数据报占用线上预算 4935170 / 5000000 B，剩余 64830 B 小于下次接收上限 65507 B，probe_active=1。不能推断物理内存不足。首次资源抽样前进程已退出，无 CPU、RSS 趋势、HDMI 提交或音频漂移，直显无 VLC。恢复 lightdm，Xorg 2747540 持有 master。未通过。
+
+### 2026-12-24 RKMPP 第 10 项 RTP HEVC 2560×1440p60 ABR 12000 kb/s → HDMI 首帧边界诊断
+
+本地 codex/hdmi-out 277dfbde 相对 6f34c75a 的改动同步 .229 /home/tang/MediaTranscode，因增加 RTP 快照诊断在 out/build/rk-release 重编 CLI，基础库 /home/tang/ffmpeg-rkmpp-bfe755c0，12/12 退出 0。两 HDMI 端口离线，桌面保持运行。沿用上节派生与发送命令，.174 派生 1105689 耗时 1428.58 s，输出 SHA256 与上轮相同，发送 1224087 共 943 帧，均退出 0。
+
+```bash
+f=/tmp/mt10d.run; /usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt10d.pcap 'udp and src host 192.168.130.174 and dst portrange 61884-61885' </dev/null 2>/tmp/mt10d.cap & cap=$!; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-hevc --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >$f 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=; do sleep 0.25; done) >/tmp/mt10d.stats & mon=$!; echo CLI=$cp CAP=$cap MON=$mon; sleep 1; ss -lunp|grep 61884; tail -2 $f
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt10-shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.229 tcpdump 2846463 收 19604、内核丢弃 0，SIGINT 退出 0。采样 2846465 共 33 次，CLI 2846464 进程累计 CPU 比例 0 → 28.2%，RSS 13732 → 25712 KiB。MPP client 12 driver is not ready。第 300 次探测快照 3921 报，discontinuities=0、skipped_before_key=192、key_timestamp=none、submitted_units=0。4212 报 4935170 B 触达同一边界，retained_bytes=85710933，probe_active=0，NotInitialized: raw RTP preflight capture ended before additional probe evidence，退出 1。与上轮持有快照时不同错误，均未到 HDMI。纯视频直显无 VLC 或音频漂移。
+
+网卡抓到 19599 RTP，943 个 marker，序号无缺口。首包 1318 含 VPS、SPS、PPS，序号 1324 为同一时间戳 2865896496 的 IDR 类型 20。探测器初始模拟 SequenceGap，连续性保护跳过首时间戳。下个 IRAP 类型 21 在第 247 组，序号 6682，累计 6292136 B，超出 5000000 B 预算。未修改预算。
+
+<details><summary>离线解析命令</summary>
+
+```bash
+python3 - <<'PY'
+import struct
+f=open('/tmp/mt10d.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+total=0; markers=0; gaps=[]; last=None; keys=set(); count=0
+while True:
+ h=f.read(16)
+ if not h:break
+ _,_,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ assert len(b)==size-8
+ total+=len(b)
+ if dst==61885:continue
+ assert b[0]==128 and b[1]&127==96
+ count+=1
+ seq,ts=struct.unpack_from('!HI',b,2)
+ if last is not None and (seq-last)%65536!=1:gaps.append((last,seq))
+ last=seq
+ p=b[12:]; typ=(p[0]>>1)&63
+ types=[typ]
+ if typ==49:types=[p[2]&63] if p[2]&128 else []
+ if typ==48:
+  types=[];j=2
+  while j<len(p):
+   types.append((p[j+2]>>1)&63)
+   j+=2+int.from_bytes(p[j:j+2],'big')
+  assert j==len(p)
+ if any(16<=v<=21 for v in types) and ts not in keys:
+  keys.add(ts);print('IRAP',markers+1,seq,ts,total,types)
+ if b[1]&128:markers+=1
+ if count==1:print('start',seq,ts,types)
+print('rtp',count,'markers',markers,'gaps',len(gaps),gaps[:4],'wire',total)
+PY
+```
+
+</details>
