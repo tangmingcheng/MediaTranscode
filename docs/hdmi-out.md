@@ -1730,3 +1730,17 @@ MediaMTX 3300071 重分包 1472 > 1452，FFmpeg 3300090 发 943 帧退出 0，CL
 同首轮命令同步启动，VLC 28800 绑定 62020，去除 o= 后两轮 SDP 哈希一致。收到首帧及三张不同动作图。EOF 前迟显 10、606、590、579、578、576 ms，未见 lost bytes 或 buffer deadlock prevented，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
 
 MediaMTX 3305032 重分包 1472 > 1452，FFmpeg 3305048 发 943 帧退出 0，CLI 3305355 两次 RTSP EOF 后自然退出 0，监控 3305356。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 657，软件帧 0，末次显示 334，边 17 丢 359，编码包推弹各 1974。CPU 平均 5.84%，工作集 28418048 → 32727040 B，额度 11802 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3306237 恢复 DRM master。
+
+### 2026-12-24 第31项 RTSP HEVC → RKMPP HDMI + TS/UDP H.264 2560×1440p60 CBR 12000 kb/s 首轮
+
+.229 b7f43523，.174 水扇原片和派生文件哈希同第 28 项。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt31-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt31-hevc.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt31-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt31 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt31.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt31- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+```
+
+MediaMTX 3324323 重分包 1472 > 1452，FFmpeg 3324342 发 943 帧退出 0，CLI 3324358 两次 RTSP EOF 后自然退出 0，监控 3324359。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 672，软件帧 0，末次显示 337，边 17 丢 356，编码包推弹 2693/2692，未见逐边终值，差 1 原因待核查。CPU 平均 6.38%，工作集 28319744 → 31141888 B，额度 12067 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3326180 恢复 DRM master。板端 15:47:55.133 发送结束，提交 13715 个数据报、17253512 B，过期及超期 0。VLC 24160 绑定 62020，日志创建时间为 Windows 15:48:02，未收到首帧，关闭后 cannot peek，跨机时差未校准。改为确认监听后再发。
