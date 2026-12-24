@@ -1724,3 +1724,9 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 ```
 
 MediaMTX 3300071 重分包 1472 > 1452，FFmpeg 3300090 发 943 帧退出 0，CLI 3300277 两次 RTSP EOF 后自然退出 0，监控 3300278。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 687，软件帧 0，末次显示 346，边 17 丢 347，编码包推弹各 2064。CPU 平均 5.95%，工作集 27672576 → 31584256 B，额度 12444 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3301508 恢复 DRM master。VLC 33420 绑定 62020，收到首帧，场景图 1、181 动作不同，buffer deadlock prevented，迟显 11 次最高 516 ms，关窗 SetThumbNailClip failed: 0x800706F4。保留本轮 SDP 供同步启动复核。
+
+### 2026-12-24 第30项 RTSP HEVC → RKMPP HDMI + RTP HEVC 2560×1440p60 CBR 12000 kb/s 同步启动复核
+
+同首轮命令同步启动，VLC 28800 绑定 62020，去除 o= 后两轮 SDP 哈希一致。收到首帧及三张不同动作图。EOF 前迟显 10、606、590、579、578、576 ms，未见 lost bytes 或 buffer deadlock prevented，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+MediaMTX 3305032 重分包 1472 > 1452，FFmpeg 3305048 发 943 帧退出 0，CLI 3305355 两次 RTSP EOF 后自然退出 0，监控 3305356。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 657，软件帧 0，末次显示 334，边 17 丢 359，编码包推弹各 1974。CPU 平均 5.84%，工作集 28418048 → 32727040 B，额度 11802 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3306237 恢复 DRM master。
