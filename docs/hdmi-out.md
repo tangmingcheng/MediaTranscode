@@ -1178,3 +1178,9 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 本地 codex/hdmi-out 9e7fe125 在 out/build/x64-release 使用 3rds/ffmpeg 全量重建，新增解码设备引用和按物理端口创建 NV12 纹理的规划代码，VS2026 Release 878/878 退出 0。设备引用按 [FFmpeg AVBuffer](https://ffmpeg.org/doxygen/trunk/group__lavu__buffer.html) 规则在解码器移交前持有，纹理通过已有互操作层验证 CUDA 与 D3D11 设备一致性。
 
 运行 D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两端口均 disconnected、desktop=inactive。NVIDIA cuda_device=0、nv12_block_mapping=1，Intel cuD3D11GetDevice native=100。仅验证设备枚举和最小块映射。新规划尚未接入呈现节点，实际尺寸纹理、真实帧传输、桌面显示与热插拔待验。
+
+### 2026-12-24 Windows 物理端口独占
+
+本地 codex/hdmi-out 75139005，源码来自当前工作树，依赖 3rds/ffmpeg。为验证 WindowsPortLease 在 out/build/x64-release 全量重建 Release，879/879 退出 0，产物位于同目录。
+
+Linux 以 DRM 接口目录 flock 独占。Windows 采用 [全局对象命名空间](https://learn.microsoft.com/en-us/windows/win32/termserv/kernel-object-namespaces) 与 [CreateEventW](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw)，完整 port_id 的 SHA-256 用于限制对象名长度。规划持有不可继承句柄，先释放纹理和设备再关闭句柄，不依赖线程归属。已有对象返回 WouldBlock，访问被拒保留系统错误。该机制仅协调遵循相同约定的进程。待 Windows 呈现节点接入后验证离线占用、并发争用、异常退出与重新申请。
