@@ -1774,3 +1774,19 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 先确认 VLC 28952 绑定 62020，收到首帧，五张场景图动作变化。播放迟显 81、64、48、31、14 ms，关闭时 stopping current input、Can't read TS packet at 17365560、EOF 后另五次 14603 至 14537 ms，SetThumbNailClip failed: 0x800706F4。未拔插。
 
 MediaMTX 3338077 重分包 1472 > 1452，FFmpeg 3338242 发 943 帧退出 0，CLI 3338265 两次 RTSP EOF 后自然退出 0，监控 3338266。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 686，软件帧 0，末次显示 346，边 17 丢 347，编码包推弹各 2748。CPU 平均 6.90%，工作集 27885568 → 31506432 B，额度 12507 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3339414 恢复 DRM master。
+
+### 2026-12-24 第33项 RTSP HEVC → RKMPP HDMI + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 水扇原片与 HEVC 派生文件哈希同第 28 项。
+
+```bash
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt33-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt33-hevc.mp4
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt33-hevc.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt33 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt33.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt33.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt33- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+```
+
+VLC 9912 先绑定 62020，收到首帧，1 至 721 五张图动作不同，721 与 901 哈希相同。迟显 86、69、52、36、19 ms，停止输入后 Can't read TS packet at 17353716，关窗 SetThumbNailClip failed: 0x800706F4。未拔插。
+
+MediaMTX 3349785 重分包 1472 > 1452，FFmpeg 3349850 发 943 帧退出 0，CLI 3350210 两次 RTSP EOF 后自然退出 0，监控 3350211。MPP CBR 12000000、60/1、GOP 120，DRM PRIME 解码 693、编码 688，软件帧 0，末次显示 346，边 17 丢 347。编码包推弹 2757/2756，MediaRuntimeMetricsCollector::includeChannel 按 EncodedPacket 边汇总，差 1 未定位。SDP PT 33 MP2T/90000，预留和提交各 13807 个数据报，17519632 B，过期、取消和提交失败均 0。CPU 平均 7.17%，工作集 27914240 → 32083968 B，额度 12496 对，错误和停滞 0，纯视频无 A/V 漂移。四个进程退出，LightDM active，Xorg 3351012 恢复 DRM master。
