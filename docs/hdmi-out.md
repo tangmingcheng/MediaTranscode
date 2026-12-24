@@ -1155,3 +1155,14 @@ D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_realtime_vid
 枚举退出 0。NVIDIA 目标断开、CUDA 设备 0，nv12_block_mapping=1，仅证明按 NV12 描述符确定的最小完整色度块可注册、映射、取得数组、解映射并注销。未复制真实像素。Intel 目标断开，cuD3D11GetDevice native=100，未进入映射。
 
 实时 CLI 退出 1，原始错误 `Unsupported: No hardware packet display backend in this build`。MediaPacketPresentationSource 在打开输入前按 DRM 编译开关拒绝请求。进程在预检阶段退出，未采集 PID、CPU、内存，未启动 FFmpeg 或 VLC，无媒体帧或漂移数据。第 100 项未通过。
+
+### 2026-12-24 第 37 项共享拓扑调整后 TS/UDP H.264 1440p60 → HDMI 4K30 回归中止
+
+3710c816、2fddf7b5 依据解码分配和就绪证据规划可选隔离滤镜。本地 VS2026 Release 全量构建退出 0。为回归借用表面隔离路径，从本地 2fddf7b5 同步到 .229 /home/tang/MediaTranscode，复用 out/build/rk-release 和 /home/tang/ffmpeg-rkmpp-bfe755c0 重编 media_transcode_realtime_video_cli，6/6 退出 0。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+.229 CLI 2430850，监听后触发 .174 发送。控制连接意外中断，FFmpeg PID 和双方退出码未取回，日志止于 305 帧 5.06 秒。HDMI 已提交 128，单核均峰 27.759709/34.408602%，工作集 29929472 → 33447936 B，峰值 38191104 B，workerErrors=0，MPP client 12 driver is not ready。直显无 VLC、音频或 A/V 漂移。重连后已核实进程结束，恢复 lightdm 和 Xorg 2436058 master。未计通过。
