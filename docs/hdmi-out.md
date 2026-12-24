@@ -1603,3 +1603,16 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 MediaMTX 3206602 重分包 1472 > 1452，FFmpeg 3206777 单次 943 帧退出 0，CLI 3206847 两次 RTSP EOF 自然退出 0，监控 3206848 采样 48 次。DRM PRIME 解码 763、编码 744，软件帧 0，显示末次 379，边 17 丢 384，编码包推弹各 2980。CPU 平均 7.60%，工作集 29044736 → 32288768 B，额度 14323 对，错误与停滞 0，无 A/V 漂移。板端 PID 已退出，LightDM active，Xorg 3207930 恢复 DRM master。
 
 VLC 33372 绑定 62020，出现 buffer deadlock prevented，随后 2560×1440 场景图 1 至 721 五张有动作与特效变化，721 和 901 哈希相同。关窗 EOF 后五次迟显 24617 至 24555 ms，SetThumbNailClip failed: 0x800706F4。待现场拔插及缓冲异常核查。
+
+### 2026-12-24 第 24 项 RTSP H.264 → RKMPP HDMI-A-2 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+.229 b7f43523，.174 水扇同一临时副本，并发启动。
+
+```bash
+/home/tang/mediamtx-hdmi-v1.22.1/mediamtx /home/tang/mediamtx-hdmi-v1.22.1/hdmi.yml
+/home/tang/ffmpeg-rkmpp-bfe755c0/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt20-shuishan.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt24 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt24.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt24.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt24- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+```
+
+MediaMTX 3213337 重分包 1472 > 1452，FFmpeg 3213548 单次 943 帧退出 0，CLI 3213825 两次 RTSP EOF 自然退出 0，监控 3213826 采样 49 次。DRM PRIME 解码 763、编码 744，软件帧 0，显示末次 379，边 17 丢 384，编码包推弹各 2980。CPU 平均 7.69%，工作集 29569024 → 33427456 B，额度 14108 对，错误与停滞 0，无 A/V 漂移。板端 PID 已退出，LightDM active，Xorg 3214636 恢复 DRM master。SDP PT 33 MP2T/90000。VLC 38268 收到 2560×1440 首帧，场景图前六张动作变化，最后两张近似，迟显 80、63、46、30、13 ms，关窗 SetThumbNailClip failed: 0x800706F4。待现场拔插。
