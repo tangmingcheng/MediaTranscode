@@ -1,4 +1,5 @@
 #include "MediaPreparedGenericInputPlanner.h"
+#include "internal/graph/utils/MediaUrlUtils.h"
 extern "C" {
 #include <libavutil/pixdesc.h>
 }
@@ -930,7 +931,13 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ::media::ErrorInfo::invalidArgument(
                 "raw RTP automatic signaling requires prepared raw RTP audio input"));
     }
-    plan.videoInputStartRequiresKeyFrame = MediaRealtimeRequestClassifier::unreliablePacketBoundary(options);
+    // A live RTSP subscription can start mid-GOP even over reliable TCP.
+    // Synchronized A/V already admits its first video packet through the startup window.
+    const bool rtspVideoOnly =
+        options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly &&
+        MediaRealtimeRequestClassifier::realtimeUrlInput(options) && isRtspUrl(options.input.url);
+    plan.videoInputStartRequiresKeyFrame =
+        rtspVideoOnly || MediaRealtimeRequestClassifier::unreliablePacketBoundary(options);
     MediaRealtimeInputPlanner::applyNodePlans(options, rawInput ? &*rawInput : nullptr, plan);
     if (plan.requiredPreparedInputKind == MediaPreparedRealtimeInputKind::Generic &&
         options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly)
