@@ -975,3 +975,17 @@ D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1
 .229 CLI 2127533 监听后 printf start > /dev/udp/192.168.130.174/61889。两次独立执行相同 Python 触发 FFmpeg，.174 PID 395258、402113 各 943 帧 15.70 秒，退出 0。第一轮生成 SDP，SCP 复制到 VLC 端。VLC 33544 等流 10 秒超时退出 0。第二次 VLC 28780 确认绑定 62020，H264/90000 PT96，6 张截图抽查 181、721 有变化。保留 buffer deadlock prevented、迟显 16 ms、停流 10 秒 EOF 后 5 次迟显 9336–9402 ms、SetThumbNailClip failed 0x800706F4。关闭退出 0。
 
 h264_rkmpp → scale_rkrga → h264_rkmpp 零拷贝。10:19:23.174 等待，10:20:36.997 恢复，HDMI 427 → 896。保留 client 12 driver is not ready、Packet corrupt dts=1539000、旧 PTS 1537500 隔离、cleaning misc group、SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed。caller_stop 退出 0。发送 31635 报，超期、未提交过期及恢复请求均 0，最大提交迟到 13086616 ns。单核平均/峰值 12.39/76.19%，工作集 34160640 → 59539456 B，图峰值 11806573 B / 18 对象，41997 次预留全部释放，workerErrors=0，边 17 丢 896。纯视频无 A/V 漂移。lightdm active，Xorg 2136043 为 DRM master。待目视、物理拔插及迟显核查。
+
+### 2026-12-24 第 39 项 RKMPP TS/UDP H.264 → HDMI + RTP HEVC 2560×1440p60 12 Mbit/s CBR 断流诊断
+
+沿用 56cb8990 产物。实际命令如下。
+
+```bash
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt39 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt39.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/python3 -c 'import os,socket,sys;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.settimeout(90);s.bind(("192.168.130.174",61889));print("ready",flush=True);d,a=s.recvfrom(32);s.close();sys.exit(1) if (a[0],d)!=("192.168.130.229",b"start") else os.execv(sys.argv[1],sys.argv[1:])' /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt39.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt39- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt39.sdp
+```
+
+.229 CLI 2143739 监听后 printf start > /dev/udp/192.168.130.174/61889。两次独立执行相同 Python 触发 FFmpeg，.174 PID 414553、418474 各 943 帧 15.70 秒，退出 0。第一轮生成 SDP，SCP 复制到 VLC 端。VLC 24492 确认绑定 62020，H265/90000 PT96，6 张截图抽查 181、721 有变化。保留 buffer deadlock prevented、迟显 8 ms、停流 10 秒 EOF 后 5 次迟显 9373–9438 ms、SetThumbNailClip failed 0x800706F4。关闭退出 0。
+
+h264_rkmpp → scale_rkrga → hevc_rkmpp 零拷贝。10:24:03.941 等待，10:24:38.840 恢复，HDMI 427 → 896。保留 client 12 driver is not ready、Packet corrupt dts=1539000、旧 PTS 1537500 隔离、cleaning misc group、SIGINT 时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output output is closed。caller_stop 退出 0。发送 31530 报，超期、未提交过期及恢复请求均 0，最大提交迟到 18369723 ns。单核平均/峰值 16.82/70.72%，工作集 34152448 → 58953728 B，图峰值 11776058 B / 17 对象，39034 次预留全部释放，workerErrors=0，边 17 丢 896。纯视频无 A/V 漂移。lightdm active，Xorg 2149910 为 DRM master。待目视、物理拔插及迟显核查。

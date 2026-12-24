@@ -42,7 +42,7 @@
 |36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|复用会话后直出 453→922 次提交，断流自动恢复，待目视和源端差额核查|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
-|39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|未执行|
+|39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
 |40|RKMPP|TS/UDP|H.264|TS/UDP|H.264|已拔插|现场恢复，等待期 VLC 画面变化。a24ec5e1 显式重启对照发送 38301 报无过期，VLC 迟显待查，待原条件复验|
 |41|RKMPP|TS/UDP|H.264|TS/UDP|HEVC|待验|断流恢复，HDMI 提交 895 次，发送 37688 报无过期，待目视、拔插及 VLC 迟显核查|
 |42|RKMPP|TS/UDP|H.264|TS/RTP|H.264|待验|未执行|
