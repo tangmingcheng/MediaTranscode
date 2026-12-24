@@ -311,6 +311,7 @@ endif()
 
 if(WIN32)
     add_library(media_transcode_windows_display STATIC
+        src/internal/display/windows/WindowsPresentationWindow.cpp
         src/internal/display/windows/WindowsConnectorSnapshot.cpp
         src/internal/display/windows/D3D11PresentationDevice.cpp)
     target_compile_features(media_transcode_windows_display PUBLIC cxx_std_20)
