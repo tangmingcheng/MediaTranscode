@@ -1190,3 +1190,9 @@ Linux 以 DRM 接口目录 flock 独占。Windows 采用 [全局对象命名空�
 本地 codex/hdmi-out 8b59e14f，工作树源码与 3rds/ffmpeg 依赖，因新增桌面区域探测和窗口线程在 out/build/x64-release 全量重建 Release，880/880 退出 0，产物位于同目录。依据 [DXGI 多线程注意事项](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/d3d10-graphics-programming-guide-dxgi) 和 [DestroyWindow 线程约束](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroywindow)，每个窗口独立泵送消息，创建线程负责销毁。窗口不接收媒体队列。显示源镜像时拒绝单屏开窗，拓扑或 DPI 变化时隐藏，呈现端需在释放交换链后再释放窗口。
 
 D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两个 HDMI 仍离线，NVIDIA 最小块映射成功，Intel cuD3D11GetDevice native=100。未执行活动桌面路径，尚未接入交换链，窗口行为未实测。
+
+### 2026-12-24 Windows DXGI 交换链
+
+本地 codex/hdmi-out d1ea13d8，工作树源码与 3rds/ffmpeg 依赖，新增交换链与适配器重新枚举后在 out/build/x64-release 全量重建 Release，881/881 退出 0，产物位于同目录。按 [DXGI 翻转模型](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model) 规划双缓冲，按原适配器 LUID 获取新工厂快照并绑定目标桌面输出。[Present 标志](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-present) 限定目标屏幕并请求非阻塞提交，区分繁忙、遮挡、拓扑变化和失败。交换链必须先于窗口释放。
+
+D:/Code/MyCode/MediaTranscode/out/build/x64-release/media_transcode_hdmi_devices.exe 退出 0。两个 HDMI 离线，NVIDIA cuda_device=0、nv12_block_mapping=1，Intel native=100。未执行交换链创建、绘制或 Present，待接入实际视频节点验证。
