@@ -3031,3 +3031,24 @@ sleep 20
 - 首段输入 PTS 126000，预检 before_first_key=9，重放 3 包 184091 B，首 PTS 171000，末 174000。15:37:26.857 开门，首解码包及首帧均为 171000。起播前共 (171000−126000)/1500=30 帧，其中 9 包在预检中跳过，另 21 包在其选包范围外。旧段高水位 1536000，1537500 被 ts_retired_pes 隔离，1539000 仅触发 invalid_boundary_pes 一次，证据偏移 17290924。943−30−2=911，与首段提交 453 加边 7 丢弃 458 相符。
 - 15:37:54.196 等待，15:38:02.226 恢复，generation=2，receiver_gap_ns=20205343749，raw_pts=126000。15:40:20.002 再次等待。离线 ffprobe 142720 首段释放 941 包，续写后释放 7544 包，含旧段 1537500（C）、1539000，及新段 7542 包至 11437500。关闭管道才释放 11439000、11440500，退出 0。保留 Packet corrupt dts=1539000 和 DTS 126000 < 1539000 out of order。该对照说明尾包等待与 UDP 静默一致，不能证明套接字零丢包。
 - 合计 911+7542=8453，与 DRM PRIME 解码、RGA 及提交 4222 加边 7 丢弃 4231 分别一致，软件帧 0。前次差额可按相同条件解释。668 次 3840×2160p30 采样，单核均峰 18.90%/34.41%，RSS 峰末 51576/29308 KiB，图峰值 5797910 B，97722 次预留全部释放，workerErrors=0，stalledIntervals=8。CLI 和 ffprobe 均报 client 12 driver is not ready。等待时 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 141498 恢复。无音频和 VLC，仍待现场目视。
+
+### 2026-12-25 RKMPP 46 TS/UDP HEVC 2560×1440p60 x265 ABR 12000 kb/s → HDMI 4K30 无再编码，刷新率复核
+
+```sh
+scp -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/acceptance/mt46e-source.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/acceptance/mt46e-source.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -video_track_timescale 60000 D:/Code/MyCode/MediaTranscode/out/acceptance/mt46e-win.mp4
+scp -P 10022 D:/Code/MyCode/MediaTranscode/out/acceptance/mt46e-win.mp4 root@192.168.130.174:/tmp/mt46e-win.mp4
+for i in {1..8}; do printf 'file /tmp/mt46e-win.mp4\nduration 15.716667\n'; done >/tmp/mt46e-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt46e-long.list -map 0:v:0 -an -c:v copy /tmp/mt46e-long.mp4
+for f in /tmp/mt46e-win.mp4 /tmp/mt46e-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;if($1!=p[i%943]+int(i/943)*943000||$2!=d[i%943]+int(i/943)*943000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt46 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt46e.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mt46e.mode; sleep .25;done) >/tmp/mt46e.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp "sport = :61884"
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt46e-win.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' >/tmp/mt46e.1 2>&1 & s1=$!; echo FIRST=$s1; wait $s1; echo RC1=$?; sleep 20; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt46e-long.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' >/tmp/mt46e.2 2>&1 & sp=$!; echo SECOND=$sp; wait $sp; echo RC2=$?
+awk '/completed_commits=/{split($2,t,":");sec=t[1]*3600+t[2]*60+t[3];split($6,c,"=");if(c[2]+0>last){if(!n){start=sec;first=c[2]}end=sec;last=c[2]+0;n++}} /state=waiting_for_input/{if(n>1)print first,last,end-start,(last-first)/(end-start);n=0}' /tmp/mt46e.cli
+```
+
+水扇原片两端 SHA256 均为 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。Windows 仅 FFmpeg 制片，会话 41441 退出 0，943 帧，11524.39 kb/s。派生片两端 SHA256 均为 9c4b916fbc8d6d6f3e4530295e32042dc91e17d190a3ff470fd61ced4f283892。.174 拼接 147811，7544 包时间戳与哈希零差异。确认端口绑定后发流 149955、153387，943、7544 帧，12534.6、12499.7 kb/s，均退出 0。
+
+.229 cfe393b6，CLI 154715 映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102，采样 154716。首关键帧前 225 包，回放 3 包 191066 B，15:44:43.930 开门，首包 PTS/DTS 504000/495000，首帧 PTS 504000。首段提交 344、边 7 丢 345，15:45:07.508 等待，15:45:15.535 恢复，generation=2，receiver_gap_ns=20122741603，15:47:33.280 再等待。
+
+632 次显示模式采样均为 3840×2160p30。取每段首次和最后一次计数增长的日志差值，首段 (344−7)/11.288=29.85 次/秒，第二段 (4115−346)/125.706=29.98 次/秒。DRM PRIME 解码及 RGA 均 8233，软件帧 0，提交 4115 加边 7 丢弃 4118 与之相符。此结果支持 30 Hz 下的平均提交速率，未证明逐帧均匀或 60 Hz 实屏。输入到解码差 254，未逐包归因。
+
+单核均峰 20.19%/34.97%，RSS 峰末 32268 KiB，图载荷峰值 5829933 B，86704 次预留全部释放，压力失败及 workerErrors 为 0，stalledIntervals=6。MPP client 12 driver is not ready，cur_frm -6 missing ref poc -11、-13、-16、-18 各两次，画质影响待查。等待后核实 PID 并 kill -INT 154715，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，lightdm active，Xorg 167099 恢复。无音频及 VLC，待目视。
