@@ -3129,3 +3129,17 @@ CLI 239968、采样 239969。16:06:11.352 开门，首包 PTS/DTS 504000/495000�
 - generation=2 偏移 3353774−129000=3224774。末包源 PTS 11439000，末帧源 PTS 11437500。按发送顺序末八包为 11431500、11440500、11437500、11434500、11436000、11439000、11443500、11442000。倒数第七包因重排先送达，不能只用末包减末帧计算差额。
 - 8487−起播前 246−解封装尾包 2=8239。扣除首 CRA 的 4 个前导图像和已送入但显示时间晚于末帧的 11439000、11440500，得到 8233，与 DRM PRIME 解码、RGA 和边 6 数量一致。此为计数和时间戳核对，未强制排空，不推断驱动内部持有位置或停止后仍能恢复。软件帧 0，边 7 提交 4117、丢弃 4116。692 次 4K30，分段 29.95、29.97 次提交/秒。
 - 单核均峰 18.53%/35.16%，RSS 峰末 32528 KiB，图峰值 5829933 B，87189 次预留全部释放，压力失败与 workerErrors 为 0，stalledIntervals=9。CLI 与 ffprobe 均报 client 12 driver is not ready，CLI 参考 POC −11、−13、−16、−18 各两次。等待后核实身份并 kill -INT 239968，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 254544 恢复。无音频及 VLC，仍待目视。
+
+### 2026-12-25 RKMPP 58 HDMI IN 1080p60 → HDMI 4K30 + TS/UDP H.264 1080p60 CBR 12000 kb/s（网络失败）
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt58g-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt58g- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+61d349f8，CLI 映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。VLC 14120 已绑定 62020。.174 runuser 303357、mpv 303361，16:13:23.831–41.010 自然结束，退出 0，缺 libvdpau_rockchip.so。.229 CLI 274201，采样 274202。V4L2 1920×1080p60，MPP CBR 11250000/12000000/12750000，60/1，GOP 120。
+
+16:13:41.136 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，canonical_sequence=973，random_access=1，encoded_bytes=749979，framed_bytes=750019，minimum_ts_bytes=766476，minimum_media_datagrams=583。即使无排队，(766476+583×28)×8/50000000=125.248 ms，超过 100 ms。produced_datagrams=19775，expired_unpublished_access_units=0。VLC 七张，181 与 541 水扇动作变化，901、1081 已显示桌面。两机时钟未标定，抽帧序号不能直接映射到编码序号。VLC PID 257 两次 CC 不连续（0x9/0x0、0x0/0x4），迟显 5 次 22–89 ms，orphaned video window 后 5 次 20565–20630 ms，SetThumbNailClip 0x800706F4，关闭退出 0。未抓包，不能定位 CC 异常。
+
+网络失败后 16:13:45.926 → 16:14:01.984 显示提交 636 → 1117。128 次 4K30，采集 2247，序号跳变 0，显示边 10 推入 2246、取出 1124、丢弃 1122。编码 DRM PRIME 993，软件帧 0，编码包推弹 3917/3914。单核均峰 28.01%/68.82%，工作集初始/峰值 26853376/29220864 B，图峰值 18415015 B，9671 对预留释放，压力失败 0，workerErrors=1，errors=1，stalledIntervals=4。MPP client 12 driver is not ready、cleaning misc group。源结束后 HDMI IN 仍有桌面信号，核实身份后 kill -INT 274201，CaptureInputNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 276623 恢复。无音频、未拔插。
