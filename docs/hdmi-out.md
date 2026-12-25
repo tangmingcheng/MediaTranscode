@@ -3356,3 +3356,31 @@ print(n,'elapsed',time.monotonic()-start, 'power',power(),'events',poll.poll(0))
 os.close(fd)
 PY
 ```
+
+### 2026-12-25 RKMPP 59 HDMI IN 1080p60 → HDMI 4K30 + TS/UDP HEVC 1080p60 CBR 12000 kb/s，采集并发查询诊断
+
+121fe9e1，沿用 mt59h 全部命令，标识改 mt59k，CLI 启动后 3 秒另用上节 /usr/bin/python3 同句柄命令查询 1800 次（独立于采集 fd）。VLC 38216 绑定 62020。.174 runuser/mpv 503724/503728、506355/506365 均退出 0，缺 libvdpau_rockchip.so。首播 16:52:19.110 开始，CLI 16:52:33.639 才启动，仅覆盖第一段尾部和第二段。.229 抓包 430065、CLI 431192、监控 431193、查询 431256，运行库 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。查询 14.388 秒，电源为 1，无事件，1800 次全部相同，无 EINVAL。查询可能干扰驱动，不计验收。
+
+以原限 50 Mbps/100 ms，时间均为主时钟 ns。序号 121 原截止 2460832021，首批观测 2351009511、放行 2360832021，547456 B 至少 89456640。四批后观测 2392059521，剩余 429016 B 至少 70103040，大于可用 68772500。先前批次发布至提交合计 39707451（含等待放行）、提交至恢复合计 354380。首个激活后过期报 2256 采样 2460666569 晚于最迟启动 2460616981。序号 122 首批观测 2465783346、放行 2444165396、截止 2477498687，456276 B 至少 74558720，实际只剩 11715341。两份快照 incomplete=0。序号 133 原始 1007414 B，最少 783 报、168225920 ns，超出整个窗口。
+
+共 1961 个访问单元，超大 10、缺参考 979、发布前时钟过期 0。18300 报产生，17854 提交与抓取，内核丢弃 0，抓包退出 0。发送过期 446，释放时已不可行 308、激活前 122、激活后无 WouldBlock 15、scope_infeasible 1，另有迟交 1，恢复请求 1。源端口 39392，972 个 PES，视频 CC 在第 122、123 起点分别期望 14/15 实得 2/13，132 后 PAT、PMT 期望 6 实得 7，与 VLC 一致。PTS 第 133 跳 952500，NAL 32/33/34/19，其他步长 1500×902、3000×67、1502×1。复用 mt59h 解析，从 for i,(pts,data) 起换为下文。
+
+```python
+ from collections import Counter
+ changes=[(i+1,pts-units[i-1][0],[(v[0]>>1)&63 for v in re.findall(b'\0\0\1(.)',data,re.S)][:12]) for i,(pts,data) in enumerate(units) if i]
+ print(Counter(t[1] for t in changes),max(changes,key=lambda t:t[1]))
+```
+
+另一次解析沿用同命令，将 streams={} 换为 times={};count=0;selected=(120,121,122,123,133)，自 streams.setdefault 起替换如下。每报按最后一个 TS 包识别 PID，第 121 个 PES 抓到 292 个视频报，首末间隔 99681 µs，相邻间隔最小/中位索引/P95 索引/最大 245/301/370/3861 µs，122 仅 27 报。仅为发送端抓包间隔，不等于单次系统调用耗时。
+
+```python
+ for j in range(0,len(b),188):
+  t=b[j:j+188];pid=(t[1]&31)*256+t[2]
+  if pid==257 and t[3]&16 and t[1]&64:count+=1
+ if pid==257 and t[3]&16 and count in selected: times.setdefault(count,[]).append(s*1000000+u)
+for p,a in times.items():
+ gaps=sorted(y-x for x,y in zip(a,a[1:]))
+ if gaps:print(p,len(a),a[-1]-a[0],gaps[0],gaps[len(gaps)//2],gaps[len(gaps)*95//100],gaps[-1])
+```
+
+VLC 7 张抽帧，首图水扇，181 桌面，361、901 运动有变化，1081 桌面，迟显含 9868–9885 ms，orphaned video window，SetThumbNailClip 0x800706F4，退出 0。采集 2029 帧序号连续，128 次 4K30，显示提交 1088，编码 DRM PRIME 1961、软件帧 0，编码包推弹各 7848，单核均峰 33.99%/69.19%，工作集初始/峰值 27090944/32694272 B，图峰值 18660689 B，8623 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源结束后核实身份并 kill -INT 431192，caller_stop 退出 0，Xorg 433603 恢复。纯视频无 A/V 漂移，未拔插。

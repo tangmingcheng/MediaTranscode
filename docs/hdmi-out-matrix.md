@@ -62,7 +62,7 @@
 |56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|提交至少 2608 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
 |57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|提交至少 2534 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
 |58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|6fd9caee 超大 14、缺参考 1522，10 秒空档后 SPS/PPS/IDR 恢复，末段仍等待，VLC 迟显待查，待目视拔插|
-|59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|6fd9caee 空档后 HEVC IDR 恢复，发送过期 122，视频与 PAT/PMT CC 跳变，待复测及拔插|
+|59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|空档后 HEVC IDR 恢复，发送过期 122，121fe9e1 诊断复现首批和中途预算不足，待复测及拔插|
 |60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|6fd9caee 超大 11、缺参考 1270，空档后 IDR 恢复，37819 报序号连续，待查迟显及拔插|
 |61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|6fd9caee 过期 351、迟交 1，121fe9e1 采集 EINVAL 中止，发送序号连续仍有 VLC 花屏，待复测和拔插|
 |62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|提交至少 1705 次，VLC 抽查 5 帧有变化，服务端报丢弃 144，待目视及拔插|
