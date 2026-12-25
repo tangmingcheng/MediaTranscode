@@ -2888,3 +2888,9 @@ DRM PRIME 解码 7294、编码 7285，软件帧 0。首入 PTS 差 (382500−369
 接收抓取 148580 包，抓包丢弃 0。端点提交与抓取均为 RTP 148552、RTCP 28，末次 SR/SDES/BYE 报告 148552。SSRC 41BE4D77 缺 3 包，最大到达间隔 73.313 ms。抓包帧 110294→110295 的 RTP 序号 4955→4959，时间戳均 3793261143，TS 连续性异常，与 VLC 报丢 3 包吻合。PID 257 起始标记 7285 个，tshark 导出 7284 个 PTS，步长均为 1500/90000 秒，最大相邻到达间隔 80.72 ms。帧 5 的 PES 头 210017ac49 解得 382500，吻合首编码包 255/60 秒。帧 131 为 4.25 秒，首个步长亦连续。PTS 连续仍有帧内载荷缺失。
 
 VLC 9 图，首图、01801、04501 内容变化。两次 RC 均停在 600 KiB、解码 2、显示 0，不能作为显示或丢帧证据。迟显 6 次最大 78 ms，退出 SetThumbNailClip failed。预拼接片不替代原生连续源，整体待验。
+
+### 发送过期诊断 25028527
+
+第 34 项规划预计可用至激活相差 275967 ns。参照 [Linux 事件触发快照](https://docs.kernel.org/trace/events.html) 的有界捕获方法，复用跨平台发送线程已有批次统计。按激活前、激活后有或无 WouldBlock 三类，每类保留首个可观测预留过期的值快照。上一批次和当前批次已提交前缀在发送结束或代际清理时输出，避免在过期路径同步格式化。expiry_prefix 的 first/last_sequence 是整批范围，已提交部分看 accounted_submissions 和 last_accounted_sequence，accounting_incomplete 时不可据此分解耗时。计数仍逐次累计，不改队列、协议截止时间、速率或服务预留。进程异常退出可能无法输出快照。
+
+2026-12-25，Windows 本地功能分支 25028527，VS2026 x64 Release 全量构建退出 0，产物 out/build/x64-release。为复测第 34 项，核对 .229 旧文件并同步该提交四个源文件至 /home/tang/MediaTranscode，归档 SHA256 1041e4727678c0fab2cdff28f668a262644416104afe8c975af95e5fdd4b9018。mtenv、ffenv 环境，基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps，原构建目录 /home/tang/MediaTranscode/out/build/rk-release，PID 4093366 退出 0，产物 media_transcode_realtime_video_cli 包含 expiry_prefix，ldd 核对 libavcodec.so.62。构建不代表过期已解决。
