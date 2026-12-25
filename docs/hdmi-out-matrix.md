@@ -20,7 +20,7 @@
 |14|RKMPP|RTP|HEVC|TS/UDP|HEVC|待验|提交 3766，VLC 画面变化，7516 个 PTS 连续，待目视拔插|
 |15|RKMPP|RTP|HEVC|TS/RTP|H.264|待验|提交 3766，VLC 画面变化，7516 个 PTS 连续，待目视拔插|
 |16|RKMPP|RTP|HEVC|TS/RTP|HEVC|待验|提交 3766，VLC 初始迟显 5 次，7516 个 PTS 连续，待目视拔插|
-|17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|未执行|
+|17|RKMPP|RTP|HEVC|RTSP Publish|H.264|待验|提交 3768，VLC 报截断 8759 B 及迟显，待复测及拔插|
 |18|RKMPP|RTP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |19|RKMPP|RTSP|H.264|仅显示|—|—|deab0245，HDMI-A-2 4K30，末次采样 375 次提交，现场确认全屏运动正常，源停自然退出|
 |20|RKMPP|RTSP|H.264|RTP|H.264|已拔插|现场拔插恢复，双端 UDP 载荷一致，VLC 截断 12770 B，迟显待查|
