@@ -1990,3 +1990,18 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 VLC 7420 监听 62020，CLI 3129780 绑定 61884，监控 3129781。FFmpeg 2722344、2726725 两次独立发送，各 943 帧，12534.6 kb/s，均退出 0。首轮 HDMI 提交 346。确认原 CLI 和 VLC 仍监听后再发，10:29:34.074 media_resumed。10:29:38.341 提交 468 后进入等待，16 次采样 encodedPacketsPopped 3754 → 4656，10:29:42.355 恢复至 471，最终 693。现场确认插回后运动恢复。VLC 15 张截图有 11 种哈希，复核 10:29:39、10:29:42、10:29:48 画面变化，日志尾部不完整，未证明零丢包。纯视频无音画漂移项。
 
 DRM PRIME 解码 1632、编码 1630，软件帧 0，边 17 丢弃 709。编码包推入弹出均 6491。288 次 ps 采样 CPU 峰值 32.4%，RSS 峰值/末值 45136/45136 KiB，图载荷峰值 11758979 字节，32308 次预留释放平衡，压力失败 0。停源后仍监听，核实后 kill -INT 3129780，退出 0，errors=0，非自然结束。lightdm active，Xorg 3135349 恢复 DRM master。
+
+### RKMPP 51 同轮拔插及停源再发恢复（2026-12-25，392a9489）
+
+TS/UDP HEVC → HDMI-A-2 + TS/RTP H.264 2560×1440p60 CBR 12000k。水扇原片及派生哈希同 47。
+
+```sh
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt51-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt51-hevc.mp4
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt51.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt51- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt51 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt51.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt51-hevc.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+VLC 24120 监听 62020，SDP PT 33，CLI 3146063 绑定 61884，监控 3146064。FFmpeg 2745173、2748151 各单发 943 帧，12534.6 kb/s，均退出 0。10:33:24.994 提交 40 后等待，9 次采样 encodedPacketsPopped 349 → 829，10:33:27.252 恢复至 42，现场确认运动恢复。首轮累计 274。确认原 CLI 和 VLC 仍监听后再发，10:33:56.877 media_resumed，最终 745 次提交。VLC 12 张截图，复核两轮均有动作变化，日志尾部不完整，未证明零丢包。纯视频无音画漂移项。
+
+DRM PRIME 解码 1632、编码 1631，软件帧 0，边 17 丢弃 764，编码包推入弹出均 6513。248 次 ps 采样 CPU 峰值 32.0%，RSS 峰值/末值 44888/44832 KiB，图载荷峰值 11783261 字节，31461 次预留释放平衡，压力失败 0。停源后核实进程再 kill -INT 3146063，退出 0，errors=0，非自然结束。lightdm active，Xorg 3150583 恢复 DRM master。
