@@ -53,7 +53,7 @@
 |47|RKMPP|TS/UDP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间网络计数增长，VLC 首图异常，复测 16370 包连续，首 IDR 接收截断 89775 字节|
 |48|RKMPP|TS/UDP|HEVC|RTP|HEVC|已拔插|现场恢复，等待期间网络计数增长，VLC 另轮截断 7919 字节，待同轮复核|
 |49|RKMPP|TS/UDP|HEVC|TS/UDP|H.264|已拔插|现场恢复，等待期编码包弹出 950 → 1554，同轮 VLC 6 图变化，待停源再发|
-|50|RKMPP|TS/UDP|HEVC|TS/UDP|HEVC|待验|未执行|
+|50|RKMPP|TS/UDP|HEVC|TS/UDP|HEVC|已拔插|停源再发及现场恢复，等待期编码包弹出 3754 → 4656，同轮 VLC 画面变化|
 |51|RKMPP|TS/UDP|HEVC|TS/RTP|H.264|待验|未执行|
 |52|RKMPP|TS/UDP|HEVC|TS/RTP|HEVC|待验|未执行|
 |53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
