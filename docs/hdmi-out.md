@@ -2020,3 +2020,19 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 VLC 29092 监听 62020，SDP PT 33，CLI 3160794 绑定 61884，监控 3160795。FFmpeg 2765871、2769255 各单发 943 帧，12534.6 kb/s，均退出 0。10:37:41.956 提交 106 后等待，14 次采样 encodedPacketsPopped 886 → 1666，10:37:45.469 恢复至 112，现场确认运动恢复。首轮累计 240。确认原 CLI 和 VLC 仍监听后再发，10:38:11.572 media_resumed，最终 711 次提交。VLC 12 张截图，复核两轮均有动作变化，日志尾部不完整，未证明零丢包。纯视频无音画漂移项。
 
 DRM PRIME 解码 1632、编码 1631，软件帧 0，边 17 丢弃 736，编码包推入弹出均 6495。267 次 ps 采样 CPU 峰值 28.3%，RSS 峰值/末值 44888/44888 KiB，图载荷峰值 11842317 字节，31494 次预留释放平衡，压力失败 0。停源后核实进程再 kill -INT 3160794，退出 0，errors=0，非自然结束。lightdm active，Xorg 3165839 恢复 DRM master。
+
+### RKMPP 53 同轮拔插及停源再发恢复（2026-12-25，392a9489）
+
+TS/UDP HEVC → HDMI-A-2 + RTSP Publish H.264 2560×1440p60 CBR 12000k。水扇及派生哈希同 47。
+
+```sh
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt53-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt53-hevc.mp4
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt53.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt53.yml </dev/null >/tmp/mt53.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt53.mtx
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt53 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt53-hevc.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt53.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt53- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+MediaMTX 1.22.1 首次启动 3175891 默认开启 MoQ，发流前停止并按上方配置重启为 3176529。CLI 3177053，监控 3177054。FFmpeg 2788296、2791221 各单发 943 帧 12534.6 kb/s，退出 0。首轮建立发布 cfa78954，服务端报告 1472 > 1452 字节并重新分包，HDMI 提交 346。原 CLI 持续监听，10:42:41.380 media_resumed。第二轮 VLC 23216 通过 TCP 读取 b5b1dc86。10:42:49.412 提交 586 等待，8 次采样 encodedPacketsPopped 1187 → 1289，10:42:51.418 恢复至 587，最终 751。现场确认运动恢复。VLC 5 张截图，首中末画面变化，出现 buffer deadlock prevented、9–23 ms 迟显和 EOF 后排空时 9376 ms 迟显，未证明无丢包或端到端延迟。纯视频无音画漂移项。
+
+DRM PRIME 解码编码均 1632，软件帧 0，边 16 丢弃 774。编码包推入弹出均 1632。257 次 ps 采样 CPU 峰值 20.7%，RSS 峰值/末值 41472 KiB，图载荷峰值 11623758 字节，31685 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3177053、3176529 均退出 0，CLI errors=0，非自然结束。lightdm active，Xorg 3181630 恢复 DRM master。

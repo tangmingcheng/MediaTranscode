@@ -56,7 +56,7 @@
 |50|RKMPP|TS/UDP|HEVC|TS/UDP|HEVC|已拔插|停源再发及现场恢复，等待期编码包弹出 3754 → 4656，同轮 VLC 画面变化|
 |51|RKMPP|TS/UDP|HEVC|TS/RTP|H.264|已拔插|现场及停源再发恢复，等待期编码包弹出 349 → 829，两轮 VLC 画面变化|
 |52|RKMPP|TS/UDP|HEVC|TS/RTP|HEVC|已拔插|现场及停源再发恢复，等待期编码包弹出 886 → 1666，两轮 VLC 画面变化|
-|53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|待验|未执行|
+|53|RKMPP|TS/UDP|HEVC|RTSP Publish|H.264|已拔插|现场及停源再发恢复，等待期编码包弹出 1187 → 1289，VLC 画面变化，迟显待查|
 |54|RKMPP|TS/UDP|HEVC|RTSP Publish|HEVC|待验|未执行|
 |55|RKMPP|HDMI IN|原始帧|仅显示|—|—|已现场确认运动画面及拔插恢复|
 |56|RKMPP|HDMI IN|原始帧|RTP|H.264|待验|提交至少 2608 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
