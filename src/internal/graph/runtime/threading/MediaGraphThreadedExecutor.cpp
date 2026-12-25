@@ -17,15 +17,20 @@ void logJoinedMediaQueues(MediaGraphExecutionContext& context, bool aborted) noe
     try {
         for (const MediaChannel* channel : context.channels().channels()) {
             if (!channel) continue;
-            const bool video = channel->binding().edgeKind == MediaEdgeKind::RawFrame &&
-                channel->binding().streamKind == MediaStreamKind::Video;
-            if (!video && !(aborted && channel->binding().payloadKind == MediaPayloadKind::GraphEvent))
-                continue;
+            const auto& binding = channel->binding();
+            const char* queueKind = nullptr;
+            if (binding.streamKind == MediaStreamKind::Video) {
+                if (binding.edgeKind == MediaEdgeKind::RawFrame) queueKind = "video_queue ";
+                if (binding.edgeKind == MediaEdgeKind::InputPacket) queueKind = "video_packet_queue ";
+            }
+            if (!queueKind && aborted && binding.payloadKind == MediaPayloadKind::GraphEvent)
+                queueKind = "event_queue ";
+            if (!queueKind) continue;
             const auto& metrics = channel->metrics();
             // Channel counts include control buffers. A clear counts operations, not buffers.
             const std::string prefix = aborted ? "abort." : "joined.";
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
-                prefix + (video ? "video_queue " : "event_queue ") + mediaGraphDiagnosticDescribeChannel(*channel) +
+                prefix + queueKind + mediaGraphDiagnosticDescribeChannel(*channel) +
                 " pushed=" + std::to_string(metrics.pushed.load()) +
                 " popped=" + std::to_string(metrics.popped.load()) +
                 " dropped=" + std::to_string(metrics.queue.dropped.load()) +
