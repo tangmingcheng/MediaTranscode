@@ -2670,4 +2670,4 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mtp5r.pc
 
 VLC 两会话均出图，分别截断 24742/377 B，均有 buffer deadlock prevented、迟显、EOF 及 SetThumbNailClip failed。服务均退出 0。停源后 CLI 保持监听，SIGINT 清理报 Cancelled，退出 0，桌面已恢复。参数集修复验证通过，未通过整体门禁。
 
-按授权将 .229 的 /etc/profile.d/ffenv.sh 中 FF_HOME 更新为 /home/tang/ffmpeg-rkmpp-92aec19-pps，保留原目录及 /etc/profile.d/ffenv.sh.before-92aec19-pps。复制原 bin/include/lib/share，更新新目录 pkg-config 前缀及 libavcodec.so.62.28.102，哈希与候选一致。重新加载 ffenv on，pkg-config、ldd 和 LD_DEBUG=libs 下 realtime CLI --help（PID 3858870，退出 0）均指向新前缀。旧进程不自动切换，CMake 缓存需单独刷新。
+按授权将 .229 的 /etc/profile.d/ffenv.sh 中 FF_HOME 更新为 /home/tang/ffmpeg-rkmpp-92aec19-pps，保留原目录及 /etc/profile.d/ffenv.sh.before-92aec19-pps。复制原 bin/include/lib/share，更新新目录 pkg-config 前缀及 libavcodec.so.62.28.102，哈希与候选一致。重新加载 ffenv on，pkg-config、ldd 和 LD_DEBUG=libs 下 realtime CLI --help（PID 3858870，退出 0）均指向新前缀。旧进程不自动切换。已在 /home/tang/MediaTranscode/out/build/rk-release 刷新 FFmpeg 依赖查找，CMake 配置及生成退出 0，CMakeCache.txt 和 build.ninja 中旧前缀均为 0 处，libavcodec 前缀与运行路径一致。本次未重编 CLI。
