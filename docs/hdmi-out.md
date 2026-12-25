@@ -2098,3 +2098,19 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 VLC 14476 监听 62020，CLI 3229904 绑定 61884，监控 3229905。FFmpeg 2861147、2864146 两次单发均退出 0，8220.4 kb/s。10:57:06.390 提交 459，10:57:29.739 采样 461，间隔 23.349 秒，10:57:29.740 media_resumed，最终 916。两轮均未采到 waiting_device=1。VLC 共 14 图，00901 与 01081 哈希相同，两轮各抽查两张动作变化。日志末次写入 10:57:31，尾部不完整，出现迟显 22332、22359、22343 ms，与停源间隔量级相近，不能归为关闭排空或证明端到端延迟，待抓包核对 PCR、PTS。纯视频无音画漂移项。
 
 DRM PRIME 解码 1856、编码 1814，软件帧 0，边 16 丢弃 940，编码包推入弹出均 7260。286 次 ps 采样 CPU 峰值 40.9%，RSS 峰值/末值 31640/31112 KiB，图载荷峰值 156012846 字节，38798 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3229904 退出 0，errors=0，非自然结束。lightdm active，Xorg 3235009 恢复 DRM master。
+
+### RKMPP 4 物理恢复和跨断流抓包（2026-12-25，392a9489）
+
+RTP H.264 → HDMI-A-2 + TS/UDP H.264 2560×1440p60 CBR 12000k。复用上节 VLC、CLI、FFmpeg 命令，发流两次，接收端先启动抓包。
+
+```powershell
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:120 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt04r.pcapng
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt04r.pcapng -d udp.port==62020,mp2t -T fields -e frame.number -e frame.time_epoch -e mp2t.af.pcr -e mpeg-pes.pts -e mp2t.af.di
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt04r.pcapng -d udp.port==62020,mp2t -Y "frame.number >= 18200 && frame.number <= 19200 && udp contains 00:00:01:e0" -T fields -e frame.number -e frame.time_epoch -e udp.payload
+```
+
+VLC 30816，CLI 3242979，监控 3242980，FFmpeg 2879345、2882404 各单发原片，8220.4 kb/s，均退出 0。首轮 460 次提交，11:01:11.297 media_resumed。11:01:15.563 提交 582 等待，9 次采样编码包弹出 4626 → 5109，11:01:17.822 恢复至 589，最终 851。现场确认运动恢复。VLC 共 13 图，第二轮抽查 1261 和 1621 动作变化。按两端日志时间对照等待窗口收到 2825 个 UDP 包，未独立校准时钟。
+
+dumpcap 38359 包，捕获丢弃 0。包 18350、19103 到达间隔 22.865976 秒，直接解析视频 PES 头 23cc49d6f1、23ccc7a511 的 PTS 分别为 21450.966667、21473.833333 秒，差 22.866667 秒。两包之间有 274 个 PCR 样本，包 19102 PCR 为 21473.683334 秒。两帧 PES 长度字段均为 0，TShark 在 19103 标注上一帧 PTS，19256 才标注 19103 的 PTS。不能据重组完成包断言发送时间戳停滞。VLC 再报迟显 21884、21911、21899 ms，日志末写 11:01:13，需核查断流前滞留的 PES 和解码队列，尚未定位。纯视频无音画漂移项。
+
+DRM PRIME 解码 1856、编码 1815，软件帧 0，边 16 丢弃 895。编码包推入弹出均 7264。252 次 ps 样本 CPU 峰值 38.5%，RSS 峰值/末值 31568/31028 KiB，图载荷峰值 156127649 字节，38169 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3242979 退出 0，errors=0，非自然结束。lightdm active，Xorg 3247738 恢复 DRM master。
