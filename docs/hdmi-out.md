@@ -2314,3 +2314,29 @@ for f in /tmp/mt10r.mp4 /tmp/mt10long.mp4; do /usr/bin/ffprobe -v error -select_
 .174 编码 3055824 耗时 1430.69 秒，I/P/B=4/186/753，943 帧，SAR 1:1，11539197 bps，SHA256 与上次 5f5b21d4…11fec 相同。关键包 1、247、497、747。拼接 3168678，按 1/15360 时基逐包比较 8 段的 PTS/DTS 偏移及 SHA256，7544 包均匹配。长片 SHA256 857e8463b4f2570400df0308b0f57642d8d63b02598cfff143f929234df49d48，内容重复，不能替代原生连续源。发流 3171566，125.68 秒，三次 FFmpeg 均退出 0。
 
 .229 CLI 3476984、监控 3476985，首快照 259 报，提交 5 单元取得首帧。准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码及 RGA 各 7542，软件帧 0，差 2 帧原因待查。边 5 推取各 7542，边 6 推入 7542、取出及显示提交 3767、丢弃 3775，等待与连接跳过均 0。内核 Esmart2-win0 NV12 ACTIVE，504 次模式采样均 3840×2160p30。ps 累计 CPU 最高 21.2%，RSS 峰值及末值 25756 KiB，载荷峰值 9673379 B，结束归零，预留释放各 77735，errors=0。MPP client 12 driver is not ready。源停后仍监听，SIGINT 收尾报 Cancelled: RTP runtime receive was stopped，caller_stop 退出 0，已恢复 LightDM。纯视频直显无输出编码、VLC 或音频漂移项，未目视，未验丢包恢复。
+
+### RKMPP 11 RTP HEVC → HDMI-A-2 + RTP H.264 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 6563c361，Windows FFmpeg 34392，.174 拼接 3201534、发流 3206340，.229 CLI 3508948、监控 3508949，VLC 10128 中途加入。
+
+```sh
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/mt11-shuishan.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt11-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt11-hevc.mp4
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 D:/Code/MyCode/MediaTranscode/out/mt11-hevc.mp4 root@192.168.130.174:/tmp/mt11r.mp4
+for i in {1..8}; do printf 'file /tmp/mt11r.mp4\nduration 15.716667\n'; done >/tmp/mt11long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt11long.list -map 0:v:0 -an -c:v copy /tmp/mt11long.mp4
+for f in /tmp/mt11r.mp4 /tmp/mt11long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,flags,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{if($3~/K/)print "key",NR;h[NR-1]=$4;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;j=i%943;o=(i-j)*256;if($1!=p[j]+o||$2!=d[j]+o||$4!=h[j]||$4!~/SHA256/)bad++}END{print NR-943,bad+0}'
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:190 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.pcapng
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt11r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt11r.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt11long.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+C:/Windows/System32/OpenSSH/scp.exe root@192.168.130.229:/home/tang/MediaTranscode/out/mt11r.sdp D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.sdp
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt11rb.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt11r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.sdp
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.pcapng -d udp.port==62020,rtp -Y "udp.payload[12:2] == 7c:85 || udp.payload[12:2] == 7c:45 || udp.payload[12:2] == 5c:81 || udp.payload[12:2] == 5c:41 || udp.payload[12:2] == 7c:81 || udp.payload[12:2] == 7c:41" -T fields -e frame.number -e rtp.timestamp -e udp.length
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt11r.pcapng -d udp.port==62020,rtp -Y "frame.number >= 46403 && frame.number <= 46594" -T fields -e rtp.seq -e rtp.timestamp -e udp.length -e udp.payload
+```
+
+水扇原片 SHA256 8c6487d7…3316。Windows x265 fast ABR 12000k 耗时 23.34 秒，实际 11531151 bps，943 帧，SAR 1:1，SHA256 e00954bcfdd77621b68e9c5fc24a33001426dcf1417acf1df6dbddbf5f2b4021，与板端 x265 输出不同。关键包 1、247、497、747。拼接 8 段后 SHA256、PTS、DTS 逐包比对 7544 包零差错，单发 125.68 秒，三次 FFmpeg 均退出 0。重复内容不替代原生连续源。
+
+准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码 7542、编码 7516，软件帧 0。解码首帧和网络分支首帧 PTS 1037561475 → 1037600475，相差 26 个帧间隔。边 10 推取 7542，边 11 推取 7517、clear_calls=1，均无队列丢弃。边 16 提交 3766、丢弃 3776，等待及连接跳过 0。554 次采样均为 4K30，内核 NV12 ACTIVE，ps 累计 CPU 最高 43.9%，RSS 峰值/末值 32356 KiB。载荷峰值 15284038 B，结束归零，预留释放各 138024，编码包进出各 22551，errors=0，backpressureItems=12，无音频，漂移不适用。
+
+接收端 PT 96，SSRC 0x75324DEA，抓取 132517 包，抓包丢弃和 TShark RTP 丢包统计均 0。VLC 6 张截图，00001 近黑，00901、01801 有不同正常画面。报 buffer deadlock prevented、lost 28743 bytes、increasing buffer size to 500000、no data received in 10s，迟显 11、9418、9402 ms。帧号 46403–46594 的 192 个 RTP 包头首字节均为 80，序号 46402–46593 连续，时间戳 3965822057，FU-A 头 7c85/7c05/7c45。按 [RFC 6184 §5.8](https://www.rfc-editor.org/rfc/rfc6184#section-5.8) 重组 1 + Σ(UDP 长度 − 22) = 278743 字节，超出 VLC 初始 250000 字节恰好 28743。支持接收端截断，不能据此解释全部迟显。停源后仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，退出 0，LightDM 已恢复。未目视或拔插。

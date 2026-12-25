@@ -14,7 +14,7 @@
 |8|RKMPP|RTP|H.264|RTSP Publish|H.264|已拔插|现场恢复，提交 1286，两次关键帧恢复发布，VLC 新会话有画面，重分包与缓冲迟到待查|
 |9|RKMPP|RTP|H.264|RTSP Publish|HEVC|已拔插|现场恢复，提交 837，关键帧恢复发布，VLC 新会话有画面，重分包与缓冲异常待查|
 |10|RKMPP|RTP|HEVC|仅显示|—|—|接屏 4K30 NV12，准入 7544、解码 7542、提交 3767，待目视、两帧差及丢包恢复验证|
-|11|RKMPP|RTP|HEVC|RTP|H.264|待验|未执行|
+|11|RKMPP|RTP|HEVC|RTP|H.264|待验|提交 3766，VLC 首图近黑后出图，278743 B IDR 对应截断 28743 B，迟显待查，待目视拔插|
 |12|RKMPP|RTP|HEVC|RTP|HEVC|待验|未执行|
 |13|RKMPP|RTP|HEVC|TS/UDP|H.264|待验|未执行|
 |14|RKMPP|RTP|HEVC|TS/UDP|HEVC|待验|未执行|
