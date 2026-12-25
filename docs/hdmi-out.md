@@ -2188,3 +2188,11 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 ```
 
 枚举报 client 12 driver is not ready，HDMI-A-1 connector 197 disconnected，桌面保持运行。CLI 3335657，监控 3335658，.174 FFmpeg 2990967 单发 15.70 秒退出 0，VLC 25020 绑定 62020，8 张截图，00001 和 00721 画面不同。解码 943，skipped_waiting=943，skipped_connected=0，提交 0。编码 906，与解码相差 37，原因待核实。软件帧 0，编码包进出各 3628，backpressureItems=12，errors=0。175 次 ps 采样累计 CPU 最高 34.4%，RSS 峰值/末值 30976/30628 KiB，载荷峰值 155973315 B，最终归零，预留释放各 19271。无音频，漂移不适用。停源后仍监听，SIGINT 清理退出 0。仅验证离线等待统计和并行出图，不替代第 7 项拔插。
+
+### RKMPP 7 重放 RTP H.264 → HDMI-A-2 + TS/RTP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 389af04e 复用第 7 项 mt07r 的 dumpcap、VLC、CLI、FFmpeg 命令，原片只发一次。CLI 3344150，监控 3344151，FFmpeg 3003342 退出 0，VLC 4188。抓包分析执行 `D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt07r.pcapng -d udp.port==62020,rtp -T fields -e frame.time_epoch -e rtp.seq`。
+
+现场确认拔插恢复运动。11:25:40.423 至 11:25:43.185 等待，提交 143 → 144，encodedPacketsPopped 1129 → 1728。按两机墙钟对应窗口收到 3214 包，未校准时差。全程 18646 包，抓包丢弃 0，序号 58244 → 11353 跨回绕连续。VLC 6 张截图，00001、00361、00721 呈现不同画面，不能证明无卡顿。
+
+采样 /sys/kernel/debug/dri/0/summary 的 131 条有效模式均为 3840×2160p30。停源稳定后提交 371 + 等待跳过 153 + 连接跳过 0 + 边 16 丢弃 419 = 解码 943。仅本轮对账，不能回推第 6 项。编码 901，差 42 帧待查。软件帧 0，errors=0，backpressureItems=12，载荷峰值 155879347 B，最终归零。140 次 ps 采样累计 CPU 最高 32.8%，RSS 峰值/末值 31536/30964 KiB，无音频，漂移不适用。源结束后仍运行，SIGINT 清理退出 0，LightDM 已恢复。
