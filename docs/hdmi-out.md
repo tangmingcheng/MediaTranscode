@@ -3023,3 +3023,11 @@ sleep 20
 提交 453 后 15:30:22.492 等待，15:30:30.522 恢复，15:32:48.304 再次等待。旧段高水位 1536000，1537500 被 ts_retired_pes 隔离。FFmpeg 报 Packet corrupt dts=1539000 和 DTS 126000 < 1539000 out of order。ts_demux_discard 仅 invalid_boundary_pes 一次，stream=0，PTS/DTS=1539000，evidence=17290924 与 PCR 边界一致，generation=2。旧段尾包用于识别边界，未投递至新段。新段 raw_pts=126000，receiver_gap_ns=20214607366。DRM PRIME 解码及 RGA 均 8453，软件帧 0，提交 4223，边 7 丢弃 4230。输入与解码差 34，另 32 帧未定位。
 
 710 次 3840×2160p30 采样，单核均值/峰值 19.11%/34.97%，RSS 峰值/末值 51648/33656 KiB，图峰值 5797910 B，97581 次预留全部释放，workerErrors=0，stalledIntervals=8。MPP client 12 driver is not ready。等待时 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 114284 恢复。无音频及 VLC，未目视。
+
+### 2026-12-25 RKMPP 37 TS/UDP H.264 2560×1440p60 8111 kb/s 原码流 → HDMI 4K30（无编码 RC）断流计数复核
+
+沿用 cfe393b6 和 mt37z 全部制备、校验、CLI、抓包及两段发流命令，mt37z 替换为 mt37e。解析和离线管道沿用 mt37c 两段 Python 标准输入，mt37c 替换为 mt37e，ffmpeg-rkmpp-bfe755c0 替换为 ffmpeg-rkmpp-92aec19-pps，与 CLI 映射一致。.174 拼接 105416，7544 包哈希和时间戳无差异，发流 108686、112098，均退出 0。.229 抓包 128538、CLI 128539、采样 128540。抓包退出 0，121920 包，内核丢弃 0。端口 34439、42326 各 943、7544 个 PES，长度字段均 0，CC 与 PTS 步长 1500 无异常。
+
+- 首段输入 PTS 126000，预检 before_first_key=9，重放 3 包 184091 B，首 PTS 171000，末 174000。15:37:26.857 开门，首解码包及首帧均为 171000。起播前共 (171000−126000)/1500=30 帧，其中 9 包在预检中跳过，另 21 包在其选包范围外。旧段高水位 1536000，1537500 被 ts_retired_pes 隔离，1539000 仅触发 invalid_boundary_pes 一次，证据偏移 17290924。943−30−2=911，与首段提交 453 加边 7 丢弃 458 相符。
+- 15:37:54.196 等待，15:38:02.226 恢复，generation=2，receiver_gap_ns=20205343749，raw_pts=126000。15:40:20.002 再次等待。离线 ffprobe 142720 首段释放 941 包，续写后释放 7544 包，含旧段 1537500（C）、1539000，及新段 7542 包至 11437500。关闭管道才释放 11439000、11440500，退出 0。保留 Packet corrupt dts=1539000 和 DTS 126000 < 1539000 out of order。该对照说明尾包等待与 UDP 静默一致，不能证明套接字零丢包。
+- 合计 911+7542=8453，与 DRM PRIME 解码、RGA 及提交 4222 加边 7 丢弃 4231 分别一致，软件帧 0。前次差额可按相同条件解释。668 次 3840×2160p30 采样，单核均峰 18.90%/34.41%，RSS 峰末 51576/29308 KiB，图峰值 5797910 B，97722 次预留全部释放，workerErrors=0，stalledIntervals=8。CLI 和 ffprobe 均报 client 12 driver is not ready。等待时 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 141498 恢复。无音频和 VLC，仍待现场目视。
