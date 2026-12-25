@@ -2921,3 +2921,25 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pc
 水扇原片，Windows FFmpeg 9276，.174 拼接 4038285、发流 4060358，.229 MediaMTX 4155507、CLI 4157185、监控 4157186，VLC 33532。制备、拼接、发流均退出 0，HEVC 哈希与前轮一致，7544 包校验无差异。进程映射 ffmpeg-rkmpp-92aec19-pps。无拔插，提交 3646，边 18 丢弃 3648，425 行 4K30。DRM PRIME 解码 7294、编码 7293，软件帧 0，编码包推取各 29176。单核均值/峰值 61.44%/86.49%，RSS 峰值/末值 33508 KiB，载荷峰值 11737613 B、末值 0，预留释放各 134080，workerErrors=0，无音频。停源 CLI 和服务退出 0，桌面恢复。
 
 提交与抓取 149001，RTP 148970、RTCP 31，抓包丢弃、RTP 统计丢失、过期均 0，未触发快照。TS 连续性过滤无命中，7293 个起始标记，帧 5 首 PTS 361500，后续 7292 个 PTS 步长均 1500。VLC 9 图，首图与 01801 不同，RC 显示 0 不采信，迟显 5 次最高 78 ms，退出 SetThumbNailClip failed。预拼接源按用户要求用于紧接的重放。未复现不能证明过期已解决。
+
+### RKMPP 34 34r RTSP HEVC → HDMI-A-2 + TS/RTP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 CLI 25028527，复测命令如下。
+
+```sh
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: source}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: source}, {action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {source: {}, hdmi: {}}' >/tmp/mt34r.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt34r.yml </dev/null >/tmp/mt34r.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt34r.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "host 192.168.130.229 and host 192.168.96.122 and udp dst portrange 62020-62021" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63034 --rc-quiet --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt34r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt34e-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt34r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mt34r.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts -e frame.time_relative
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -Y "mp2t.pid==257 && mp2t.pusi==1" -T fields -e frame.number -e mp2t.pusi
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -c 5 -Y "frame.number==5" -T fields -e udp.payload
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34r.pcapng -d udp.port==62020,rtp -d udp.port==62021,rtcp -Y "udp.dstport==62021" -T fields -e frame.number -e rtcp.pt -e rtcp.sender.packetcount
+```
+
+复用 mt34e 的水扇预拼接源，.174 发流 4088561，.229 MediaMTX 4173605、CLI 4175213、监控 4175214，VLC 35684。发流 7544 帧退出 0。进程映射 ffmpeg-rkmpp-92aec19-pps。15:00:27.541 提交 369 后等待，30.551 恢复至 370，期间编码包通道出队 2978 → 3641，现场确认运动恢复。末次提交 3551，等待跳过 167，边 18 丢弃 3576，415 行 4K30。DRM PRIME 解码 7294、编码 7293，软件帧 0，编码包推取各 29176。425 次采样，单核均值/峰值 61.27%/96.84%，RSS 峰值/末值 33288 KiB，载荷峰值 11737613 B、末值 0，预留释放各 134195，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
+
+提交与抓取 149000，RTP 148970、RTCP 30，末次 SR 报告 148970。抓包丢弃、RTP 统计丢失、过期均 0。TS 连续性过滤无命中，7293 个起始标记，帧 5 首 PTS 367500，后续 7292 个 PTS 步长均 1500。VLC 9 图，首图与 01801 内容变化。RC 显示 0 不采信，迟显 7 次最高 78 ms，Direct3D11 报 Could not create the depth stencil texture (0x80070057)，退出 SetThumbNailClip failed。未触发过期快照，不能判定原故障已修复，预拼接源仅作专项复测。
