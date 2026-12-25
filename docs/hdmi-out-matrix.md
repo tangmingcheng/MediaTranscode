@@ -51,7 +51,7 @@
 |45|RKMPP|TS/UDP|H.264|RTSP Publish|HEVC|待验|RTSP 关键帧恢复，等待期间 HDMI 430→475，待目视拔插及迟显核查|
 |46|RKMPP|TS/UDP|HEVC|仅显示|—|—|392a9489 断流恢复，提交 345 → 816，显示边丢弃 816/1632，待查帧率及目视|
 |47|RKMPP|TS/UDP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间网络计数增长，VLC 首图异常，复测 16370 包连续，首 IDR 接收截断 89775 字节|
-|48|RKMPP|TS/UDP|HEVC|RTP|HEVC|待验|未执行|
+|48|RKMPP|TS/UDP|HEVC|RTP|HEVC|已拔插|现场恢复，等待期间网络计数增长，VLC 另轮截断 7919 字节，待同轮复核|
 |49|RKMPP|TS/UDP|HEVC|TS/UDP|H.264|待验|未执行|
 |50|RKMPP|TS/UDP|HEVC|TS/UDP|HEVC|待验|未执行|
 |51|RKMPP|TS/UDP|HEVC|TS/RTP|H.264|待验|未执行|
