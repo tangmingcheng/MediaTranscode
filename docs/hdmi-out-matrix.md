@@ -39,7 +39,7 @@
 |33|RKMPP|RTSP|HEVC|TS/RTP|H.264|待验|复测 1278→1285 现场恢复，7033 个视频 PES 时间戳连续，编码包计数差 1 复现，VLC 迟显 78 ms|
 |34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|待验|复测 609→612 现场恢复，发送端过期未发 3 包，RTP 缺 4956–4958，VLC 迟显 78 ms。25028527 拔插 369→370 恢复，未复现过期，VLC 纹理错误待查|
 |35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|1288→1293 现场恢复，转发时间戳连续，VLC 截断 53277 B（前轮 26716 B）|
-|36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|提交 345，PPS 错误清零，MPP 提示对应 CRA 未使用参考项，抓包确认 VLC 截断 4576 B，待拔插|
+|36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|1353→1357 现场恢复，CLI 无 PPS 错误，MPP 四条 CRA 参考项提示，VLC 截断 32619 B（前轮 4576 B）|
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|提交 453→922，断流恢复，抓包及离线分帧核对 34 帧差额，待目视及旧包去向核查|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
 |39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
