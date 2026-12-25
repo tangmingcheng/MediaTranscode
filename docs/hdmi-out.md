@@ -3223,3 +3223,24 @@ for b in streams.values():
 ```
 
 VLC 11 张抽帧，181 水扇、721 桌面，1081、1441、1621 水扇动作变化。初期迟显 5 次 12–79 ms，恢复附近 5 次 9299–9301 ms，orphaned video window 后 5 次 9700–9741 ms，SetThumbNailClip 0x800706F4，退出 0。采集 2746 帧序号连续，156 次 4K30，显示提交 1336，编码 DRM PRIME 2678、软件帧 0，编码包推弹各 10716。单核均峰 39.09%/59.26%，工作集初始/峰值 27234304/33345536 B，图峰值 19213652 B，11835 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源结束后核实身份并 kill -INT 328261，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 331322 恢复。纯视频，未拔插，发送过期未解决。
+
+### 2026-12-25 RKMPP 60 HDMI IN 1080p60 → HDMI 4K30 + TS/RTP H.264 1080p60 CBR 12000 kb/s，超限后恢复
+
+6fd9caee，沿用 mt58h 播放两次、采样和抓包流程，mt58h 替换为 mt60h，VLC 与 CLI 命令如下。复用 mt58h Python，路径同步替换，streams 初始化后增加 seq=[]，UDP 提取后将原载荷断言替换为下列检查，按模 65536 核对相邻序号。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt60h-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt60h- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mt60h.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+```python
+ assert len(b)==size-8 and b[0]==128 and b[1]&127==33
+ seq.append(int.from_bytes(b[2:4],'big'))
+ b=b[12:]
+ assert len(b)%188==0
+ streams.setdefault(src,bytearray()).extend(b)
+print('rtp',len(seq),sum((y-x)%65536!=1 for x,y in zip(seq,seq[1:])),sum((y-x-1)%65536 for x,y in zip(seq,seq[1:])))
+```
+
+VLC 30504 绑定 62020，.174 runuser/mpv 394045/394049、396861/396868 均退出 0，缺 libvdpau_rockchip.so。.229 抓包 341467、CLI 341988、采样 341989，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。16:31:13.911 序号 961 随机访问帧 803002 B，TS 至少 820620 B、624 报、135.2928 ms，原限 50 Mbps/100 ms。3321 个访问单元，超大 11、缺参考 1270、发布前时钟过期 0。余 2040 与捕获 PES 一致。源端口 37213，产生及抓包各 37819 报，内核丢弃 0，抓包退出 0，RTP 序号和 PID 257 CC 无跳变，sender would_block、过期均 0。第 961 个已发 PES 的 PTS 跳 721500（多 8 秒），NAL 7/8/5，其余步长 1500。末段桌面仍有未交付帧。
+
+VLC 13 张，181、1081、1621 水扇动作不同。迟显 5 次 11–78 ms，恢复附近 5 次 7032–7113 ms，orphaned video window、SetThumbNailClip 0x800706F4，退出 0。采集 3390 帧序号连续，192 次 4K30，显示提交 1660，编码 DRM PRIME 3321、软件帧 0，编码包推弹各 13288，单核均峰 39.03%/79.56%，工作集初始/峰值 27709440/34267136 B，图峰值 19129749 B，13256 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。停源后核实身份并 kill -INT 341988，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 346034 恢复。纯视频，未拔插。
