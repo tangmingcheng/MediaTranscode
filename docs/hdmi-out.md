@@ -3244,3 +3244,40 @@ print('rtp',len(seq),sum((y-x)%65536!=1 for x,y in zip(seq,seq[1:])),sum((y-x-1)
 VLC 30504 绑定 62020，.174 runuser/mpv 394045/394049、396861/396868 均退出 0，缺 libvdpau_rockchip.so。.229 抓包 341467、CLI 341988、采样 341989，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。16:31:13.911 序号 961 随机访问帧 803002 B，TS 至少 820620 B、624 报、135.2928 ms，原限 50 Mbps/100 ms。3321 个访问单元，超大 11、缺参考 1270、发布前时钟过期 0。余 2040 与捕获 PES 一致。源端口 37213，产生及抓包各 37819 报，内核丢弃 0，抓包退出 0，RTP 序号和 PID 257 CC 无跳变，sender would_block、过期均 0。第 961 个已发 PES 的 PTS 跳 721500（多 8 秒），NAL 7/8/5，其余步长 1500。末段桌面仍有未交付帧。
 
 VLC 13 张，181、1081、1621 水扇动作不同。迟显 5 次 11–78 ms，恢复附近 5 次 7032–7113 ms，orphaned video window、SetThumbNailClip 0x800706F4，退出 0。采集 3390 帧序号连续，192 次 4K30，显示提交 1660，编码 DRM PRIME 3321、软件帧 0，编码包推弹各 13288，单核均峰 39.03%/79.56%，工作集初始/峰值 27709440/34267136 B，图峰值 19129749 B，13256 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。停源后核实身份并 kill -INT 341988，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 346034 恢复。纯视频，未拔插。
+
+### 2026-12-25 RKMPP 61 HDMI IN 1080p60 → HDMI 4K30 + TS/RTP HEVC 1080p60 CBR 12000 kb/s，IDR 恢复及过期
+
+6fd9caee，沿用 mt60h 全部命令，mt60h 替换为 mt61h，--video-codec h264 改为 --video-codec hevc，NAL 类型取 (v[0]>>1)&63。VLC 36048 绑定 62020，.174 runuser/mpv 409290/409294、412338/412342 均退出 0，缺 libvdpau_rockchip.so。.229 抓包 351804、CLI 352315、采样 352316，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。
+
+16:34:03.148 序号 961 随机访问帧 740018 B，TS 至少 756324 B、575 报、124.69184 ms，原限 50 Mbps/100 ms。3023 个访问单元中超大 10、缺参考 1081、发布前时钟过期 0。余 1932 与 PES 起点数量一致，不证明每包完整。第 961 个已发 PES 的 PTS 跳 721500（多 8 秒），NAL 32/33/34/19，其余步长 1500。源端口 51852，复用产生 35506 报，媒体提交及抓包各 35155、另有端点 2 提交 14。抓包退出 0，内核丢弃 0，视频 CC 跳变 2 次。RTP 43694→43778、43787→44056 各缺 83、268，分别在第 1921、1922 个视频 PES 起点之后。发送器过期 351，释放时不可行 261、批次激活前 76、激活后无 WouldBlock 13、仲裁前 1。另有 submitted_after_deadline=1，video_loss_recovery_requests=1。补充解析首次计数变量与包长重名，位置作废，以下为修正后命令。
+
+```sh
+python3 - <<'PY'
+import struct,hashlib
+f=open('/tmp/mt61h.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+streams={}; seq=[]; count=0
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ assert len(b)==size-8 and b[0]==128 and b[1]&127==33
+ seq.append(int.from_bytes(b[2:4],'big'))
+ b=b[12:]
+ assert len(b)%188==0
+ if len(seq)>1 and (seq[-1]-seq[-2])%65536!=1:print('gap',seq[-2:],(seq[-1]-seq[-2]-1)%65536,'after PES start',count)
+ for j in range(0,len(b),188):
+  if b[j+1]&64 and (b[j+1]&31)*256+b[j+2]==257:count+=1
+print('rtp',len(seq),sum((y-x)%65536!=1 for x,y in zip(seq,seq[1:])),sum((y-x-1)%65536 for x,y in zip(seq,seq[1:])))
+PY
+```
+
+VLC 16 张抽样，181 水扇，1081 明显花屏和桌面残影，1441、1621 恢复运动画面。两次 CloseMainWindow 返回 False，核实 36048 身份后 Stop-Process，退出 −1，日志止于 D3D11VA 枚举，不能据此认定接收端零丢包。未建立抽帧与发送时刻映射，不能将花屏直接归因于上述缺口。
+
+采集 3092 帧序号连续，175 次 4K30，显示提交 1509，编码 DRM PRIME 3024、软件帧 0，编码包推弹各 12097，单核均峰 39.20%/63.49%，工作集初始/峰值 27656192/34172928 B，图峰值 19266336 B，12106 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。停源后核实身份并 kill -INT 352315，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 355858 恢复。纯视频，未拔插，发送过期、迟交及花屏待查。
