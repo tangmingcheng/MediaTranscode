@@ -16,6 +16,7 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     m_waiting = m_target->waiting();
     m_presented = 0;
     m_skipped = 0;
+    m_skippedWaiting = 0;
     return FFmpegNodeRuntime::start(context);
 }
 
@@ -43,7 +44,8 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (!result) return Step::failure(result.error());
     m_waiting = m_target->waiting();
     if (m_target->submitted()) ++m_presented;
-    else if (!m_waiting) ++m_skipped;
+    else if (m_waiting) ++m_skippedWaiting;
+    else ++m_skipped;
     return processProgress();
 }
 

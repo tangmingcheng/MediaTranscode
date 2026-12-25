@@ -16,7 +16,8 @@ struct MediaPresentationProgress {
             mediaGraphDiagnosticLog(diagnostics, MediaGraphDiagnosticPhase::RuntimeNode,
                 "presentation completed_commits=" + std::to_string(sample.commits) +
                     " waiting_device=" + std::to_string(sample.waiting) +
-                    " skipped_connected=" + std::to_string(sink.skipped()));
+                    " skipped_connected=" + std::to_string(sink.skipped()) +
+                    " skipped_waiting=" + std::to_string(sink.skippedWaiting()));
         return sample;
     }
 };
