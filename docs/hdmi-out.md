@@ -2392,3 +2392,28 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt13r.pc
 准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码 7542、编码 7516，软件帧 0。解码与网络分支首帧 PTS 2904819233 → 2904858233，差 26 个帧间隔，与帧数差一致。边 10 推取 7542，边 11 推取 7517、clear_calls=1，均无队列丢弃。边 16 提交 3766、丢弃 3776，无等待或连接跳过。539 次采样均为 4K30，内核 NV12 ACTIVE，ps 累计 CPU 最高 51.2%，RSS 峰值/末值 32336/31676 KiB，载荷峰值 15456748 B，结束归零，预留释放各 138641，编码包进出各 30068，backpressureItems=12，无音频，漂移不适用。
 
 抓取 154266 包，抓包丢弃 0，未命中 TS 跳号或丢弃过滤器。解析 7515 个 PTS 从 2904858000 到 2916129000，间隔均为 1500。第 153587 包原始 PES 头另确认末帧 2916130500，合计与编码数一致。VLC 9 张抽图，00001、00901、07201 内容不同，日志尾部截断，不能排除迟显。停源后仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，退出 0，LightDM 已恢复。未目视或拔插。
+
+### RKMPP 14 RTP HEVC → HDMI-A-2 + TS/UDP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 6563c361，Windows FFmpeg 27232，.174 拼接 3315306、发流 3319941，.229 CLI 3596792、监控 3596793，VLC 29932 绑定 62020。
+
+```sh
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/mt14-shuishan.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt14-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt14-hevc.mp4
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 D:/Code/MyCode/MediaTranscode/out/mt14-hevc.mp4 root@192.168.130.174:/tmp/mt14r.mp4
+for i in {1..8}; do printf 'file /tmp/mt14r.mp4\nduration 15.716667\n'; done >/tmp/mt14long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt14long.list -map 0:v:0 -an -c:v copy /tmp/mt14long.mp4
+for f in /tmp/mt14r.mp4 /tmp/mt14long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,flags,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{if($3~/K/)print "key",NR;h[NR-1]=$4;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;j=i%943;o=(i-j)*256;if($1!=p[j]+o||$2!=d[j]+o||$4!=h[j]||$4!~/SHA256/)bad++}END{print NR-943,bad+0}'
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:190 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt14r.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt14r.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt14r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt14r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt14long.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt14r.pcapng -d udp.port==62020,mp2t -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt14r.pcapng -d udp.port==62020,mp2t -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt14r.pcapng -d udp.port==62020,mp2t -Y "frame.number > 150000 && udp.payload contains 00:00:01:e0:00:00:80:80:05" -T fields -e frame.number -e udp.payload | Select-Object -Last 3
+```
+
+原片及 HEVC 副本 SHA256 与第 11 项一致，x265 fast ABR 12000k 耗时 23.37 秒，x265 报告 11524.39 kb/s。拼接 8 段后 7544 包内容和时间戳偏移检查均匹配，单发 125.68 秒，三次 FFmpeg 均退出 0。重复片不替代原生连续源。
+
+准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码 7542、编码 7516，软件帧 0。解码与网络分支首帧 PTS 2315546697 → 2315585697，差 26 个帧间隔，与帧数差一致。边 10 推取 7542，边 11 推取 7517、clear_calls=1，均无队列丢弃。边 16 提交 3766、丢弃 3776，无等待或连接跳过。568 次采样均为 4K30，内核 NV12 ACTIVE，ps 累计 CPU 最高 51.9%，RSS 峰值/末值 32568/31828 KiB，载荷峰值 15426780 B，结束归零，预留释放各 139075，编码包进出各 30068，backpressureItems=12，无音频，漂移不适用。
+
+抓取 154614 包，抓包丢弃 0，未命中 TS 跳号或丢弃过滤器。解析 7515 个 PTS 从 2315586000 到 2326857000，间隔均为 1500。第 153643 包原始 PES 头另确认末帧 2326858500，合计与编码数一致。VLC 9 张抽图，00001、00901、07201 内容不同，日志尾部截断，不能排除迟显。停源后仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，退出 0，LightDM 已恢复。未目视或拔插。
