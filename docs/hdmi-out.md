@@ -2824,3 +2824,33 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt32z.pc
 DRM PRIME 解码 7294、编码 7283，软件帧 0。初始滤镜与网络分支首入 PTS 差 (154500−138000)/1500=11 帧，与边 12、13 推取量 7295、7284 差额一致。编码包通道合计入出均 29136。发送末序号 149228，接收抓取 149228 包，抓包丢弃 0，TS skips/drops 过滤无命中。视频 PID 257 起始标记 7283 个。tshark 直接导出 7282 个 PTS，全部相邻步长为 1500/90000 秒，最大相邻到达间隔 73.78 ms。首个起始标记在抓包帧 5，手解 PES 头 210009b709 为 154500，与首编码包 103/60 秒吻合。下一标记帧 132 为 1.716666666 秒，首个步长亦连续。
 
 VLC 9 图，首图与 01801 内容不同，拔插前后显示 1515 → 3119，丢帧均 5、损坏和不连续均 0。EOF 前迟显 6 次最大 87 ms，EOF 后另 5 次最大 11799 ms，退出 SetThumbNailClip failed。预拼接片不替代原生连续源，整体待验。
+
+### RKMPP 33 拔插 RTSP HEVC → HDMI-A-2 + TS/RTP H.264 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 CLI 6563c361，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。水扇原片与 Windows 副本 SHA256 一致，Windows FFmpeg 3384 退出 0，943 帧 11524.39 kb/s，回传哈希一致。.174 拼接 3874448、发流 3877496，.229 MediaMTX 4039266、CLI 4041275、采样 4041276，VLC 7896。
+
+```sh
+scp -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z-source.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z-source.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -video_track_timescale 60000 D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z-win.mp4
+scp -P 10022 D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z-win.mp4 root@192.168.130.174:/tmp/mt33z-win.mp4
+for i in {1..8}; do printf 'file /tmp/mt33z-win.mp4\nduration 15.716667\n'; done >/tmp/mt33z-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt33z-long.list -map 0:v:0 -an -c:v copy /tmp/mt33z-long.mp4
+for f in /tmp/mt33z-win.mp4 /tmp/mt33z-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;if($1!=p[i%943]+int(i/943)*943000||$2!=d[i%943]+int(i/943)*943000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: source}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: source}, {action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {source: {}, hdmi: {}}' >/tmp/mt33z.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt33z.yml </dev/null >/tmp/mt33z.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt33z.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "host 192.168.130.229 and host 192.168.96.122 and udp dst port 62020" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63033 --rc-quiet --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt33z- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt33z-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt33z --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mt33z.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng -d udp.port==62020,rtp -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts -e frame.time_relative
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng -d udp.port==62020,rtp -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng -d udp.port==62020,rtp -Y "mp2t.pid==257 && mp2t.pusi==1" -T fields -e frame.number -e mp2t.pusi
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng -d udp.port==62020,rtp -c 5 -Y "frame.number==5" -T fields -e udp.payload
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt33z.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+```
+
+8 段 7544 包哈希与 PTS/DTS 校验匹配，拼接、发流均退出 0。14:24:08.135 提交 1278 后等待，14.416 恢复至 1285，期间 encodedPacketsPopped 10224 → 11670，现场确认运动恢复。末次提交 3333，等待跳过 350，边 18 丢弃 3361。390 行均 4K30。410 次 ps 累计 CPU 最高 57.4%，RSS 峰值/末值 34388/33240 KiB，CLI 单核均值/峰值 61.78%/104.35%，载荷峰值 11924077 B、末值 0，预留释放各 129222，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
+
+DRM PRIME 解码 7044、编码 7033，软件帧 0。首入 PTS 差 (363000−346500)/1500=11 帧，与边 12、13 推取量 7045、7034 差额一致。编码包合计推入 28137、取出 28136，复现差 1。总计 131444−128082−3361=1，末态 queued=0。MediaGraphThreadedExecutor 正常退出仅逐边记录原始视频队列，差额所属编码边及消息类型待查。
+
+发送末序号 144154，接收仅抓 62020，未抓 RTCP，不能直接与发送末序号相减推算丢包。抓取 144125 包，抓包丢弃 0，RTP SSRC 41D3E044 统计丢失 0，最大间隔 72.332 ms，TS skips/drops 过滤无命中。视频 PID 257 起始标记 7033 个。tshark 导出 7032 个 PTS，步长均为 1500/90000 秒，最大相邻到达间隔 85.43 ms。首标记抓包帧 5，手解 PES 头 21001713f1 为 363000，与首编码包 242/60 秒吻合。帧 193 为 4.033333333 秒，首个步长亦连续。
+
+VLC 9 图，首图、01801、03601 内容变化。拔插前后 RC 均停在 640 KiB、解码 2、显示 0，不能作为显示或丢帧证据。迟显 5 次最大 78 ms，退出 SetThumbNailClip failed。预拼接片不替代原生连续源，整体待验。
