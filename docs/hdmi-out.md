@@ -1930,3 +1930,16 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 CLI 3044964，监控 3044965。FFmpeg 2602334、2608189、2612585 分三次单发，均退出 0，12534.6 kb/s。首次生成 SDP，VLC 33044 未确认监听，33300 使用最后一条命令改 mt47b.log，曾监听但第二轮无图。第三轮 VLC 31076 监听 62020，首图 00001 花屏，00181、00361、00541、00721 正常变化。live555 lost 36845 bytes，buffer deadlock prevented，迟到最高 173 ms，未抓包，不能推定网络丢包或接收截断。
 
 直显运行中 DRM 3840×2160@30。第二轮累计 817 次提交，第三轮第 957 次后 10 次 waiting_device=1，期间 encodedPacketsPopped 至少 5729 → 5957，插回现场确认运动恢复，最终 1207 次提交。解码 2575、编码 2573，软件帧 0，边 17 丢弃 1230。668 次 ps 样本 CPU 峰值 21.1%，RSS 峰值/末值 44840/44780 KiB，图载荷峰值 11923144 字节，54536 次预留释放平衡，压力失败 0。源结束仍监听，核实后 kill -INT 3044964 退出 0，errors=0，非自然退出。lightdm active，Xorg 3057291 恢复 DRM master。待抓包复核首图。
+
+### 第 47 项首图复核（2026-12-25，392a9489）
+
+复用上节派生、CLI、两次 FFmpeg 单发及最后一条 VLC 命令，日志改 mt47b.log。第二轮接收前执行以下抓包，按 UDP 长度和负载核查 RTP 头及 FU-A。
+
+```powershell
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:45 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt47.pcapng
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt47.pcapng -d udp.port==62020,rtp -T fields -e udp.length -e udp.payload
+```
+
+CLI 3068949、监控 3068950、FFmpeg 2632341 和 2638141（均退出 0，12534.6 kb/s）、VLC 3.0.24 PID 32576。HDMI 提交 346 → 817，未拔线。解码 1632、编码 1628、软件帧 0，显示边丢弃 815。409 次 ps 采样 CPU 峰值 27.5%，RSS 峰值/末值 44692/44632 KiB，图载荷峰值 11809636 字节，34157 次预留释放平衡，压力失败 0，纯视频。停源后仍监听，核实后 kill -INT 3068949，退出 0，errors=0，非自然结束。lightdm active，Xorg 3076332 恢复 DRM master。
+
+接收网卡抓到 16370 包，抓包丢弃 0，序号 11865–28234 连续。起始为非 IDR。首次 IDR 的 FU-A 序号 12135–12368，时间戳 0x91c6b933，首尾 7c85/7c45，中间 232 包均为 7c05。按 [RFC 6184 §5.8](https://www.rfc-editor.org/rfc/rfc6184#section-5.8) 重组，1 + Σ(UDP 长度 − 8 − 12 − 2) = 339775 字节。VLC 报 lost 89775 bytes 并扩至 500000，与 [live555 模块](https://github.com/videolan/vlc/blob/3.0.x/modules/access/live555.cpp) 初始容量 250000 的截断量完全一致。首图近黑，第 181 帧截图正常，不能排除非 IDR 起播的影响。前轮 36845 字节未抓包，不外推。保留接收端异常，不修改发送器参数。
