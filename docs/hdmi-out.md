@@ -1914,3 +1914,19 @@ D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/
 同上构建路径及依赖，按功能分支 8a83b212、392a9489 重编，分别处理重排和 DTS 缺失。后者双人复审通过，Windows VS2026 Release 全量构建退出 0，有 WIN32_LEAN_AND_MEAN 重定义警告，未验证 Windows 实屏。依据 [FFmpeg 的 AVPacket 时间戳](https://ffmpeg.org/doxygen/trunk/structAVPacket.html) 与 [模差实现](https://ffmpeg.org/doxygen/trunk/mathematics_8c_source.html)，沿用每流每代时钟，只有 DTS 推进解码顺序，PTS 按最近周期对齐，映射失败不提交状态。无新增线程或队列。相邻有效 DTS 超过半周期的恢复未经验证。
 
 392a9489 复用首测命令，TS/UDP HEVC 2560×1440p60，x265 ABR 12000k → HDMI-A-2，无再编码、VLC 或音画漂移。CLI 3588949 监听，监控 3588950。FFmpeg 2255382 和 2259329 各发一遍，均退出 0，12534.6 kb/s。首轮预读跳过 225 包，保留 3 包 191066 字节。16:56:29 已提交 345，16:56:39.229 media_resumed，最终 816。DRM PRIME 解码和 RGA 各 1632，软件帧 0。显示边 7 推入 1632、取出 816、丢弃 816，不能据此认定 60 fps 实屏通过。680 次 ps 采样 CPU 峰值 12.7%，RSS 峰值与末值 31108 KiB，图载荷峰值 5829933 字节，压力失败 0，预留与释放各 26229。源结束后仍监听，核实身份后 kill -INT 3588949，收尾出现 Cancelled: FFmpegNodeRuntime output channel closed，最终 errors=0，退出 0，非自然退出。进程已清，lightdm active，Xorg 3601315 恢复 DRM master。现场错过，待重放。
+
+### RKMPP 47 物理恢复，VLC 首图异常（2026-12-25，392a9489）
+
+.174 水扇原片与第 46 项同哈希，派生 943 帧。TS/UDP HEVC 2560×1440p60 → HDMI-A-2 + RTP H.264 同规格 CBR 12000k。纯视频无音画漂移。
+
+```sh
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt47-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt47-hevc.mp4
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt47 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt47.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt47-hevc.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt47.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt47- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt47.sdp
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt47c.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt47- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt47.sdp
+```
+
+CLI 3044964，监控 3044965。FFmpeg 2602334、2608189、2612585 分三次单发，均退出 0，12534.6 kb/s。首次生成 SDP，VLC 33044 未确认监听，33300 使用最后一条命令改 mt47b.log，曾监听但第二轮无图。第三轮 VLC 31076 监听 62020，首图 00001 花屏，00181、00361、00541、00721 正常变化。live555 lost 36845 bytes，buffer deadlock prevented，迟到最高 173 ms，未抓包，不能推定网络丢包或接收截断。
+
+直显运行中 DRM 3840×2160@30。第二轮累计 817 次提交，第三轮第 957 次后 10 次 waiting_device=1，期间 encodedPacketsPopped 至少 5729 → 5957，插回现场确认运动恢复，最终 1207 次提交。解码 2575、编码 2573，软件帧 0，边 17 丢弃 1230。668 次 ps 样本 CPU 峰值 21.1%，RSS 峰值/末值 44840/44780 KiB，图载荷峰值 11923144 字节，54536 次预留释放平衡，压力失败 0。源结束仍监听，核实后 kill -INT 3044964 退出 0，errors=0，非自然退出。lightdm active，Xorg 3057291 恢复 DRM master。待抓包复核首图。
