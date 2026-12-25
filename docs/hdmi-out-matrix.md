@@ -29,7 +29,7 @@
 |23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|原测 buffer deadlock prevented；短片结束后才拔线，加长片复测 1551→1557 现场拔插恢复，网络持续，单次 PTS 间隔 2827 待查|
 |24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|提交 379，复测 467→472 现场拔插恢复，113 秒缺 2 个 RTP 包待查|
 |25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|复测 896→897 现场拔插恢复，双端 150335 包序号一致，迟显最大 77 ms|
-|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|提交 380，VLC 3 图变化，截断 334 B，待拔插及接收核查|
+|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|复测 2999→3002 现场拔插恢复，转发时间戳连续，VLC 截断 18892 B|
 |27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|提交 379，VLC 4 图变化，截断 10121 B，播放迟显最高 935 ms，待拔插及接收核查|
 |28|RKMPP|RTSP|HEVC|仅显示|—|—|现场全屏运动正常，复测提交 337，DRM PRIME 解码 693|
 |29|RKMPP|RTSP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间编码包弹出 267 → 945，VLC 同轮超时，另轮 4 图变化，待同轮复核|

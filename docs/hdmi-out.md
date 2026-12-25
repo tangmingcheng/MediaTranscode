@@ -2696,3 +2696,25 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt25z.pc
 8 段 7544 包及时间戳校验匹配，拼接、发流均退出 0。13:40:20.384 提交 896 后等待，24.176 恢复至 897，期间 encodedPacketsPopped 7154 → 8001。现场确认拔插后运动恢复。末次提交 3559、等待跳过 217，边 18 丢弃 3588，DRM PRIME 解码 7364、编码 7343，软件帧 0。417 次 ps 累计 CPU 最高 86.0%，RSS 峰值/末值 50252/34196 KiB，405 行模式均 4K30。载荷峰值 11763363 B、末值 0，预留释放各 146374，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
 
 发送端 eth0 只取前 80 B，接收端抓全包，各 150335 包、抓包丢弃均 0。两端 RTP 序号从 14376 至 33638，按模 65536 连续且逐包相同，未命中 TS 跳号或丢弃。解析 7342 个 PTS，从 114000 至 11125500，第 150315 包原始 PES 另确认末帧 11127000，7343 个时间戳间隔均 1500。VLC 9 图，首图与 02701 内容不同，5 次迟显最大 77 ms，退出 SetThumbNailClip failed。预拼接片不替代原生连续源；本轮未复现第 24 项缺包，不能排除其异常。
+
+### RKMPP 26 拔插 RTSP H.264 → HDMI-A-2 + RTSP Publish H.264 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 CLI 6563c361，进程映射为 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。原片为 .174 水扇，拼接 3688062、发流 3691176，.229 MediaMTX 3889357、CLI 3891838、采样 3891839，VLC 28928。
+
+```sh
+for i in {1..8}; do printf 'file /home/tang/Video_weapon_skin_shuishan.mp4\nduration 15.716667\n'; done >/tmp/mt26z-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt26z-long.list -map 0:v:0 -an -c:v copy /tmp/mt26z-long.mp4
+for f in /home/tang/Video_weapon_skin_shuishan.mp4 /tmp/mt26z-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;next}{i=NR-944;if($1!=i*1000||$2!=i*1000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: source}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: source}, {action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {source: {}, hdmi: {}}' >/tmp/mt26z.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt26z.yml </dev/null >/tmp/mt26z.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt26z.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "host 192.168.130.229 and host 192.168.96.122 and tcp port 8554" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.pcapng
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt26z-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt26z --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63026 --rc-quiet --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt26z- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.pcapng -d tcp.port==8554,rtsp -Y "rtp.marker == 1" -T fields -e frame.number -e rtp.marker -e rtp.timestamp
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.pcapng -d tcp.port==8554,rtsp -Y "tcp.analysis.retransmission || tcp.analysis.lost_segment || tcp.analysis.zero_window" -T fields -e frame.number
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.pcapng -d tcp.port==8554,rtsp -Y "rtp.marker == 1" -T fields -e frame.number -e rtp.marker -e rtp.seq
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt26z.pcapng -d tcp.port==8554,rtsp -Y "frame.number > 23667 && frame.number <= 24047" -T fields -e rtp.seq -e rtp.payload
+```
+
+8 段 7544 包及时间戳校验匹配，拼接、发流均退出 0。13:47:49.242 提交 2999 后等待，51.752 恢复至 3002，期间 encodedPacketsPopped 6015 → 6151。现场确认拔插后运动恢复。末次提交 3646、等待跳过 138，边 17 丢弃 3670，DRM PRIME 解码编码各 7454，软件帧 0。420 次 ps 累计 CPU 最高 91%，RSS 峰值/末值 50248/30084 KiB，413 行模式均 4K30。载荷峰值 11625878 B、末值 0，预留释放各 145120，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
+
+MediaMTX 13:46:09 发布 d90a11b5，1472 > 1452 重新分包，13:46:23 VLC 会话 701007a4 加入，13:48:13 结束。接收端抓取 176124 包，抓包丢弃 0，TCP 重传、缺段、零窗口过滤无命中。转发侧 6559 个 RTP marker 时间戳 3027678139 至 3037515139，步长均 1500。VLC 8 图，首图与 04501 内容不同。RC 中段显示 2689、丢失 3、损坏 1、不连续 2。live555 截断 18892 B 后扩容至 500000。接收端序号 35265–35451 无缺口，FU-A 重组 268892 B，与初始容量 250000 B 的差值吻合。两次 buffer deadlock prevented，EOF 前迟显 8/9/10 ms，10 秒无数据 EOF 后另 5 次最大 9347 ms，退出 SetThumbNailClip failed。预拼接片不替代原生连续源，未通过整体门禁。
