@@ -1960,3 +1960,18 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt48c.pc
 CLI 3088585，监控 3088586，三次 FFmpeg 2660027、2672167、2677161 均完整单发退出 0，12534.6 kb/s。第一轮提交 346。VLC 34100 未确认监听（mt48b.log、mt48.pcapng 空抓），重启 30888 确认 62020 后第二轮抓得 16387 包，序号 11876–28262 连续。11929–12106 为 HEVC 类型 1 FU，178 个分片按 2 + Σ(UDP 长度 − 23) 重组 257919 字节，超过 VLC 250000 容量 7919 字节，与 lost 7919 一致。5 张截图，首张和 361 帧可见不同正常画面。现场报告未拔线，10:19:16 内核 vp1 停用，10:19:21 重启 3840×2160p30，原因未定。停源期间接口 connected，提交 730 等待，第三次发流 10:19:54.870 恢复 731。
 
 第三轮现场拔插，内核 10:19:58 停用、10:20:00 重启。提交 830 后等待 2.508 秒，期间编码包弹出 5505 → 5910，恢复采样 837，最终 1125，现场确认运动恢复。第三轮无同步 VLC 截图及抓包。纯视频，解码 2575、编码 2571、软件帧 0，边 17 丢弃 1167。711 次 ps 采样 CPU 峰值 28.6%，RSS 峰值/末值 44996/44996 KiB，图载荷峰值 11789745 字节，55812 次预留释放平衡，压力失败 0。停源后仍运行，核实后 kill -INT 3088585，退出 0，errors=0，非自然退出。lightdm active，Xorg 3101512 恢复 DRM master。
+
+### RKMPP 49 同轮拔插恢复（2026-12-25，392a9489）
+
+TS/UDP HEVC → HDMI-A-2 + TS/UDP H.264 2560×1440p60 CBR 12000k。水扇原片与第 47 项派生哈希一致。
+
+```sh
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt49-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt49-hevc.mp4
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt49.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt49- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt49 --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt49-hevc.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+VLC 30016 先监听 62020，CLI 3115018 绑定 61884，监控 3115019，FFmpeg 2701476 单次发完 943 帧，12534.6 kb/s，退出 0。10:24:34.839 提交 115 等待，11 次采样中 encodedPacketsPopped 950 → 1554，10:24:37.598 恢复至 119，最终 260。现场再次明确确认拔插后运动恢复。VLC 同轮 6 张截图均可辨认且动作变化，日志末尾不完整，截图编号不代表独立编码帧数，未证明零丢包。纯视频无音画漂移项。
+
+DRM PRIME 解码 689、编码 688，软件帧 0。边 17 丢弃 289，编码包推入和弹出均 2756。159 次 ps 采样 CPU 峰值 30.8%，RSS 峰值/末值 44320/44320 KiB。图载荷峰值 11697392 字节，13786 次预留释放平衡，压力失败 0。源结束仍监听，核实后 kill -INT 3115018，退出 0，errors=0，非自然结束。lightdm active，Xorg 3118083 恢复 DRM master。尚未单独验证停源再发和长时延迟。
