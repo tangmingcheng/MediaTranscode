@@ -49,7 +49,7 @@
 |43|RKMPP|TS/UDP|H.264|TS/RTP|HEVC|待验|HDMI 与 VLC 均有恢复证据，待目视拔插及迟显核查|
 |44|RKMPP|TS/UDP|H.264|RTSP Publish|H.264|待验|RTSP 关键帧恢复，等待期间 HDMI 445→475，待目视拔插及迟显核查|
 |45|RKMPP|TS/UDP|H.264|RTSP Publish|HEVC|待验|RTSP 关键帧恢复，等待期间 HDMI 430→475，待目视拔插及迟显核查|
-|46|RKMPP|TS/UDP|HEVC|仅显示|—|—|a7fc36b1 断流恢复，4K30 长段 29.96 次提交/秒，门控前后 8239、解码 8233，待核对两帧去向及目视|
+|46|RKMPP|TS/UDP|HEVC|仅显示|—|—|61d349f8 断流恢复，4K30 长段 29.97 次提交/秒，8239 包与 8233 帧差额对应 4 个前导图像和 2 个晚于末帧的 PTS，待目视|
 |47|RKMPP|TS/UDP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间网络计数增长，VLC 首图异常，复测 16370 包连续，首 IDR 接收截断 89775 字节|
 |48|RKMPP|TS/UDP|HEVC|RTP|HEVC|已拔插|现场恢复，等待期间网络计数增长，VLC 另轮截断 7919 字节，待同轮复核|
 |49|RKMPP|TS/UDP|HEVC|TS/UDP|H.264|已拔插|现场恢复，等待期编码包弹出 950 → 1554，同轮 VLC 6 图变化，待停源再发|

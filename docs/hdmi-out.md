@@ -3117,3 +3117,15 @@ CLI 206892，采样 206893。预检关键帧前 225 包，回放 3 包，首包 
 - 8487−起播前 246−静默尾包 2=8239，解封装边 4、门控边 5 均推入和取出 8239，零丢弃、零清空，无 ts_retired_pes 或 ts_demux_discard。与 H.264 第 37 项不同，旧段尾包未被同样隔离。
 - 解码边 6 收发均 8233，DRM PRIME、RGA 各 8233，软件帧 0。差 6 与第 247 包 CRA 后四个先于首帧的 RASL 和另外两帧相符，后两帧尚无逐帧去向证据，不能只按 SPS 重排上限认定。边 7 推入 8233、取出 4116、丢弃 4117。668 次 4K30，分段 29.83、29.96 次提交/秒。
 - 单核均峰 19.16%/34.59%，RSS 峰末 33216 KiB，图峰值 5829933 B，88212 次预留全部释放，压力失败与 workerErrors 为 0，stalledIntervals=8。CLI 与 ffprobe 均报 client 12 driver is not ready，CLI 参考 POC −11、−13、−16、−18 各两次。等待时核实身份后 kill -INT 206892，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 219838 恢复。无音频和 VLC，待目视。
+
+### 2026-12-25 RKMPP 46 TS/UDP HEVC 2560×1440p60 x265 ABR 12000 kb/s → HDMI 4K30 无再编码，末包与末帧
+
+按 [FFmpeg 收发与排空语义](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)，共享 VideoDecodeNode 在成功送包与验证输出帧时记录最近 PTS，区分普通送包与空包排空。复用节点线程、固定标量及 stop 摘要，不保留帧、不改变调度。61d349f8 核验原文件与传输包后同步 .229 /home/tang/MediaTranscode，在 out/build/rk-release 增量重建 media_transcode_realtime_video_cli（233550），进程映射 /home/tang/ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。按要求未编译 Windows。
+
+沿用 mt46g 全部制备、校验、发流、抓包、CLI、监控和复读命令，mt46g 替换为 mt46h，解析输出 pts[-3:] 改为 pts[-8:]。原片和派生哈希同 mt46e，Windows FFmpeg 943 帧退出 0。.174 拼接 265549，7544 包校验一致，发流 267753、270614 各 943、7544 帧，12534.6、12499.7 kb/s，均退出 0。.229 抓包 239967 退出 0，171397 包，内核丢弃 0。源端口 52067、47998，两段 TS 哈希同 mt46g，CC 与排序后 PTS 步长 1500 无异常。ffprobe 257755 退出 0，管道保持打开依次释放 941、7544 包，关闭才释放 11443500、11442000。
+
+CLI 239968、采样 239969。16:06:11.352 开门，首包 PTS/DTS 504000/495000，首帧 504000。提交 345、边 7 丢 344 后 16:06:34.929 等待，16:06:42.959 恢复，receiver_gap_ns=20130819572，16:09:00.839 再等待。边 4、5 各收发 8239，解码器接受 8239，last_accepted_pts=14663774，last_received_pts=14662274，drain_requests=0。
+
+- generation=2 偏移 3353774−129000=3224774。末包源 PTS 11439000，末帧源 PTS 11437500。按发送顺序末八包为 11431500、11440500、11437500、11434500、11436000、11439000、11443500、11442000。倒数第七包因重排先送达，不能只用末包减末帧计算差额。
+- 8487−起播前 246−解封装尾包 2=8239。扣除首 CRA 的 4 个前导图像和已送入但显示时间晚于末帧的 11439000、11440500，得到 8233，与 DRM PRIME 解码、RGA 和边 6 数量一致。此为计数和时间戳核对，未强制排空，不推断驱动内部持有位置或停止后仍能恢复。软件帧 0，边 7 提交 4117、丢弃 4116。692 次 4K30，分段 29.95、29.97 次提交/秒。
+- 单核均峰 18.53%/35.16%，RSS 峰末 32528 KiB，图峰值 5829933 B，87189 次预留全部释放，压力失败与 workerErrors 为 0，stalledIntervals=9。CLI 与 ffprobe 均报 client 12 driver is not ready，CLI 参考 POC −11、−13、−16、−18 各两次。等待后核实身份并 kill -INT 239968，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 254544 恢复。无音频及 VLC，仍待目视。
