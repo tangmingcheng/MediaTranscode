@@ -3099,3 +3099,21 @@ trace_headers 178270、ffprobe 178273、拼接 180042、复用 180248、管道 f
 CRA 的 POC LSB 250，按日志 cur_frm −6，delta_poc_s0_minus1 为 4、1、2、1，得到 −11、−13、−16、−18。四个 used_by_curr_pic_s0_flag 均为 0。[MPP 参考列表处理](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/dec/h265/h265d_dpb.c) 对 ST_FOLL 同样查找和记录缺失，只有 cur_used 成立才据此置 miss_ref_flag。可解释警告编号，不能仅凭警告推断 CRA 解码错误或认定两次出现的具体触发点。
 
 长段 7544 包。管道打开 3 秒、6 秒均为 7542 包、7537 帧，最后一帧 PTS 11433000。关闭后均为 7544，末帧 PTS 11443500。SPS 重排上限为 2，不代表所有在途帧数。离线重封装为 11879.6 kb/s，与 .174 实时 UDP 封装 12499.7 kb/s 不同。生产累计差 254 中，起播前 250 与时间戳相符，另 4 帧不能从该对照直接分配给解封装和解码，需生产边计数。
+
+### 2026-12-25 RKMPP 46 TS/UDP HEVC 2560×1440p60 x265 ABR 12000 kb/s → HDMI 4K30 无再编码，生产逐边计数
+
+参考 [GStreamer tracing](https://gstreamer.freedesktop.org/documentation/additional/design/tracing.html) 的边界观测和 [FFmpeg 解码排空语义](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html)。共享执行器仅在线程汇合后按 State 级别记录既有视频输入包队列指标，含控制缓冲，clear_calls 是调用次数。未新增队列、线程或逐包分配，不改变图、背压和错误处理。工作分支 a7fc36b1 校验变更文件后同步 .229 /home/tang/MediaTranscode，在 out/build/rk-release 增量重建 media_transcode_realtime_video_cli（200878），进程映射 /home/tang/ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。按要求未编译 Windows。
+
+沿用 mt46e 全部制备、校验、CLI、采样、发流及计速命令，mt46e 替换为 mt46g。另在 CLI 前启动下列抓包，源流结束后按 PID 中断抓包。离线重组、管道复读沿用 mt37c 两段 Python，mt37c 替换为 mt46g，ffmpeg-rkmpp-bfe755c0 替换为 ffmpeg-rkmpp-92aec19-pps。第一段将 zip(pts,pts[1:]) 改为 zip(sorted(pts),sorted(pts)[1:])，在 pts[:2] 后另打印 pts[246:251] 以核查重排。
+
+```sh
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt46g.pcap 'udp and src host 192.168.130.174 and dst port 61884'
+```
+
+水扇原片及派生 MP4 与 mt46e 哈希一致。Windows FFmpeg 会话 60961 退出 0。.174 拼接 220987，7544 包核验无差异，发流 223253、226614，943、7544 帧，12534.6、12499.7 kb/s，均退出 0。.229 抓包 206891 退出 0，171397 包，内核丢弃 0。端口 57407、35290 各 943、7544 个 PES，连续计数与排序后 PTS 步长 1500 无异常。ffprobe 221076 退出 0，先释放 941 包，续写释放 7544 包（前两包 PTS 1542000、1540500 属旧段），关闭才释放 11443500、11442000。
+
+CLI 206892，采样 206893。预检关键帧前 225 包，回放 3 包，首包 PTS/DTS 504000/495000，首帧 504000。首段提交 345、显示边丢 344。15:57:57.465 等待，15:58:05.494 恢复，generation=2，旧高水位 1542000，新段 raw_pts=129000，receiver_gap_ns=20131790630，16:00:23.385 再等待。
+
+- 8487−起播前 246−静默尾包 2=8239，解封装边 4、门控边 5 均推入和取出 8239，零丢弃、零清空，无 ts_retired_pes 或 ts_demux_discard。与 H.264 第 37 项不同，旧段尾包未被同样隔离。
+- 解码边 6 收发均 8233，DRM PRIME、RGA 各 8233，软件帧 0。差 6 与第 247 包 CRA 后四个先于首帧的 RASL 和另外两帧相符，后两帧尚无逐帧去向证据，不能只按 SPS 重排上限认定。边 7 推入 8233、取出 4116、丢弃 4117。668 次 4K30，分段 29.83、29.96 次提交/秒。
+- 单核均峰 19.16%/34.59%，RSS 峰末 33216 KiB，图峰值 5829933 B，88212 次预留全部释放，压力失败与 workerErrors 为 0，stalledIntervals=8。CLI 与 ffprobe 均报 client 12 driver is not ready，CLI 参考 POC −11、−13、−16、−18 各两次。等待时核实身份后 kill -INT 206892，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 219838 恢复。无音频和 VLC，待目视。
