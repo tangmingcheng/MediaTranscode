@@ -2084,3 +2084,17 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt03r.pc
 CLI 3215958、监控 3215959，FFmpeg 2842299、2848232 两次完整单发均退出 0，8220.4 kb/s。首轮 HDMI 提交 458，VLC 6880 按 SDP 监听 62020。第二轮 10:54:13.738 media_resumed，10:54:22.021 提交 708 等待，10 次采样 encodedPacketsPopped 4232 → 4640，10:54:24.531 恢复至 714，最终 840，现场确认运动恢复。接收侧 16436 包序号 15687–32122 连续，抓包丢弃 0。按两端时间戳对照，等待期间 2615 包（22478–25092），最大相邻间隔 14.934 ms，主机时钟误差未校准。VLC 5 张截图，首中末动作变化，报 buffer deadlock prevented、迟显 12 ms 和 EOF 后排空时迟显 9498 ms，未见 lost bytes。纯视频无音画漂移项。
 
 DRM PRIME 解码 1856、编码 1812，软件帧 0，边 16 丢弃 893，编码包推入弹出均 5439。368 次 ps 采样 CPU 峰值 33.6%，RSS 峰值/末值 31436 KiB，图载荷峰值 155834043 字节，40059 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3215958 退出 0，errors=0，非自然结束。lightdm active，Xorg 3222716 恢复 DRM master。
+
+### RKMPP 4 停源再发复测，未捕获拔插（2026-12-25，392a9489）
+
+RTP H.264 → HDMI-A-2 + TS/UDP H.264 2560×1440p60 CBR 12000k。水扇原片直接发流。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt04r.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt04r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt04r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+VLC 14476 监听 62020，CLI 3229904 绑定 61884，监控 3229905。FFmpeg 2861147、2864146 两次单发均退出 0，8220.4 kb/s。10:57:06.390 提交 459，10:57:29.739 采样 461，间隔 23.349 秒，10:57:29.740 media_resumed，最终 916。两轮均未采到 waiting_device=1。VLC 共 14 图，00901 与 01081 哈希相同，两轮各抽查两张动作变化。日志末次写入 10:57:31，尾部不完整，出现迟显 22332、22359、22343 ms，与停源间隔量级相近，不能归为关闭排空或证明端到端延迟，待抓包核对 PCR、PTS。纯视频无音画漂移项。
+
+DRM PRIME 解码 1856、编码 1814，软件帧 0，边 16 丢弃 940，编码包推入弹出均 7260。286 次 ps 采样 CPU 峰值 40.9%，RSS 峰值/末值 31640/31112 KiB，图载荷峰值 156012846 字节，38798 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3229904 退出 0，errors=0，非自然结束。lightdm active，Xorg 3235009 恢复 DRM master。
