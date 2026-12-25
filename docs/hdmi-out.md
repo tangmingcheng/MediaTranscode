@@ -3052,3 +3052,50 @@ awk '/completed_commits=/{split($2,t,":");sec=t[1]*3600+t[2]*60+t[3];split($6,c,
 632 次显示模式采样均为 3840×2160p30。取每段首次和最后一次计数增长的日志差值，首段 (344−7)/11.288=29.85 次/秒，第二段 (4115−346)/125.706=29.98 次/秒。DRM PRIME 解码及 RGA 均 8233，软件帧 0，提交 4115 加边 7 丢弃 4118 与之相符。此结果支持 30 Hz 下的平均提交速率，未证明逐帧均匀或 60 Hz 实屏。输入到解码差 254，未逐包归因。
 
 单核均峰 20.19%/34.97%，RSS 峰末 32268 KiB，图载荷峰值 5829933 B，86704 次预留全部释放，压力失败及 workerErrors 为 0，stalledIntervals=6。MPP client 12 driver is not ready，cur_frm -6 missing ref poc -11、-13、-16、-18 各两次，画质影响待查。等待后核实 PID 并 kill -INT 154715，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，lightdm active，Xorg 167099 恢复。无音频及 VLC，待目视。
+
+### 2026-12-25 RKMPP 46 HEVC 2560×1440p60 x265 ABR 12000 kb/s → TS 离线边界对照
+
+水扇原片、派生 MP4 与 mt46e 两项 SHA256 分别完全一致。Windows FFmpeg 会话 3305，943 帧，退出 0。下列离线命令在 .229 使用 ffenv on 的 /home/tang/ffmpeg-rkmpp-92aec19-pps，未启动生产 CLI、VLC 或 HDMI，纯视频，无实时 CPU、RSS 或音画漂移结论。
+
+<details><summary>制片、码流检查和管道对照命令</summary>
+
+```sh
+scp -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/acceptance/mt46f-source.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/acceptance/mt46f-source.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -video_track_timescale 60000 D:/Code/MyCode/MediaTranscode/out/acceptance/mt46f-win.mp4
+scp D:/Code/MyCode/MediaTranscode/out/acceptance/mt46f-win.mp4 root@192.168.130.229:/tmp/mt46f-win.mp4
+ffmpeg -hide_banner -nostdin -i /tmp/mt46f-win.mp4 -map 0:v:0 -an -c:v copy -bsf:v trace_headers -f null - >/tmp/mt46f.trace 2>&1 & fp=$!; wait $fp; echo TRACE=$fp RC=$?; ffprobe -v error -select_streams v:0 -show_entries packet=pts,dts,flags -of csv=p=0 /tmp/mt46f-win.mp4 >/tmp/mt46f.pts & pp=$!; wait $pp; echo PROBE=$pp RC=$?
+awk '/Packet:/{i++} i==247 && /delta_poc_s0_minus1|used_by_curr_pic_s0_flag|slice_pic_order_cnt_lsb/{print $5,$NF} i>=247 && i<=252 && /nal_unit_type/ && $NF<32 {print i,$NF}' /tmp/mt46f.trace
+for i in {1..8}; do printf 'file /tmp/mt46f-win.mp4\nduration 15.716667\n'; done >/tmp/mt46f-long.list; ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt46f-long.list -map 0:v:0 -an -c:v copy /tmp/mt46f-long.mp4 >/tmp/mt46f.concat 2>&1 & lp=$!; wait $lp; echo CONCAT=$lp RC=$?; ffmpeg -hide_banner -nostdin -n -i /tmp/mt46f-long.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v hevc_mp4toannexb -f mpegts /tmp/mt46f.ts >/tmp/mt46f.mux 2>&1 & mp=$!; wait $mp; echo MUX=$mp RC=$?; tail -c 255 /tmp/mt46f.mux
+python3 - <<'PY'
+import subprocess,threading,shutil,collections
+p=subprocess.Popen('stdbuf -oL ffprobe -v warning -f mpegts -c:v hevc_rkmpp -select_streams v:0 -show_entries packet=pts,dts:frame=pts -of compact=p=1:nk=0 pipe:0'.split(),stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+print('PID',p.pid)
+counts=collections.Counter()
+tails=collections.defaultdict(lambda:collections.deque(maxlen=4))
+def read():
+ for line in p.stdout:
+  k=line.split(b'|')[0]
+  if k in (b'packet',b'frame'):
+   counts[k]+=1
+   tails[k].append(line[:36].strip())
+t=threading.Thread(target=read)
+t.start()
+with open('/tmp/mt46f.ts','rb') as f: shutil.copyfileobj(f,p.stdin)
+p.stdin.flush()
+import time
+for i in range(2):
+ time.sleep(3)
+ print('open',counts,dict(tails))
+p.stdin.close()
+t.join()
+print('closed',p.wait(),counts,dict(tails))
+PY
+```
+
+</details>
+
+trace_headers 178270、ffprobe 178273、拼接 180042、复用 180248、管道 ffprobe 181782 均退出 0。MPP 560734e83，观察到 client 12 driver is not ready。按 1 起算，关键包为 1、247、497、747。第 247 包为 CRA（类型 21），PTS 250000、DTS 244000，随后的四包类型 9、8、8、8，PTS 分别 248000、246000、247000、249000，均为 [RASL](https://www.rfc-editor.org/rfc/rfc7798.html)。第 252 包类型 1。首段从 CRA 起播，对应显示顺序前 250 帧在起播点之前，包含解码顺序前 246 包和 4 个前导图像。
+
+CRA 的 POC LSB 250，按日志 cur_frm −6，delta_poc_s0_minus1 为 4、1、2、1，得到 −11、−13、−16、−18。四个 used_by_curr_pic_s0_flag 均为 0。[MPP 参考列表处理](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/dec/h265/h265d_dpb.c) 对 ST_FOLL 同样查找和记录缺失，只有 cur_used 成立才据此置 miss_ref_flag。可解释警告编号，不能仅凭警告推断 CRA 解码错误或认定两次出现的具体触发点。
+
+长段 7544 包。管道打开 3 秒、6 秒均为 7542 包、7537 帧，最后一帧 PTS 11433000。关闭后均为 7544，末帧 PTS 11443500。SPS 重排上限为 2，不代表所有在途帧数。离线重封装为 11879.6 kb/s，与 .174 实时 UDP 封装 12499.7 kb/s 不同。生产累计差 254 中，起播前 250 与时间戳相符，另 4 帧不能从该对照直接分配给解封装和解码，需生产边计数。
