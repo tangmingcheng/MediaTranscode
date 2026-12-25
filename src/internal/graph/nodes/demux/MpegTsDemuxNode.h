@@ -1,5 +1,7 @@
 #pragma once
 
+#include "internal/graph/diagnostics/MediaTsDemuxDiscards.h"
+
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/protocol/mpegts/MediaTsClockProjection.h"
 #include "internal/graph/protocol/mpegts/MediaTsInitialAcquiringPacketBuffer.h"
@@ -63,6 +65,7 @@ private:
     std::optional<MediaTsInitialAcquiringPacketBuffer> m_acquiringPackets;
     std::optional<std::uint64_t> m_lockedSourceGeneration;
     std::optional<std::uint64_t> m_lockedProjectionGeneration;
+    MediaTsDemuxDiscards m_discards;
     std::optional<std::uint64_t> m_lastResetOffset;
     std::optional<std::uint64_t> m_reacquiringSourceGeneration;
     bool m_eofSent = false;

@@ -381,7 +381,11 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     // Multiple PCR resets can share a source generation until a pair locks.
     // A delayed packet from a superseded attempt cannot move the boundary back.
     const auto reset = checkpoint.value().lastResetOffset;
-    if (reset < m_lastResetOffset) return processProgress();
+    if (reset < m_lastResetOffset) {
+        m_discards.supersededReset.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
+        return processProgress();
+    }
     if (reset != m_lastResetOffset) {
         m_acquiringPackets->clear();
         m_lastResetOffset = reset;
@@ -401,12 +405,16 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         checkpoint.value().readiness ==
             MediaSourceClockReadiness::ReacquireRequired &&
         checkpoint.value().generation <= *m_lockedProjectionGeneration) {
+        m_discards.retiredCheckpoint.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     if (invalidPesProvenance &&
         checkpoint.value().readiness ==
             MediaSourceClockReadiness::Locked &&
         !m_reacquiringSourceGeneration) {
+        m_discards.invalidLockedPes.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     const bool reacquiring =
@@ -435,6 +443,9 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
                     std::move(reservation).value()); !status) {
                 return processProgress(status);
             }
+        } else {
+            m_discards.invalidBoundaryPes.record(packet->stream_index, packet->pts, packet->dts,
+                *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         }
         if (m_reacquiringSourceGeneration) return processProgress();
         if (*m_lockedSourceGeneration ==
@@ -464,6 +475,8 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         m_lockedProjectionGeneration &&
         checkpoint.value().generation <=
             *m_lockedProjectionGeneration) {
+        m_discards.retiredProjection.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     if (m_reacquiringSourceGeneration &&
@@ -521,6 +534,7 @@ void MpegTsDemuxNode::reset() noexcept
     m_acquiringPackets.reset();
     m_lockedSourceGeneration.reset();
     m_lockedProjectionGeneration.reset();
+    m_discards.reportAndReset();
     m_lastResetOffset.reset();
     m_reacquiringSourceGeneration.reset();
     m_eofSent = false; m_aborted = false;
