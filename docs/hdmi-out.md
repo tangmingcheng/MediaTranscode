@@ -2894,3 +2894,30 @@ VLC 9 图，首图、01801、04501 内容变化。两次 RC 均停在 600 KiB、
 第 34 项规划预计可用至激活相差 275967 ns。参照 [Linux 事件触发快照](https://docs.kernel.org/trace/events.html) 的有界捕获方法，复用跨平台发送线程已有批次统计。按激活前、激活后有或无 WouldBlock 三类，每类保留首个可观测预留过期的值快照。上一批次和当前批次已提交前缀在发送结束或代际清理时输出，避免在过期路径同步格式化。expiry_prefix 的 first/last_sequence 是整批范围，已提交部分看 accounted_submissions 和 last_accounted_sequence，accounting_incomplete 时不可据此分解耗时。计数仍逐次累计，不改队列、协议截止时间、速率或服务预留。进程异常退出可能无法输出快照。
 
 2026-12-25，Windows 本地功能分支 25028527，VS2026 x64 Release 全量构建退出 0，产物 out/build/x64-release。为复测第 34 项，核对 .229 旧文件并同步该提交四个源文件至 /home/tang/MediaTranscode，归档 SHA256 1041e4727678c0fab2cdff28f668a262644416104afe8c975af95e5fdd4b9018。mtenv、ffenv 环境，基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps，原构建目录 /home/tang/MediaTranscode/out/build/rk-release，PID 4093366 退出 0，产物 media_transcode_realtime_video_cli 包含 expiry_prefix，ldd 核对 libavcodec.so.62。构建不代表过期已解决。
+
+### RKMPP 34 34e RTSP HEVC → HDMI-A-2 + TS/RTP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 CLI 25028527，水扇制备及发流命令如下。
+
+```sh
+scp -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e-source.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e-source.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -video_track_timescale 60000 D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e-win.mp4
+scp -P 10022 D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e-win.mp4 root@192.168.130.174:/tmp/mt34e-win.mp4
+for i in {1..8}; do printf 'file /tmp/mt34e-win.mp4\nduration 15.716667\n'; done >/tmp/mt34e-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt34e-long.list -map 0:v:0 -an -c:v copy /tmp/mt34e-long.mp4
+for f in /tmp/mt34e-win.mp4 /tmp/mt34e-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;if($1!=p[i%943]+int(i/943)*943000||$2!=d[i%943]+int(i/943)*943000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: source}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: source}, {action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {source: {}, hdmi: {}}' >/tmp/mt34e.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt34e.yml </dev/null >/tmp/mt34e.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt34e.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "host 192.168.130.229 and host 192.168.96.122 and udp dst portrange 62020-62021" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63034 --rc-quiet --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt34e- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt34e-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/source
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt34e --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/source --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mt34e.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts -e frame.time_relative
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -Y "mp2t.pid==257 && mp2t.pusi==1" -T fields -e frame.number -e mp2t.pusi
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -c 5 -Y "frame.number==5" -T fields -e udp.payload
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt34e.pcapng -d udp.port==62020,rtp -d udp.port==62021,rtcp -Y "udp.dstport==62021" -T fields -e frame.number -e rtcp.pt -e rtcp.sender.packetcount
+```
+
+水扇原片，Windows FFmpeg 9276，.174 拼接 4038285、发流 4060358，.229 MediaMTX 4155507、CLI 4157185、监控 4157186，VLC 33532。制备、拼接、发流均退出 0，HEVC 哈希与前轮一致，7544 包校验无差异。进程映射 ffmpeg-rkmpp-92aec19-pps。无拔插，提交 3646，边 18 丢弃 3648，425 行 4K30。DRM PRIME 解码 7294、编码 7293，软件帧 0，编码包推取各 29176。单核均值/峰值 61.44%/86.49%，RSS 峰值/末值 33508 KiB，载荷峰值 11737613 B、末值 0，预留释放各 134080，workerErrors=0，无音频。停源 CLI 和服务退出 0，桌面恢复。
+
+提交与抓取 149001，RTP 148970、RTCP 31，抓包丢弃、RTP 统计丢失、过期均 0，未触发快照。TS 连续性过滤无命中，7293 个起始标记，帧 5 首 PTS 361500，后续 7292 个 PTS 步长均 1500。VLC 9 图，首图与 01801 不同，RC 显示 0 不采信，迟显 5 次最高 78 ms，退出 SetThumbNailClip failed。预拼接源按用户要求用于紧接的重放。未复现不能证明过期已解决。
