@@ -92,12 +92,18 @@ void MediaTsEmissionDiagnostics::recordProtocolBatchProduced(
     m_snapshot.worstProtocolBatchDatagrams = datagrams;
 }
 
-void MediaTsEmissionDiagnostics::recordVideoPrefix(const MediaTsUnpublishedTail& tail,
+void MediaTsEmissionDiagnostics::recordInsufficientVideoWindow() noexcept
+{
+    saturatingAdd(m_snapshot.insufficientWindowVideoAccessUnits, std::uint64_t{1});
+    m_snapshot.currentSchedulingDebtNanoseconds = 0;
+}
+
+void MediaTsEmissionDiagnostics::recordVideoWindow(const MediaTsUnpublishedTail& tail,
     MediaRunningTime observedNow, std::uint64_t sequence, const MediaTsPrefixCommitObservation& commits,
     const MediaTsPrefixServicePlan& service) noexcept
 {
-    // Sample only successfully prepared prefixes. A planner retry did not
-    // advance the cursor. Compare against the original AU deadline, never a
+    // Observe a final rejection or a successfully prepared prefix, never a
+    // retry. Compare against the original AU deadline, never a
     // projected queue delay, a maintenance boundary or the pacing target.
     if (!commits.completed) m_videoStart.reset();
     if ((m_firstAtStart && m_firstDuringEmission) ||
@@ -178,6 +184,7 @@ void MediaTsEmissionDiagnostics::logSnapshot(
         << " access_units=" << m_snapshot.accessUnits
         << " missing_reference_access_units=" << m_snapshot.missingReferenceAccessUnits
         << " oversized_video_access_units=" << m_snapshot.oversizedVideoAccessUnits
+        << " insufficient_window_video_access_units=" << m_snapshot.insufficientWindowVideoAccessUnits
         << " expired_unpublished_access_units=" << m_snapshot.expiredUnpublishedAccessUnits
         << " current_scheduling_debt_ns="
         << m_snapshot.currentSchedulingDebtNanoseconds

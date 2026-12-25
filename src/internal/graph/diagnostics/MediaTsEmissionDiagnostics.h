@@ -23,6 +23,7 @@ struct MediaTsEmissionSnapshot final {
     std::uint64_t missingReferenceAccessUnits = 0;
     std::uint64_t expiredUnpublishedAccessUnits = 0;
     std::uint64_t oversizedVideoAccessUnits = 0;
+    std::uint64_t insufficientWindowVideoAccessUnits = 0;
     std::int64_t currentSchedulingDebtNanoseconds = 0;
     std::int64_t maximumSchedulingDebtNanoseconds = 0;
     std::int64_t maximumMuxInputAfterEmitNanoseconds = 0;
@@ -52,7 +53,8 @@ public:
         MediaRunningTime deadline,
         std::uint64_t datagrams,
         std::uint64_t tsPayloadBytes) noexcept;
-    void recordVideoPrefix(const MediaTsUnpublishedTail& tail, MediaRunningTime observedNow,
+    void recordInsufficientVideoWindow() noexcept;
+    void recordVideoWindow(const MediaTsUnpublishedTail& tail, MediaRunningTime observedNow,
         std::uint64_t sequence, const MediaTsPrefixCommitObservation& commits,
         const MediaTsPrefixServicePlan& service) noexcept;
     void recordAccessUnitCompleted() noexcept;

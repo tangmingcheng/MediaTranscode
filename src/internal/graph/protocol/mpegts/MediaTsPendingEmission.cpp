@@ -54,7 +54,8 @@ MediaTsPendingEmission::MediaTsPendingEmission(
         return Result::failure(::media::ErrorInfo::invalidArgument("TS unpublished AU lost its original deadline"));
     return Result::success(MediaTsUnpublishedTail{preview.value().notBefore, m_completionDeadline, preview.value().pacingTarget,
         m_remainingPackets * m_packetSizeBytes,
-        m_remainingPackets / m_maximumPacketsPerDatagram + (m_remainingPackets % m_maximumPacketsPerDatagram != 0)});
+        m_remainingPackets / m_maximumPacketsPerDatagram + (m_remainingPackets % m_maximumPacketsPerDatagram != 0),
+        !m_series && m_finalBoundary != MediaWireMediaBoundary::None});
 }
 
 ::media::Result<MediaBufferRef> MediaTsPendingEmission::materializePrefix(

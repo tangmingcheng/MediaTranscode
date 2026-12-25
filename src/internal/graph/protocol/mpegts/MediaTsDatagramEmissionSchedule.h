@@ -17,6 +17,8 @@ class MediaTsDatagramEmissionScheduleState;
 
 enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication, MissingVideoReference, OversizedVideo };
 
+enum class MediaTsAccessUnitCompletion { Published, InsufficientVideoWindow };
+
 struct MediaTsAccessUnitEmissionDecision final {
     MediaTsAccessUnitDisposition disposition;
     MediaRunningTime schedulingDebt;
@@ -113,7 +115,7 @@ public:
     ::media::Status commit(
         MediaTsPreparedDatagramEmission&& prepared,
         MediaRunningTime actualEmissionTime);
-    ::media::Status completeAccessUnit();
+    ::media::Status completeAccessUnit(MediaTsAccessUnitCompletion completion);
     const MediaTsDatagramEmissionPlan& plan() const noexcept;
 
 private:

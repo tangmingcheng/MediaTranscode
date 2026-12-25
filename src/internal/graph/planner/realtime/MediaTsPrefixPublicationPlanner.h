@@ -56,8 +56,11 @@ struct MediaTsPrefixPublicationCapacity final {
     std::size_t availableHolders;
 };
 
+// A whole video PES can still be retired without reserving wire identity.
+struct MediaTsInsufficientVideoWindow final {};
+
 using MediaTsPrefixBatchDecision = std::variant<
-    MediaTsPrefixBatch, MediaTsMaintenancePublicationBoundary>;
+    MediaTsPrefixBatch, MediaTsMaintenancePublicationBoundary, MediaTsInsufficientVideoWindow>;
 
 // Evaluates the next unpublished prefix only after the prior prefix commits.
 // The mux executes the returned window/boundary; it cannot extend either one.

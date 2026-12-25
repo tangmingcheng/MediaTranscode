@@ -94,6 +94,8 @@ private:
         const MediaTsAcceptedWorkObservation& acceptedWork);
     ::media::Result<AdvanceResult> emitPendingThrough(
         MediaRunningTime masterNow);
+    ::media::Result<AdvanceResult> finishPendingEmission(
+        MediaTsAccessUnitCompletion completion);
     ::media::Result<std::size_t> preparePendingPrefix(
         const MediaTsPrefixBatch& prefix);
     ::media::Status validateProtocolBatchCapacity(std::uint64_t bytes) const;

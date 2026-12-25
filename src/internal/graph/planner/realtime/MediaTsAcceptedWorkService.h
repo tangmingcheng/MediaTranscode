@@ -17,5 +17,6 @@ struct MediaTsUnpublishedTail final {
     MediaRunningTime pacingTarget;
     std::size_t payloadBytes;
     std::size_t datagramCount;
+    bool startsVideoPes;
 };
 } // namespace media::ffmpeg::graph

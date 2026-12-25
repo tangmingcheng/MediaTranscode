@@ -603,17 +603,23 @@ MediaTsDatagramEmissionSchedule::prepareMaintenance(
     return ::media::Status::success();
 }
 
-::media::Status MediaTsDatagramEmissionSchedule::completeAccessUnit()
+::media::Status MediaTsDatagramEmissionSchedule::completeAccessUnit(MediaTsAccessUnitCompletion completion)
 {
-    if (!m_state || !m_state->activeAccessUnit ||
-        m_state->pendingRevision ||
-        m_state->activeAccessUnit->committedWireBytes !=
-            m_state->activeAccessUnit->totalWireBytes) {
-        return ::media::Status::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS access-unit emission cannot complete"));
+    if (!m_state || !m_state->activeAccessUnit || m_state->activeMaintenanceGroup || m_state->pendingRevision)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access-unit emission cannot complete"));
+    const auto& active = *m_state->activeAccessUnit;
+    if (completion == MediaTsAccessUnitCompletion::InsufficientVideoWindow) {
+        if (active.stream != MediaScheduledStream::Video || active.committedWireBytes)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "MPEG-TS can discard only an entirely unpublished video PES"));
+        m_state->awaitingVideoIdr = true;
+    } else if (completion != MediaTsAccessUnitCompletion::Published ||
+               active.committedWireBytes != active.totalWireBytes) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access-unit emission is incomplete"));
     }
-    auto& active = *m_state->activeAccessUnit;
+    // Preserve the timeline of any intervening PCR/PSI publications.
     m_state->availableAt = active.timelineAvailableAt;
     m_state->activeAccessUnit.reset();
     return ::media::Status::success();

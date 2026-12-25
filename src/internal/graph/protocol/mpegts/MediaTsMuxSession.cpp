@@ -631,25 +631,8 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
         return advanceFailure(committed.error());
     if (!committed && (!m_following || m_pendingEmission->pendingBytes() != 0))
         return ::media::Result<AdvanceResult>::failure(committed.error());
-    if (m_pendingEmission->pendingBytes() == 0) {
-        auto scheduled = m_emissionSchedule->completeAccessUnit();
-        if (!scheduled) return advanceFailure(scheduled.error());
-        m_lastAccessUnitEmission = m_pendingEmission->notBefore();
-        if (committed) {
-            auto retired = retireEmission(*m_pendingEmission, *m_pendingObservation);
-            if (!retired) return advanceFailure(retired.error());
-        } else {
-            // Publication consumed the full schedule. Keep the sender receipt
-            // alive while the already prepared opposite track takes its turn.
-            m_retiring.emplace(RetiringEmission{
-                std::move(*m_pendingEmission), *m_pendingObservation});
-        }
-        m_pendingEmission.reset();
-        m_pendingObservation.reset();
-        m_emissionDiagnostics.recordPendingBytes(0);
-        return ::media::Result<AdvanceResult>::success(
-            AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0});
-    }
+    if (m_pendingEmission->pendingBytes() == 0)
+        return finishPendingEmission(MediaTsAccessUnitCompletion::Published);
     auto obligations = maintenanceObligations(m_nextPcr, m_nextPsi);
     if (!obligations) return advanceFailure(obligations.error());
     auto tail = m_pendingEmission->unpublishedTail(*m_emissionSchedule);
@@ -678,6 +661,14 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
         // The adapter drains these batches before polling the AU again.
         return advanceThroughAvailable(boundary->release, masterNow);
     }
+    const auto observeVideoWindow = [&] {
+        m_emissionDiagnostics.recordVideoWindow(*tail.value(), masterNow,
+            m_pendingObservation->processing.canonicalSequence, m_pendingEmission->commitObservation(), m_prefixService);
+    };
+    if (std::holds_alternative<MediaTsInsufficientVideoWindow>(decision.value())) {
+        observeVideoWindow();
+        return finishPendingEmission(MediaTsAccessUnitCompletion::InsufficientVideoWindow);
+    }
     const auto& prefix = std::get<MediaTsPrefixBatch>(decision.value());
     auto materialized = preparePendingPrefix(prefix);
     if (!materialized) {
@@ -686,10 +677,36 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
         return advanceFailure(materialized.error());
     }
     if (m_pendingObservation->stream == MediaScheduledStream::Video)
-        m_emissionDiagnostics.recordVideoPrefix(*tail.value(), masterNow,
-            m_pendingObservation->processing.canonicalSequence, m_pendingEmission->commitObservation(), m_prefixService);
+        observeVideoWindow();
     return ::media::Result<AdvanceResult>::success(
         AdvanceResult{prefix.window.completionLimit, materialized.value()});
+}
+
+::media::Result<MediaTsMuxSession::AdvanceResult> MediaTsMuxSession::finishPendingEmission(
+    MediaTsAccessUnitCompletion completion)
+{
+    auto scheduled = m_emissionSchedule->completeAccessUnit(completion);
+    if (!scheduled) return advanceFailure(scheduled.error());
+    m_lastAccessUnitEmission = m_pendingEmission->notBefore();
+    if (completion == MediaTsAccessUnitCompletion::InsufficientVideoWindow) {
+        // No payload continuity or wire sequence was reserved. The deferred
+        // cursor and packet clock cancel together when the pending AU resets.
+        m_emissionDiagnostics.recordInsufficientVideoWindow();
+    } else if (m_pendingEmission->finished()) {
+        auto retired = retireEmission(*m_pendingEmission, *m_pendingObservation);
+        if (!retired) return advanceFailure(retired.error());
+    } else {
+        // Publication consumed the full schedule. Keep the sender receipt
+        // alive while the already prepared opposite track takes its turn.
+        m_retiring.emplace(RetiringEmission{
+            std::move(*m_pendingEmission), *m_pendingObservation});
+    }
+    m_pendingEmission.reset();
+    m_pendingObservation.reset();
+    m_preparationObservation.reset();
+    m_emissionDiagnostics.recordPendingBytes(0);
+    return ::media::Result<AdvanceResult>::success(
+        AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0});
 }
 
 ::media::Result<std::size_t> MediaTsMuxSession::preparePendingPrefix(
