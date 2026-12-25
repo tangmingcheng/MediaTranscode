@@ -3201,3 +3201,25 @@ VLC 35580 绑定 62020，.174 runuser/mpv 348296/348300、350958/350964，两次
 VLC 13 张抽样，181 为水扇，901 为桌面，1261、1621、1801 恢复不同动作。迟显 5 次 19–86 ms、5 次 9024–9041 ms、1 次 9 ms，orphaned video window 后 5 次 12748–12814 ms，SetThumbNailClip 0x800706F4，关窗退出 0。接收端迟显仍待查。
 
 采集 3525 帧序号连续，199 次 4K30，显示提交 1729，编码 DRM PRIME 3456、软件帧 0，编码包推弹各 13828，单核均峰 38.05%/75.56%，工作集初始/峰值 27127808/33886208 B，图峰值 19783100 B，16859 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。两次停源后 HDMI IN 仍有信号，核实身份后 kill -INT 311475，caller_stop 退出 0，Xorg 315558 恢复。无音频，未目视拔插。
+
+### 2026-12-25 RKMPP 59 HDMI IN 1080p60 → HDMI 4K30 + TS/UDP HEVC 1080p60 CBR 12000 kb/s，IDR 恢复及发送过期
+
+沿用 6fd9caee 与 mt58h 全部命令，mt58h 替换为 mt59h，--video-codec h264 改为 --video-codec hevc，NAL 类型取 (v[0]>>1)&63。VLC 19020 绑定 62020。.174 runuser/mpv 372931/372935、375677/375687，均退出 0，缺 libvdpau_rockchip.so。.229 抓包 327756、CLI 328261、采样 328262，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。
+
+16:27:14.944 序号 734 随机访问帧 860524 B，TS 至少 879464 B、669 报、143.71136 ms，原限 50 Mbps/100 ms。2678 个访问单元中超大 10、缺参考 975、发布前时钟过期 0。发送端抓包源端口 37522，1693 个 PES，第 734 个已发 PES 的 PTS 跳 901500（多 10 秒），NAL 32/33/34/19，其他步长 1500。后续桌面仍有未交付视频。
+
+复用产生 30877 报，提交与抓包均 30755，抓包退出 0、内核丢弃 0。发送器过期 122，reservation_infeasible_at_release=113，激活后无 WouldBlock 过期 8，scope_infeasible=1，video_loss_recovery_requests=1，逾期提交 0。序号 14619 最新启动 12474005060 ns，采样 12474066847 ns。发送侧第 723 个视频 PES 处 CC 期望 10 实际 1，733 后 PAT/PMT 期望 10 实际 11，均与 VLC 一致，发生在恢复 IDR 前。复核沿用 mt59h 解析命令，在 import re 起替换为以下 Python。
+
+```python
+for b in streams.values():
+ last={}; n=0
+ for i in range(0,len(b),188):
+  t=b[i:i+188]; pid=(t[1]&31)*256+t[2]
+  if not t[3]&16:continue
+  if pid==257 and t[1]&64:n+=1
+  cc=t[3]&15
+  if pid in last and (last[pid]+1)%16!=cc:print(pid,n,(last[pid]+1)%16,cc, i//188)
+  last[pid]=cc
+```
+
+VLC 11 张抽帧，181 水扇、721 桌面，1081、1441、1621 水扇动作变化。初期迟显 5 次 12–79 ms，恢复附近 5 次 9299–9301 ms，orphaned video window 后 5 次 9700–9741 ms，SetThumbNailClip 0x800706F4，退出 0。采集 2746 帧序号连续，156 次 4K30，显示提交 1336，编码 DRM PRIME 2678、软件帧 0，编码包推弹各 10716。单核均峰 39.09%/59.26%，工作集初始/峰值 27234304/33345536 B，图峰值 19213652 B，11835 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源结束后核实身份并 kill -INT 328261，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 331322 恢复。纯视频，未拔插，发送过期未解决。
