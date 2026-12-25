@@ -439,14 +439,18 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         else if (!activatedAt)
             ++m_expiryDecisions.reservationActivationTimeUnavailable;
         else {
-            auto& count = *activatedAt > *expiry
+            auto& category = *activatedAt > *expiry
                 ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
                 : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
                                              : m_expiryDecisions.reservationExpiredAfterBatchActivation);
-            if (++count == 1) {
-                m_completedBatchObservation.log("preceding_expiry");
-                m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
-                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+            ++category.count;
+            if (!category.first && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+                category.first.emplace(MediaDatagramExpiryObservation{
+                    first.generation(), first.endpointId(), first.globalSequence(),
+                    first.canonicalRelease(), first.canonicalDeadline(), *expiry,
+                    first.protocolDeadlineObservation(), m_nextDatagram,
+                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock,
+                    m_reservationObservation, m_completedBatchObservation, m_batchObservation});
             }
         }
         m_groupDeadline = *expiry;
@@ -1122,6 +1126,9 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
 {
     if (m_diagnosticsEmitted) return;
     m_diagnosticsEmitted = true;
+    m_expiryDecisions.reservationExpiredBeforeBatchActivation.emitPending();
+    m_expiryDecisions.reservationExpiredAfterBatchWouldBlock.emitPending();
+    m_expiryDecisions.reservationExpiredAfterBatchActivation.emitPending();
     m_completedBatchObservation.log("last_completed");
     m_batchObservation.log("active");
     if (m_worstSuccessfulSubmit && m_pacingController)
@@ -1145,9 +1152,9 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)
                    << " expiry_decisions_reservation=" << m_expiryDecisions.reservation
                    << " reservation_infeasible_at_release=" << m_expiryDecisions.reservationAlreadyInfeasibleAtRelease
-                   << " reservation_expired_before_batch_activation=" << m_expiryDecisions.reservationExpiredBeforeBatchActivation
-                   << " reservation_expired_after_batch_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
-                   << " reservation_expired_after_batch_activation_without_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchActivation
+                   << " reservation_expired_before_batch_activation=" << m_expiryDecisions.reservationExpiredBeforeBatchActivation.count
+                   << " reservation_expired_after_batch_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchWouldBlock.count
+                   << " reservation_expired_after_batch_activation_without_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchActivation.count
                    << " reservation_activation_time_unavailable=" << m_expiryDecisions.reservationActivationTimeUnavailable
                    << " expiry_decisions_writable=" << m_expiryDecisions.writable
                    << " expiry_decisions_before_arbitration=" << m_expiryDecisions.beforeArbitration
