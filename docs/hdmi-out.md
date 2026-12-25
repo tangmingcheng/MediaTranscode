@@ -2263,3 +2263,19 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 ```
 
 FFmpeg 单发 943 帧退出 0。11:42:46 RTSP 关闭，CLI 自然退出 0，现场插回未见恢复。内核 vp1 于 11:42:47 停用、49 秒重启 4K30，已晚于媒体结束，不能判定热插拔恢复。提交 304 + 边 18 丢弃 309 = 解码 613，等待跳过 0，编码 593，软件帧 0。抓包 11924，抓包丢弃 0，VLC 8 张图，00001 与 00361 内容不同。40 次 ps 累计 CPU 最高 62%，RSS 峰值/末值 49628/32020 KiB，载荷峰值 11601822 B，最终归零，errors=0，backpressureItems=14。无音频，漂移不适用。MediaMTX SIGINT 退出 0，LightDM 已恢复。
+
+### RKMPP 23 RTSP H.264 → HDMI-A-2 + TS/UDP HEVC 2560×1440 60fps CBR 12Mbps（加长片）
+
+2026-12-25 389af04e，.174 离线拼接 3094174，发流 3099171，.229 MediaMTX 3414455，CLI 3415666，监控 3415667，Windows VLC 30120。
+
+```sh
+for i in {1..8}; do printf 'file /home/tang/Video_weapon_skin_shuishan.mp4\nduration 15.716667\n'; done >/tmp/mt23long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt23long.list -map 0:v:0 -an -c:v copy /tmp/mt23long.mp4
+for f in /home/tang/Video_weapon_skin_shuishan.mp4 /tmp/mt23long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;next}{i=NR-944;if($1!=i*1000||$2!=i*1000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt23l.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt23l.yml </dev/null >/tmp/mt23l.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt23l.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt23l.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt23l.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt23l- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt23long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt23l --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+```
+
+原片 943 帧重复 8 段，合计 125.733333 秒，7544 个视频包逐包 SHA256 与对应原包一致，PTS/DTS 每帧增 1000/60000 秒，差错 0。仅用于延长现场操作窗口，不替代原生连续源。两次 FFmpeg 退出 0。等发布上线后启动 CLI，自然退出 0。426 次有效采样均为 4K30，提交 3737 + 边 18 丢弃 3747 = 解码 7484，等待跳过 0，编码 7463，差 21 待查。软件帧 0，ps 累计 CPU 最高 59.8%，RSS 峰值/末值 49716/32740 KiB，载荷峰值 11755630 B，最终归零，预留释放各 148962，errors=0，backpressureItems=14，无音频，漂移不适用。抓取 152859 包，抓包丢弃 0，VLC 9 张抽图，核看 00001、00901、07201 画面变化，迟显 8 次最大 82 ms。未拔线，MediaMTX SIGINT 退出 0，LightDM 已恢复。
