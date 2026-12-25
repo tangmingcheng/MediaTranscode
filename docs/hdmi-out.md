@@ -2575,3 +2575,23 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18xr.p
 首个 VLC 有 1 张抽图。13:09:53 另起 VLC 读取，5 张抽图中前两张画面不同，RC 显示 2436、丢失 9、损坏 0、不连续 2。未证明原播放器自动恢复。两轮 live555 分别截断 8110/7830 B，EOF 前迟显最高 13/650 ms，10 秒无数据 EOF 后最高 9462/9713 ms，均报 SetThumbNailClip failed，首轮另报 buffer deadlock prevented。两轮 RC quit 成功。
 
 准入 7544，DRM PRIME 解码编码各 7542，软件帧 0，边 9–14 各推取 7542 无丢弃，边 15 提交 3766、丢弃 3776。520 次显示模式采样均 4K30，ps 累计 CPU 最高 32.9%，RSS 峰值/末值 30600 KiB，载荷峰值 15335909 B、结束归零，预留释放各 137024，编码包进出各 7542，backpressureItems=18，无音频。停源后 13:11:20 发布连接读超时，CLI 仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，CLI 及两轮服务均退出 0，LightDM 已恢复。未目视或拔插。
+
+### RKMPP 23 拔插 RTSP H.264 → HDMI-A-2 + TS/UDP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 原库 6563c361，.174 拼接 3551787、发流 3554133，.229 MediaMTX 3789656，VLC 14888。
+
+```sh
+for i in {1..8}; do printf 'file /home/tang/Video_weapon_skin_shuishan.mp4\nduration 15.716667\n'; done >/tmp/mt23z-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt23z-long.list -map 0:v:0 -an -c:v copy /tmp/mt23z-long.mp4
+for f in /home/tang/Video_weapon_skin_shuishan.mp4 /tmp/mt23z-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;next}{i=NR-944;if($1!=i*1000||$2!=i*1000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt23z.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt23z.yml </dev/null >/tmp/mt23z.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt23z.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63023 --rc-quiet --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt23z- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt23z-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt23z --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.pcapng -d udp.port==62020,mp2t -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.pcapng -d udp.port==62020,mp2t -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+```
+
+8 段 7544 包及时间戳校验匹配，拼接、发流均退出 0。桌面占用 DRM，首次 CLI 3791384、采样 3791385 报 dedicated HDMI requires DRM master (native=16)，退出 1。临时停 LightDM，同一发流中原命令重试 CLI 3792906、采样 3792907。13:19:51.312 提交 1551 后等待，54.073 恢复至 1557，期间 encodedPacketsPopped 12392 → 12995。现场确认拔插后运动恢复。末次提交 2824、等待跳过 140，边 18 丢弃 2857，DRM PRIME 解码 5821、编码 5802，软件帧 0。331 次 ps 累计 CPU 最高 64.5%，RSS 峰值/末值 50208/33292 KiB，322 行模式均为 4K30。载荷峰值 11796158 B、末值 0，预留释放各 115419，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
+
+抓取 118360 包，抓包丢弃 0，未命中 TS 跳号或丢弃。解析 5801 个 PTS，第 3092 → 3093 个相差 2827，其余 5799 个间隔均为 1500。时间接近拔插，因果未定。VLC 7 图，首图与 01801 内容不同，6 次迟显最大 78 ms，退出 SetThumbNailClip failed。预拼接片且中途接入，未通过完整门禁。
