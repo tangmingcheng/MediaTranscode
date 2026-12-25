@@ -2052,3 +2052,18 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --rtsp
 MediaMTX 1.22.1 PID 3191797，CLI 3192325，监控 3192326。FFmpeg 2810057、2812410 各单发 943 帧 12534.6 kb/s，退出 0。首轮建立发布 b2e48dc7，服务端报告 1472 > 1452 字节并重新分包，HDMI 提交 346。原 CLI 10:46:58.720 media_resumed。第二轮 VLC 23224 通过 TCP 读取 40385b02。10:47:04.495 提交 519 等待，13 次采样 encodedPacketsPopped 1050 → 1232，10:47:07.758 恢复至 526，最终 714。现场确认运动恢复。VLC 4 张截图，抽查 3 张动作变化，出现 buffer deadlock prevented、播放期 64 ms 迟显及 EOF 后排空时 9488 ms 迟显，未证明无丢包或端到端延迟。纯视频无音画漂移项。
 
 DRM PRIME 解码 1629、编码 1628，软件帧 0，边 16 丢弃 746。编码包推入弹出均 1628。217 次 ps 采样 CPU 峰值 20.9%，RSS 峰值/末值 40580 KiB，图载荷峰值 11624903 字节，30368 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3192325、3191797 均退出 0，CLI errors=0，非自然结束。lightdm active，Xorg 3196307 恢复 DRM master。
+
+### RKMPP 2 拔插复测（2026-12-25，392a9489）
+
+RTP H.264 → HDMI-A-2 + RTP H.264 2560×1440p60 CBR 12000k。水扇原片直接发流。
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt02r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt02r.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+scp root@192.168.130.229:/home/tang/MediaTranscode/out/mt02r.sdp D:/Code/MyCode/MediaTranscode/out/acceptance/mt02r.sdp
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt02rb.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt02r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance file:///D:/Code/MyCode/MediaTranscode/out/acceptance/mt02r.sdp
+```
+
+CLI 3202504、监控 3202505，FFmpeg 2824069、2829420 两次完整单发均退出 0，8220.4 kb/s。首轮 HDMI 提交 459，复制实际 SDP 后 VLC 18052 监听 62020。第二轮 10:50:24.174 media_resumed，10:50:31.450 提交 673 等待，20 次采样 encodedPacketsPopped 4020 → 4878，10:50:36.473 恢复至 676，最终 763，现场确认运动恢复。VLC 首图近黑，后 3 图正常变化，报 buffer deadlock prevented、迟显 20 ms、live555 lost 237 bytes 并扩至 500000，未抓包，首图原因待核实。纯视频无音画漂移项。
+
+DRM PRIME 解码 1856、编码 1813，软件帧 0，边 16 丢弃 803，编码包推入弹出均 5442。357 次 ps 采样 CPU 峰值 34.7%，RSS 峰值/末值 31876 KiB，图载荷峰值 155889277 字节，39531 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3202504 退出 0，errors=0，非自然结束。lightdm active，Xorg 3209220 恢复 DRM master。
