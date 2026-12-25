@@ -2502,3 +2502,34 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt17r.pc
 MediaMTX 12:51:22 发布，因 1472 > 1452 重新分包，12:51:39 VLC 加入。接收端抓取 175346 包，抓包丢弃 0，TCP 重传、缺段、零窗口过滤无命中。转发侧 6567 个 RTP marker 时间戳 3456359012 至 3466208012，步长均 1500。不能据此证明发布端原始分包。VLC 共 8 张抽图，00001、00901、06301 内容不同。中段 RC stats 解码 2460、显示 1219、丢失 1、不连续 2、损坏 0，末次已停止无统计，quit 成功。
 
 VLC 首次迟显 13 ms，随后 live555 报 lost 8759 bytes 并扩容至 500000。按连续 FU-A 负载减每包 2 字节分片头再补 1 字节 NAL 头，序号 16835–17014 的 IDR 为 258759 B，与 250000 B 缓冲差值恰好吻合。另两组 21116–21297、55340–55523 分别为 261458、264012 B。支持接收缓冲截断解释，未证明迟显根因。另有 5 次迟显 860–905 ms。停源后 MediaMTX 于 12:53:38 报发布端读超时并关闭会话。VLC 报 10 秒无数据、EOF 后另有 5 次迟显 9343–9409 ms，退出时 SetThumbNailClip failed: 0x800706F4。CLI 仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，CLI 和服务均退出 0，LightDM 已恢复。未目视或拔插。
+
+### RKMPP 18 RTP HEVC → HDMI-A-2 + RTSP Publish HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 6563c361，Windows FFmpeg 10572，.174 拼接 3456706、发流 3461463，.229 MediaMTX 3699455、CLI 3702155、监控 3702156，VLC 8632。
+
+```sh
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 root@192.168.130.174:/home/tang/Video_weapon_skin_shuishan.mp4 D:/Code/MyCode/MediaTranscode/out/mt18-shuishan.mp4
+D:/mabs/local64/bin-video/ffmpeg.exe -hide_banner -nostdin -n -i D:/Code/MyCode/MediaTranscode/out/mt18-shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 D:/Code/MyCode/MediaTranscode/out/mt18-hevc.mp4
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 D:/Code/MyCode/MediaTranscode/out/mt18-hevc.mp4 root@192.168.130.174:/tmp/mt18r.mp4
+for i in {1..8}; do printf 'file /tmp/mt18r.mp4\nduration 15.716667\n'; done >/tmp/mt18long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt18long.list -map 0:v:0 -an -c:v copy /tmp/mt18long.mp4
+for f in /tmp/mt18r.mp4 /tmp/mt18long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,flags,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{if($3~/K/)print "key",NR;h[NR-1]=$4;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;j=i%943;o=(i-j)*256;if($1!=p[j]+o||$2!=d[j]+o||$4!=h[j]||$4!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt18r.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt18r.yml </dev/null >/tmp/mt18r.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt18r.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "host 192.168.130.229 and host 192.168.96.122 and tcp port 8554" -a duration:190 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt18r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt18long.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63018 --rc-quiet --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt18r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "rtp.marker == 1" -T fields -e frame.number -e rtp.marker -e rtp.timestamp
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "tcp.analysis.retransmission || tcp.analysis.lost_segment || tcp.analysis.zero_window" -T fields -e frame.number
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "rtp.marker == 1" -T fields -e frame.number -e rtp.marker -e rtp.seq
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "frame.number > 5228 && frame.number <= 5608" -T fields -e rtp.seq -e rtp.payload
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "frame.number > 5813 && frame.number <= 6193" -T fields -e rtp.seq -e rtp.payload
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pcapng -d tcp.port==8554,rtsp -Y "sdp" -V | Select-String 'a=|fmtp|sprop-|rtpmap'
+```
+
+原片及 HEVC 副本 SHA256 与第 17 项一致，x265 fast ABR 12000k 耗时 23.33 秒，11524.39 kb/s。8 段共 7544 包内容及时间戳偏移匹配，单发 125.68 秒，三次 FFmpeg 退出 0。预拼接片不替代原生连续源。
+
+准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码和编码各 7542，软件帧 0，解码及网络分支首帧 PTS 均为 187818067。边 9–14 各推取 7542、丢弃 0，边 15 提交 3766、丢弃 3776，末次无等待或连接跳过。587 次显示采样均为 4K30，内核 NV12，ps 累计 CPU 最高 32.9%，RSS 峰值/末值 29896/29896 KiB，载荷峰值 15248033 B、结束归零，预留释放各 137455，编码包进出各 7542，backpressureItems=18。无音频，漂移不适用。
+
+MediaMTX 12:59:49 发布，因 1472 > 1452 重新分包，13:00:01 VLC 加入。接收端抓取 181985 包，抓包丢弃 0，TCP 重传、缺段、零窗口过滤无命中。转发侧 6803 个 RTP marker 时间戳 3437617425 至 3447820425，步长均 1500。不能据此证明发布端原始分包。VLC 共 8 张抽图，00001、00901、06301 内容不同。RC stats 三次显示 1045/4070/6194、丢失均 3、不连续均 2、损坏均 1。解码计数 2118/8168/12416 超过实际帧数，不作帧数依据。停播后无统计，quit 成功。
+
+VLC 两次 buffer deadlock prevented，等待 VPS/SPS/PPS 期间 live555 报 lost 8110 bytes 并扩容至 500000。转发 SDP 含 sprop-vps/sps/pps。按连续 HEVC FU 负载减每包 3 字节再补 2 字节 NAL 头，序号 20092–20271 的类型 1 单元为 258110 B，与 250000 B 缓冲差值吻合。20448–20662 的类型 19 单元为 308417 B。支持接收缓冲截断解释，未证明参数集等待及迟显根因。VLC 有 21、9、9 ms 迟显，D3D11VA 报切片数及表面尺寸警告。停源后 MediaMTX 于 13:02:05 报发布端读超时并关闭会话。VLC 报 10 秒无数据、EOF 后另有 5 次迟显 9421–9486 ms，退出时 SetThumbNailClip failed: 0x800706F4。CLI 仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，CLI 和服务均退出 0，LightDM 已恢复。未目视或拔插。
