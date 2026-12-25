@@ -685,6 +685,9 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
             return ::media::Result<AdvanceResult>::failure(materialized.error());
         return advanceFailure(materialized.error());
     }
+    if (m_pendingObservation->stream == MediaScheduledStream::Video)
+        m_emissionDiagnostics.recordVideoPrefix(*tail.value(), masterNow,
+            m_pendingObservation->processing.canonicalSequence, m_pendingEmission->commitObservation(), m_prefixService);
     return ::media::Result<AdvanceResult>::success(
         AdvanceResult{prefix.window.completionLimit, materialized.value()});
 }

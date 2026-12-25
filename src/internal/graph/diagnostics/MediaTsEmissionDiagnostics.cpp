@@ -1,6 +1,9 @@
 #include "internal/graph/diagnostics/MediaTsEmissionDiagnostics.h"
 
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include "internal/graph/diagnostics/MediaTsPrefixCommitObservation.h"
+#include "internal/graph/planner/realtime/MediaTsAcceptedWorkService.h"
+#include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
 
 #include <algorithm>
 #include <limits>
@@ -89,6 +92,41 @@ void MediaTsEmissionDiagnostics::recordProtocolBatchProduced(
     m_snapshot.worstProtocolBatchDatagrams = datagrams;
 }
 
+void MediaTsEmissionDiagnostics::recordVideoPrefix(const MediaTsUnpublishedTail& tail,
+    MediaRunningTime observedNow, std::uint64_t sequence, const MediaTsPrefixCommitObservation& commits,
+    const MediaTsPrefixServicePlan& service) noexcept
+{
+    // Sample only successfully prepared prefixes. A planner retry did not
+    // advance the cursor. Compare against the original AU deadline, never a
+    // projected queue delay, a maintenance boundary or the pacing target.
+    if (!commits.completed) m_videoStart.reset();
+    if ((m_firstAtStart && m_firstDuringEmission) ||
+        !mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+    try {
+        const auto minimum = service.minimumMediaDuration(tail.payloadBytes);
+        const auto available = tail.deadline.checkedSubtract((std::max)(observedNow, tail.release));
+        if (!minimum || !available) {
+            m_budgetTraceIncomplete = true;
+            return;
+        }
+        const TailSample sample{observedNow, tail.release, minimum.value(), tail.payloadBytes};
+        if (!commits.completed) m_videoStart.emplace(VideoStart{sequence, tail.deadline, sample,
+            minimum.value() <= available.value()});
+        if (!m_videoStart || m_videoStart->sequence != sequence || m_videoStart->deadline != tail.deadline) {
+            m_budgetTraceIncomplete = true;
+            return;
+        }
+        if (minimum.value() <= available.value()) return;
+        auto& first = commits.completed ? m_firstDuringEmission : m_firstAtStart;
+        // A frame that never fit is not a second, mid-emission crossing.
+        if (first || (commits.completed && !m_videoStart->initiallyFeasible)) return;
+        first.emplace(BudgetMiss{*m_videoStart, sample, commits.completed, commits.publishToCommitTotal,
+            commits.commitToResumeTotal, commits.incomplete || commits.samples != commits.completed});
+    } catch (...) {
+        m_budgetTraceIncomplete = true;
+    }
+}
+
 void MediaTsEmissionDiagnostics::recordAccessUnitCompleted() noexcept
 {
     m_snapshot.currentSchedulingDebtNanoseconds = 0;
@@ -166,6 +204,29 @@ void MediaTsEmissionDiagnostics::logSnapshot(
         << " worst_protocol_batch_datagrams="
         << m_snapshot.worstProtocolBatchDatagrams
         << " exit_reason=" << exitReason;
+    if (stage == "final") {
+        const auto append = [&](const char* key, const std::optional<BudgetMiss>& miss) {
+            if (!miss) return;
+            const auto& start = miss->start;
+            out << " " << key << "_sequence=" << start.sequence
+                << " " << key << "_deadline_ns=" << start.deadline.nanoseconds()
+                << " " << key << "_initial_observation_ns=" << start.sample.observed.nanoseconds()
+                << " " << key << "_initial_release_ns=" << start.sample.release.nanoseconds()
+                << " " << key << "_initial_minimum_ns=" << start.sample.minimum.nanoseconds()
+                << " " << key << "_initial_bytes=" << start.sample.bytes
+                << " " << key << "_observation_ns=" << miss->remaining.observed.nanoseconds()
+                << " " << key << "_release_ns=" << miss->remaining.release.nanoseconds()
+                << " " << key << "_minimum_ns=" << miss->remaining.minimum.nanoseconds()
+                << " " << key << "_bytes=" << miss->remaining.bytes
+                << " " << key << "_completed_prefixes=" << miss->completedPrefixes
+                << " " << key << "_publish_to_commit_ns=" << miss->publishToCommitNs
+                << " " << key << "_commit_to_resume_ns=" << miss->commitToResumeNs
+                << " " << key << "_incomplete=" << miss->incomplete;
+        };
+        append("first_video_start_miss", m_firstAtStart);
+        append("first_video_tail_miss", m_firstDuringEmission);
+        if (m_budgetTraceIncomplete) out << " video_budget_trace_incomplete=1";
+    }
     mediaGraphDiagnosticLog(
         stage == "final"
             ? MediaGraphDiagnosticLevel::Summary

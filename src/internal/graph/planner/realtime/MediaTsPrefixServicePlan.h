@@ -35,7 +35,10 @@ public:
     // Earliest possible serialization of this PES, before control traffic, discontinuity or queue debt.
     ::media::Result<MediaTsReleaseRangeService> minimumServiceForPes(
         std::size_t framedBytes, bool carriesDts, bool randomAccess) const;
-    ::media::Result<MediaRunningTime> mediaDurationAtRate(std::size_t payloadBytes, std::uint64_t rate) const;
+    ::media::Result<MediaRunningTime> minimumMediaDuration(std::size_t payloadBytes) const
+    {
+        return mediaDurationAtRate(payloadBytes, m_peakRate);
+    }
     ::media::Result<MediaRunningTime> durationForPayload(std::size_t payloadBytes,
         std::size_t materializationBatches) const;
     ::media::Result<MediaTsReleaseRangeService> durationForPlannedPrefix(
@@ -52,6 +55,7 @@ public:
     std::size_t maximumBatchDatagrams() const noexcept { return m_maximumBatchDatagrams; }
 
 private:
+    ::media::Result<MediaRunningTime> mediaDurationAtRate(std::size_t payloadBytes, std::uint64_t rate) const;
     static ::media::Result<MediaTsPrefixServicePlan> create(
         const MediaTsDatagramEmissionPlan& emission,
         const MediaDatagramShapingPlan& shaping,
