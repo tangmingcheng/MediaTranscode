@@ -887,7 +887,12 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
     auto minimum = m_prefixService.minimumServiceForPes(framedBytes.size(),
         packetClock.extendedPts != packetClock.extendedDts, unit.randomAccess);
     if (!minimum) return Result::failure(minimum.error());
-    if (minimum.value().mediaDuration > m_plan.transportDecodeLead()) {
+    const auto admission = planMediaTsPesAdmission(
+        unit.stream, minimum.value().mediaDuration, m_plan.transportDecodeLead());
+    if (admission == MediaTsPesAdmission::Reject ||
+        (admission == MediaTsPesAdmission::DiscardVideoUntilIdr &&
+         !m_emissionDiagnostics.snapshot().oversizedVideoAccessUnits &&
+         mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))) {
         std::ostringstream message;
         message << "TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES"
                 << " generation=" << unit.generation
@@ -903,7 +908,10 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
                 << " minimum_media_datagrams=" << minimum.value().datagrams
                 << " minimum_media_service_ns=" << minimum.value().mediaDuration.nanoseconds()
                 << " transport_window_ns=" << m_plan.transportDecodeLead().nanoseconds();
-        return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
+        if (admission == MediaTsPesAdmission::Reject)
+            return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+            MediaGraphDiagnosticPhase::RuntimeNode, "ts_video_infeasible " + message.str());
     }
     auto cursor = m_packetizer.beginPes(
         unit.stream, header.value(), framedBytes, unit.randomAccess);
@@ -912,7 +920,7 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
     auto deferred = packetCursor.deferFirstReservation();
     if (!deferred) return Result::failure(deferred.error());
     return Result::success(MediaTsPendingEmission(
-        std::move(packetCursor), unit.emitOnMaster, unit.dispatchOnMaster,
+        std::move(packetCursor), admission, unit.emitOnMaster, unit.dispatchOnMaster,
         std::move(clock).value(), m_emissionPlan.packetSizeBytes(),
         m_plan.parameters().maximumPacketsPerDatagram,
         unit.stream == MediaScheduledStream::Video && unit.videoPayload && unit.videoPayload->independentIdr()
@@ -969,7 +977,7 @@ MediaTsMuxSession::writeAccessUnit(
             "MPEG-TS master clock regressed while preparing an access unit"));
     }
     auto emissionDecision = m_emissionSchedule->beginAccessUnit(
-        unit.stream, prepared.value().pendingBytes(),
+        unit.stream, prepared.value().pendingBytes(), prepared.value().admission(),
         unit.emitOnMaster, unit.dispatchOnMaster,
         schedulingNow.value(), unit.videoPayload && unit.videoPayload->independentIdr());
     if (!emissionDecision) return advanceFailure(emissionDecision.error());

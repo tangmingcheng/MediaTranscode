@@ -1,5 +1,7 @@
 #pragma once
 
+#include "internal/graph/planner/realtime/MediaTsPesAdmission.h"
+
 #include "internal/graph/planner/realtime/MediaTsDatagramEmissionPlan.h"
 #include "internal/graph/protocol/mpegts/MediaTsOutputClockGenerator.h"
 #include "internal/graph/time/MediaRunningTime.h"
@@ -13,7 +15,7 @@ namespace media::ffmpeg::graph {
 
 class MediaTsDatagramEmissionScheduleState;
 
-enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication, MissingVideoReference };
+enum class MediaTsAccessUnitDisposition { Scheduled, ExpiredBeforePublication, MissingVideoReference, OversizedVideo };
 
 struct MediaTsAccessUnitEmissionDecision final {
     MediaTsAccessUnitDisposition disposition;
@@ -92,6 +94,7 @@ public:
     ::media::Result<MediaTsAccessUnitEmissionDecision> beginAccessUnit(
         MediaScheduledStream stream,
         std::size_t totalPayloadBytes,
+        MediaTsPesAdmission admission,
         MediaRunningTime emitOnMaster,
         MediaRunningTime dispatchOnMaster,
         MediaRunningTime actualMasterNow, bool independentIdr);

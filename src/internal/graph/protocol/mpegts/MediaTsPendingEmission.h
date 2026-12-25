@@ -14,6 +14,7 @@ class MediaTsPendingEmission final {
 public:
     MediaTsPendingEmission(
         MediaTsPacketCursor cursor,
+        MediaTsPesAdmission admission,
         MediaRunningTime notBefore,
         MediaRunningTime completionDeadline,
         MediaTsPreparedPacketClock packetClock,
@@ -38,6 +39,7 @@ public:
         m_commitObservation.recordPublished(publicationIdentity);
     }
     const MediaTsPrefixCommitObservation& commitObservation() const noexcept { return m_commitObservation; }
+    MediaTsPesAdmission admission() const noexcept { return m_admission; }
     bool finished() const noexcept;
     std::size_t pendingBytes() const noexcept;
     MediaRunningTime notBefore() const noexcept;
@@ -45,6 +47,7 @@ public:
     std::optional<MediaTsPreparedPacketClock> takePacketClock() noexcept;
 
 private:
+    MediaTsPesAdmission m_admission;
     MediaTsPacketCursor m_cursor;
     std::shared_ptr<MediaNetworkMemoryResource> m_resource;
     MediaTsProtocolSeriesStorageGeometry m_geometry;

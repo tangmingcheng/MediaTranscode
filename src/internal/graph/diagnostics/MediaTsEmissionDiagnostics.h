@@ -17,6 +17,7 @@ struct MediaTsEmissionSnapshot final {
     std::uint64_t accessUnits = 0;
     std::uint64_t missingReferenceAccessUnits = 0;
     std::uint64_t expiredUnpublishedAccessUnits = 0;
+    std::uint64_t oversizedVideoAccessUnits = 0;
     std::int64_t currentSchedulingDebtNanoseconds = 0;
     std::int64_t maximumSchedulingDebtNanoseconds = 0;
     std::int64_t maximumMuxInputAfterEmitNanoseconds = 0;
