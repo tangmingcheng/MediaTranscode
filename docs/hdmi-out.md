@@ -2601,3 +2601,25 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.pc
 重连 ANNOUNCE 的 PPS 多出 64 个零字节。原库 rkmpp_encode_init 在 0xab464 分配 pkt_len + 64，0xab478 同样加 64 写入有效长度。按 [FFmpeg 契约](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/avcodec.h#L485-L486) 和 [NVENC 实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/nvenc.c#L1974-L1975)，仅修正 RKMPP H.264/HEVC 的有效长度，不改变共享参数复制、封装器、内存所有权或 Windows 依赖。两位独立审查者对 a58d8cca 限定源码均 PASS。
 
 .229 原 /home/tang/ffmpeg-rkmpp-bfe755c0 的 libavcodec.so.62 与 /home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry 构建件 SHA256 同为 ab73c4c3719c26817bbe8818fa56f414354af707b26e6c104f2bb3c85434b3e7。后者 92aec19 原树只读，复制到 /home/tang/ffmpeg-rkmpp-92aec19-pps/src 沿用原配置增量编译，退出 0。该目录 libavcodec/libavcodec.so.62 的 SHA256 为 c935915f7e61bfe32be1c01c94371d00af805320bfc4cc48ac3454057c23e338，无 RPATH/RUNPATH。未安装或切换运行库，仍需对两种编码的首次发布、重连及参数集做实测。该问题与 VLC 大 NAL 截断分开跟踪。
+
+### RKMPP 24 拔插 RTSP H.264 → HDMI-A-2 + TS/RTP H.264 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 6563c361，进程映射为 ffmpeg-rkmpp-bfe755c0，.174 拼接 3575482、发流 3578307，.229 MediaMTX 3806655、CLI 3808511、采样 3808512，VLC 19956。
+
+```sh
+for i in {1..8}; do printf 'file /home/tang/Video_weapon_skin_shuishan.mp4\nduration 15.716667\n'; done >/tmp/mt24z-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt24z-long.list -map 0:v:0 -an -c:v copy /tmp/mt24z-long.mp4
+for f in /home/tang/Video_weapon_skin_shuishan.mp4 /tmp/mt24z-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;next}{i=NR-944;if($1!=i*1000||$2!=i*1000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [192.168.130.174]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt24z.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt24z.yml </dev/null >/tmp/mt24z.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt24z.mtx
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:165 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --extraintf=rc --rc-host=127.0.0.1:63024 --rc-quiet --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.log --video-filter=scene --scene-ratio=900 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt24z- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt24z-long.mp4 -map 0:v:0 -an -c:v copy -f rtsp -rtsp_transport tcp rtsp://192.168.130.229:8554/hdmi
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt24z --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type url --input rtsp://127.0.0.1:8554/hdmi --rtsp-transport tcp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt24z.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.pcapng -d udp.port==62020,rtp -Y "mpeg-pes.pts" -T fields -e frame.number -e mpeg-pes.pts
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.pcapng -d udp.port==62020,rtp -Y "mp2t.analysis.skips || mp2t.analysis.drops" -T fields -e frame.number -e mp2t.analysis.skips
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt24z.pcapng -d udp.port==62020,rtp -Y "frame.number >= 139110 && frame.number <= 139115" -T fields -e frame.number -e frame.time_relative -e rtp.seq
+```
+
+8 段 7544 包及时间戳校验匹配，拼接、发流均退出 0。13:23:30.640 提交 467 后等待，34.153 恢复至 472，期间 encodedPacketsPopped 3722 → 4506。现场确认拔插后运动恢复。末次提交 3632、等待跳过 185，边 18 丢弃 3667，DRM PRIME 解码 7484、编码 7464，软件帧 0。425 次 ps 累计 CPU 最高 69%，RSS 峰值/末值 49932/33696 KiB，414 行模式均 4K30。载荷峰值 11826179 B、末值 0，预留释放各 148516，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
+
+抓取 152953 包，抓包丢弃 0。解析 7463 个 PTS，间隔均 1500。但 113.344649 秒第 139113 包 RTP 序号从 13830 跳至 13833，TS skips=14，VLC 同报丢 2 包，晚于拔插，单点抓包未定位丢失环节。VLC 9 图，首图与 04501 内容不同，5 次迟显最大 80 ms，退出 SetThumbNailClip failed。预拼接片且有丢包，未通过完整门禁。
