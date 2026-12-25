@@ -100,6 +100,10 @@ private:
     std::optional<bool> m_copyOpaqueLineage;
     std::optional<MediaVideoDecodeLineageProduct> m_lineageProduct;
     std::optional<std::chrono::nanoseconds> m_receiveInterval;
+    std::uint64_t m_acceptedPackets = 0;
+    std::int64_t m_lastAcceptedPts = AV_NOPTS_VALUE;
+    std::int64_t m_lastReceivedPts = AV_NOPTS_VALUE;
+    std::uint64_t m_drainRequests = 0;
     std::uint64_t m_drmPrimeFrames = 0;
     std::uint64_t m_softwareFrames = 0;
     std::uint64_t m_lineageAdmissionReceiveRetries = 0;

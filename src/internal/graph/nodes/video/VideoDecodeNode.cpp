@@ -185,7 +185,11 @@ bool VideoDecodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
     std::ostringstream summary;
     summary << "video_decode.zero_copy_summary drm_prime=" << m_drmPrimeFrames
             << " software_frame=" << m_softwareFrames
-            << " lineage_admission_receive_retries=" << m_lineageAdmissionReceiveRetries;
+            << " lineage_admission_receive_retries=" << m_lineageAdmissionReceiveRetries
+            << " accepted_packets=" << m_acceptedPackets
+            << " last_accepted_pts=" << m_lastAcceptedPts
+            << " last_received_pts=" << m_lastReceivedPts
+            << " drain_requests=" << m_drainRequests;
     mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
                             MediaGraphDiagnosticPhase::RuntimeLifecycle,
                             summary.str());
@@ -203,6 +207,10 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     m_copyOpaqueLineage.reset();
     m_lineageProduct.reset();
     m_receiveInterval.reset();
+    m_acceptedPackets = 0;
+    m_lastAcceptedPts = AV_NOPTS_VALUE;
+    m_lastReceivedPts = AV_NOPTS_VALUE;
+    m_drainRequests = 0;
     m_drmPrimeFrames = 0;
     m_softwareFrames = 0;
     m_lineageAdmissionReceiveRetries = 0;
@@ -475,6 +483,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (sendRet == AVERROR(EAGAIN) && m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::WouldBlock, *m_lineageState->pendingObservation);
     if (sendRet == 0) {
+        ++m_acceptedPackets;
+        m_lastAcceptedPts = m_lineageState->pendingPacket->pts;
         if (m_lineageState->pendingObservation)
             m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::Accepted, *m_lineageState->pendingObservation);
         m_lineageState->pendingObservation.reset();
@@ -534,6 +544,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         auto facts = MediaVideoFrameContractValidator::validate(
             *frame, *m_outputContract, "VideoDecodeNode decode output");
         if (!facts) return ::media::Result<bool>::failure(facts.error());
+        m_lastReceivedPts = frame->pts;
         m_drmPrimeFrames += facts.value().drmPrime ? 1U : 0U;
         m_softwareFrames += facts.value().software ? 1U : 0U;
         if (!m_firstFrameDiagnosticEmitted) {
@@ -638,6 +649,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (!m_lineageState->flushSent) {
         const int sendRet = m_codecApi->sendPacket(codecContext(), nullptr);
         if (sendRet == 0 || sendRet == AVERROR_EOF) {
+            ++m_drainRequests;
             m_lineageState->flushSent = true;
         }
         else if (sendRet != AVERROR(EAGAIN))
