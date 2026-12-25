@@ -3013,3 +3013,13 @@ sleep 20
 提交 453 后 15:19:04.799 等待，12.827 恢复，generation=2，receiver_gap_ns=20190672565，15:21:30.597 再次等待。总提交 4223，边 7 丢弃 4230，合计与 DRM PRIME 解码及 RGA 8453 帧相符，软件帧 0。两段合计差 34 帧，与前次短片复验数量一致。旧段高水位 1536000，ts_retired_pes 隔离 1537500，FFmpeg 报 Packet corrupt dts=1539000、DTS 126000 < 1539000 out of order。新段首包 126000。失效 PES 可经 MediaTsReturnedPesCursor 清除 origin 并要求重获时钟，MpegTsDemuxNode 有多个不投递分支，尚不能由日志确定 1539000 的最终去向。
 
 674 行 4K30，单核均值/峰值 19.14%/34.04%，RSS 峰值/末值 37956/34992 KiB，图峰值 5797910 B，97527 次预留全部释放，workerErrors=0，stalledIntervals=7。MPP client 12 driver is not ready，等待期间 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 66745 恢复。直显无 VLC 及音频，未现场目视，整体待验。
+
+### 第 37 项 TS/UDP H.264 → HDMI 断流边界诊断（待目视）
+
+2026-12-25 将 cfe393b6 三个改动文件校验同步至 .229 /home/tang/MediaTranscode，在 out/build/rk-release 增量重建 media_transcode_realtime_video_cli（96258），实际加载 /home/tang/ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。Windows Release 15424 按要求中止。参考 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html) 的时间戳及计数和 [FFmpeg TS](https://ffmpeg.org/doxygen/trunk/mpegts_8c_source.html) 连续性检查。共享节点独占五类固定计数与首包信息，reset 汇总，不保留载荷，不改变背压与重放，不统计上游隔离与批次清空。
+
+命令同上节，mt37z 全换为 mt37d，解析同 mt37c，输入 /tmp/mt37d.pcap。.174 拼接 60045，核验 7544 包无差异，发流 65582、69045，均退出 0。.229 抓包 100293、CLI 100294、采样 100295。抓包退出 0，121920 包，内核丢弃 0。源端口 44524、40976 分别 17290360、138324948 B，943、7544 个视频 PES，长度字段均为 0，连续计数和 PTS 步长 1500 无异常。
+
+提交 453 后 15:30:22.492 等待，15:30:30.522 恢复，15:32:48.304 再次等待。旧段高水位 1536000，1537500 被 ts_retired_pes 隔离。FFmpeg 报 Packet corrupt dts=1539000 和 DTS 126000 < 1539000 out of order。ts_demux_discard 仅 invalid_boundary_pes 一次，stream=0，PTS/DTS=1539000，evidence=17290924 与 PCR 边界一致，generation=2。旧段尾包用于识别边界，未投递至新段。新段 raw_pts=126000，receiver_gap_ns=20214607366。DRM PRIME 解码及 RGA 均 8453，软件帧 0，提交 4223，边 7 丢弃 4230。输入与解码差 34，另 32 帧未定位。
+
+710 次 3840×2160p30 采样，单核均值/峰值 19.11%/34.97%，RSS 峰值/末值 51648/33656 KiB，图峰值 5797910 B，97581 次预留全部释放，workerErrors=0，stalledIntervals=8。MPP client 12 driver is not ready。等待时 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 114284 恢复。无音频及 VLC，未目视。
