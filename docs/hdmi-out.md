@@ -2298,3 +2298,19 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --netw
 FFmpeg 发完 7544 帧，CLI 随源自然结束，均退出 0。解码 7484，编码 7465，软件帧 0。边 11、12 各推取 7485，边 13 推取 7466，均无队列丢弃，边 13 清空调用 1 次。差额位于 VideoOutputFanout 节点 13 前后。解码首帧 PTS 85500，网络分支 HardwareTransfer、VideoFrameRate 首入及帧率首出均为 114000，差 28500/90000 秒即 19 帧，与本轮全部差额一致。MediaRealtimeOutputRunController 在取得编码器回读及源帧事实后订阅初始组，VideoOutputFanoutNode 无订阅时仍消费。证据支持启动订阅时差，未逐帧追踪，不能回推其他轮次。编码包推入 29865、取出 29864，差 1 未定位，不能据此判断网络丢包。
 
 426 次采样均为 4K30，显示提交 3740，边 18 推入 7485、取出 3741、丢弃 3744。ps 累计 CPU 最高 88%，RSS 峰值/末次非零 49736/32384 KiB。载荷峰值 11765711 B，结束归零，预留释放各 148867，errors=0，backpressureItems=14，无音频，漂移不适用。VLC 9 张截图，00001、07201 内容不同，迟显 7 次最大 86 ms。未拔线，MediaMTX SIGINT 退出 0，LightDM 已恢复。
+
+### RKMPP 10 RTP HEVC 2560×1440 60fps x265 ABR 12000 kb/s → HDMI-A-2 直显
+
+2026-12-25，6563c361 队列诊断经两名独立审查者只读审查均 PASS。joined 表示工作线程已退出，不代表调度器已完成收尾。计数需结合队列策略和控制消息解释。
+
+```sh
+/usr/bin/ffmpeg -hide_banner -nostdin -n -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v libx265 -preset fast -b:v 12000k -x265-params repeat-headers=1 -f mp4 /tmp/mt10r.mp4
+for i in {1..8}; do printf 'file /tmp/mt10r.mp4\nduration 15.716667\n'; done >/tmp/mt10long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt10long.list -map 0:v:0 -an -c:v copy /tmp/mt10long.mp4
+for f in /tmp/mt10r.mp4 /tmp/mt10long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,flags,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{if($3~/K/)print "key",NR;h[NR-1]=$4;p[NR-1]=$1;d[NR-1]=$2;next}{i=NR-944;j=i%943;o=(i-j)*256;if($1!=p[j]+o||$2!=d[j]+o||$4!=h[j]||$4!~/SHA256/)bad++}END{print NR-943,bad+0}'
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-hevc --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt10long.mp4 -map 0:v:0 -an -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+.174 编码 3055824 耗时 1430.69 秒，I/P/B=4/186/753，943 帧，SAR 1:1，11539197 bps，SHA256 与上次 5f5b21d4…11fec 相同。关键包 1、247、497、747。拼接 3168678，按 1/15360 时基逐包比较 8 段的 PTS/DTS 偏移及 SHA256，7544 包均匹配。长片 SHA256 857e8463b4f2570400df0308b0f57642d8d63b02598cfff143f929234df49d48，内容重复，不能替代原生连续源。发流 3171566，125.68 秒，三次 FFmpeg 均退出 0。
+
+.229 CLI 3476984、监控 3476985，首快照 259 报，提交 5 单元取得首帧。准入 7544，clock_wait_packets、markers_without_unit、keyframe_wait_units 均 0。DRM PRIME 解码及 RGA 各 7542，软件帧 0，差 2 帧原因待查。边 5 推取各 7542，边 6 推入 7542、取出及显示提交 3767、丢弃 3775，等待与连接跳过均 0。内核 Esmart2-win0 NV12 ACTIVE，504 次模式采样均 3840×2160p30。ps 累计 CPU 最高 21.2%，RSS 峰值及末值 25756 KiB，载荷峰值 9673379 B，结束归零，预留释放各 77735，errors=0。MPP client 12 driver is not ready。源停后仍监听，SIGINT 收尾报 Cancelled: RTP runtime receive was stopped，caller_stop 退出 0，已恢复 LightDM。纯视频直显无输出编码、VLC 或音频漂移项，未目视，未验丢包恢复。
