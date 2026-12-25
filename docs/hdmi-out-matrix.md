@@ -33,7 +33,7 @@
 |27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|复测 730→732 现场拔插恢复，转发时间戳连续，VLC 截断 18229 B|
 |28|RKMPP|RTSP|HEVC|仅显示|—|—|现场全屏运动正常，复测提交 337，DRM PRIME 解码 693|
 |29|RKMPP|RTSP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间编码包弹出 267 → 945，VLC 同轮超时，另轮 4 图变化，待同轮复核|
-|30|RKMPP|RTSP|HEVC|RTP|HEVC|待验|提交 334，VLC 3 图变化，EOF 前迟显最高 606 ms，待拔插和迟显核查|
+|30|RKMPP|RTSP|HEVC|RTP|HEVC|待验|复测 994→1002 现场恢复，RTP 序号连续，时间戳两处偏差，VLC 截断 8041 B、迟显 273 ms（前轮 606 ms）|
 |31|RKMPP|RTSP|HEVC|TS/UDP|H.264|待验|复测提交 332，VLC 5 图变化，首轮编码包计数差 1 待查，待拔插|
 |32|RKMPP|RTSP|HEVC|TS/UDP|HEVC|待验|提交 346，VLC 5 图变化，播放迟显最高 81 ms，待拔插|
 |33|RKMPP|RTSP|HEVC|TS/RTP|H.264|待验|提交 346，VLC 5 图变化，编码包计数差 1 待查，待拔插|
