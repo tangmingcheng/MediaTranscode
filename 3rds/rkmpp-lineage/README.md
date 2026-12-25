@@ -17,3 +17,5 @@
 ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之后应用；它补齐同事务只读drop/fps事实，已双审并在隔离prefix增量构建，实际open值与运行验收仍待完成。不能单独应用到原始FFmpeg基线。
 
 在 cadence-readback 之后应用 ffmpeg-super-frame-retry.patch。私有选项 super_frame_retry_bits 以 bit 表示 VBR 超帧重编码目标，零表示关闭。启用时，FFmpeg 在配置编码器和配置输入帧后分别核对 MPP 实际模式、I/P 阈值、重试次数、切片及丢帧配置。超过目标的帧仍可能输出。
+
+在 ffmpeg-super-frame-retry.patch 后应用 ffmpeg-encoder-extradata-length.patch。已检查的 92aec19 依赖树 rkmppenc.c 原始 SHA256 为 9b0adae19ebddadb15892d886c6d081c79ca1c4889a7a1916cebcf409d9a64b9。H.264/HEVC 全局头按 MPP 有效包长声明，分配和清零仍保留 FFmpeg 要求的额外填充。仅限 RKMPP 依赖。

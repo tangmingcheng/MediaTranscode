@@ -2595,3 +2595,9 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt23z.pc
 8 段 7544 包及时间戳校验匹配，拼接、发流均退出 0。桌面占用 DRM，首次 CLI 3791384、采样 3791385 报 dedicated HDMI requires DRM master (native=16)，退出 1。临时停 LightDM，同一发流中原命令重试 CLI 3792906、采样 3792907。13:19:51.312 提交 1551 后等待，54.073 恢复至 1557，期间 encodedPacketsPopped 12392 → 12995。现场确认拔插后运动恢复。末次提交 2824、等待跳过 140，边 18 丢弃 2857，DRM PRIME 解码 5821、编码 5802，软件帧 0。331 次 ps 累计 CPU 最高 64.5%，RSS 峰值/末值 50208/33292 KiB，322 行模式均为 4K30。载荷峰值 11796158 B、末值 0，预留释放各 115419，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
 
 抓取 118360 包，抓包丢弃 0，未命中 TS 跳号或丢弃。解析 5801 个 PTS，第 3092 → 3093 个相差 2827，其余 5799 个间隔均为 1500。时间接近拔插，因果未定。VLC 7 图，首图与 01801 内容不同，6 次迟显最大 78 ms，退出 SetThumbNailClip failed。预拼接片且中途接入，未通过完整门禁。
+
+### 2026-12-25 RKMPP 全局头隔离构建 a58d8cca
+
+重连 ANNOUNCE 的 PPS 多出 64 个零字节。原库 rkmpp_encode_init 在 0xab464 分配 pkt_len + 64，0xab478 同样加 64 写入有效长度。按 [FFmpeg 契约](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/avcodec.h#L485-L486) 和 [NVENC 实现](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/nvenc.c#L1974-L1975)，仅修正 RKMPP H.264/HEVC 的有效长度，不改变共享参数复制、封装器、内存所有权或 Windows 依赖。两位独立审查者对 a58d8cca 限定源码均 PASS。
+
+.229 原 /home/tang/ffmpeg-rkmpp-bfe755c0 的 libavcodec.so.62 与 /home/tang/MediaTranscode-composition-09093919/out/dependency-work/ffmpeg-retry 构建件 SHA256 同为 ab73c4c3719c26817bbe8818fa56f414354af707b26e6c104f2bb3c85434b3e7。后者 92aec19 原树只读，复制到 /home/tang/ffmpeg-rkmpp-92aec19-pps/src 沿用原配置增量编译，退出 0。该目录 libavcodec/libavcodec.so.62 的 SHA256 为 c935915f7e61bfe32be1c01c94371d00af805320bfc4cc48ac3454057c23e338，无 RPATH/RUNPATH。未安装或切换运行库，仍需对两种编码的首次发布、重连及参数集做实测。该问题与 VLC 大 NAL 截断分开跟踪。
