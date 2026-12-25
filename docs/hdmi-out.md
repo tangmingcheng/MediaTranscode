@@ -2214,3 +2214,19 @@ D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --rtsp
 第三轮现场确认拔插恢复运动。11:30:52.277 至 11:30:55.289 等待，提交 1260 → 1267，encodedPacketsPopped 2554 → 2720。VLC 末轮 11:30:52、55、58 三张截图内容不同。服务器提示 RTP packets are too big (1472 > 1452)，触发重分包。两轮 VLC 分别 13、8 条迟到，末轮有 buffer deadlock prevented、missing 9356 ms、SetThumbNailClip failed: 0x800706F4。未证明无卡顿或零丢包。
 
 504 条有效显示模式均为 3840×2160p30。提交 1286 + 等待跳过 155 + 边 15 丢弃 1328 = 解码 2769，连接跳过 0，编码 2769，软件帧 0。513 次 ps 采样累计 CPU 最高 18.7%，RSS 峰值与末值 29412 KiB，载荷峰值 155699064 B，最终归零，预留释放各 58945，errors=0，backpressureItems=18，无音频，漂移不适用。停源后 CLI 仍运行，核实身份后 SIGINT 清理 CLI 与 MediaMTX，均退出 0，已恢复 LightDM。
+
+### RKMPP 9 RTP H.264 → HDMI-A-2 + RTSP Publish HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 389af04e，.229 MediaMTX 3372585，CLI 3373092，监控 3373093，.174 FFmpeg 3042274、3044623 各单发 15.70 秒退出 0。Windows VLC 8888、27732。
+
+```sh
+printf '%s\n' 'rtspTransports: [tcp]' 'rtmp: no' 'hls: no' 'webrtc: no' 'srt: no' 'moq: no' 'authInternalUsers:' '- user: any' '  ips: [127.0.0.1]' '  permissions: [{action: publish, path: hdmi}]' '- user: any' '  ips: [192.168.96.122]' '  permissions: [{action: read, path: hdmi}]' 'paths: {hdmi: {}}' >/tmp/mt09r.yml; /home/tang/mediamtx-hdmi-v1.22.1/mediamtx /tmp/mt09r.yml </dev/null >/tmp/mt09r.mtx 2>&1 & mp=$!; echo SERVER=$mp; sleep 1; tail -4 /tmp/mt09r.mtx
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt09r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout separate --output-transport rtsp --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt09r.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt09r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --rtsp-tcp --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt09b.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt09b- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtsp://192.168.130.229:8554/hdmi
+```
+
+首轮停源后 11:33:59 MediaMTX 读超时。重发时 11:34:02.194 报 av_interleaved_write_frame (rtsp, media delivery) failed: Broken pipe (native=-32)，11:34:02.488 报 resumed first_packet=video_key。新 VLC 会话 b37025e8 于 11:34:05 读取 H265，停源后 11:34:27 发布连接超时。现场确认拔插后恢复运动，11:34:07.574 至 11:34:10.083 等待，提交 614 → 616，encodedPacketsPopped 1266 → 1402。两次 VLC 各 4 张，核看首轮 00001 和重放 00001、00361，画面有变化。MediaMTX 报 RTP packets are too big (1472 > 1452) 并重分包，VLC 首轮 1 条迟到，重放 2 条 buffer deadlock prevented，不能证明无卡顿或零丢包。
+
+234 条有效模式均为 3840×2160p30。提交 837 + 等待跳过 140 + 边 15 丢弃 879 = 解码 1856，连接跳过 0，编码 1856，软件帧 0。242 次 ps 采样累计 CPU 最高 19.3%，RSS 峰值及末值 29768 KiB，载荷峰值 155699999 B，最终归零，预留释放各 37463，errors=0，backpressureItems=18，无音频，漂移不适用。停源后 CLI 仍运行，核实身份后 SIGINT 清理 CLI 与 MediaMTX，均退出 0，已恢复 LightDM。
