@@ -2167,3 +2167,9 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt07r.pc
 首轮提交 459，重发后 11:14:31.586 media_resumed，最终提交 917，未观察到设备等待。边 16 为节点 10 → 12 的 RawFrame，丢弃 939，与提交数相加等于解码 1856，须进一步核查显示节拍。编码 1814，软帧 0，backpressureItems=12，errors=0。370 次 ps 采样累计 CPU 最高 35.8%，RSS 峰值/结束 31700/31372 KiB，载荷峰值 155924487 B，结束归零，无音频，漂移不适用。
 
 PT 33 共 38974 包，序号 58244 → 31681 跨回绕连续，抓包丢弃 0。VLC 15 张截图，00001 和 01621 画面不同。未证明连续流畅或物理恢复。停源后 CLI 仍在运行，SIGINT 清理退出 0，LightDM 已恢复。
+
+### RKMPP 6、7 显示节拍复核
+
+.229 执行 `journalctl -k --since '2026-12-25 11:08' --until '2026-12-25 11:16' --no-pager | grep -Ei 'vp1|hdmi-a-2|3840x2160'`。第 6 项 vp1 于 11:10:10 启用 1920×1080p60，11:10:59 停用，11:11:01 恢复为 3840×2160p30。此后至第 7 项结束未见再次切换。事后 `cat /sys/kernel/debug/dri/0/summary` 确认 HDMI-A-2 在 3840×2160p30，像素时钟 297 MHz。
+
+MediaPresentationPlanner 将待显示队列设为 1，MediaRealtimeEdgePolicyPlanner 对 videoFrame 使用 DropOldest。DrmPresentationTarget 复用活动模式，DrmPlaneCommit 以 flags=0 同步提交。第 7 项 917/1856 ≈ 49.4%，符合 60fps 输入送至 30Hz 屏幕的节拍；边 16 是原始帧边，939 次丢弃不能解释成 RTP 丢包。第 6 项 1529 + 229 与解码 1856 仍差 98，不能按同一比例推断。复测需在播放中同步记录 vp1 模式、等待状态和累计提交，分段核实。
