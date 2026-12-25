@@ -3312,3 +3312,47 @@ whole=decode(0)
 post=decode(960)
 print('equal',whole[960:]==post,'first',post[0],'unique',len(set(post)),flush=True)
 ```
+
+### 2026-12-25 RK HDMI IN 1080p60 同句柄时序采样（无采集）
+
+.229 运行内核 5.10.110-g1cf46ce40714-dirty，按本机 linux/videodev2.h 与 v4l2-controls.h 取得 ioctl 编号、布局和控制 ID。/usr/bin/v4l2-ctl -d /dev/video11 -C power_present 返回 1。桌面运行、无 STREAMON，以下内联 Python PID 417120 用时 14.317 秒，基准为 1920×1080p60、148500000 Hz，后续 1800 次均与基准相同，无事件、电源仍为 1。未复现 EINVAL，不据此认定采集时稳定。进程退出后 fuser /dev/video11 返回 1，无设备占用或文件残留。无 CLI、编码和 A/V 指标。
+
+```bash
+/usr/bin/python3 - <<'PY'
+import fcntl,os,select,struct,time,collections
+fd=os.open('/dev/video11',os.O_RDWR|os.O_NONBLOCK|os.O_CLOEXEC)
+def cmd(d,n,s):
+ return d<<30 | s<<16 | ord('V')<<8 | n
+fcntl.ioctl(fd,cmd(1,90,32),struct.pack('=8I',5,0,0,0,0,0,0,0))
+poll=select.poll()
+poll.register(fd,select.POLLPRI)
+def power():
+ return struct.unpack('=Ii',fcntl.ioctl(fd,cmd(3,27,8),struct.pack('=Ii',0xa00964,0)))[1]
+def query():
+ b=fcntl.ioctl(fd,cmd(2,99,132),bytes(132))
+ return struct.unpack_from('=5IQ6I',b)
+base=query()
+print('timing reader',os.getpid(),power(),base,flush=True)
+n=collections.Counter()
+start=time.monotonic()
+for i in range(1800):
+ if poll.poll(0): print('event',i);break
+ before=time.monotonic_ns()
+ try:
+  row=query()
+  if row!=base:
+   print('changed',i,row,flush=True)
+   break
+  n['ok']+=1
+ except OSError as e:
+  n[e.errno]+=1
+  end=time.monotonic_ns()
+  pre=power(),poll.poll(0)
+  try: second=query()
+  except OSError as e2: second=e2.errno
+  n['reconfirmed']+=int(second==base)
+  if sum(n[k] for k in n if type(k)==int)<=4: print(i,e.errno,(end-before)//1000,pre,second,power(),poll.poll(0),(time.monotonic_ns()-end)//1000,flush=True)
+print(n,'elapsed',time.monotonic()-start, 'power',power(),'events',poll.poll(0))
+os.close(fd)
+PY
+```
