@@ -2173,3 +2173,18 @@ PT 33 共 38974 包，序号 58244 → 31681 跨回绕连续，抓包丢弃 0。
 .229 执行 `journalctl -k --since '2026-12-25 11:08' --until '2026-12-25 11:16' --no-pager | grep -Ei 'vp1|hdmi-a-2|3840x2160'`。第 6 项 vp1 于 11:10:10 启用 1920×1080p60，11:10:59 停用，11:11:01 恢复为 3840×2160p30。此后至第 7 项结束未见再次切换。事后 `cat /sys/kernel/debug/dri/0/summary` 确认 HDMI-A-2 在 3840×2160p30，像素时钟 297 MHz。
 
 MediaPresentationPlanner 将待显示队列设为 1，MediaRealtimeEdgePolicyPlanner 对 videoFrame 使用 DropOldest。DrmPresentationTarget 复用活动模式，DrmPlaneCommit 以 flags=0 同步提交。第 7 项 917/1856 ≈ 49.4%，符合 60fps 输入送至 30Hz 屏幕的节拍；边 16 是原始帧边，939 次丢弃不能解释成 RTP 丢包。第 6 项 1529 + 229 与解码 1856 仍差 98，不能按同一比例推断。复测需在播放中同步记录 vp1 模式、等待状态和累计提交，分段核实。
+
+### RKMPP 7 离线诊断 RTP H.264 → HDMI-A-1 等待 + TS/RTP HEVC 2560×1440 60fps CBR 12Mbps
+
+2026-12-25 将 codex/hdmi-out 389af04e 三个变更文件从 Git 归档同步至 .229 /home/tang/MediaTranscode，原文件归一换行后与上版一致。为区分等待跳过和队列丢弃，在 out/build/rk-release 重编该目录下的 realtime CLI，FFmpeg 前缀 /home/tang/ffmpeg-rkmpp-bfe755c0，退出 0。Windows VS2026 Release 全量构建退出 0，未做实屏验证。
+
+参照 [GstBaseSink](https://gstreamer.freedesktop.org/documentation/base/gstbasesink.html#gst_base_sink_get_stats) 按处理结果计数。共享节点沿用原线程、队列与帧所有权，新增一个原子计数器，仅成功处理且未提交、目标等待时递增。错误和上游丢弃不计，多个字段独立采样，停源稳定后核对。Windows 交换链重建也可能进入等待，不能仅由计数推断拔线。两名独立审查者对 389af04e 均判定 PASS。
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt07w.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt07w- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt07w --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport rtp --rtp-host 192.168.96.122 --rtp-port 62020 --sdp out/mt07w.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+```
+
+枚举报 client 12 driver is not ready，HDMI-A-1 connector 197 disconnected，桌面保持运行。CLI 3335657，监控 3335658，.174 FFmpeg 2990967 单发 15.70 秒退出 0，VLC 25020 绑定 62020，8 张截图，00001 和 00721 画面不同。解码 943，skipped_waiting=943，skipped_connected=0，提交 0。编码 906，与解码相差 37，原因待核实。软件帧 0，编码包进出各 3628，backpressureItems=12，errors=0。175 次 ps 采样累计 CPU 最高 34.4%，RSS 峰值/末值 30976/30628 KiB，载荷峰值 155973315 B，最终归零，预留释放各 19271。无音频，漂移不适用。停源后仍监听，SIGINT 清理退出 0。仅验证离线等待统计和并行出图，不替代第 7 项拔插。
