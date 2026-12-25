@@ -2114,3 +2114,22 @@ VLC 30816，CLI 3242979，监控 3242980，FFmpeg 2879345、2882404 各单发原
 dumpcap 38359 包，捕获丢弃 0。包 18350、19103 到达间隔 22.865976 秒，直接解析视频 PES 头 23cc49d6f1、23ccc7a511 的 PTS 分别为 21450.966667、21473.833333 秒，差 22.866667 秒。两包之间有 274 个 PCR 样本，包 19102 PCR 为 21473.683334 秒。两帧 PES 长度字段均为 0，TShark 在 19103 标注上一帧 PTS，19256 才标注 19103 的 PTS。不能据重组完成包断言发送时间戳停滞。VLC 再报迟显 21884、21911、21899 ms，日志末写 11:01:13，需核查断流前滞留的 PES 和解码队列，尚未定位。纯视频无音画漂移项。
 
 DRM PRIME 解码 1856、编码 1815，软件帧 0，边 16 丢弃 895。编码包推入弹出均 7264。252 次 ps 样本 CPU 峰值 38.5%，RSS 峰值/末值 31568/31028 KiB，图载荷峰值 156127649 字节，38169 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3242979 退出 0，errors=0，非自然结束。lightdm active，Xorg 3247738 恢复 DRM master。
+
+### RKMPP 5 物理恢复和跨断流抓包（2026-12-25，392a9489）
+
+RTP H.264 → HDMI-A-2 + TS/UDP HEVC 2560×1440p60 CBR 12000k。
+
+```sh
+D:/Wireshark/dumpcap.exe -i 6 -f "src host 192.168.130.229 and dst host 192.168.96.122 and udp dst port 62020" -a duration:120 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt05r.pcapng
+D:/VideoLAN/VLC/vlc.exe --intf dummy --no-one-instance --no-media-library --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt05r.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt05r- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id mt05r --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --video-rtp-url rtp://192.168.130.229:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output-layout mpegts --output-transport udp --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye 'rtp://192.168.130.229:61884?rtcpport=61885&pkt_size=1200'
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt05r.pcapng -d udp.port==62020,mp2t -T fields -e frame.number -e frame.time_epoch -e mp2t.af.pcr -e mpeg-pes.pts -e mp2t.af.di
+D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt05r.pcapng -d udp.port==62020,mp2t -Y "frame.number == 18200 || frame.number == 18712" -T fields -e frame.number -e udp.payload
+```
+
+VLC 24876，CLI 3263491，监控 3263492，FFmpeg 2901267、2903677 各单发原片，8220.4 kb/s，均退出 0。首轮提交 459，11:05:33.785 media_resumed。11:05:45.083 提交 793 等待，11 次采样编码包弹出 6313 → 6918，11:05:47.844 恢复至 802，最终 869。现场确认运动恢复。VLC 14 图，抽查两轮画面变化。按两端日志时间对照等待窗口收到 3282 个 UDP 包，未独立校准时钟。
+
+dumpcap 38444 包，捕获丢弃 0。包 18200、18712 到达间隔 15.300155 秒，PES 头 23eec38b49、23ef179119 的 PTS 分别为 23057.583333、23072.883333 秒，推进 15.300000 秒。两包之间有 183 个 PCR 样本，末值 23072.716667 秒。与第 4 项相同，PES 长度为 0，TShark 在下一次重组时报告上一帧 PTS。VLC 日志末写 11:05:36，出现 14408 ms 迟显。尚不能断定迟显来自哪一级队列。纯视频无音画漂移项。
+
+DRM PRIME 解码 1856、编码 1815，软件帧 0，边 16 丢弃 833。编码包推入弹出均 7264。287 次 ps 样本 CPU 峰值 38.0%，RSS 峰值/末值 31300 KiB，图载荷峰值 155956452 字节，38766 次预留释放平衡，压力失败 0。停源后核实身份，kill -INT 3263491 退出 0，errors=0，非自然结束。lightdm active，Xorg 3270856 恢复 DRM master。
