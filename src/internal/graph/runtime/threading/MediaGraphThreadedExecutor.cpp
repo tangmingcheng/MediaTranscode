@@ -10,19 +10,26 @@
 
 namespace media::ffmpeg::graph {
 namespace {
-void logAbortedMediaQueues(MediaGraphExecutionContext& context) noexcept
+void logJoinedMediaQueues(MediaGraphExecutionContext& context, bool aborted) noexcept
 {
-    if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+    if (context.diagnosticConfig().level < MediaGraphDiagnosticLevel::State ||
+        !mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
     try {
         for (const MediaChannel* channel : context.channels().channels()) {
             if (!channel) continue;
             const bool video = channel->binding().edgeKind == MediaEdgeKind::RawFrame &&
                 channel->binding().streamKind == MediaStreamKind::Video;
-            if (video || channel->binding().payloadKind == MediaPayloadKind::GraphEvent) {
-                const char* prefix = video ? "abort.video_queue " : "abort.event_queue ";
-                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
-                    prefix + mediaGraphDiagnosticDescribeChannel(*channel));
-            }
+            if (!video && !(aborted && channel->binding().payloadKind == MediaPayloadKind::GraphEvent))
+                continue;
+            const auto& metrics = channel->metrics();
+            // Channel counts include control buffers. A clear counts operations, not buffers.
+            const std::string prefix = aborted ? "abort." : "joined.";
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
+                prefix + (video ? "video_queue " : "event_queue ") + mediaGraphDiagnosticDescribeChannel(*channel) +
+                " pushed=" + std::to_string(metrics.pushed.load()) +
+                " popped=" + std::to_string(metrics.popped.load()) +
+                " dropped=" + std::to_string(metrics.queue.dropped.load()) +
+                " clear_calls=" + std::to_string(metrics.cleared.load()));
         }
     } catch (...) {
         // Diagnostic allocation failure must not interrupt teardown.
@@ -154,8 +161,9 @@ void MediaGraphThreadedExecutor::requestStop(MediaGraphExecutionContext& context
     }
     m_failureSupervisor.disarm();
 
-    if (metrics().workerErrors != 0) {
-        logAbortedMediaQueues(context);
+    const bool failed = metrics().workerErrors != 0;
+    logJoinedMediaQueues(context, failed);
+    if (failed) {
         scheduler.abort(context);
         m_state = MediaGraphThreadedExecutorState::Aborted;
         if (auto failure = primaryFailure()) {
@@ -197,7 +205,7 @@ void MediaGraphThreadedExecutor::abort(MediaGraphExecutionContext& context,
     }
     m_failureSupervisor.disarm();
 
-    logAbortedMediaQueues(context);
+    logJoinedMediaQueues(context, true);
     scheduler.abort(context);
     m_state = MediaGraphThreadedExecutorState::Aborted;
     refreshMetrics();
