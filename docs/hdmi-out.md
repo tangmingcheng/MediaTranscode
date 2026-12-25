@@ -3281,3 +3281,34 @@ PY
 VLC 16 张抽样，181 水扇，1081 明显花屏和桌面残影，1441、1621 恢复运动画面。两次 CloseMainWindow 返回 False，核实 36048 身份后 Stop-Process，退出 −1，日志止于 D3D11VA 枚举，不能据此认定接收端零丢包。未建立抽帧与发送时刻映射，不能将花屏直接归因于上述缺口。
 
 采集 3092 帧序号连续，175 次 4K30，显示提交 1509，编码 DRM PRIME 3024、软件帧 0，编码包推弹各 12097，单核均峰 39.20%/63.49%，工作集初始/峰值 27656192/34172928 B，图峰值 19266336 B，12106 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。停源后核实身份并 kill -INT 352315，Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 355858 恢复。纯视频，未拔插，发送过期、迟交及花屏待查。
+
+### 2026-12-25 RKMPP 61 HDMI IN 1080p60 → HDMI 4K30 + TS/RTP HEVC 1080p60 CBR 12000 kb/s，采集 EINVAL 中止
+
+为区别第 59、61 项首批与后续批次发送窗口不足，121fe9e1 在共享 mux 线程按 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html) 的主时钟比较、[Linux 事件触发快照](https://docs.kernel.org/trace/events.html) 的有界观测做法，State 级别各保留首次一例。成功准备批次后用规划前的主时钟及剩余 TS 字节，按峰值逐包向上取整，比较原始截止时间。未含排队、控制报文和系统开销，字段缺失不证明实际发送一定可行。无新线程、队列或载荷持有，不改变背压、丢弃及截止策略。独立审查 A/B 对 121fe9e1 均 PASS，Windows 未编译。
+
+2026-12-25 从本地功能分支 121fe9e1 校验 4 个原文件、传输包 SHA-256 后同步到 .229 /home/tang/MediaTranscode，使用 mtenv on 和 ffenv on，前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps，构建 PID 391065 在 out/build/rk-release 重编并生成同目录 media_transcode_realtime_video_cli，退出 0。实测加载该前缀 libavcodec.so.62.28.102。
+
+沿用 mt61h 收发、采集、监控和解析命令，mt61h 替换为 mt61j。VLC 5772 绑定 62020，.174 runuser/mpv 464948/464952、467619/467623 均退出 0，缺 libvdpau_rockchip.so。.229 抓包 396163、CLI 396665、监控 396666。16:45:13.412 第二段尚未播完，CaptureInputNode 先报 IoFailure: HDMI VIDIOC_QUERY_DV_TIMINGS (native=22)，后续 Input channel aborted: 16，CLI 自行退出 1，未发停止信号。16:46:03 执行 /usr/bin/v4l2-ctl -d /dev/video11 --query-dv-timings --get-dv-timings --get-fmt-video，检测与配置均为 1920×1080p60、148500000 Hz，BGR3。journalctl -k --since "2026-12-25 16:45:10" --until "2026-12-25 16:45:27" 见接收器停流，无失锁证据。LightDM 与 Xorg 399863 已恢复。
+
+采集 1740 帧序号连续，显示提交 871，102 次 4K30，编码输入 drm_prime=1、software_frame=0，编码包推弹各 6932，单核均峰 40.99%/68.82%，工作集初始/峰值 27934720/34062336 B，图峰值 21402402 B，预留释放各 7593，压力失败与 stalledIntervals 为 0，workerErrors 与 errors 各 4。MPP client 12 driver is not ready、cleaning misc group。纯视频无 A/V 漂移，未拔插。
+
+1733 个访问单元，序号 961 是 690430 B 随机访问帧，至少 537 报、116327040 ns，原限 50 Mbps/100 ms。超大 5、缺参考 475、发布前过期 0。复用、媒体提交、抓包均 23080，另有 RTCP 8，内核丢弃 0，抓包退出 0。源端口 39783，RTP 和视频 CC 均连续，1253 个 PES，序号 961 的 PTS 跳 721500，NAL 32/33/34/19，其余步长 1500。发送过期、迟交、WouldBlock 均 0，未捕获两类预算不足。VLC 9 张抽帧，181 水扇，901 桌面，1081 花屏，1261、1441 恢复。迟到 14 次，含 7102–7151 ms 五次，More than 11 late frames, dropping frame，orphaned video window、SetThumbNailClip 0x800706F4，退出 0。此次花屏未伴随发送端序号缺口，尚无接收端逐包证据。
+
+停流后在上述解析命令的 PY 结束行前追加以下内容。读取进程 406445，ffmpeg 406545、407645 退出 0，均有 MPP client 12 提示。完整解码 1253 帧与恢复 IDR 独立解码 293 帧的相同区段逐帧一致，恢复段有 293 种哈希，首帧 c168ef00ff4564a25334b47521aef446。仅证明捕获码流恢复段可独立解码。
+
+```python
+import subprocess,os
+print('reader',os.getpid(),flush=True)
+def decode(start):
+ cmd='ffmpeg -nostdin -v error -xerror -err_detect explode -f hevc -i pipe:0 -map 0:v -fps_mode passthrough -f framemd5 -'.split()
+ p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+ print('decoder',p.pid,flush=True)
+ out,err=p.communicate(b''.join(data for _,data in units[start:]))
+ digests=[t.split(b',')[-1].strip() for t in out.splitlines() if t and not t.startswith(b'#')]
+ print('decode',start+1,p.returncode,len(digests),err[:380],flush=True)
+ assert p.returncode==0 and len(digests)==len(units)-start
+ return digests
+whole=decode(0)
+post=decode(960)
+print('equal',whole[960:]==post,'first',post[0],'unique',len(set(post)),flush=True)
+```
