@@ -2993,3 +2993,23 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt36z.pc
 水扇原片，Windows FFmpeg 35160、.174 拼接 4160625、发流 4163438，.229 MediaMTX 33618、CLI 35546、采样 35547，VLC 36160。制备、拼接、发流退出 0，8 段 7544 包及 PTS/DTS 校验一致。15:14:09.776 提交 1353 后等待，12.788 恢复至 1357，期间编码包出队 2719 → 2885，现场确认运动恢复。末次提交 3554、等待跳过 154，边 17 丢弃 3586，414 行 4K30。DRM PRIME 解码编码各 7294，软件帧 0，编码包推取各 7295。单核均值/峰值 37.58%/67.02%，423 次采样 RSS 峰值/末值 29448 KiB，载荷峰值 11604482 B、末值 0，预留释放各 132612，workerErrors=0，无音频。停源 CLI 自然退出 0，服务退出 0，桌面恢复。
 
 CLI 日志无 PPS 错误，MPP cur_frm -6 仍报 missing ref poc -11、-13、-16、-18，与前轮相同。MediaMTX 发布 effc1ec1，1472 > 1452 重新分包，VLC 会话 545c7bb8。抓取 177082 包，抓包丢弃 0，TCP 重传、缺段、零窗口过滤无命中。6592 个 marker 时间戳步长均为 1500。序号 31846–32042 无缺口，HEVC FU 重组 282619 B，比 250000 B 多 32619 B，与 live555 截断量吻合，随后扩容至 500000。VLC 共 177 条 Waiting for VPS/SPS/PPS，截断后再次出现。8 图中首图、01801、06301 内容变化，拔插前后显示 1258 → 2924，丢帧 2、损坏 1、不连续 2 均未增加。一次 buffer deadlock prevented，EOF 前迟显 17/10 ms，10 秒无数据 EOF 后另 5 次最高 9468 ms，退出 SetThumbNailClip failed。预拼接片仅作专项复测，整体待验。
+
+### RKMPP 37 TS/UDP H.264 2560×1440 60fps 8111 kb/s 原码流 → HDMI-A-2 3840×2160 30Hz（无编码 RC）
+
+2026-12-25 CLI 25028527，映射 ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。.174 拼接 4191115、发流 4194077 和 3678，.229 tcpdump 53590、CLI 53591、采样 53592。确认 CLI 已绑定 61884 后发第一段。
+
+```sh
+for i in {1..8}; do printf 'file /home/tang/Video_weapon_skin_shuishan.mp4\nduration 15.716667\n'; done >/tmp/mt37z-long.list; /usr/bin/ffmpeg -hide_banner -nostdin -n -f concat -safe 0 -auto_convert 0 -i /tmp/mt37z-long.list -map 0:v:0 -an -c:v copy /tmp/mt37z-long.mp4
+for f in /home/tang/Video_weapon_skin_shuishan.mp4 /tmp/mt37z-long.mp4; do /usr/bin/ffprobe -v error -select_streams v -show_packets -show_entries packet=pts,dts,data_hash -show_data_hash sha256 -of csv=p=0 "$f"; done | awk -F, 'NR<=943{h[NR-1]=$3;next}{i=NR-944;if($1!=i*1000||$2!=i*1000||$3!=h[i%943]||$3!~/SHA256/)bad++}END{print NR-943,bad+0}'
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt37z.pcap 'udp and src host 192.168.130.174 and dst port 61884'
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-ts-direct --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+sleep 20
+/usr/bin/ffmpeg -hide_banner -nostdin -re -i /tmp/mt37z-long.mp4 -map 0:v:0 -an -r 60 -c:v copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316'
+```
+
+水扇原片与 8 段拼接片分别发 943、7544 帧，拼接与发流均退出 0，长片逐包哈希与时间戳校验一致。抓包退出 0，121920 包，内核丢弃 0。沿用 mt37c 第一段 Python 标准输入解析命令，文件替换为 /tmp/mt37z.pcap。端口 32824、59470 分别 17290360、138324948 B，视频 PID 256 共 943、7544 个 PES，PTS 分别 126000 至 1539000、126000 至 11440500，步长均 1500，连续计数无跳变。
+
+提交 453 后 15:19:04.799 等待，12.827 恢复，generation=2，receiver_gap_ns=20190672565，15:21:30.597 再次等待。总提交 4223，边 7 丢弃 4230，合计与 DRM PRIME 解码及 RGA 8453 帧相符，软件帧 0。两段合计差 34 帧，与前次短片复验数量一致。旧段高水位 1536000，ts_retired_pes 隔离 1537500，FFmpeg 报 Packet corrupt dts=1539000、DTS 126000 < 1539000 out of order。新段首包 126000。失效 PES 可经 MediaTsReturnedPesCursor 清除 origin 并要求重获时钟，MpegTsDemuxNode 有多个不投递分支，尚不能由日志确定 1539000 的最终去向。
+
+674 行 4K30，单核均值/峰值 19.14%/34.04%，RSS 峰值/末值 37956/34992 KiB，图峰值 5797910 B，97527 次预留全部释放，workerErrors=0，stalledIntervals=7。MPP client 12 driver is not ready，等待期间 SIGINT 后 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 66745 恢复。直显无 VLC 及音频，未现场目视，整体待验。
