@@ -2533,3 +2533,13 @@ D:/Wireshark/tshark.exe -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt18r.pc
 MediaMTX 12:59:49 发布，因 1472 > 1452 重新分包，13:00:01 VLC 加入。接收端抓取 181985 包，抓包丢弃 0，TCP 重传、缺段、零窗口过滤无命中。转发侧 6803 个 RTP marker 时间戳 3437617425 至 3447820425，步长均 1500。不能据此证明发布端原始分包。VLC 共 8 张抽图，00001、00901、06301 内容不同。RC stats 三次显示 1045/4070/6194、丢失均 3、不连续均 2、损坏均 1。解码计数 2118/8168/12416 超过实际帧数，不作帧数依据。停播后无统计，quit 成功。
 
 VLC 两次 buffer deadlock prevented，等待 VPS/SPS/PPS 期间 live555 报 lost 8110 bytes 并扩容至 500000。转发 SDP 含 sprop-vps/sps/pps。按连续 HEVC FU 负载减每包 3 字节再补 2 字节 NAL 头，序号 20092–20271 的类型 1 单元为 258110 B，与 250000 B 缓冲差值吻合。20448–20662 的类型 19 单元为 308417 B。支持接收缓冲截断解释，未证明参数集等待及迟显根因。VLC 有 21、9、9 ms 迟显，D3D11VA 报切片数及表面尺寸警告。停源后 MediaMTX 于 13:02:05 报发布端读超时并关闭会话。VLC 报 10 秒无数据、EOF 后另有 5 次迟显 9421–9486 ms，退出时 SetThumbNailClip failed: 0x800706F4。CLI 仍监听，SIGINT 清理报 Cancelled: RTP runtime receive was stopped，CLI 和服务均退出 0，LightDM 已恢复。未目视或拔插。
+
+### 第 17、18 项 RTSP 截断定位
+
+本机 VLC 3.0.24 的 [live555.cpp](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L1915-L1943) 在收到非零截断字节数后记录 lost，再尝试将缓冲翻倍。[初始值](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L88) 为 250000 B。两次日志分别对应 258759 − 250000 = 8759 B、258110 − 250000 = 8110 B。扩容不补回本次截断内容。这个计数不能用作网络丢包数。
+
+按 [H.264 FU](https://www.rfc-editor.org/rfc/rfc6184#section-5.8) 与 [HEVC FU](https://www.rfc-editor.org/rfc/rfc7798#section-4.4.3)，改变分片边界不改变原 NAL 长度。共享代码 FFmpegOutputContextFactory::open 传入规划的 rtsp_transport，未设置 pkt_size；FFmpegFileMuxSession 调用 avformat_write_header。板上 FFmpeg 92aec19 的 RTSP muxer 默认 pkt_size 为 1472，符合 MediaMTX 重分包日志。缩小 RTP 包不能解决上述截断。
+
+在 .229 运行 ffmpeg -hide_banner -h muxer=rtsp、-h encoder=h264_rkmpp 和 -h encoder=hevc_rkmpp，两种编码器专有 split 选项均只读。版本查询另报 mpp_platform: client 12 driver is not ready!，未证明与截断有关。MediaRkmppEncoderCompletionAdapter::readAfterOpen 仅在 splitMode 为 0 等条件成立时确认整帧输出。不能直接启用切片并沿用这份契约，也没有依据把 VLC 缓冲大小写成通用编码上限。
+
+保留两项待验。接收截断已定位，迟显、参数集等待和发布端重连仍需独立验证。上述抓包只覆盖 MediaMTX 至 VLC，未验证发布端原始 RTP 序列或 Windows 编码器。
