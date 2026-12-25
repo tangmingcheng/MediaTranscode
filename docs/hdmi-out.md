@@ -3143,3 +3143,61 @@ runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-term
 16:13:41.136 TS accepted-work admission check exceeds original deadline，unmaterialized_PES，canonical_sequence=973，random_access=1，encoded_bytes=749979，framed_bytes=750019，minimum_ts_bytes=766476，minimum_media_datagrams=583。即使无排队，(766476+583×28)×8/50000000=125.248 ms，超过 100 ms。produced_datagrams=19775，expired_unpublished_access_units=0。VLC 七张，181 与 541 水扇动作变化，901、1081 已显示桌面。两机时钟未标定，抽帧序号不能直接映射到编码序号。VLC PID 257 两次 CC 不连续（0x9/0x0、0x0/0x4），迟显 5 次 22–89 ms，orphaned video window 后 5 次 20565–20630 ms，SetThumbNailClip 0x800706F4，关闭退出 0。未抓包，不能定位 CC 异常。
 
 网络失败后 16:13:45.926 → 16:14:01.984 显示提交 636 → 1117。128 次 4K30，采集 2247，序号跳变 0，显示边 10 推入 2246、取出 1124、丢弃 1122。编码 DRM PRIME 993，软件帧 0，编码包推弹 3917/3914。单核均峰 28.01%/68.82%，工作集初始/峰值 26853376/29220864 B，图峰值 18415015 B，9671 对预留释放，压力失败 0，workerErrors=1，errors=1，stalledIntervals=4。MPP client 12 driver is not ready、cleaning misc group。源结束后 HDMI IN 仍有桌面信号，核实身份后 kill -INT 274201，CaptureInputNode Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，Xorg 276623 恢复。无音频、未拔插。
+
+### 2026-12-25 RKMPP 58 HDMI IN 1080p60 → HDMI 4K30 + TS/UDP H.264 1080p60 CBR 12000 kb/s，超限后恢复
+
+.229 ffmpeg -h encoder=h264_rkmpp、hevc_rkmpp 与 $FF_HOME/src/libavcodec/rkmppenc.c:619–625 证实 super_frame_retry_bits 仅 VBR 可用，CBR 返回 EINVAL。参考 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html)、[丢包后等待关键帧](https://gstreamer.freedesktop.org/documentation/rtp/rtph264depay.html) 和 [RFC 6184](https://www.rfc-editor.org/rfc/rfc6184.html)。6fd9caee 在共用 TS 发布前按完整窗口和峰值服务判定视频不可发送，FIFO 激活时才转入等待独立 IDR，尚未提交的时钟与游标按 RAII 取消。沿用原线程、队列、启动准入、字节上限、音频和已发布前缀规则。首次诊断与实际激活计数分开，后续 IDR 持续超限时无法保证恢复时间。两名独立审查者均通过 6fd9caee 源码审查；前序三项诊断在 dc62cd7e 双审通过。Windows 共用此逻辑，按要求未编译验证。
+
+分支 6fd9caee 变更文件校验同步至 .229 /home/tang/MediaTranscode，out/build/rk-release 增量重建 media_transcode_realtime_video_cli（306882），运行映射 /home/tang/ffmpeg-rkmpp-92aec19-pps/lib/libavcodec.so.62.28.102。沿用上节三条命令，将 mt58g 换为 mt58h，mpv 自然结束后间隔 8 秒再执行一次。另在 CLI 前启动抓包，结束后按 PID 停止。下列 Python 仅在 .229 标准输入执行，首次误用已清理的 mt46h.pcap 报 FileNotFoundError，更正路径后执行。
+
+<details><summary>抓包和 TS 复核命令</summary>
+
+```sh
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt58h.pcap 'udp and dst host 192.168.96.122 and dst port 62020'
+python3 - <<'PY'
+import struct,hashlib
+f=open('/tmp/mt58h.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+streams={}
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ assert len(b)==size-8 and len(b)%188==0
+ streams.setdefault(src,bytearray()).extend(b)
+import re
+for port,b in streams.items():
+ cc=[]; units=[]
+ for i in range(0,len(b),188):
+  t=b[i:i+188]
+  assert t[0]==71 and not t[1]&128
+  if (t[1]&31)*256+t[2]!=257 or not t[3]&16:continue
+  cc.append(t[3]&15)
+  j=5+t[4] if t[3]&32 else 4
+  if t[1]&64:
+   assert t[j:j+3]==b'\0\0\1' and t[j+7]&128
+   a,c,d,e,g=t[j+9:j+14]
+   pts=((a&14)<<29)+(c<<22)+((d&254)<<14)+(e<<7)+(g>>1)
+   units.append((pts,bytearray()))
+   j+=9+t[j+8]
+  units[-1][1].extend(t[j:])
+ print(port,len(cc),len(units),sum((x+1)%16!=y for x,y in zip(cc,cc[1:])))
+ for i,(pts,data) in enumerate(units):
+  diff=pts-units[i-1][0] if i else 0
+  if diff!=1500:print(i+1,pts,diff,[v[0]&31 for v in re.findall(b'\0\0\1(.)',data,re.S)][:12])
+PY
+```
+
+</details>
+
+VLC 35580 绑定 62020，.174 runuser/mpv 348296/348300、350958/350964，两次均退出 0，缺 libvdpau_rockchip.so。.229 抓包 310657、CLI 311475、采样 311476。16:22:33.277 序号 961 随机访问帧 667528 B，TS 至少 682252 B、519 报、111.48544 ms，原限 50 Mbps/100 ms。3456 个访问单元中超大 14、缺参考 1522、时钟过期 0。剩余 1920 与发送端抓包 PID 257 的 1920 个 PES 一致，233401 个载荷包 CC 无跳变。抓包 36028 报退出 0，内核丢弃 0，sender would_block、expired_unsubmitted_datagrams 均 0。第 961 个已发 PES 的 PTS 跳 901500（相对正常步长多 10 秒），NAL 7/8/5，其余均步进 1500。末尾未再恢复的视频不能算作已交付。
+
+VLC 13 张抽样，181 为水扇，901 为桌面，1261、1621、1801 恢复不同动作。迟显 5 次 19–86 ms、5 次 9024–9041 ms、1 次 9 ms，orphaned video window 后 5 次 12748–12814 ms，SetThumbNailClip 0x800706F4，关窗退出 0。接收端迟显仍待查。
+
+采集 3525 帧序号连续，199 次 4K30，显示提交 1729，编码 DRM PRIME 3456、软件帧 0，编码包推弹各 13828，单核均峰 38.05%/75.56%，工作集初始/峰值 27127808/33886208 B，图峰值 19783100 B，16859 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。两次停源后 HDMI IN 仍有信号，核实身份后 kill -INT 311475，caller_stop 退出 0，Xorg 315558 恢复。无音频，未目视拔插。
