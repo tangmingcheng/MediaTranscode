@@ -88,7 +88,7 @@ bool sameError(
 MediaRealtimeVideoRunOutcome makeCompletedRunOutcome(
     const MediaRealtimeVideoWaitOutcome& waitOutcome,
     const MediaRealtimeRuntimeCompletionOutcome& completion,
-    const std::optional<::media::ErrorInfo>& completionPrimaryFailure,
+    MediaRealtimeVideoRunEndReason completionFailureReason,
     const MediaGraphRuntimeReport& finalReport)
 {
     if (!waitOutcome.status) {
@@ -110,22 +110,10 @@ MediaRealtimeVideoRunOutcome makeCompletedRunOutcome(
         };
     }
 
-    const bool completionWorkerFailure =
-        completionPrimaryFailure &&
-        sameError(completion.status.error(), *completionPrimaryFailure);
-    if (completionWorkerFailure) {
-        return {
-            ::media::Status::failure(completion.status.error()),
-            MediaRealtimeVideoRunStage::RuntimeCompletion,
-            MediaRealtimeVideoRunEndReason::WorkerFailure,
-            waitOutcome.failureReport,
-            finalReport
-        };
-    }
     return {
         ::media::Status::failure(completion.status.error()),
         MediaRealtimeVideoRunStage::RuntimeCompletion,
-        MediaRealtimeVideoRunEndReason::Failure,
+        completionFailureReason,
         waitOutcome.failureReport,
         finalReport
     };
@@ -867,19 +855,23 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
             else if (scheduledDrainPlan)
                 outputCompletion = drainScheduledOutput(runtime, *scheduledDrainPlan, policy.pollInterval());
+            // An owner records its error before publishing exit. A drain
+            // observation (including a rejected request) can race that
+            // publication. Resolve it before stop cancels other workers.
+            if (const auto primary = runtime.threadedExecutor().primaryFailure())
+                outputCompletion = ::media::Status::failure(primary->error);
         }
         const auto completion = MediaRealtimeRuntimeCompletion::complete(
             runtime, !waitOutcome.status ? waitOutcome.status : outputCompletion);
+        auto completionFailureReason = MediaRealtimeVideoRunEndReason::Failure;
         if (!completion.status) {
+            if (const auto primary = runtime.threadedExecutor().primaryFailure();
+                primary && sameError(completion.status.error(), primary->error))
+                completionFailureReason = MediaRealtimeVideoRunEndReason::WorkerFailure;
             control.recordFirstFailureSignal(
                 completion.status.error(),
                 MediaRealtimeVideoRunStage::RuntimeCompletion,
-                MediaRealtimeVideoRunEndReason::Failure);
-        }
-        std::optional<::media::ErrorInfo> completionPrimaryFailure;
-        if (const auto primaryFailure =
-                runtime.threadedExecutor().primaryFailure()) {
-            completionPrimaryFailure = primaryFailure->error;
+                completionFailureReason);
         }
         MediaGraphRuntimeReport finalReport = MediaGraphRuntimeReporter::capture(runtime);
         if (outputs) outputs->aggregate(finalReport);
@@ -887,7 +879,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         return makeCompletedRunOutcome(
             waitOutcome,
             completion,
-            completionPrimaryFailure,
+            completionFailureReason,
             finalReport);
     } catch (const std::bad_alloc&) {
         return failureOutcome(
