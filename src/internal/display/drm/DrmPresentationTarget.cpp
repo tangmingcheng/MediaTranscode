@@ -2,32 +2,17 @@
 #include "DrmFramePresenter.h"
 #include "DrmPortLease.h"
 
-#include <algorithm>
-#include <cerrno>
 #include <drm_fourcc.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <xf86drm.h>
 
 namespace media::display {
 namespace {
 using Target = ffmpeg::graph::VideoPresentationTarget;
 using Planned = Result<std::unique_ptr<Target>>;
 
-struct Master {
-    explicit Master(const std::string& path) : fd(::open(path.c_str(), O_RDWR | O_CLOEXEC)) {}
-    Master(const Master&) = delete;
-    Master& operator=(const Master&) = delete;
-    ~Master() { if (fd >= 0) ::close(fd); }
-    const int fd;
-};
-
 class Scanout final {
 public:
-    Scanout(std::unique_ptr<Master> master,
-              DrmPlanePlacement placement, unsigned format)
-        : m_master(std::move(master)),
-          m_presenter(m_master->fd, placement, format) {}
+    Scanout(std::unique_ptr<DrmScanoutLease> route, unsigned format)
+        : m_route(std::move(route)), m_presenter(*m_route, format) {}
 
     Status submit(const ffmpeg::graph::MediaBufferRef& frame)
     {
@@ -43,7 +28,7 @@ public:
         return m_presenter.stop();
     }
 private:
-    std::unique_ptr<Master> m_master;
+    std::unique_ptr<DrmScanoutLease> m_route;
     DrmFramePresenter m_presenter;
     bool m_ready = false;
 };
@@ -52,42 +37,11 @@ using Route = Result<std::unique_ptr<Scanout>>;
 
 Route planScanout(const DrmPortLease& lease, int width, int height)
 {
-    auto found = lease.snapshot();
-    if (!found) return Route::failure(found.error());
-    if (found.value().connection == DRM_MODE_DISCONNECTED) return Route::success(nullptr);
-    auto master = std::make_unique<Master>(found.value().card);
-    if (master->fd < 0) return Route::failure(ErrorInfo::ioFailure("open KMS card", errno));
-    // A successful authentication probe does not establish ownership on vendor kernels.
-    if (drmSetMaster(master->fd) != 0)
-        return Route::failure(ErrorInfo::ioFailure("dedicated HDMI requires DRM master", errno));
-    if (drmSetClientCap(master->fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0)
-        return Route::failure(ErrorInfo::ioFailure("enable DRM atomic modesetting", errno));
-    auto snapshot = lease.snapshot();
-    if (!snapshot) return Route::failure(snapshot.error());
-    const auto& port = snapshot.value();
-    if (port.card != found.value().card || port.connection != DRM_MODE_CONNECTED || !port.active)
-        return Route::failure(ErrorInfo::hardwareUnavailable("no active mode on the reserved HDMI connector"));
-    const auto& mode = *port.active;
-    if (int64_t(width) * mode.vdisplay != int64_t(height) * mode.hdisplay)
-        return Route::failure(ErrorInfo::unsupported("presentation needs a planned aspect conversion"));
-    // Do not replace a bound plane. It may be the console framebuffer.
-    std::optional<std::uint64_t> occupiedTop;
-    for (const auto& route : port.routes) {
-        if (route.crtcId != port.activeCrtcId || route.boundCrtcId != port.activeCrtcId) continue;
-        if (!route.zPosition)
-            return Route::failure(ErrorInfo::unsupported("active KMS plane has unknown stacking order"));
-        if (!occupiedTop || *route.zPosition > *occupiedTop) occupiedTop = route.zPosition;
-    }
-    const auto candidate = std::find_if(port.routes.begin(), port.routes.end(), [&](const auto& route) {
-        return route.crtcId == port.activeCrtcId && !route.boundCrtcId &&
-            (!occupiedTop || (route.zPosition && *route.zPosition > *occupiedTop)) &&
-            std::find(route.formats.begin(), route.formats.end(), DRM_FORMAT_NV12) != route.formats.end();
-    });
-    if (candidate == port.routes.end())
-        return Route::failure(ErrorInfo::hardwareUnavailable("no visible unbound NV12 plane above active CRTC layers"));
-    const DrmPlanePlacement placement{candidate->crtcId, candidate->planeId,
-        static_cast<unsigned>(width), static_cast<unsigned>(height), 0, 0, mode.hdisplay, mode.vdisplay};
-    return Route::success(std::make_unique<Scanout>(std::move(master), placement, DRM_FORMAT_NV12));
+    constexpr auto format = DRM_FORMAT_NV12;
+    auto route = DrmScanoutLease::acquire(lease, width, height, format);
+    if (!route) return Route::failure(route.error());
+    if (!route.value()) return Route::success(nullptr);
+    return Route::success(std::make_unique<Scanout>(std::move(route).value(), format));
 }
 
 class DrmTarget final : public Target {

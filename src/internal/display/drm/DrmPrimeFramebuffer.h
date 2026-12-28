@@ -3,10 +3,11 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "media_transcode/Result.h"
 
+#include <mutex>
+
 namespace media::display {
 
-// One owner thread per private KMS file description. Release after replacement
-// or detachment, before closing the owning KMS descriptor.
+// Release after replacement or detachment, before releasing the scanout lease.
 class DrmPrimeFramebuffer final {
 public:
     DrmPrimeFramebuffer() = default;
@@ -14,7 +15,7 @@ public:
     DrmPrimeFramebuffer& operator=(const DrmPrimeFramebuffer&) = delete;
     ~DrmPrimeFramebuffer();
 
-    Status importLinear(int kmsFd, const AVFrame& source, unsigned plannedFourcc);
+    Status importLinear(int kmsFd, std::mutex& imports, const AVFrame& source, unsigned plannedFourcc);
     Status release();
     unsigned id() const noexcept { return m_id; }
 

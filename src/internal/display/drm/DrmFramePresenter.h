@@ -1,16 +1,15 @@
 #pragma once
 
-#include "DrmPlaneCommit.h"
+#include "DrmScanoutLease.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 
 namespace media::display {
 
-// Lives on the display worker. The caller owns the private atomic KMS fd
-// and the reservation of an initially unbound plane for this lifetime.
+// The display worker owns both slots. Its route outlives all framebuffer references.
 class DrmFramePresenter final {
 public:
-    DrmFramePresenter(int fd, DrmPlanePlacement placement, unsigned fourcc)
-        : m_fd(fd), m_placement(placement), m_fourcc(fourcc), m_commit(fd, placement) {}
+    DrmFramePresenter(const DrmScanoutLease& route, unsigned fourcc)
+        : m_route(route), m_placement(route.placement()), m_fourcc(fourcc), m_commit(route.fd(), m_placement) {}
     DrmFramePresenter(const DrmFramePresenter&) = delete;
     DrmFramePresenter& operator=(const DrmFramePresenter&) = delete;
     ~DrmFramePresenter();
@@ -26,7 +25,7 @@ private:
         Status retire();
     };
     Status import(Slot& slot, const ffmpeg::graph::MediaBufferRef& buffer);
-    const int m_fd;
+    const DrmScanoutLease& m_route;
     const DrmPlanePlacement m_placement;
     const unsigned m_fourcc;
     DrmPlaneCommit m_commit;

@@ -27,7 +27,7 @@ Status DrmFramePresenter::import(Slot& slot, const MediaBufferRef& buffer)
     // An AVFrame reference alone would let the graph reclaim the allocation
     // credit while the scanout engine is still reading the DMA buffer.
     slot.owner = buffer;
-    auto status = slot.framebuffer.importLinear(m_fd, *frame, m_fourcc);
+    auto status = slot.framebuffer.importLinear(m_route.fd(), m_route.imports(), *frame, m_fourcc);
     if (!status && !slot.framebuffer.id()) slot.owner.reset();
     return status;
 }

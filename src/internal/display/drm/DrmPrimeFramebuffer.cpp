@@ -25,7 +25,7 @@ Status DrmPrimeFramebuffer::release()
     return Status::success();
 }
 
-Status DrmPrimeFramebuffer::importLinear(int kmsFd, const AVFrame& source, unsigned plannedFourcc)
+Status DrmPrimeFramebuffer::importLinear(int kmsFd, std::mutex& imports, const AVFrame& source, unsigned plannedFourcc)
 {
     if (kmsFd < 0 || m_id || source.format != AV_PIX_FMT_DRM_PRIME ||
         !source.data[0] || !source.buf[0] || source.width <= 0 || source.height <= 0)
@@ -56,6 +56,9 @@ Status DrmPrimeFramebuffer::importLinear(int kmsFd, const AVFrame& source, unsig
     const int rc = av_frame_ref(retained.get(), &source);
     if (rc < 0) return Status::failure(ErrorInfo::ffmpegFailure("KMS av_frame_ref", rc));
 
+    // On a shared DRM file two imports of one DMA-BUF can alias the same GEM
+    // handle. Finish AddFB2 and GEM_CLOSE before another worker imports it.
+    std::lock_guard lock(imports);
     drm_gem_close gem{};
     if (drmPrimeFDToHandle(kmsFd, object.fd, &gem.handle) != 0)
         return Status::failure(ErrorInfo::ioFailure("drmPrimeFDToHandle", errno));
