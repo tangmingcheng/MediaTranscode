@@ -94,7 +94,33 @@
 
 --- a/mpp/codec/mpp_enc_impl.c
 +++ b/mpp/codec/mpp_enc_impl.c
-@@ -2780,6 +2780,48 @@
+@@ -2243,22 +2243,17 @@
+     MppEncImpl *enc = (MppEncImpl *)mpp->mEnc;
+     EncRcTask *rc_task = &task->rc;
+     EncRcTaskInfo *info = &rc_task->info;
+-    EncFrmStatus *frm = &rc_task->frm;
+     HalEncTask *hal_task = &task->task;
+-    MPP_RET ret = MPP_OK;
+
+     enc_dbg_func("enter\n");
+     mpp_enc_refs_rollback(enc->refs);
+
+-    info->bit_real = hal_task->length;
++    /* RC accounts in bits. The common frame path owns rc_frm_end. */
++    info->bit_real = hal_task->length * 8;
+     info->quality_real = info->quality_target;
+
+-    enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
+-    ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
+-
+-TASK_DONE:
+     enc_dbg_func("leave\n");
+-    return ret;
++    return MPP_OK;
+ }
+
+ static MPP_RET mpp_enc_reenc_force_pskip(Mpp *mpp, EncAsyncTaskInfo *task)
+@@ -2780,6 +2775,51 @@
      return MPP_OK;
  }
 
@@ -133,8 +159,11 @@
 +        frm->force_pskip = 0;
 +        ENC_RUN_FUNC2(mpp_enc_reenc_simple, mpp, task, mpp, ret);
 +    }
-+    enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
-+    ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
++    /* Direct and re-encoded P-skip have already finished RC. */
++    if (!task->usr.force_pskip) {
++        enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
++        ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
++    }
 +
 +TASK_DONE:
 +    return ret;
@@ -143,7 +172,7 @@
  static MPP_RET try_proc_normal_task(MppEncImpl *enc, EncAsyncTaskInfo *task)
  {
      Mpp *mpp = (Mpp*)enc->mpp;
-@@ -2793,33 +2835,7 @@
+@@ -2793,33 +2833,7 @@
      if (hal_task->flags.drop_by_fps)
          goto TASK_DONE;
 
@@ -178,7 +207,7 @@
 
      enc->time_end = mpp_time();
      enc->frame_count++;
-@@ -3430,7 +3446,7 @@
+@@ -3430,7 +3444,7 @@
 
      mpp_assert(hal_task->valid);
 
@@ -187,7 +216,7 @@
          goto SEND_TASK_INFO;
 
      if (!status->check_frm_pskip) {
-@@ -3496,6 +3512,9 @@
+@@ -3496,6 +3510,9 @@
      enc->hnd = NULL;
      enc->async = NULL;
 
@@ -197,7 +226,7 @@
  TASK_DONE:
 
      /* NOTE: clear add_by flags */
-@@ -3558,7 +3577,15 @@
+@@ -3558,7 +3575,15 @@
      MppPacket pkt = hal_task->packet;
      MPP_RET ret = MPP_OK;
 
