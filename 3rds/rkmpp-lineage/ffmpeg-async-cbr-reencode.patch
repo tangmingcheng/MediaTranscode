@@ -1,18 +1,30 @@
 --- a/libavcodec/rkmppenc.c
 +++ b/libavcodec/rkmppenc.c
-@@ -360,8 +360,9 @@
+@@ -353,16 +353,20 @@
+     if (r->super_frame_retry_bits) {
+         RK_U32 super_mode, i_bits, p_bits, attempts;
+         RK_S32 actual_rc;
++        RK_U32 priority;
+         if ((ret = mpp_enc_cfg_get_s32(actual, "rc:mode", &actual_rc)) ||
++            (ret = mpp_enc_cfg_get_u32(actual, "rc:priority", &priority)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_mode", &super_mode)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_i_thd", &i_bits)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_p_thd", &p_bits)) ||
              (ret = mpp_enc_cfg_get_u32(actual, "rc:max_reenc_times", &attempts)))
              goto done;
          av_log(avctx, AV_LOG_INFO,
 -               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u\n",
 -               actual_rc, super_mode, i_bits, p_bits, attempts, mode, out, rc_drop_mode);
-+               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u cbr_worker=%d\n",
+-        if (actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
++               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u cbr_worker=%d priority=%u\n",
 +               actual_rc, super_mode, i_bits, p_bits, attempts, mode, out, rc_drop_mode,
-+               r->effective_cbr_reencode);
-         if (actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
++               r->effective_cbr_reencode, priority);
++        if ((r->effective_cbr_reencode && priority != MPP_ENC_RC_BY_FRM_SIZE_FIRST) ||
++            actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
              i_bits != r->super_frame_retry_bits || p_bits != r->super_frame_retry_bits ||
              !attempts || mode || out || rc_drop_mode != MPP_ENC_RC_DROP_FRM_DISABLED) {
-@@ -493,6 +494,23 @@
+             ret = MPP_NOK;
+@@ -493,6 +497,23 @@
      return 0;
  }
 
@@ -36,7 +48,7 @@
  static int rkmpp_set_enc_cfg(AVCodecContext *avctx)
  {
      RKMPPEncContext *r = avctx->priv_data;
-@@ -554,15 +572,7 @@
+@@ -554,15 +575,7 @@
 
      mpp_enc_cfg_set_s32(cfg, "rc:gop", FFMAX(avctx->gop_size, 1));
 
@@ -53,16 +65,23 @@
 
      switch (rc_mode) {
      case MPP_ENC_RC_MODE_VBR:
-@@ -619,6 +629,8 @@
-
+@@ -620,6 +633,15 @@
      if (r->super_frame_retry_bits) {
          if (rc_mode != MPP_ENC_RC_MODE_VBR && rc_mode != MPP_ENC_RC_MODE_CBR)
-+            return AVERROR(EINVAL);
-+        if ((rc_mode == MPP_ENC_RC_MODE_CBR) != r->effective_cbr_reencode)
              return AVERROR(EINVAL);
++        if ((rc_mode == MPP_ENC_RC_MODE_CBR) != r->effective_cbr_reencode)
++            return AVERROR(EINVAL);
++        /* The CBR retry threshold is a frame-size objective. With bitrate
++         * priority MPP can allocate an I-frame far above that threshold. */
++        if (r->effective_cbr_reencode &&
++            (ret = mpp_enc_cfg_set_u32(cfg, "rc:priority", MPP_ENC_RC_BY_FRM_SIZE_FIRST))) {
++            av_log(avctx, AV_LOG_ERROR, "Failed to select frame-size priority: %d\n", ret);
++            return AVERROR_EXTERNAL;
++        }
          r->super_frame_rc_mode = rc_mode;
          if ((ret = mpp_enc_cfg_set_u32(cfg, "rc:super_mode", MPP_ENC_RC_SUPER_FRM_REENC)) ||
-@@ -1316,7 +1328,19 @@
+             (ret = mpp_enc_cfg_set_u32(cfg, "rc:super_i_thd", r->super_frame_retry_bits)) ||
+@@ -1316,7 +1338,19 @@
          return AVERROR_EXTERNAL;
      }
 
