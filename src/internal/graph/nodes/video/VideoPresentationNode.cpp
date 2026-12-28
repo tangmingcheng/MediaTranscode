@@ -28,13 +28,13 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (!popped) return Step::failure(popped.error());
     if (!popped.value()) {
         if (context.findInputChannel(nodeId(), port)->drained())
-            return processFinished(m_target->clear());
+            return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
         return Step::success(MediaNodeProcessResult::waiting());
     }
     const auto& buffer = *popped.value();
-    if (buffer->isEof()) return processFinished(m_target->clear());
+    if (buffer->isEof()) return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
     if (buffer->isFlush()) {
-        auto cleared = m_target->clear();
+        auto cleared = m_target->clear(VideoPresentationTarget::Reset::Flush);
         m_wait = m_target->waitReason();
         return processProgress(std::move(cleared));
     }
@@ -55,7 +55,7 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
 
 Status VideoPresentationNode::stop(MediaGraphExecutionContext& context)
 {
-    auto cleared = m_target ? m_target->clear() : Status::success();
+    auto cleared = m_target ? m_target->clear(VideoPresentationTarget::Reset::Stop) : Status::success();
     auto stopped = FFmpegNodeRuntime::stop(context);
     return cleared ? stopped : cleared;
 }

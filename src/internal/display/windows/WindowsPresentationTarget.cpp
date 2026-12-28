@@ -18,7 +18,7 @@ public:
     bool submitted() const noexcept override { return m_submitted; }
     MediaPresentationWait waitReason() const noexcept override { return m_wait; }
 
-    Status clear() override { return suspend(MediaPresentationWait::Topology); }
+    Status clear(Reset) override { return suspend(MediaPresentationWait::Topology); }
 
     Status suspend(MediaPresentationWait reason)
     {
@@ -42,7 +42,7 @@ public:
             return Status::failure(ErrorInfo::hardwareUnavailable("HDMI adapter changed after preparation"));
         if (!initial && port.active->cloned) return suspend(MediaPresentationWait::Controller);
         if (m_chain && !m_chain->invalidated() && m_mode == port.active) return Status::success();
-        if (auto status = clear(); !status) return status;
+        if (auto status = suspend(MediaPresentationWait::Topology); !status) return status;
         auto opened = m_plan.openDesktop(*port.active);
         if (!opened) return Status::failure(opened.error());
         m_mode = port.active;
@@ -66,7 +66,7 @@ public:
         m_plan.renderer->draw(m_chain->target(), m_viewport, m_plan.textures->luma(), m_plan.textures->chroma());
         auto result = m_chain->present();
         if (!result) return Status::failure(result.error());
-        if (result.value() == WindowsPresentResult::TopologyChanged) return clear();
+        if (result.value() == WindowsPresentResult::TopologyChanged) return suspend(MediaPresentationWait::Topology);
         m_submitted = result.value() == WindowsPresentResult::Submitted;
         return Status::success();
     }

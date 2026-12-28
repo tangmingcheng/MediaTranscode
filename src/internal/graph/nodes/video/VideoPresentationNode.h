@@ -8,11 +8,12 @@ namespace media::ffmpeg::graph {
 
 class VideoPresentationTarget {
 public:
+    enum class Reset { Flush, Stop };
     virtual ~VideoPresentationTarget() = default;
     virtual Status submit(const MediaBufferRef& buffer, bool refresh) = 0;
     virtual bool submitted() const noexcept = 0;
     virtual MediaPresentationWait waitReason() const noexcept = 0;
-    virtual Status clear() = 0;
+    virtual Status clear(Reset reason) = 0;
 };
 
 class VideoPresentationNode final : public FFmpegNodeRuntime {

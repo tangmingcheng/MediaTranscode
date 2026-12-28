@@ -4,6 +4,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 
 #include <drm_fourcc.h>
+#include <utility>
 
 namespace media::display {
 namespace {
@@ -74,7 +75,7 @@ public:
         // A newly attached display may fail the actual FB test despite matching
         // the advertised plane format. Never switch another output to recover it.
         if (m_wait != Wait::None && failure.wait != Wait::None && !m_scanout->active()) {
-            if (auto cleaned = clear(); !cleaned) return cleaned;
+            if (auto cleaned = m_scanout->stop(); !cleaned) return cleaned;
             m_scanout.reset();
             defer(failure.wait, failure.error);
             return Status::success();
@@ -82,7 +83,21 @@ public:
         return Status::failure(failure.error);
     }
 
-    Status clear() override { return m_scanout ? m_scanout->stop() : Status::success(); }
+    Status clear(Reset reason) override
+    {
+        if (!m_scanout) return Status::success();
+        auto status = m_scanout->stop();
+        // Flush continues the stream. A confirmed disconnect may still be
+        // retiring on the next refresh. EOS and stop must surface any error.
+        if (reason == Reset::Stop) return status;
+        if (m_wait != Wait::Retirement) {
+            if (status || status.error().code != ErrorCode::IoFailure) return status;
+            auto current = m_lease->snapshot();
+            if (!current || current.value().connection != DRM_MODE_DISCONNECTED) return status;
+        }
+        finishRetirement(std::move(status));
+        return Status::success();
+    }
 
 private:
     void defer(Wait reason, const ErrorInfo& error)
@@ -97,9 +112,14 @@ private:
 
     void disconnect()
     {
+        finishRetirement(m_scanout ? m_scanout->stop() : Status::success());
+    }
+
+    void finishRetirement(Status status)
+    {
         // This path is entered only after confirming a physical disconnect. A
         // failed cleanup remains due on every refresh and is reported by stop.
-        if (auto status = clear(); !status) {
+        if (!status) {
             defer(Wait::Retirement, status.error());
             return;
         }
