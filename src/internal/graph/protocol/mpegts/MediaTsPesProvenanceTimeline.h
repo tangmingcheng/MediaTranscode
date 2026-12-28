@@ -40,8 +40,7 @@ public:
         MediaTsUnexpectedElementaryPidPolicy unexpectedPidPolicy);
     ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet,
                                    std::int64_t receivedAtNs);
-    ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event,
-                                      bool beginsPayloadUnit);
+    ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event);
     ::media::Status onSourceClockBoundary(std::uint64_t byteOffset);
     ::media::Status replaySourceClockBoundaries(
         std::span<const std::uint64_t> byteOffsets);
@@ -65,6 +64,14 @@ private:
         std::optional<std::uint64_t> originByteOffset;
         MediaTsPesProvenanceValidity validity = MediaTsPesProvenanceValidity::Invalid;
         std::optional<std::int64_t> originReceivedAtNs = std::nullopt;
+
+        void invalidateAt(std::uint64_t offset) noexcept
+        {
+            stateEvidenceByteOffset = offset;
+            originByteOffset.reset();
+            originReceivedAtNs.reset();
+            validity = MediaTsPesProvenanceValidity::Invalid;
+        }
     };
 
     struct SelectionConfiguration final {

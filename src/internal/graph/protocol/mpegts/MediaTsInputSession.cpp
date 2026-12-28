@@ -134,13 +134,6 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS continuity event was not merged with its packet prefix"));
         }
-        if (m_pendingContinuityEvent) {
-            if (!m_runtimeBinding) {
-                auto continuity = m_pesProvenance->onContinuityEvent(
-                    *m_pendingContinuityEvent, packet.payloadUnitStart);
-                if (!continuity) return continuity;
-            }
-        }
         auto provenance = m_pesProvenance->onPacketPrefix(packet, m_chunkReceivedAtNs);
         if (provenance) m_pendingContinuityEvent.reset();
         return provenance;
@@ -159,15 +152,15 @@ public:
         }
         auto assembled = m_assembler->onContinuityEvent(event);
         if (!assembled) return assembled;
-        if (m_runtimeBinding &&
-            MediaTsRuntimeBindingCodec::requiresSelectedPesBoundary(
-                *m_runtimeBinding, event.pid)) {
+        // Only the program clock can invalidate all selected PES. A counter
+        // change on another PID must not discard an unrelated reference frame.
+        if (m_runtimeBinding && event.pid == MediaTsRuntimeBindingCodec::pcrPid(*m_runtimeBinding)) {
             auto boundary = m_pesProvenance->onSourceClockBoundary(event.byteOffset);
             if (!boundary) return boundary;
-            if (std::visit([&](const auto& selected) { return selected.pcrPid == event.pid; },
-                           *m_runtimeBinding)) {
-                m_livePcrBoundary = event.byteOffset;
-            }
+            m_livePcrBoundary = event.byteOffset;
+        } else {
+            auto continuity = m_pesProvenance->onContinuityEvent(event);
+            if (!continuity) return continuity;
         }
         ++m_generation;
         m_pendingContinuityEvent = event;
@@ -228,10 +221,9 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS evidence observer binding is already configured"));
         }
-        const auto sourcePids =
-            MediaTsRuntimeBindingCodec::sourceClockPids(binding);
-        auto historicalBoundaries =
-            m_timeline.completeContinuityOffsetsFor(sourcePids);
+        // Per-PID damage was recorded as packets arrived during probing.
+        auto historicalBoundaries = m_timeline.completeContinuityOffsetsFor(
+            MediaTsRuntimeBindingCodec::pcrPid(binding));
         if (!historicalBoundaries) {
             return ::media::Status::failure(historicalBoundaries.error());
         }

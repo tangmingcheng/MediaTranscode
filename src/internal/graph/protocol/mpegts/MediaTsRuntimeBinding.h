@@ -135,15 +135,11 @@ public:
     static std::optional<MediaRational> timeBaseForIndex(
         const MediaTsRuntimeBinding& binding,
         int streamIndex) noexcept;
-    static bool requiresSelectedPesBoundary(
-        const MediaTsRuntimeBinding& binding,
-        std::uint16_t pid) noexcept;
+    static std::uint16_t pcrPid(const MediaTsRuntimeBinding& binding) noexcept;
     static bool containsStreamIndex(
         const MediaTsRuntimeBinding& binding,
         int streamIndex) noexcept;
     static std::vector<std::uint16_t> selectedElementaryPids(
-        const MediaTsRuntimeBinding& binding);
-    static std::vector<std::uint16_t> sourceClockPids(
         const MediaTsRuntimeBinding& binding);
     static MediaTsUnexpectedElementaryPidPolicy unexpectedElementaryPidPolicy(
         const MediaTsRuntimeBinding& binding) noexcept;

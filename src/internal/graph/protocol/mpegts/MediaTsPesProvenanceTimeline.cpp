@@ -168,8 +168,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
 }
 
 ::media::Status MediaTsPesProvenanceTimeline::onContinuityEvent(
-    const MediaTsContinuityEvent& event,
-    bool beginsPayloadUnit)
+    const MediaTsContinuityEvent& event)
 {
     if (!m_trackedPids.contains(event.pid)) return ::media::Status::success();
     auto aligned = validateObservedOffset(event.byteOffset);
@@ -177,18 +176,10 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
     if (m_lastPacketOffset && event.byteOffset <= *m_lastPacketOffset) {
         return invalid("PES provenance continuity event regresses packet position");
     }
-    if (!beginsPayloadUnit) {
-        auto* current = openRange(event.pid);
-        if (!current) return invalidate(event.byteOffset, event.pid);
-        current->stateEvidenceByteOffset = event.byteOffset;
-        current->originByteOffset = std::nullopt;
-        current->originReceivedAtNs.reset();
-        current->validity = MediaTsPesProvenanceValidity::Invalid;
-        return ::media::Status::success();
-    }
-    return appendRange(Range{
-        event.byteOffset, std::nullopt, event.pid, event.byteOffset, std::nullopt,
-        MediaTsPesProvenanceValidity::Invalid});
+    auto* current = openRange(event.pid);
+    if (!current) return invalidate(event.byteOffset, event.pid);
+    current->invalidateAt(event.byteOffset);
+    return ::media::Status::success();
 }
 
 ::media::Status MediaTsPesProvenanceTimeline::onSourceClockBoundary(
@@ -273,10 +264,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
             range->startByteOffset == byteOffset) {
             continue;
         }
-        range->stateEvidenceByteOffset = byteOffset;
-        range->originByteOffset = std::nullopt;
-        range->originReceivedAtNs.reset();
-        range->validity = MediaTsPesProvenanceValidity::Invalid;
+        range->invalidateAt(byteOffset);
     }
     return ::media::Status::success();
 }

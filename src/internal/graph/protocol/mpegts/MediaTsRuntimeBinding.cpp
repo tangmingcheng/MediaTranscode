@@ -306,23 +306,9 @@ std::optional<MediaRational> MediaTsRuntimeBindingCodec::timeBaseForIndex(
         binding);
 }
 
-bool MediaTsRuntimeBindingCodec::requiresSelectedPesBoundary(
-    const MediaTsRuntimeBinding& binding,
-    std::uint16_t pid) noexcept
+std::uint16_t MediaTsRuntimeBindingCodec::pcrPid(const MediaTsRuntimeBinding& binding) noexcept
 {
-    return std::visit(
-        [pid](const auto& selected) {
-            using Binding = std::decay_t<decltype(selected)>;
-            if constexpr (std::is_same_v<
-                              Binding,
-                              MediaTsVideoOnlyRuntimeBinding>) {
-                return pid == selected.video.pid || pid == selected.pcrPid;
-            } else {
-                return pid == selected.video.pid || pid == selected.audio.pid ||
-                    pid == selected.pcrPid;
-            }
-        },
-        binding);
+    return std::visit([](const auto& selected) { return selected.pcrPid; }, binding);
 }
 
 bool MediaTsRuntimeBindingCodec::containsStreamIndex(
@@ -361,18 +347,6 @@ MediaTsRuntimeBindingCodec::selectedElementaryPids(
             }
         },
         binding);
-}
-
-std::vector<std::uint16_t> MediaTsRuntimeBindingCodec::sourceClockPids(
-    const MediaTsRuntimeBinding& binding)
-{
-    auto result = selectedElementaryPids(binding);
-    const auto pcrPid = std::visit(
-        [](const auto& selected) { return selected.pcrPid; }, binding);
-    if (std::find(result.begin(), result.end(), pcrPid) == result.end()) {
-        result.push_back(pcrPid);
-    }
-    return result;
 }
 
 MediaTsUnexpectedElementaryPidPolicy
