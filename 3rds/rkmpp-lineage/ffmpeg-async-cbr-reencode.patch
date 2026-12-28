@@ -98,7 +98,7 @@
          { "CQP", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_FIXQP }, 0, 0, VE, .unit = "rc_mode" }, \
          { "AVBR", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_AVBR }, 0, 0, VE, .unit = "rc_mode" }, \
 +    { "effective_cbr_reencode", "MPP asynchronous CBR re-encode worker active", OFFSET(effective_cbr_reencode), AV_OPT_TYPE_INT, \
-+            { .i64 = 0 }, 0, 1, VE | AV_OPT_FLAG_READONLY }, \
++            { .i64 = 0 }, 0, 1, VE | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY }, \
      { "super_frame_retry_bits", "Retry oversized CBR or VBR frames (bits, zero disables)", OFFSET(super_frame_retry_bits), AV_OPT_TYPE_INT, \
              { .i64 = 0 }, 0, INT_MAX, VE }, \
      { "qp_init", "Set the initial QP value", OFFSET(qp_init), AV_OPT_TYPE_INT, \
