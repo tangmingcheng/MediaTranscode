@@ -15,7 +15,7 @@
 
 +/* Private, versioned contract with the paired FFmpeg adapter. The async
 + * frame queue remains nonblocking. Only the worker serializes hardware. */
-+MPP_RET mpp_init_async_reencode_v1(MppCtx ctx, MppCodingType coding)
++MPP_RET mpp_init_async_reencode_v2(MppCtx ctx, MppCodingType coding)
 +{
 +    MpiImpl *p = (MpiImpl *)ctx;
 +    Mpp *mpp;

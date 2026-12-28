@@ -29,7 +29,7 @@
  }
 
 +/* Private MPP capability, absent on the upstream asynchronous worker. */
-+extern MPP_RET mpp_init_async_reencode_v1(MppCtx ctx, MppCodingType coding)
++extern MPP_RET mpp_init_async_reencode_v2(MppCtx ctx, MppCodingType coding)
 +    __attribute__((weak));
 +
 +static RK_U32 rkmpp_resolve_rc_mode(const AVCodecContext *avctx)
@@ -88,12 +88,12 @@
 -    if ((ret = mpp_init(r->mctx, MPP_CTX_ENC, coding_type)) != MPP_OK) {
 +    r->effective_cbr_reencode = 0;
 +    if (r->super_frame_retry_bits && rkmpp_resolve_rc_mode(avctx) == MPP_ENC_RC_MODE_CBR) {
-+        if (!mpp_init_async_reencode_v1) {
++        if (!mpp_init_async_reencode_v2) {
 +            av_log(avctx, AV_LOG_ERROR, "MPP lacks the asynchronous CBR re-encode worker\n");
 +            ret = AVERROR(ENOSYS);
 +            goto fail;
 +        }
-+        ret = mpp_init_async_reencode_v1(r->mctx, coding_type);
++        ret = mpp_init_async_reencode_v2(r->mctx, coding_type);
 +        r->effective_cbr_reencode = ret == MPP_OK;
 +    } else {
 +        ret = mpp_init(r->mctx, MPP_CTX_ENC, coding_type);
