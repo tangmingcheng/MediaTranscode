@@ -5,7 +5,11 @@
 #include "MediaGraphPayloadProducerRegistryCompiler.h"
 #include "MediaPreparedFrameWrapperStoragePlanner.h"
 #include "MediaSourceFrameOwnershipStoragePlanner.h"
+#include "internal/graph/nodes/video/VideoDecodeNode.h"
+#include "internal/graph/runtime/resource/MediaSharedAllocationGeometryProbe.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
+#include <type_traits>
 #include <vector>
 #include <limits>
 
@@ -96,6 +100,25 @@ Result<MediaPacketPresentationResources> MediaPacketPresentationResourcePlanner:
     if (!storage) return Plan::failure(storage.error());
     storage = Math::add(storage.value(), bootstrap.value(), "display reference resource");
     if (!storage) return Plan::failure(storage.error());
+    auto capacity = prepareMediaVideoLineageStageCapacity(*decoded, VideoDecodeNode::generationPurgeIdentity());
+    if (!capacity) return Plan::failure(capacity.error());
+    if (capacity.value()) {
+        using Registry = MediaCodecLineageRegistry;
+        auto registry = Registry::preparedStorage(*capacity.value());
+        if (!registry) return Plan::failure(registry.error());
+        // preparedStorage covers an embedded registry. The decoder retains
+        // a shared owner allocated from the same reference resource.
+        auto owner = probeMediaSharedAllocationGeometry<Registry>(
+            std::type_identity<MediaLineageAllocator<Registry>>{});
+        if (!owner) return Plan::failure(owner.error());
+        auto bytes = MediaPreparationMemoryResource::allocationFootprint(
+            owner.value().bytes, owner.value().alignment);
+        if (!bytes) return Plan::failure(bytes.error());
+        storage = Math::add(storage.value(), registry.value().totalBytes, "display decoder lineage");
+        if (!storage) return Plan::failure(storage.error());
+        storage = Math::add(storage.value(), bytes.value(), "display decoder lineage owner");
+        if (!storage) return Plan::failure(storage.error());
+    }
     if (storage.value() > std::numeric_limits<std::size_t>::max())
         return Plan::failure(ErrorInfo::invalidArgument("Display references exceed address space"));
 

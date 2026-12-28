@@ -117,7 +117,8 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     auto resolver = std::make_unique<CodecResolverNode>(nodes.resolver);
     const auto* declaration = graph.findNode(nodes.decoder);
     if (!declaration) return Built::failure(ErrorInfo::internalError("Display decoder declaration is missing"));
-    auto created = MediaRuntimeNodeFactory::createVideoDecoder(*declaration);
+    auto created = MediaRuntimeNodeFactory::createVideoDecoder(
+        *declaration, MediaPreparedLineageAllocation{references.value()});
     if (!created) return Built::failure(created.error());
     auto decoder = std::move(created).value();
     if (auto status = resolver->bindPreparedDecoder(std::move(source.decoder)); !status)

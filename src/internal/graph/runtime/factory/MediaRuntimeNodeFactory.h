@@ -33,7 +33,8 @@ struct MediaRuntimeGenerationPurgeRegistration final {
 
 class MediaRuntimeNodeFactory final {
 public:
-    static ::media::Result<std::unique_ptr<VideoDecodeNode>> createVideoDecoder(const MediaNode& node);
+    static ::media::Result<std::unique_ptr<VideoDecodeNode>> createVideoDecoder(
+        const MediaNode& node, MediaLineageAllocationScope allocation);
     static ::media::Result<std::unique_ptr<MediaRuntimeNode>> create(const MediaNode& node);
     static ::media::Result<std::unique_ptr<MediaRuntimeNode>> create(
         const MediaNode& node,

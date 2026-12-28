@@ -17,6 +17,7 @@ prepareMediaVideoLineageStageCapacity(
 ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>
 prepareMediaVideoLineageStage(
     const MediaNode& node,
-    std::string_view expectedIdentity);
+    std::string_view expectedIdentity,
+    MediaLineageAllocationScope allocation);
 
 } // namespace media::ffmpeg::graph

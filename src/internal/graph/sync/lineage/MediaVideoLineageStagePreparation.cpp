@@ -1,6 +1,8 @@
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 
 #include <charconv>
+#include <new>
+#include <utility>
 #include <string>
 
 namespace media::ffmpeg::graph {
@@ -40,25 +42,25 @@ prepareMediaVideoLineageStageCapacity(
 ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>
 prepareMediaVideoLineageStage(
     const MediaNode& node,
-    std::string_view expectedIdentity)
+    std::string_view expectedIdentity,
+    MediaLineageAllocationScope allocation)
 {
+    using Registry = MediaCodecLineageRegistry;
+    using Prepared = ::media::Result<std::shared_ptr<Registry>>;
     auto capacity = prepareMediaVideoLineageStageCapacity(node, expectedIdentity);
-    if (!capacity) {
-        return ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>::failure(
-            capacity.error());
+    if (!capacity) return Prepared::failure(capacity.error());
+    if (!capacity.value()) return Prepared::success(nullptr);
+    auto registry = Registry::create(*capacity.value(), allocation);
+    if (!registry) return Prepared::failure(registry.error());
+    try {
+        if (std::holds_alternative<MediaPreparedLineageAllocation>(allocation))
+            return Prepared::success(std::allocate_shared<Registry>(
+                MediaLineageAllocator<Registry>{std::move(allocation)}, std::move(registry).value()));
+        return Prepared::success(std::make_shared<Registry>(std::move(registry).value()));
+    } catch (const std::bad_alloc&) {
+        return Prepared::failure(::media::ErrorInfo::allocationFailed(
+            "Failed to allocate video lineage registry owner"));
     }
-    if (!capacity.value()) {
-        return ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>::success(
-            nullptr);
-    }
-    auto registry = MediaCodecLineageRegistry::create(*capacity.value(), MediaRuntimeLineageAllocation{});
-    if (!registry) {
-        return ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>::failure(
-            registry.error());
-    }
-    return ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>::success(
-        std::make_shared<MediaCodecLineageRegistry>(
-            std::move(registry).value()));
 }
 
 } // namespace media::ffmpeg::graph

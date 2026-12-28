@@ -160,7 +160,7 @@ template <typename Node, typename... Role>
 ::media::Result<std::unique_ptr<MediaRuntimeNode>> createVideoLineageStage(
     const MediaNode& node, std::string_view identity, Role... role)
 {
-    auto prepared = prepareMediaVideoLineageStage(node, identity);
+    auto prepared = prepareMediaVideoLineageStage(node, identity, MediaRuntimeLineageAllocation{});
     if (!prepared) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
             prepared.error());
@@ -285,7 +285,8 @@ template <typename Node>
 
 } // namespace
 
-::media::Result<std::unique_ptr<VideoDecodeNode>> MediaRuntimeNodeFactory::createVideoDecoder(const MediaNode& node)
+::media::Result<std::unique_ptr<VideoDecodeNode>> MediaRuntimeNodeFactory::createVideoDecoder(
+    const MediaNode& node, MediaLineageAllocationScope allocation)
 {
     using Created = ::media::Result<std::unique_ptr<VideoDecodeNode>>;
     if (node.kind != MediaNodeKind::VideoDecode)
@@ -294,7 +295,8 @@ template <typename Node>
     if (!copy) return Created::failure(copy.error());
     auto product = parseMediaVideoDecodeLineageOption(&node.options, copy.value());
     if (!product) return Created::failure(product.error());
-    auto registry = prepareMediaVideoLineageStage(node, VideoDecodeNode::generationPurgeIdentity());
+    auto registry = prepareMediaVideoLineageStage(
+        node, VideoDecodeNode::generationPurgeIdentity(), std::move(allocation));
     if (!registry) return Created::failure(registry.error());
     if (product.value().has_value() != static_cast<bool>(registry.value()))
         return Created::failure(ErrorInfo::invalidArgument("Decoder lineage product requires its planned registry"));
@@ -436,7 +438,7 @@ template <typename Node>
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<FrameRouteNode>(node.id));
     case MediaNodeKind::VideoDecode: {
         using Created = ::media::Result<std::unique_ptr<MediaRuntimeNode>>;
-        auto decoder = createVideoDecoder(node);
+        auto decoder = createVideoDecoder(node, MediaRuntimeLineageAllocation{});
         if (!decoder) return Created::failure(decoder.error());
         return Created::success(std::move(decoder).value());
     }
