@@ -4193,3 +4193,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 
 - 输入原始逐行 1080p60，采集 3363 帧无序号断点，DRM PRIME 3342、软件 0。两个离线端口各有 3352/3341 次到达，缺测、无效、平台接受均 0。单核均/峰 85.11%/136.79%，RSS 12080→32196 KiB，图预留 86852 次全释放。滤波相位 57 点 −7512 至 617 ns，末 224 ns，伸缩 0–3 ppm。两段结束后仍采桌面，caller_stop 退出 0，封装 aborted，捕获节点报告通道关闭，边 22/23 丢 10/21，workerErrors=0。
 - 生成媒体 58822，提交 58820 + 控制 14，与抓包一致，停止差 2 报共 376 B。无超大、缺参考、过期、迟交和序号断点。3326 帧步长 1500，2597 个 AAC 步长 1920。666 个 PCR 出站最大间隔 86346 µs，未复现 D23 的超时。离线全解 3326 帧，VLC 可见两段运动与桌面，均退出 0。首次缓冲 1083 ms 用时 1010 ms，紧接 80/63/47/30/13 ms 迟显。保留起播、停止差额及接屏拔插待查，未判整项通过。
+
+### 2026-12-28 RKMPP D25b HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项停机尾帧损坏
+
+使用 44288cea 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd25b-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd25b- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+ffmpeg -hide_banner -nostdin -nostats -loglevel info -debug_ts -threads:v 1 -i $RUN.ts -map 0:v:0 -an -vf showinfo -fps_mode passthrough -f null -
+```
+
+- 水扇原片独立播放三次，各自然结束。两路显示边各入 5825 帧，未接屏端出 5040、丢 785，已接屏端出 2896、丢 2928、余 1。60 fps 输入对 30 Hz 屏，队列峰 1，不能把丢弃统称为超时。平台接受 2896，未测、无效均 0。接收至接受均 58.052 ms，P50/P95/P99 上界 58.720/61.342/61.604 ms，最大 585.936 ms。接收至节点均 24.853 ms，最大 540.913 ms。无拔插状态变化及目视确认，非屏幕出光测量。
+- 采集 5826，无序号断点，4 槽峰租 1。DRM PRIME 5804，软件帧 0。单核均/峰 88.04%/137.63%，328 点 RSS 9140→32108 KiB，图峰 114205655 B、126 对象，149315 次预留全释放。漂移 97 点原相位 −9921 至 10063 ns、滤波 −7511 至 617 ns、末 76 ns，伸缩 0–3 ppm、无恢复。播完采集仍运行，SIGINT caller_stop 退出 0，封装 aborted，捕获节点报告通道关闭，workerErrors=0。
+- 实抓与提交均为 99526 媒体报 + 23 控制报，无缺参考、超大、过期、迟交、内核丢包、序号或 TS CC 断点。视频 5788 个步长均 1500，AAC 4520 个步长均 1920，PCR 1159 个，最大出站间隔 95252 µs。VLC 见三段水扇与桌面，首次缓冲后 80/64/47/30/14 ms 迟显。离线 FFmpeg 解出 5788 帧，退出 0 仍报 error while decoding MB 38 54, bytestream -5 和 corrupt decoded frame。单线程追至第 5788 帧 PTS 96.45 s，为最后一个 P 帧。停止时媒体生成 99532，未提交 6 报共 6392 B，活动批次 99540–99554 只交至 99549，末 TS 包仍承载 184 B 视频。待修主动停止截断，未通过。
