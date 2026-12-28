@@ -11,6 +11,19 @@ namespace media::ffmpeg::graph {
 enum class MediaVideoFilterInputConsumption { ImmediateSingleOutput };
 
 enum class MediaVideoFilterTimingAuthority { PreparedEncoderMetadata, SourceFrame };
+// Source isolation and encoder filtering may be in the same synchronization
+// domain. Each owns a distinct registry and must acknowledge each generation.
+inline constexpr char MediaVideoFilterIdentity[] = "video_filter";
+inline constexpr char MediaVideoSourceCopyIdentity[] = "video_source_copy";
+inline constexpr const char* mediaVideoFilterLineageIdentity(MediaVideoFilterTimingAuthority timing) noexcept
+{
+    switch (timing) {
+    case MediaVideoFilterTimingAuthority::SourceFrame: return MediaVideoSourceCopyIdentity;
+    case MediaVideoFilterTimingAuthority::PreparedEncoderMetadata: return MediaVideoFilterIdentity;
+    }
+    return "";
+}
+
 enum class MediaVideoFilterAspectPolicy { PreserveSourceAspect };
 enum class MediaVideoFilterAllocation { NegotiatedOutput, IndependentOutputPool };
 enum class MediaVideoFilterCompletion { NegotiatedOutput, SynchronousOnReturn };

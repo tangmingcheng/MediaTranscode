@@ -294,10 +294,11 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         }
         std::vector<std::pair<MediaNodeId, const char*>> lineageNodes {
             {nodes.videoDecode, "video_decode"},
+            {nodes.sourceCopy, MediaVideoSourceCopyIdentity},
             {nodes.videoFrameRate, "video_frame_rate"},
         };
         if (nodes.videoFilter.isValid()) {
-            lineageNodes.emplace_back(nodes.videoFilter, "video_filter");
+            lineageNodes.emplace_back(nodes.videoFilter, MediaVideoFilterIdentity);
         }
         for (const auto& [id, identity] : lineageNodes) {
             if (!id.isValid()) continue;

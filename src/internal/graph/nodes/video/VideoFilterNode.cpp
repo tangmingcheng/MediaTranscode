@@ -138,8 +138,10 @@ VideoFilterNode::VideoFilterNode(MediaNodeId nodeId)
 
 VideoFilterNode::VideoFilterNode(
     MediaNodeId nodeId,
-    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry)
+    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
+    MediaVideoFilterTimingAuthority timing)
     : FFmpegNodeRuntime(nodeId, staticKind(), "VideoFilterNode")
+    , m_lineageIdentity(mediaVideoFilterLineageIdentity(timing))
     , m_lineageRegistry(std::move(lineageRegistry))
     , m_lineageState(std::make_shared<VideoFilterLineageState>(
           m_lineageRegistry))
@@ -150,11 +152,6 @@ VideoFilterNode::VideoFilterNode(
 MediaNodeKind VideoFilterNode::staticKind() noexcept
 {
     return MediaNodeKind::VideoFilter;
-}
-
-std::string_view VideoFilterNode::generationPurgeIdentity() noexcept
-{
-    return "video_filter";
 }
 
 std::shared_ptr<MediaAvGenerationPurgeTarget>
@@ -182,6 +179,9 @@ bool VideoFilterNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
         "VideoFilterNode requires planned execution options"));
     auto execution = MediaVideoFilterExecutionPlanCodec::decode(*options);
     if (!execution) return ::media::Status::failure(execution.error());
+    if (m_lineageRegistry && m_lineageIdentity != mediaVideoFilterLineageIdentity(execution.value().timing))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Video filter execution differs from its registered lineage role"));
     if (execution.value().output.filterDescription != options->value("filter.pipeline.filter"))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "VideoFilterNode filter description differs from its execution authority"));

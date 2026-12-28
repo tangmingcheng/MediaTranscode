@@ -79,9 +79,10 @@ public:
     explicit VideoFilterNode(MediaNodeId nodeId);
     VideoFilterNode(
         MediaNodeId nodeId,
-        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry);
+        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
+        MediaVideoFilterTimingAuthority timing);
     static MediaNodeKind staticKind() noexcept;
-    static std::string_view generationPurgeIdentity() noexcept;
+    std::string_view generationPurgeIdentity() const noexcept { return m_lineageIdentity; }
     std::shared_ptr<MediaAvGenerationPurgeTarget>
     generationPurgeTarget() const noexcept;
     ::media::Status start(MediaGraphExecutionContext& context) override;
@@ -113,6 +114,7 @@ private:
     void resetRuntimeState() noexcept;
 
 private:
+    const std::string_view m_lineageIdentity;
     std::shared_ptr<MediaCodecLineageRegistry> m_lineageRegistry;
     std::shared_ptr<VideoFilterLineageState> m_lineageState;
     bool m_firstInputDiagnosticEmitted = false;

@@ -18,7 +18,6 @@
 #include "internal/graph/time/MediaClockDomainIdentity.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 #include "internal/graph/nodes/video/VideoDecodeNode.h"
-#include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/nodes/video/VideoEncodeNode.h"
 #include "internal/graph/runtime/resource/MediaPmrContainerGeometry.h"
 #include "internal/graph/runtime/resource/MediaSharedAllocationGeometryProbe.h"
@@ -440,7 +439,12 @@ compileLedger(
             std::string_view identity;
             switch (node.kind) {
             case MediaNodeKind::VideoDecode: identity = VideoDecodeNode::generationPurgeIdentity(); break;
-            case MediaNodeKind::VideoFilter: identity = VideoFilterNode::generationPurgeIdentity(); break;
+            case MediaNodeKind::VideoFilter: {
+                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+                if (!execution) return Result::failure(execution.error());
+                identity = mediaVideoFilterLineageIdentity(execution.value().timing);
+                break;
+            }
             case MediaNodeKind::VideoEncode: identity = VideoEncodeNode::generationPurgeIdentity(); break;
             default: continue;
             }

@@ -78,6 +78,7 @@
 #include "internal/graph/nodes/video/EncodedVideoOutputFanoutNode.h"
 #include "internal/graph/nodes/video/VideoEncodeNode.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
+#include "internal/graph/nodes/video/MediaVideoFilterExecutionPlanCodec.h"
 #include "internal/graph/nodes/video/VideoPreparationNode.h"
 #include "internal/graph/nodes/sync/MediaDecodedVideoStartupNode.h"
 #include "internal/graph/nodes/video/VideoFrameRateNode.h"
@@ -131,7 +132,7 @@ fixedGenerationPurgeRegistration(
     if (!node) return std::nullopt;
     return MediaRuntimeGenerationPurgeRegistration{
         participant,
-        {std::string(Node::generationPurgeIdentity()),
+        {std::string(node->generationPurgeIdentity()),
          node->generationPurgeTarget()}};
 }
 
@@ -153,19 +154,18 @@ fixedGenerationPurgeRegistration(
     return ::media::Result<MediaAvSyncGroupKey>::success(std::move(groupKey));
 }
 
-template <typename Node>
+template <typename Node, typename... Role>
 ::media::Result<std::unique_ptr<MediaRuntimeNode>> createVideoLineageStage(
-    const MediaNode& node)
+    const MediaNode& node, std::string_view identity, Role... role)
 {
-    auto prepared = prepareMediaVideoLineageStage(
-        node, Node::generationPurgeIdentity());
+    auto prepared = prepareMediaVideoLineageStage(node, identity);
     if (!prepared) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
             prepared.error());
     }
     if (prepared.value()) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
-            std::make_unique<Node>(node.id, std::move(prepared).value()));
+            std::make_unique<Node>(node.id, std::move(prepared).value(), role...));
     }
     return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
         std::make_unique<Node>(node.id));
@@ -416,7 +416,7 @@ template <typename Node>
     case MediaNodeKind::FrameRoute:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<FrameRouteNode>(node.id));
     case MediaNodeKind::VideoDecode:
-        return createVideoLineageStage<VideoDecodeNode>(node);
+        return createVideoLineageStage<VideoDecodeNode>(node, VideoDecodeNode::generationPurgeIdentity());
     case MediaNodeKind::EncodedVideoOutputFanout:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
             std::make_unique<EncodedVideoOutputFanoutNode>(node.id));
@@ -434,10 +434,14 @@ template <typename Node>
                 "Video preparation requires its compiler-injected source sync group"));
     case MediaNodeKind::VideoFrameRate:
         return createVideoFrameRateStage(node);
-    case MediaNodeKind::VideoFilter:
-        return createVideoLineageStage<VideoFilterNode>(node);
+    case MediaNodeKind::VideoFilter: {
+        auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+        if (!execution) return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(execution.error());
+        const auto timing = execution.value().timing;
+        return createVideoLineageStage<VideoFilterNode>(node, mediaVideoFilterLineageIdentity(timing), timing);
+    }
     case MediaNodeKind::VideoEncode:
-        return createVideoLineageStage<VideoEncodeNode>(node);
+        return createVideoLineageStage<VideoEncodeNode>(node, VideoEncodeNode::generationPurgeIdentity());
     case MediaNodeKind::AudioCodecResolver:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<AudioCodecResolverNode>(node.id));
     case MediaNodeKind::AudioDecode:
