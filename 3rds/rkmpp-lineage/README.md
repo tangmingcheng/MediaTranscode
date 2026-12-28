@@ -19,3 +19,13 @@ ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之
 在 cadence-readback 之后应用 ffmpeg-super-frame-retry.patch。私有选项 super_frame_retry_bits 以 bit 表示 CBR 或 VBR 超帧重编码目标，零表示关闭。启用时保留解析后的实际请求模式，FFmpeg 在配置编码器和配置输入帧后分别核对 MPP 返回的模式、I/P 阈值、重试次数、切片及丢帧配置。该补丁只证明配置。RK3588 的 [双任务非阻塞路径](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/mpp_enc_impl.c#L3274-L3339) 没有调用普通线程的重试检查。D18 已复现 HEVC CBR 读回允许重试、实际检查为零。不可据此开启 CBR 重试或替换默认库。发送侧仍须校验实际字节和期限。
 
 在 ffmpeg-super-frame-retry.patch 后应用 ffmpeg-encoder-extradata-length.patch。首次应用时（仅 VBR 重试）92aec19 依赖树 rkmppenc.c 原始 SHA256 为 9b0adae19ebddadb15892d886c6d081c79ca1c4889a7a1916cebcf409d9a64b9。H.264/HEVC 全局头按 MPP 有效包长声明，分配和清零仍保留 FFmpeg 要求的额外填充。仅限 RKMPP 依赖。
+
+## RK3588 的 H.264 和 HEVC 异步 CBR 重编码
+
+.229 从 2026-12-28 使用配套的 `FFmpeg 92aec19-mt-pps-cbr-0bba7904` 与 `MPP 560734e83-mt-async-reencode-0bba7904`。开发前缀为 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr`。以该目录的 VERSION、SHA256SUMS 和实际进程映射辨认版本，原始 ABI 号不变。源码及部署依据见 [D19–D23](../../docs/hdmi-out.md)。
+
+1. 在 .229 已有 MPP 560734e83 的工程依赖基线上，依次应用 `mpp-async-frame-reencode.patch`、`mpp-intra-reencode-qp.patch`。
+2. 在 92aec19 的 PPS 基线上应用 `ffmpeg-async-cbr-reencode.patch`。应用前 rkmppenc.c / .h 的 SHA256 分别为 `f857fd22fc3ee7587f7c2fee121d7bdefa20e2ded2caeb71bdc3ccb8a9ad9422`、`f7b9e6d7e0dde553db0604541e2a67bfc58632487bf10944710feb265ecfb792`。
+3. 对照 `mpp_init_async_reencode_v2` 的 MPP 导出与 libavcodec 弱引用。在启用 CBR 重试的实际编码器上检查 `effective_cbr_reencode` 及模式、帧大小优先级、门限、重试次数、切片和丢帧读回。缺失配套能力时拒绝该配置。
+
+仅明确要求异步 CBR 重试的 AVC/HEVC 使用单硬件任务，当前图像完成硬件反馈及最终结算后再推进参考帧。超过或等于门限时按 [oneVPL 的 GetNewQP](https://github.com/intel/vpl-gpu-rt/blob/739358b5724c7190440e3658caeec38d1baf11eb/_studio/enctools/src/mfx_enctools_brc.cpp#L388-L419) 选择重试量化值。一次重试仍可能超过目标，必须保留发送侧实际字节和期限校验。D22、D23 仅复测过双输出离线等待时的网络连续性，接屏与物理拔插仍需验收。
