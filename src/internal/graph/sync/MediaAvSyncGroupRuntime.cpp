@@ -139,7 +139,7 @@ MediaAvSyncGroupRuntime::markReacquisitionReadyForActivation(
                   "A/V sync group has no reacquisition coordinator"));
 }
 
-::media::Result<MediaAvReacquisitionActivationReservation>
+::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
 MediaAvSyncGroupRuntime::reserveReacquisitionActivation(
     std::uint64_t generation,
     std::uint64_t transitionSequence)
@@ -148,7 +148,7 @@ MediaAvSyncGroupRuntime::reserveReacquisitionActivation(
     return coordinator
         ? coordinator->reserveActivation(generation, transitionSequence)
         : ::media::Result<
-              MediaAvReacquisitionActivationReservation>::failure(
+              std::optional<MediaAvReacquisitionActivationReservation>>::failure(
               ::media::ErrorInfo::notInitialized(
                   "A/V sync group has no reacquisition coordinator"));
 }

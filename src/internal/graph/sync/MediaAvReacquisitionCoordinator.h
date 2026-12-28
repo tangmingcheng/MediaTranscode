@@ -224,7 +224,7 @@ public:
     ::media::Status markReadyForActivation(
         std::uint64_t generation,
         std::uint64_t transitionSequence);
-    ::media::Result<MediaAvReacquisitionActivationReservation>
+    ::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
     reserveActivation(
         std::uint64_t generation,
         std::uint64_t transitionSequence);

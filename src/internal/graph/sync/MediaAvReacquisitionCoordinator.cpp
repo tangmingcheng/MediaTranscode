@@ -797,35 +797,28 @@ MediaAvReacquisitionCoordinator::markReadyForActivation(
     return ::media::Status::success();
 }
 
-::media::Result<MediaAvReacquisitionActivationReservation>
+::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
 MediaAvReacquisitionCoordinator::reserveActivation(
     std::uint64_t generation,
     std::uint64_t transitionSequence)
 {
+    using Result = ::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>;
     auto activationLock = acquireActivationArbitration();
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_firstError) {
-        return ::media::Result<
-            MediaAvReacquisitionActivationReservation>::failure(
-            *m_firstError);
-    }
+    if (m_firstError) return Result::failure(*m_firstError);
     if (m_phase != MediaAvReacquisitionPhase::ReadyForActivation ||
         !matchesTransition(generation, transitionSequence)) {
         auto failed = failTerminalLocked(
             ::media::ErrorInfo::invalidArgument(
                 "A/V reacquisition activation reservation requires the ready transition"));
-        return ::media::Result<
-            MediaAvReacquisitionActivationReservation>::failure(
-            failed.error());
+        return Result::failure(failed.error());
     }
+    // The old sender has already retired. Never open the next transport
+    // between its acknowledgement and the controller stopping the workers.
+    if (m_scheduledDrain) return Result::success(std::nullopt);
     m_phase = MediaAvReacquisitionPhase::Activating;
-    return ::media::Result<
-        MediaAvReacquisitionActivationReservation>::success(
-        MediaAvReacquisitionActivationReservation(
-            shared_from_this(),
-            generation,
-            transitionSequence,
-            std::move(activationLock)));
+    return Result::success(MediaAvReacquisitionActivationReservation(
+        shared_from_this(), generation, transitionSequence, std::move(activationLock)));
 }
 
 ::media::Status MediaAvReacquisitionCoordinator::authorizePublication(
