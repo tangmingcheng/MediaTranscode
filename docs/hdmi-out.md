@@ -3544,3 +3544,18 @@ c070ff40 实际运行。.174 水扇原片 runuser/mpv 4106140/4106144 自然结�
 实施沿用 [GStreamer tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 的分支隔离和 [queue](https://gstreamer.freedesktop.org/documentation/coreelements/queue.html) 的旧帧淘汰，单次采集或解码，每个端口有独立工作线程、单帧队列、呈现计数和绑定。planner 按分支累加持有上限，网络编码消费原共享源。初始绑定失败整组回收，断开只释放对应显示资源。
 
 [DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html) 规定每个设备同时仅有一个当前 master，同一文件描述上重复导入可返回同一个 GEM 句柄。[kmssink](https://gstreamer.freedesktop.org/documentation/kms/index.html) 支持指定设备 fd。[Weston 的平面检查](https://sources.debian.org/src/weston/16.0.2-1/libweston/backend-drm/drm.c/#L5327) 同时考虑在途、已占用和可路由状态。专用 DRM 按卡共享 master，预留不冲突的活动 CRTC 和空闲平面，互斥区只覆盖同卡 PRIME 导入至 GEM 关闭，不跨越阻塞显示提交。Windows 使用已有桌面窗口和交换链，不采用 DRM API，本轮不编译。
+
+### 2026-12-28 RKMPP HDMI IN 1080p60 → HDMI-A-1 + HDMI-A-2 离线绑定，原始视频无编码码率或 RC
+
+本地 codex/hdmi-out 的 73c94fc9（同卡资源）和 4626f86c（多显示分支）依次同步至 .229 /home/tang/MediaTranscode，分别 8、11 个文件逐一 SHA256 一致。mtenv on、ffenv on，前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps，运行映射 libavcodec.so.62.28.102。编译 PID 1724451、1734198 退出 0，后者有 FFmpeg pix_fmts 弃用提示。沿用 out/build/rk-release 和同目录 media_transcode_realtime_video_cli，未编译 Windows。
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id dual-hdmi --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd1.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=; do sleep .25; done) >/tmp/mtd1.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 2; grep 'presentation completed_' /tmp/mtd1.cli | tail -2; grep libavcodec /proc/$cp/maps |head -1; ls -l /proc/$cp/fd |grep HDMI; tail -1 /tmp/mtd1.stats; tail -3 /tmp/mtd1.cli|cut -c1-148
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mtd1.1 2>&1 & sp=$!; echo RUN=$sp; sleep .5; pgrep -P $sp -a; wait $sp; echo EXIT=$?; tail -4 /tmp/mtd1.1
+for p in /sys/class/drm/card0-HDMI-A-{1,2}; do /usr/bin/flock --nonblock --conflict-exit-code 75 "$p" /usr/bin/true & l=$!; wait $l; echo $p PID=$l rc=$?; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; wait $mon; grep 'presentation completed_' /tmp/mtd1.cli|tail -2; grep -E 'presentation_edge |capture dequeued|end_reason|runtime failed|driver is not ready|cleaning misc' /tmp/mtd1.cli |tail -10|cut -c1-212; grep 'final runtime report' /tmp/mtd1.cli|tr ' ' '\n'|grep -E 'SingleCore|stalledIntervals|workerErrors|errors=|graphPayload|WorkingSet|^workers='; grep 'process.failed' /tmp/mtd1.cli|tail -1|tail -c 132; fuser /dev/video11; echo fuser=$?; systemctl is-active lightdm; for p in /sys/class/drm/card0-HDMI-A-{1,2}; do /usr/bin/flock --nonblock --conflict-exit-code 75 "$p" /usr/bin/true & l=$!; wait $l; echo $p PID=$l rc=$?; done
+```
+
+.174 runuser/mpv 4168392/4168406 播放水扇自然退出 0，缺 libvdpau_rockchip.so。.229 CLI 1757955、监控 1757956，3 个 DAG 工作线程。fd 17/18 绑定两个真实接口，两端口的等待计数均 99→1317→1979，提交均 0。外部 flock 1758528/1758530 均冲突返回 75，退出后 1760225/1760227 均返回 0。采集 1985，V4L2 序号连续，设备池 4、峰值借用 1。边 1、3 各推弹 1984、丢弃 0。单核均峰 8.62%/12.97%，工作集初始与峰值 19501056 B，图峰值 8246784 B，4008 对预留释放，压力失败和 errors 均 0。离线没有提交，stalledIntervals=6。无网络、音频和漂移。保留 MPP client 12 driver is not ready、收尾 Cancelled: FFmpegNodeRuntime output channel closed。源停仍有桌面信号，核实身份后 SIGINT，caller_stop 退出 0，fuser 返回 1，LightDM active。
+
+仅证明双离线绑定及释放。两名审查者对 4626f86c 均判 FAIL，重连时尚无活动模式或无可用显示资源可能停止整图，未覆盖冷接入、双屏提交和拔插。
