@@ -10,6 +10,7 @@
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/threading/MediaRuntimeBranch.h"
+#include "internal/graph/runtime/threading/MediaExecutionCompletionSignal.h"
 #include "internal/graph/runtime/threading/MediaGraphThreadedExecutor.h"
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
 #include "internal/graph/nodes/output/MediaDatagramTransportPlanSourceNodePlanCodec.h"
@@ -331,6 +332,10 @@ compileLedger(
         if (!workers) return Result::failure(workers.error());
         if (auto reserved = reserveFixedStorage("execution-worker-owners", workers.value(), memberCount,
                 "one worker object+fixed owner slot+fixed scheduler rollback identity per executing node"); !reserved)
+            return Result::failure(reserved.error());
+        if (auto reserved = reserveFixedStorage("execution-completion-signal",
+                sizeof(MediaExecutionCompletionSignal), 1,
+                "one unique lifecycle condition per compiled context, including extracted segments"); !reserved)
             return Result::failure(reserved.error());
         // Each context owns its index nodes. Extraction copies these indices
         // while sharing the original wakeup/token allocations, whose root

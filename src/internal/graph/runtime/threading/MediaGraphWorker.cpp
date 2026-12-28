@@ -225,7 +225,7 @@ void MediaGraphWorker::run()
     struct ExitPublication {
         std::atomic_bool& exited;
         std::atomic_bool& tokenExited;
-        MediaNodeWakeup& completion;
+        MediaExecutionCompletionSignal& completion;
         ~ExitPublication() {
             exited.store(true, std::memory_order_release);
             tokenExited.store(true, std::memory_order_release);

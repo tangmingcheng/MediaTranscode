@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <new>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -681,7 +682,10 @@ MediaGraphExecutionContext::findAvSyncGroup(
     auto workers = MediaWorkerExecutionPlanner::plan(graph, m_executionOrder);
     if (!workers) return ::media::Status::failure(workers.error());
     try {
-        m_completionWakeup = std::make_unique<MediaNodeWakeup>();
+        m_completionWakeup = std::make_unique<MediaExecutionCompletionSignal>();
+    } catch (const std::system_error& error) {
+        return ::media::Status::failure(
+            ::media::ErrorInfo::ioFailure("worker completion initialization failed", error.code().value()));
     } catch (const std::bad_alloc&) {
         return ::media::Status::failure(
             ::media::ErrorInfo::allocationFailed("worker completion notification"));

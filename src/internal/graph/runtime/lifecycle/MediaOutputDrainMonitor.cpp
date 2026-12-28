@@ -7,6 +7,7 @@
 #include "internal/graph/sync/MediaAvAggregateCoordination.h"
 
 #include <optional>
+#include <system_error>
 
 namespace media::ffmpeg::graph {
 ::media::Status drainScheduledOutput(MediaGraphRuntime& runtime,
@@ -106,10 +107,17 @@ namespace media::ffmpeg::graph {
         const auto remaining = silence - elapsed;
         const auto bound = pollInterval <= std::chrono::duration_cast<std::chrono::milliseconds>(remaining)
             ? std::chrono::duration_cast<std::chrono::nanoseconds>(pollInterval) : remaining;
-        auto wake = completion.wait(observed, MediaNodeDeadlineWakePolicy::InputOrDeadline, bound, nullptr);
-        if (!wake) return ::media::Status::failure(wake.error());
-        if (wake.value() == MediaNodeWakeup::WaitOutcome::Interrupted)
-            return ::media::Status::failure(::media::ErrorInfo::cancelled("Output drain wait interrupted"));
+        using Clock = std::chrono::steady_clock;
+        const auto delay = std::chrono::ceil<Clock::duration>(bound);
+        if (now > Clock::time_point::max() - delay)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Output drain deadline is not representable"));
+        try {
+            completion.waitUntil(observed, now + delay);
+        } catch (const std::system_error& error) {
+            return ::media::Status::failure(
+                ::media::ErrorInfo::ioFailure("Output drain wait failed", error.code().value()));
+        }
     }
 }
 } // namespace media::ffmpeg::graph
