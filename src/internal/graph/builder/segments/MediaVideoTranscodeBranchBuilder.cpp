@@ -265,6 +265,41 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         requireGenerationKeyFrame ? "1" : "0");
 }
 
+::media::Result<void> configureDecoderLineage(MediaGraph& graph, const MediaVideoTranscodeBranchNodes& nodes,
+    MediaVideoLineagePropagation propagation, MediaVideoDecodeLineageProduct product,
+    const MediaDecoderOpaqueRetention* retention, std::optional<std::size_t> synchronizedCapacity)
+{
+    if (!nodes.videoDecode.isValid()) return ::media::Result<void>::success();
+    const auto name = mediaVideoDecodeLineageProductName(product);
+    const bool copy = propagation == MediaVideoLineagePropagation::CodecCopyOpaque;
+    if (!nodes.codecResolver.isValid() || name.empty() ||
+        (!copy && (propagation != MediaVideoLineagePropagation::SubmissionOrder ||
+                   requiresMediaDecoderCopyOpaque(product))))
+        return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+            "Invalid decoder lineage propagation or product"));
+    std::string capacity;
+    if (retention) {
+        auto planned = MediaDecoderOpaqueRetentionPlanner::registryCapacity(*retention);
+        if (!planned) return ::media::Result<void>::failure(planned.error());
+        capacity = std::to_string(planned.value());
+    } else if (synchronizedCapacity && *synchronizedCapacity && product != MediaVideoDecodeLineageProduct::Ingress) {
+        capacity = std::to_string(*synchronizedCapacity);
+    } else {
+        return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+            "Decoder lineage requires planned retention evidence"));
+    }
+    const auto set = [&](MediaNodeId id, const char* key, const std::string& value) {
+        return MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, key, value);
+    };
+    for (const auto id : {nodes.codecResolver, nodes.videoDecode}) {
+        if (auto status = set(id, "video.lineage.decoder_product", std::string(name)); !status) return status;
+        if (auto status = set(id, "video.lineage.decoder_copy_opaque", copy ? "1" : "0"); !status) return status;
+        if (id == nodes.videoDecode || !synchronizedCapacity)
+            if (auto status = set(id, "video.lineage.capacity", capacity); !status) return status;
+    }
+    return set(nodes.videoDecode, "video.lineage.identity", "video_decode");
+}
+
 ::media::Result<void> configureVideoLineage(
     MediaGraph& graph, const MediaVideoBranchConnectionOptions& options,
     const MediaVideoTranscodeBranchNodes& nodes, MediaVideoLineagePropagation decoderLineage,
@@ -275,25 +310,9 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
     if (options.canonicalLineageCapacity) {
         if (*options.canonicalLineageCapacity == 0) return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument("Synchronized video branch requires positive lineage capacity"));
         const std::string capacity = std::to_string(*options.canonicalLineageCapacity);
-        std::string decoderCapacity = capacity;
-        if (canonicalDecoderRetention) {
-            auto planned = MediaDecoderOpaqueRetentionPlanner::registryCapacity(*canonicalDecoderRetention);
-            if (!planned) return ::media::Result<void>::failure(planned.error());
-            decoderCapacity = std::to_string(planned.value());
-        }
-        const auto productName = mediaVideoDecodeLineageProductName(decoderProduct);
-        if (productName.empty() ||
-            (requiresMediaDecoderCopyOpaque(decoderProduct) &&
-             decoderLineage != MediaVideoLineagePropagation::CodecCopyOpaque))
-            return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
-                "Picture identity requires its planned COPY_OPAQUE lineage"));
-        for (const auto id : {nodes.codecResolver, nodes.videoDecode}) {
-            if (!nodes.videoDecode.isValid() || !id.isValid()) continue;
-            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id,
-                    "video.lineage.decoder_product", std::string(productName)); !status) return status;
-        }
+        if (auto status = configureDecoderLineage(graph, nodes, decoderLineage, decoderProduct,
+                canonicalDecoderRetention, options.canonicalLineageCapacity); !status) return status;
         std::vector<std::pair<MediaNodeId, const char*>> lineageNodes {
-            {nodes.videoDecode, "video_decode"},
             {nodes.sourceCopy, MediaVideoSourceCopyIdentity},
             {nodes.videoFrameRate, "video_frame_rate"},
         };
@@ -302,7 +321,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         }
         for (const auto& [id, identity] : lineageNodes) {
             if (!id.isValid()) continue;
-            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, "video.lineage.capacity", id == nodes.videoDecode ? decoderCapacity : capacity); !status) return ::media::Result<void>::failure(status.error());
+            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, "video.lineage.capacity", capacity); !status) return ::media::Result<void>::failure(status.error());
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, "video.lineage.identity", identity); !status) return ::media::Result<void>::failure(status.error());
         }
         if (nodes.videoPreparation.isValid()) {
@@ -322,12 +341,6 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         if (nodes.codecResolver.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
                 graph, owner, nodes.codecResolver,
                 "video.lineage.capacity", capacity); !status) return ::media::Result<void>::failure(status.error());
-        const char* decoderCopyOpaque =
-            decoderLineage ==
-                MediaVideoLineagePropagation::CodecCopyOpaque
-            ? "1" : "0";
-        if (nodes.videoDecode.isValid() && nodes.codecResolver.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.codecResolver, "video.lineage.decoder_copy_opaque", decoderCopyOpaque); !status) return ::media::Result<void>::failure(status.error());
-        if (nodes.videoDecode.isValid()) if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.videoDecode, "video.lineage.decoder_copy_opaque", decoderCopyOpaque); !status) return ::media::Result<void>::failure(status.error());
         if (encoderLineage) {
             if (auto status = configureEncoderLineage(graph, nodes, *options.canonicalLineageCapacity,
                     *options.generationStartRequiresKeyFrame, *encoderLineage); !status) return status;
@@ -511,11 +524,13 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     std::optional<MediaVideoDecodeLineageProduct> product)
 {
     using Result = ::media::Result<MediaVideoSourceDecoderEndpoints>;
-    const bool synchronized = product.has_value();
+    const bool ingress = product == MediaVideoDecodeLineageProduct::Ingress;
+    const bool synchronized = product.has_value() && !ingress;
     if (synchronized != options.canonicalLineageCapacity.has_value() ||
         synchronized != options.generationStartRequiresKeyFrame.has_value() ||
         (synchronized && (!*options.canonicalLineageCapacity || options.inputStartRequiresKeyFrame)) ||
-        (!synchronized && options.plan.decoderLineagePropagation != MediaVideoLineagePropagation::SubmissionOrder) ||
+        (!product && options.plan.decoderLineagePropagation != MediaVideoLineagePropagation::SubmissionOrder) ||
+        (ingress && !options.plan.decoder.preparedOpaqueRetention) ||
         options.sharedDecode || !options.plan.available || options.sourceStreamIndex < 0)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Video source decoder requires explicit source and lineage contracts"));
@@ -537,7 +552,11 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
         return Result::failure(status.error());
     nodes.packetStartGate = add(MediaVideoBranchRole::StartGate, ".packet_start_gate", "Video packet start gate");
     if (auto status = configureStartGate(graph, nodes); !status) return Result::failure(status.error());
-    if (product) {
+    if (ingress) {
+        if (auto status = configureDecoderLineage(graph, nodes, options.plan.decoderLineagePropagation,
+                *product, &*options.plan.decoder.preparedOpaqueRetention, std::nullopt); !status)
+            return Result::failure(status.error());
+    } else if (synchronized) {
         if (auto status = configureVideoLineage(graph, options, nodes,
                 options.plan.decoderLineagePropagation, std::nullopt, *product); !status)
             return Result::failure(status.error());
