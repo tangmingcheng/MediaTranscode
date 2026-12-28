@@ -394,15 +394,15 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         envelope.provenance.readiness == MediaSourceClockReadiness::ReacquireRequired;
     // Only intact PES may wait for initial PCR calibration. Losing a single
     // PES cannot trigger reacquisition before an epoch has been published.
-    if (!m_lockedSourceGeneration &&
-        checkpoint.value().generation == m_initialSourceGeneration &&
+    if (checkpoint.value().generation == m_initialSourceGeneration &&
         checkpoint.value().readiness == MediaSourceClockReadiness::Acquiring) {
         if (invalidPesProvenance && !envelope.provenance.originByteOffset) {
             m_discards.invalidAcquiringPes.record(packet->stream_index, packet->pts, packet->dts,
                 *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
             return processProgress();
         }
-        if (envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+        if (!m_lockedSourceGeneration &&
+            envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
             envelope.provenance.originByteOffset == envelope.provenance.evidenceByteOffset) {
             return retainInitialPacket();
         }
