@@ -4298,3 +4298,18 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 
 - 18 s 轮询，原片于 15:59:13.341 播完。15:59:07.214 已实抓首个媒体报，15:59:20.592 发 SIGINT 时仍为 waiting_for_random_access，最终直接 retired，全程无 running 通知。15:59:24.111 请求排空，15:59:24.123 发送线程结束，15:59:36.111 报完成，命中 12 s 进度静默上限的等待路径。最终 caller_stop、退出 0，workerErrors=0。上游边 18 再次积压 212 帧，图峰 764422022 B、474 对象，30430 次预留全部释放。
 - 15906 个媒体报生成、提交、抓包一致，6 个 RTCP 复合报含 1 次 BYE。RTP 断序、CC 断点、缺参考、超大、超期、积压撤销均 0。视频 1012、AAC 789，PTS 步长 1500、1920，203 个 PCR 最大间隔 90258 µs。离线解码 1012 帧，VLC 见水扇运动和桌面，首次缓冲后 5 次迟显，最大 82 ms。采集 1271 帧无序号断点，DRM PRIME 1027、软件 0，平台接受 510、丢 540，P95 上界 62.390 ms。101 点 RSS 11860→32548 KiB，外采进程累计单核峰 122%、末 49.5%，CLI 长轮询期间 CPU 报 0，不能作为使用率。22 点原相位 −9921 至 9496 ns、滤波 −7512 至 617 ns、末 −450 ns，伸缩 0–3 ppm，无恢复。桌面已恢复。未目视、未拔插，不计通过。
+
+### 2026-12-28 RKMPP D29c HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项完成通知复查
+
+使用 bb20f3dd 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd29c-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd29c- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --poll-interval-ms 18000 --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 依据 [FFmpeg 调度器的完成信号](https://ffmpeg.org/doxygen/trunk/ffmpeg__sched_8c_source.html)、[C++ 条件变量](https://eel.is/c++draft/thread.condition.condvar)和 [GStreamer 串行 EOS](https://gstreamer.freedesktop.org/documentation/additional/design/events.html#eos)，统一主图与聚合输出的收尾等待。线程释放并发布退出、首错、汇聚关闭或调度确认无发布时通知。监视器先取通知序号再查完成条件，按单调绝对截止等待，扫描跨过截止点后复查媒体计数。唤醒本身不续期。每个完整图、抽离段和新分段各计一份固定条件变量存储，无新增线程或每帧通知。两位独立审查者先后指出 d0090500 漏计和误超时、1ff69f09 漏掉扫描中媒体进度，修正后均通过 391aea3d 至 bb20f3dd 的增量源码复审。Windows 使用同一实现，未编译、未运行。
+- 18 s 轮询复现同样的启动窗口。原片播完后于 16:16:18.327 发 SIGINT，首个 RTP 媒体报已于 16:16:06.841 出站。状态从 waiting_for_random_access 直接 retired。16:16:23.677 请求排空，16:16:23.700 发送线程完成并观察到排空完成。排空从 D29b 的 12000 ms 缩短到 23 ms，不含信号桥约 5.35 s 的轮询。采集端收尾 Cancelled，最终 caller_stop、退出 0，workerErrors=0。边 18 入出各 1046，积压从 212 帧降到 0。图峰从 764422022 B 降至 114197212 B、127 对象，27057 次预留全部释放。
+- 15642 个媒体报生成、提交、抓包一致，另 6 个 RTCP 复合报含一次 BYE，无断序、CC 错、超大、缺参考、过期、越期、积压撤销。视频 1009、AAC 787，PTS 步长 1500、1920，203 个 PCR 最大间隔 90157 µs。离线解码 1009 帧。VLC 抽查见水扇与桌面，首次缓冲后 5 次迟显，最大 78 ms。采集 1047 帧无序号断点，DRM PRIME 1024、软件 0。接屏端接受 508、丢 538，均值 58.762 ms，P95 和 P99 上界 60.555 ms，峰 570.361 ms，无缺测。62 点 RSS 2880→33412 KiB，进程累计单核峰 94.3%、末 72.1%，CLI 长轮询 CPU 报 0。19 点原相位 13322 至 33022 ns、滤波 13322 至 23120 ns、末 22138 ns，伸缩 0–3 ppm，无恢复。桌面已恢复，未目视、未拔插，不计完整通过。
