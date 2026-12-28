@@ -32,12 +32,13 @@ std::optional<std::uint64_t> packetTimestamp(std::int64_t value)
     MediaPacketSourceTiming timing,
     MediaRational plannedTimeBase,
     std::optional<MediaTsVideoIngressTimeline>& timeline,
-    std::int64_t receivedAtNs)
+    MediaTsPacketArrival arrival)
 {
     if (timeline) {
-        auto status = timeline->project(*packet, timing.generation, receivedAtNs);
+        auto status = timeline->project(*packet, timing.generation, arrival.observationNs);
         if (!status) return ::media::Result<MediaBufferRef>::failure(status.error());
     }
+    timing.ingressNs = arrival.originNs;
     auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
         std::move(packet), streamKind, std::move(timing));
     if (!buffer) return ::media::Result<MediaBufferRef>::failure(buffer.error());
@@ -177,7 +178,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
     const MediaTsClockProjectionCheckpoint& checkpoint,
-    std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation)
+    MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation)
 {
     auto timing = timingFor(
         *packet, checkpoint,
@@ -186,7 +187,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     const MediaRational timeBase{
         packet->time_base.num, packet->time_base.den};
     auto buffer = wrapTimedPacket(
-        std::move(packet), streamKind, timing.value(), timeBase, m_videoTimeline, receivedAtNs);
+        std::move(packet), streamKind, timing.value(), timeBase, m_videoTimeline, arrival);
     if (!buffer) return ::media::Status::failure(buffer.error());
     if (auto status = reservation.attachTo(*buffer.value()); !status) {
         return status;
@@ -199,15 +200,15 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
     const MediaTsClockProjectionCheckpoint& checkpoint,
-    std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation)
+    MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation)
 {
     auto timeline = m_videoTimeline;
     StreamClock videoClock = m_videoClock;
     StreamClock audioClock = m_audioClock;
     auto stage = m_acquiringPackets->stageReplay(
-        *packet, streamKind, receivedAtNs, std::move(reservation),
+        *packet, streamKind, arrival, std::move(reservation),
         [&](const AVPacket& source,
-            MediaStreamKind kind, std::int64_t sourceReceivedAtNs,
+            MediaStreamKind kind, MediaTsPacketArrival sourceArrival,
             const MediaGraphPayloadReservation& sourceReservation)
             -> ::media::Result<MediaBufferRef> {
         auto timing = timingFor(
@@ -221,7 +222,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         }
         auto buffer = wrapTimedPacket(
             std::move(clone), kind, timing.value(),
-            MediaRational{source.time_base.num, source.time_base.den}, timeline, sourceReceivedAtNs);
+            MediaRational{source.time_base.num, source.time_base.den}, timeline, sourceArrival);
         if (!buffer) return ::media::Result<MediaBufferRef>::failure(buffer.error());
         if (auto status = sourceReservation.shareWithAliasingBuffer(
                 *buffer.value()); !status) {
@@ -310,7 +311,9 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!receivedAt || *receivedAt <= 0)
         return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
             "MPEG-TS packet lacks ingress timestamp evidence")));
-    const auto receivedAtNs = *receivedAt;
+    const MediaTsPacketArrival arrival{*receivedAt,
+        envelope.provenance.readiness == MediaSourceClockReadiness::Locked
+            ? envelope.provenance.originReceivedAtNs : std::nullopt};
     if (packet->data && packet->size > 0 &&
         (streamKind == MediaStreamKind::Video || streamKind == MediaStreamKind::Audio)) {
         const auto activity = context.inputActivity();
@@ -318,7 +321,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
             return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
                 "MPEG-TS packet lacks authoritative media-read activity evidence")));
         // Preflight replay keeps the original read time; draining it is not a new arrival.
-        activity->observe(receivedAtNs);
+        activity->observe(arrival.observationNs);
     }
     const auto plannedTimeBase = MediaTsRuntimeBindingCodec::timeBaseForIndex(
         *m_binding, packet->stream_index);
@@ -347,7 +350,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     }
     const auto retainInitialPacket = [&]() -> ::media::Result<MediaNodeProcessResult> {
         if (auto status = m_acquiringPackets->retain(
-                std::move(packet), streamKind, receivedAtNs,
+                std::move(packet), streamKind, arrival,
                 std::move(reservation).value()); !status) {
             return processProgress(status);
         }
@@ -445,7 +448,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
                         "MpegTsDemuxNode reacquisition requires an exact PES origin"));
             }
             if (auto status = m_acquiringPackets->retain(
-                    std::move(packet), streamKind, receivedAtNs,
+                    std::move(packet), streamKind, arrival,
                     std::move(reservation).value()); !status) {
                 return processProgress(status);
             }
@@ -505,10 +508,10 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::Status prepared =
         m_lockedSourceGeneration && !m_reacquiringSourceGeneration
         ? enqueueLockedPacket(
-              std::move(packet), streamKind, outputCheckpoint, receivedAtNs,
+              std::move(packet), streamKind, outputCheckpoint, arrival,
               std::move(reservation).value())
         : prepareLockedBatch(
-              std::move(packet), streamKind, outputCheckpoint, receivedAtNs,
+              std::move(packet), streamKind, outputCheckpoint, arrival,
               std::move(reservation).value());
     if (!prepared) return processProgress(prepared);
     m_lockedSourceGeneration = outputCheckpoint.generation;

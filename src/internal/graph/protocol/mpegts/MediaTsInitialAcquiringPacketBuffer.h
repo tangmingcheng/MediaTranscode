@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <variant>
 
 namespace media::ffmpeg::graph {
@@ -33,10 +34,17 @@ using MediaTsInitialPacketRetentionPlan = std::variant<
     MediaTsVideoOnlyPacketRetentionPlan,
     MediaTsAudioVideoPacketRetentionPlan>;
 
+// Even an unanchored demux read is a liveness observation, but only a
+// resolved PES start proves ingress for the processing latency measurement.
+struct MediaTsPacketArrival final {
+    std::int64_t observationNs;
+    std::optional<std::int64_t> originNs;
+};
+
 struct MediaTsInitialAcquiringPacket final {
     ::media::ffmpeg::PacketPtr packet;
     MediaStreamKind streamKind = MediaStreamKind::Unknown;
-    std::int64_t receivedAtNs;
+    MediaTsPacketArrival arrival;
     MediaGraphPayloadReservation reservation;
 };
 
@@ -53,14 +61,14 @@ public:
     ::media::Status retain(
         ::media::ffmpeg::PacketPtr packet,
         MediaStreamKind streamKind,
-        std::int64_t receivedAtNs,
+        MediaTsPacketArrival arrival,
         MediaGraphPayloadReservation reservation);
     using Materializer = std::function<::media::Result<MediaBufferRef>(
-        const AVPacket&, MediaStreamKind, std::int64_t,
+        const AVPacket&, MediaStreamKind, MediaTsPacketArrival,
         const MediaGraphPayloadReservation&)>;
     ::media::Status stageReplay(const AVPacket& current,
                                 MediaStreamKind streamKind,
-                                std::int64_t currentReceivedAtNs,
+                                MediaTsPacketArrival currentArrival,
                                 MediaGraphPayloadReservation currentReservation,
                                 const Materializer& materializer);
     ::media::Status stageSingleReplay(MediaBufferRef buffer,

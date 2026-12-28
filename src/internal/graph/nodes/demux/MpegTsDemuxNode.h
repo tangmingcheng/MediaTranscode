@@ -44,11 +44,11 @@ private:
     ::media::Status enqueueLockedPacket(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation);
+        MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation);
     ::media::Status prepareLockedBatch(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        std::int64_t receivedAtNs, MediaGraphPayloadReservation reservation);
+        MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation);
     ::media::Result<MediaNodeProcessResult> emitReadyPacket(
         MediaGraphExecutionContext& context);
     ::media::Status emitEof(MediaGraphExecutionContext& context);
