@@ -64,8 +64,27 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
 {
     auto reset = resetState();
     if (!reset) return reset;
+    m_drain.store(DrainState::Open, std::memory_order_release);
     auto status = configure(context);
     return status ? FFmpegNodeRuntime::start(context) : status;
+}
+
+::media::Status MediaAvOutputSchedulerNode::requestDrain(MediaGraphExecutionContext& context)
+{
+    auto wakeup = context.findNodeWakeup(nodeId());
+    if (!wakeup) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "Scheduled drain requires an existing scheduler wakeup"));
+    auto state = DrainState::Open;
+    if (!m_drain.compare_exchange_strong(state, DrainState::Requested))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Scheduled drain has already been requested"));
+    wakeup->notify();
+    return ::media::Status::success();
+}
+
+bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
+{
+    return m_drain.load(std::memory_order_acquire) == DrainState::RetiredByPurge;
 }
 
 ::media::Status MediaAvOutputSchedulerNode::configure(
@@ -239,8 +258,10 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no registered sync group"));
     }
-    if (m_group->lifecycleState() ==
-        MediaAvSyncGroupRuntime::LifecycleState::AwaitingEpoch) {
+    const auto drain = m_drain.load(std::memory_order_acquire);
+    if (drain == DrainState::RetiredByPurge) return processWaiting();
+    const bool awaitingEpoch = m_group->lifecycleState() == MediaAvSyncGroupRuntime::LifecycleState::AwaitingEpoch;
+    if (awaitingEpoch && drain == DrainState::Open) {
         return ::media::Result<MediaNodeProcessResult>::success(
             MediaNodeProcessResult::waiting());
     }
@@ -258,6 +279,12 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
                 phase != MediaAvReacquisitionPhase::ReadyForActivation) {
                 return processWaiting();
             }
+            // All owners, including the sender, have acknowledged the purge.
+            // No target generation can publish while arbitration is held.
+            if (drain == DrainState::Requested) {
+                m_drain.store(DrainState::RetiredByPurge, std::memory_order_release);
+                return processWaiting();
+            }
             auto mutation = m_generationState->reserveSessionMutation();
             refreshGenerationSession();
             auto video = fillHead(context, Input::Video);
@@ -273,6 +300,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
                 ? processProgress() : processWaiting();
         }
     }
+    if (awaitingEpoch) return processWaiting();
     if (m_encodedActivationLead && !m_generationData->activation)
         return activateEncodedHeads(context);
     if (auto configured = configureActiveScheduling(); !configured) {
@@ -324,6 +352,11 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no active scheduling state"));
     }
+    // The base completes any retained transfer before calling onProcess.
+    // An ordered source fence already in progress must reach the sender first.
+    if (m_drain.load(std::memory_order_acquire) == DrainState::Requested &&
+        !m_group->sourceDrainSnapshot())
+        return publishEnd(context, MediaControlBufferKind::Eof);
     auto video = fillHead(context, Input::Video);
     if (!video) return ::media::Result<MediaNodeProcessResult>::failure(video.error());
     auto audio = fillHead(context, Input::Audio);
@@ -358,14 +391,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         if (m_generationData->videoEnd != m_generationData->audioEnd)
             return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "A/V scheduler input ends disagree on generation versus session end")));
-        if (!m_generationData->terminal) {
-            m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
-                MediaControlBufferKind::Eof, m_generationData->activation->generation);
-        }
-        return emitWithCommit(
-            context, m_generationData->terminal,
-            MediaAvSchedulerPendingCommit{
-                MediaAvSchedulerCommitKind::Terminal, *m_generationData->videoEnd == MediaControlBufferKind::Eof});
+        return publishEnd(context, *m_generationData->videoEnd);
     }
     auto selected = selectMediaHead();
     if (!selected) return ::media::Result<MediaNodeProcessResult>::failure(selected.error());
@@ -851,6 +877,20 @@ MediaAvOutputSchedulerNode::processTerminal(
                 MediaAvSchedulerCommitKind::Terminal, true});
     }
     return acceptEnd();
+}
+
+::media::Result<MediaNodeProcessResult>
+MediaAvOutputSchedulerNode::publishEnd(MediaGraphExecutionContext& context, MediaControlBufferKind kind)
+{
+    if (!m_generationData->terminal) {
+        if (kind != MediaControlBufferKind::Eof)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler generation end lacks its ordered input fence")));
+        m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
+            kind, m_generationData->activation->generation);
+    }
+    return emitWithCommit(context, m_generationData->terminal, MediaAvSchedulerPendingCommit{
+        MediaAvSchedulerCommitKind::Terminal, kind == MediaControlBufferKind::Eof});
 }
 
 ::media::Result<MediaNodeProcessResult>

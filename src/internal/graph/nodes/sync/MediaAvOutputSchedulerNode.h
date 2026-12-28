@@ -102,6 +102,8 @@ public:
     std::shared_ptr<MediaAvGenerationPurgeTarget>
     generationPurgeTarget() const noexcept;
     ::media::Status start(MediaGraphExecutionContext& context) override;
+    ::media::Status requestDrain(MediaGraphExecutionContext& context);
+    bool drainRetiredByPurge() const noexcept;
     ::media::Result<MediaNodeProcessResult> process(
         MediaGraphExecutionContext& context) override;
     ::media::Status flush(MediaGraphExecutionContext& context) override;
@@ -121,6 +123,8 @@ protected:
         const MediaBufferRef& buffer) override;
 
 private:
+    enum class DrainState { Open, Requested, RetiredByPurge };
+    std::atomic<DrainState> m_drain{DrainState::Open};
     using Input = MediaAvSchedulerInput;
     ::media::Status configure(MediaGraphExecutionContext& context);
     ::media::Status configureActiveScheduling();
@@ -143,6 +147,8 @@ private:
         MediaGraphExecutionContext& context, Input input);
     ::media::Result<MediaNodeProcessResult> processTerminal(
         MediaGraphExecutionContext& context, Input input);
+    ::media::Result<MediaNodeProcessResult> publishEnd(
+        MediaGraphExecutionContext& context, MediaControlBufferKind kind);
     ::media::Result<MediaNodeProcessResult> emitWithCommit(
         MediaGraphExecutionContext& context,
         const MediaBufferRef& output,
