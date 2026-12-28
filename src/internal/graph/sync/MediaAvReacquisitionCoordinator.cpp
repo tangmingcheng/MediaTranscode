@@ -429,6 +429,16 @@ MediaAvReacquisitionCoordinator::validatePublishedRequest(
         auto valid = validatePublishedRequest(request, active);
         if (!valid) return failTerminalLocked(valid.error());
         oldGeneration = active.playbackEpoch()->generation;
+        if (m_scheduledDrain) {
+            // A later discontinuity cannot revoke an accepted EOF. If the
+            // source won, only the verified sender fence may retire its epoch.
+            if (m_scheduledDrain->stage != MediaAvScheduledDrainStage::SourceFence)
+                return ::media::Status::success();
+            if (m_scheduledDrain->generation != oldGeneration ||
+                request.reason != MediaAvReacquisitionReason::SourceDrained)
+                return failTerminalLocked(::media::ErrorInfo::cancelled(
+                    "Source generation was revoked before its scheduled output fence"));
+        }
         origin = MediaAvPublishedGeneration{oldGeneration};
     } else {
         const bool future = request.reason == MediaAvReacquisitionReason::FutureGeneration;
@@ -575,6 +585,14 @@ MediaAvReacquisitionCoordinator::progressPurge()
         complete = acknowledged.value();
     }
     if (!complete) return Result::success(deadline.value());
+    if (m_scheduledDrain) {
+        if (m_scheduledDrain->stage != MediaAvScheduledDrainStage::SourceFence ||
+            m_scheduledDrain->generation != purgeWork.oldGeneration ||
+            !m_request || m_request->reason != MediaAvReacquisitionReason::SourceDrained)
+            return Result::failure(failTerminalLocked(::media::ErrorInfo::cancelled(
+                "Scheduled output purge lacks its submitted source fence")).error());
+        m_scheduledDrain->stage = MediaAvScheduledDrainStage::SourceRetired;
+    }
     m_phase = MediaAvReacquisitionPhase::Acquiring;
     m_beganAt.reset();
     m_inFlightTransitionSequence.reset();

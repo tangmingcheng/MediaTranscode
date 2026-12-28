@@ -64,6 +64,9 @@ namespace media::ffmpeg::graph {
     auto video = member(MediaStreamKind::Video, clock.video, *m_videoReorderNs);
     auto audio = member(MediaStreamKind::Audio, clock.audio, *m_audioReorderNs);
     if (!video || !audio) return Result::failure(video ? audio.error() : video.error());
+    // Preserve the validated member in the tracker, but never start another
+    // closing obligation once the ordered output stop has won arbitration.
+    if (arbitration.value().scheduledDrain()) return Result::success(true);
     auto begun = beginSourceDrain({epoch->generation, video.value(), audio.value()});
     return begun ? Result::success(true) : Result::failure(begun.error());
 }

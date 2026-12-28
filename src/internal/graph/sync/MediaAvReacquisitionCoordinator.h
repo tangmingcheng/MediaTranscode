@@ -144,6 +144,14 @@ private:
     std::unique_lock<std::mutex> m_activationLock;
 };
 
+// One terminal decision per shared output, serialized with source departure,
+// activation and purge. An unpublished output has no generation to close.
+enum class MediaAvScheduledDrainStage { BeforeActivation, OrderedEof, SourceFence, SourceRetired };
+struct MediaAvScheduledDrain final {
+    MediaAvScheduledDrainStage stage;
+    std::optional<std::uint64_t> generation;
+};
+
 class MediaAvGenerationArbitrationReservation final {
 public:
     MediaAvGenerationArbitrationReservation(
@@ -164,6 +172,8 @@ public:
     {
         return m_epoch;
     }
+    ::media::Status requestScheduledDrain();
+    std::optional<MediaAvScheduledDrain> scheduledDrain() const noexcept;
     MediaAvGenerationPublicationReservation
     retainPublicationAuthority() && noexcept;
 
@@ -222,6 +232,7 @@ public:
 
 private:
     friend class MediaAvReacquisitionActivationReservation;
+    friend class MediaAvGenerationArbitrationReservation;
     friend struct MediaAvReacquisitionCoordinatorTestAccess;
 
     MediaAvReacquisitionCoordinator(
@@ -260,6 +271,8 @@ private:
         MediaAvReacquisitionActivationReservation& reservation) noexcept;
 
     mutable std::mutex m_activationMutex;
+    // Protected by activation arbitration. No lock survives a drain wait.
+    std::optional<MediaAvScheduledDrain> m_scheduledDrain;
     std::mutex m_purgeMutex;
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_activationWaitChanged;

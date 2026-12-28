@@ -163,6 +163,12 @@ MediaPreparedRtpSourceSession::consumeDeparture(MediaStreamKind kind,
         if (auto status = commitControl(s, std::move(prepared).value(), mediaSteadyClockNowNs(), nullptr); !status)
             return R::failure(status.error());
     } // No borrowed protocol delta crosses the publication call.
+    // The RTCP transaction is committed. A prior output stop excludes a
+    // second close, including publication of local input frontiers.
+    if (authority.value().scheduledDrain()) {
+        s.ordinal = ordinal;
+        return R::success(MediaPreparedRtpIngressProgress{MediaPreparedRtpIngressState::AcceptedReady, std::nullopt});
+    }
     m_closing.emplace(Closing{request});
     m_video->closing = {};
     if (m_audio) m_audio->closing = {};

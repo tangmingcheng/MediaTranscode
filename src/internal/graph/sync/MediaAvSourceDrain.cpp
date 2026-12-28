@@ -1,4 +1,4 @@
-#include "internal/graph/sync/MediaAvEpochTransitionService.h"
+#include "internal/graph/sync/MediaAvReacquisitionCoordinator.h"
 #include <limits>
 
 namespace media::ffmpeg::graph {
@@ -16,6 +16,55 @@ bool validMember(const MediaAvSourceDrainMember& member)
 }
 bool sameMember(const MediaAvSourceDrainMember& left, const MediaAvSourceDrainMember& right)
 { return left.ingressGeneration == right.ingressGeneration && left.ssrc == right.ssrc; }
+}
+
+std::optional<MediaAvScheduledDrain>
+MediaAvGenerationArbitrationReservation::scheduledDrain() const noexcept
+{
+    return m_activationLock.owns_lock() ? m_owner->m_scheduledDrain : std::nullopt;
+}
+
+::media::Status MediaAvGenerationArbitrationReservation::requestScheduledDrain()
+{
+    if (!m_activationLock.owns_lock() || !m_owner || m_owner->m_scheduledDrain ||
+        m_owner->m_lifecycle.mode != MediaAvSourceLifecycleMode::FailSessionOnSourceLoss ||
+        m_owner->m_transitionService->members() != MediaTranscodeStreamSet::AudioVideo)
+        return invalidDrain("Scheduled drain requires one live shared A/V output reservation");
+    if (m_epoch.poisoned || m_reacquisition.phase == MediaAvReacquisitionPhase::Aborted)
+        return ::media::Status::failure(::media::ErrorInfo::cancelled(
+            "Scheduled drain cannot retire an aborted output"));
+
+    const auto* epoch = m_epoch.playbackEpoch();
+    using Stage = MediaAvScheduledDrainStage;
+    if (!epoch) {
+        if (m_reacquisition.phase != MediaAvReacquisitionPhase::Inactive ||
+            m_epoch.readiness != MediaAvGenerationReadiness::Acquiring)
+            return invalidDrain("Scheduled drain has no consistent initial epoch");
+        m_owner->m_scheduledDrain = MediaAvScheduledDrain{Stage::BeforeActivation, std::nullopt};
+        return ::media::Status::success();
+    }
+    const auto generation = epoch->generation;
+    auto classified = classifyMediaAvGenerationEvidence(m_reacquisition, m_epoch, generation);
+    if (!classified) return ::media::Status::failure(classified.error());
+    if (classified.value() == MediaAvGenerationEvidenceDisposition::Retired) {
+        if (m_reacquisition.reason != MediaAvReacquisitionReason::SourceDrained)
+            return ::media::Status::failure(::media::ErrorInfo::cancelled(
+                "Scheduled output generation " + std::to_string(generation) +
+                " was revoked without a submitted source fence"));
+        // SourceDrained is admitted only after the sender verifies its ledger.
+        const auto stage = m_reacquisition.phase == MediaAvReacquisitionPhase::Purging
+            ? Stage::SourceFence : Stage::SourceRetired;
+        m_owner->m_scheduledDrain = MediaAvScheduledDrain{stage, generation};
+        return ::media::Status::success();
+    }
+    if (!m_epoch.outputPermitted || classified.value() != MediaAvGenerationEvidenceDisposition::Target)
+        return invalidDrain("Scheduled drain lacks an active output generation");
+    const auto closing = m_owner->m_transitionService->sourceDrainSnapshot();
+    if (closing && closing->request.playbackGeneration != generation)
+        return invalidDrain("Scheduled drain and closing source generations differ");
+    m_owner->m_scheduledDrain = MediaAvScheduledDrain{
+        closing ? Stage::SourceFence : Stage::OrderedEof, generation};
+    return ::media::Status::success();
 }
 
 ::media::Status MediaAvEpochTransitionService::beginSourceDrain(MediaAvSourceDrainRequest request)
