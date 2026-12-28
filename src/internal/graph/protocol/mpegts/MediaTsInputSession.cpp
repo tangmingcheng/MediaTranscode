@@ -223,8 +223,8 @@ public:
                     "MPEG-TS evidence observer binding is already configured"));
         }
         // Per-PID damage was recorded as packets arrived during probing.
-        auto historicalBoundaries = m_timeline.completeContinuityOffsetsFor(
-            MediaTsRuntimeBindingCodec::pcrPid(binding));
+        const auto pcrPid = MediaTsRuntimeBindingCodec::pcrPid(binding);
+        auto historicalBoundaries = m_timeline.completeContinuityOffsetsFor(pcrPid);
         if (!historicalBoundaries) {
             return ::media::Status::failure(historicalBoundaries.error());
         }
@@ -235,9 +235,22 @@ public:
             selectedPids,
             MediaTsRuntimeBindingCodec::unexpectedElementaryPidPolicy(binding));
         if (!selected) return selected;
-        auto replayed = candidate.replaySourceClockBoundaries(
-            historicalBoundaries.value());
-        if (!replayed) return replayed;
+        // A split packet can already have a continuity checkpoint while the
+        // parser still needs the PES start code before publishing its prefix.
+        const bool pendingPcr = m_pendingContinuityEvent && m_pendingContinuityEvent->pid == pcrPid;
+        auto& offsets = historicalBoundaries.value();
+        if (pendingPcr) {
+            if (offsets.empty() || offsets.back() != m_pendingContinuityEvent->byteOffset)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "MPEG-TS pending PCR boundary lacks its matching checkpoint"));
+            offsets.pop_back();
+        }
+        if (auto replayed = candidate.replaySourceClockBoundaries(offsets); !replayed)
+            return replayed;
+        if (pendingPcr) {
+            auto boundary = candidate.onSourceClockBoundary(m_pendingContinuityEvent->byteOffset);
+            if (!boundary) return boundary;
+        }
         *m_pesProvenance = std::move(candidate);
         m_runtimeBinding = binding;
         return ::media::Status::success();
