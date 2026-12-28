@@ -271,7 +271,8 @@ MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() 
         if (!arbitration) {
             return ::media::Result<MediaNodeProcessResult>::failure(arbitration.error());
         }
-        if (drain == DrainState::Requested) {
+        // The control request may have arrived while waiting for arbitration.
+        if (drainState() == DrainState::Requested) {
             auto& owner = arbitration.value();
             if (!owner.scheduledDrain()) {
                 if (auto status = owner.requestScheduledDrain(); !status)
