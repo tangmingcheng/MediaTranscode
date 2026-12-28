@@ -3384,3 +3384,82 @@ for p,a in times.items():
 ```
 
 VLC 7 张抽帧，首图水扇，181 桌面，361、901 运动有变化，1081 桌面，迟显含 9868–9885 ms，orphaned video window，SetThumbNailClip 0x800706F4，退出 0。采集 2029 帧序号连续，128 次 4K30，显示提交 1088，编码 DRM PRIME 1961、软件帧 0，编码包推弹各 7848，单核均峰 33.99%/69.19%，工作集初始/峰值 27090944/32694272 B，图峰值 18660689 B，8623 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源结束后核实身份并 kill -INT 431192，caller_stop 退出 0，Xorg 433603 恢复。纯视频无 A/V 漂移，未拔插。
+
+### 2026-12-28 RKMPP 59 HDMI IN 1080p60 → HDMI 离线等待 + TS/UDP HEVC 1080p60 CBR 12000 kb/s
+
+第 59 项曾有一帧轮到首发时只剩 11.715 ms，最少需要 74.559 ms。3eafc2ea 在原共享 planner 维护让行之后，以实际视频 PES 的完整 TS 字节、逐报头开销和部署峰值，比较原截止时间减去观测与放行的较晚者。只在首批尚未发布且严格超限时按整帧取消，等待独立 IDR。保留已发前缀、音轨和已推进的维护时钟。参见 [GStreamer QoS](https://gstreamer.freedesktop.org/documentation/additional/design/qos.html)、[RFC 2212](https://www.rfc-editor.org/rfc/rfc2212.html) 与 [SRT 发送端过期清理](https://github.com/Haivision/srt/blob/master/srtcore/buffer_snd.cpp)。不将排队预测当作必定过期，不扩大队列或发送期限。
+
+初审 A 通过、B 发现丢帧后可能掩盖音频回执。c070ff40 参照 [FFmpeg 分轨唤醒](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/thread_queue.c) 和 [GStreamer 队列通知](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gstreamer/plugins/elements/gstqueue.c)，在原 mux 线程明确报告单次完成，零包保持不变。下一轮取回执或进入可唤醒的 WouldBlock 等待。A、B 对 c070ff40（含 121fe9e1 与 3eafc2ea）复审均 PASS。本轮无双轨并发证据，Windows 同路径未编译。
+
+2026-12-25 从本地功能分支 3eafc2ea 同步至 .229 /home/tang/MediaTranscode，PID 455409 在第 26/29 步中断，未完成链接。2026-12-28 校验 10 个文件一致后 PID 1632472 续编退出 0，再同步并核验 c070ff40 的 3 个文件，PID 1643549 重编退出 0。均复用 out/build/rk-release，产物为同目录 media_transcode_realtime_video_cli，mtenv on、ffenv on，基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps，进程映射该前缀 libavcodec.so.62.28.102。media_transcode_hdmi_devices 查到 HDMI-A-1、HDMI-A-2 均断开，LightDM 保持运行。/usr/bin/v4l2-ctl -d /dev/video11 -C power_present --query-dv-timings 显示 1080p60、148500000 Hz。
+
+<details><summary>mt59m 原命令和离线抓包解析</summary>
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt59m-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt59m- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt59m.pcap 'udp and dst host 192.168.96.122 and dst port 62020' </dev/null 2>/tmp/mt59m.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mt59m.cap; date -u +%s.%N
+t=1798422789; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; for i in 1 2; do if [ "$i" = 2 ]; then sleep 8; fi; date +%T.%N; runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mt59m.$i 2>&1 & sp=$!; sleep .4; echo RUN=$sp; pgrep -P $sp -a; wait $sp; echo RC=$?; date +%T.%N; tail -c 140 /tmp/mt59m.$i; done
+t=1798422791; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt59m.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mt59m.mode; sleep .25;done) >/tmp/mt59m.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 3; grep completed_commits /tmp/mt59m.cli|tail -1; tail -1 /tmp/mt59m.stats; grep libavcodec /proc/$cp/maps|head -1; tail -2 /tmp/mt59m.cli|cut -c1-178
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mt59m.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+grep 'final runtime report' /tmp/mt59m.cli|tr ' ' '\n' |grep -E 'SingleCore|stalledIntervals|workerErrors|errors=|graphPayload|encodedPackets|WorkingSet'; grep 'mpegts_emission stage=final' /tmp/mt59m.cli|tr ' ' '\n' |grep -E 'access_units|exit_reason|produced_datagrams|first_video|trace_incomplete'; grep -E 'driver is not ready|cleaning misc|end_reason|zero_copy_summary|sequence_discontinuities|runtime failed|worker.failed node=' /tmp/mt59m.cli|tail -8|cut -c1-175; uniq -c /tmp/mt59m.mode; grep completed_commits /tmp/mt59m.cli|tail -1; grep 'scheduled_datagram_sender stage=finished' /tmp/mt59m.cli|tail -1|tr ' ' '\n'|grep -E 'committed_datagrams|would_block=|video_loss_recovery|deadline_misses|expired_unsubmitted|reservation_inf|reservation_exp|submitted_after_deadline|scope_infeasible'; ls /tmp/mt59m*
+python3 - <<'PY'
+import os,struct,collections,re
+print('reader',os.getpid())
+f=open('/tmp/mt59m.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+rtp=False
+hevc=True
+ports=set();seq=[];dgrams=0;last={};errors=[];units=[];pcr=[];times=[]
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ ports.add(src)
+ b=a[i+8:i+size]
+ assert len(b)==size-8
+ if rtp:
+  assert b[0]==128 and b[1]&127==33
+  seq.append(int.from_bytes(b[2:4],'big'))
+  b=b[12:]
+ assert len(b) and len(b)%188==0
+ dgrams+=1
+ ts=s*1000000+u
+ for j in range(0,len(b),188):
+  t=b[j:j+188]
+  assert t[0]==71 and not t[1]&128
+  pid=(t[1]&31)*256+t[2]
+  if t[3]&32 and t[4]>=7 and t[5]&16:pcr.append((ts,int.from_bytes(t[6:11],'big')>>7))
+  if not t[3]&16:continue
+  if pid in last and (last[pid]+1)%16!=t[3]&15:errors.append((pid,len(units),dgrams))
+  last[pid]=t[3]&15
+  if pid!=257:continue
+  off=5+t[4] if t[3]&32 else 4
+  if t[1]&64:
+   assert t[off:off+3]==b'\0\0\1' and t[off+7]&128
+   a1,c,d,e,g=t[off+9:off+14]
+   pts=((a1&14)<<29)+(c<<22)+((d&254)<<14)+(e<<7)+(g>>1)
+   units.append((pts,bytearray()));times.append(ts)
+   off+=9+t[off+8]
+  units[-1][1].extend(t[off:])
+print('wire',ports,dgrams,len(units),'cc',len(errors),errors[:6])
+print('rtp',len(seq),sum((y-x)%65536!=1 for x,y in zip(seq,seq[1:])),sum((y-x-1)%65536 for x,y in zip(seq,seq[1:])))
+steps=[(y[0]-x[0])%(1<<33) for x,y in zip(units,units[1:])]
+print('pts',collections.Counter(steps).most_common(8))
+print('pcr',len(pcr),max([0]+[b[0]-a[0] for a,b in zip(pcr,pcr[1:])]),max([0]+[(b[1]-a[1])%(1<<33) for a,b in zip(pcr,pcr[1:])]))
+for i in sorted(range(1,len(units)),key=lambda i:steps[i-1],reverse=True)[:4]:
+ if steps[i-1]>1500:print('jump',i+1,steps[i-1],times[i]-times[i-1],[(v[0]>>1)&63 if hevc else v[0]&31 for v in re.findall(b'\0\0\1(.)',units[i][1],re.S)][:12])
+PY
+```
+
+</details>
+
+VLC 29456 绑定 62020，.174 runuser/mpv 4023312/4023318、4025988/4025992 均自然退出 0，缺 libvdpau_rockchip.so。.229 抓包 1647606、CLI 1648136、监控 1648137、解析 1654028。进程 fd 17 绑定 HDMI-A-2，waiting_device=1、提交 0，skipped_waiting 159→896→1935→3064。HDMI IN 采集 3139 帧，序号连续，编码 DRM PRIME 3070、软件帧 0。首个超大帧 841，最低 106909440 ns。共超大 10、缺参考 1258、剩余窗口不足 1、发布前时钟过期 0。序号 2282 的 298168 B 需至少 48723840 ns，首次观察 38483635741 ns、截止 38505010896 ns，零前缀即取消。
+
+产生、提交、抓包均 32831，内核丢弃 0，抓包退出 0。源端口 50918，1801 个视频 PES，TS 各载荷 PID 连续计数无跳变，615 个 PCR，最大到包间隔 95589 µs、PCR 步长最大 7500（90 kHz）。第 841 个 PES 对比前一个 PTS 跳 721500，首包间隔 8016653 µs，NAL 32/33/34/19。其余 1799 步为 1500。过期、迟交、WouldBlock 和发送器恢复请求均 0。VLC 11 张抽帧，1/361 运动，721 桌面，901 花屏，1081/1441/1621 运动，1801 桌面。53 条 More than 11 late frames 告警、迟显含 7089–7104 ms，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。不能据此证明全程可播。
+
+编码包推弹各 12284，单核均峰 33.15%/55.61%，工作集初始/峰值 26488832/32862208 B，图峰值 13045843 B，15914 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源停后保留桌面信号，核实身份后 kill -INT 1648136，caller_stop 退出 0，fuser /dev/video11 返回 1。纯视频无 A/V 漂移。缺实际显示与物理拔插，未通过整项验收。
