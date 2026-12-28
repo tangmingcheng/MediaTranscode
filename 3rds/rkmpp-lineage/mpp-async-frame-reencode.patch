@@ -94,7 +94,42 @@
 
 --- a/mpp/codec/mpp_enc_impl.c
 +++ b/mpp/codec/mpp_enc_impl.c
-@@ -2243,22 +2243,17 @@
+@@ -1978,9 +1978,8 @@
+     return ret;
+ }
+
+-static MPP_RET mpp_enc_get_pskip_mode(Mpp *mpp, EncAsyncTaskInfo *task, MppPskipMode *skip_mode)
+-{
+-    MppEncImpl *enc = (MppEncImpl *)mpp->mEnc;
++static MPP_RET mpp_enc_get_pskip_mode(EncAsyncTaskInfo *task, MppPskipMode *skip_mode)
++{
+     EncRcTask *rc_task = &task->rc;
+     EncFrmStatus *frm = &rc_task->frm;
+     HalEncTask *hal_task = &task->task;
+@@ -1988,10 +1987,9 @@
+
+     skip_mode->pskip_is_ref = 0;
+     skip_mode->pskip_is_non_ref = 0;
+-    enc->frame = hal_task->frame;
+-
+-    if (mpp_frame_has_meta(enc->frame)) {
+-        MppMeta frm_meta = mpp_frame_get_meta(enc->frame);
++
++    if (mpp_frame_has_meta(hal_task->frame)) {
++        MppMeta frm_meta = mpp_frame_get_meta(hal_task->frame);
+         if (frm_meta) {
+             mpp_meta_get_s32(frm_meta, KEY_INPUT_PSKIP, &skip_mode->pskip_is_ref);
+             mpp_meta_get_s32(frm_meta, KEY_INPUT_PSKIP_NON_REF, &skip_mode->pskip_is_non_ref);
+@@ -2108,7 +2106,7 @@
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, task, &skip_mode);
++        mpp_enc_get_pskip_mode(task, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, task);
+             if (ret)
+@@ -2243,22 +2241,17 @@
      MppEncImpl *enc = (MppEncImpl *)mpp->mEnc;
      EncRcTask *rc_task = &task->rc;
      EncRcTaskInfo *info = &rc_task->info;
@@ -120,7 +155,16 @@
  }
 
  static MPP_RET mpp_enc_reenc_force_pskip(Mpp *mpp, EncAsyncTaskInfo *task)
-@@ -2780,6 +2775,51 @@
+@@ -2548,7 +2541,7 @@
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, task, &skip_mode);
++        mpp_enc_get_pskip_mode(task, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, task);
+             if (ret)
+@@ -2780,6 +2773,51 @@
      return MPP_OK;
  }
 
@@ -172,7 +216,7 @@
  static MPP_RET try_proc_normal_task(MppEncImpl *enc, EncAsyncTaskInfo *task)
  {
      Mpp *mpp = (Mpp*)enc->mpp;
-@@ -2793,33 +2833,7 @@
+@@ -2793,33 +2831,7 @@
      if (hal_task->flags.drop_by_fps)
          goto TASK_DONE;
 
@@ -207,7 +251,32 @@
 
      enc->time_end = mpp_time();
      enc->frame_count++;
-@@ -3430,7 +3444,7 @@
+@@ -3002,19 +3014,19 @@
+          * Then enqueue task back to input port.
+          * Final user will release the mpp_frame they had input.
+          */
+-        enc_dbg_detail("task %d enqueue packet pts %lld\n", frm->seq_idx, enc->task_pts);
++        enc_dbg_detail("task %d enqueue packet pts %lld\n", frm->seq_idx, async->pts);
+
+         if (mpp->mPktOut) {
+             MppList *pkt_out = mpp->mPktOut;
+
+-            if (enc->frame) {
++            if (hal_task->frame) {
+                 MppMeta meta = mpp_packet_get_meta(pkt);
+-                MppStopwatch stopwatch = mpp_frame_get_stopwatch(enc->frame);
++                MppStopwatch stopwatch = mpp_frame_get_stopwatch(hal_task->frame);
+
+                 mpp_stopwatch_record(stopwatch, "encode task terminate");
+
+-                mpp_meta_set_frame(meta, KEY_INPUT_FRAME, enc->frame);
+-                enc->frame = NULL;
++                mpp_meta_set_frame(meta, KEY_INPUT_FRAME, hal_task->frame);
++                hal_task->frame = NULL;
+             }
+
+             mpp_mutex_cond_lock(&pkt_out->cond_lock);
+@@ -3430,14 +3442,14 @@
 
      mpp_assert(hal_task->valid);
 
@@ -216,17 +285,25 @@
          goto SEND_TASK_INFO;
 
      if (!status->check_frm_pskip) {
-@@ -3496,6 +3510,9 @@
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, async, &skip_mode);
++        mpp_enc_get_pskip_mode(async, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, async);
+             if (ret)
+@@ -3495,6 +3507,9 @@
+
      enc->hnd = NULL;
      enc->async = NULL;
-
++
 +    if (mpp->mEncSerialReencode)
 +        ret = try_proc_processing_task(enc, wait);
-+
+
  TASK_DONE:
 
-     /* NOTE: clear add_by flags */
-@@ -3558,7 +3575,15 @@
+@@ -3558,7 +3573,15 @@
      MppPacket pkt = hal_task->packet;
      MPP_RET ret = MPP_OK;
 
