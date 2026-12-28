@@ -48,9 +48,15 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
         // Preserve inter-frame dependencies up to isolation. Only the display edge drops stale frames.
         edges.videoPacket = edges.synchronizedPacket;
         MediaRealtimeEdgePolicyPlanner::planSourceFrameHandoffs(edges);
+        std::optional<MediaVideoDecodeLineageProduct> decoderProduct;
+        if (video.decoderLineagePropagation == MediaVideoLineagePropagation::CodecCopyOpaque) {
+            if (!video.decoder.preparedOpaqueRetention)
+                return Source::failure(ErrorInfo::notInitialized("Display ingress has no decoder retention bound"));
+            decoderProduct = MediaVideoDecodeLineageProduct::Ingress;
+        }
         return Source::success({std::move(ingress), std::move(input), *request.input.type,
             std::move(stream), std::move(envelope), acquiringPackets, std::move(reservation),
-            std::move(video), std::move(decoder), format, decoderBytes, timing, queues,
+            std::move(video), decoderProduct, std::move(decoder), format, decoderBytes, timing, queues,
             std::move(edges), MediaRealtimeRequestClassifier::unreliablePacketBoundary(request)});
     };
     if (rtsp) {
@@ -99,7 +105,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     auto& raw = transport.value();
     raw.video = std::move(source.video);
     const auto timing = observed.value().timing;
-    auto selected = MediaPresentationVideoPlanner::select(raw.video, timing);
+    auto selected = MediaPresentationVideoPlanner::select(raw.video, timing, MediaPacketIngressEvidence::Unavailable);
     if (!selected) return Source::failure(selected.error());
     auto& video = selected.value().video;
     auto opened = MediaRtpDecoderPreparation::open(raw, video, nullptr, control);

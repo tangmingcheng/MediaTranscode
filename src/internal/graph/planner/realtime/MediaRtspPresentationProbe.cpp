@@ -22,7 +22,7 @@ Result<MediaDemuxPresentationProbe> MediaDemuxPresentationProbe::prepareRtsp(
     if (!session || !snapshot || !session->replay.empty() || session->nextLiveOrdinal)
         return Probe::failure(ErrorInfo::notInitialized("Missing fresh RTSP demux session"));
     MediaPresentationFirstFrame frame(control);
-    if (auto status = frame.open(*snapshot, video); !status) return Probe::failure(status.error());
+    if (auto status = frame.open(*snapshot, video, MediaPacketIngressEvidence::Unavailable); !status) return Probe::failure(status.error());
     std::atomic_bool stopped{false};
     std::stop_callback cancel(control.cancellation, [&] { stopped.store(true); });
     MediaPreparedReadInterruptGuard guard(*session->context, control.deadline, stopped);

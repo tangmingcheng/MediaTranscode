@@ -9,7 +9,8 @@
 #include <limits>
 
 namespace media::ffmpeg::graph {
-Status MediaPresentationFirstFrame::open(const FFmpegInputStreamSnapshot& source, MediaInputVideoStreamInfo stream)
+Status MediaPresentationFirstFrame::open(const FFmpegInputStreamSnapshot& source,
+    MediaInputVideoStreamInfo stream, MediaPacketIngressEvidence ingress)
 {
     if (m_source || !source.codecParametersComplete() || source.index != stream.streamIndex ||
         source.time.timeBase.num <= 0 || source.time.timeBase.den <= 0)
@@ -17,7 +18,7 @@ Status MediaPresentationFirstFrame::open(const FFmpegInputStreamSnapshot& source
     m_source = &source;
     m_stream = std::move(stream);
     m_timing = MediaObservedVideoCadence{m_stream.frameRate};
-    auto selected = MediaPresentationVideoPlanner::select(m_stream, m_timing);
+    auto selected = MediaPresentationVideoPlanner::select(m_stream, m_timing, ingress);
     if (!selected) return Status::failure(selected.error());
     m_selected.emplace(std::move(selected).value());
     auto& plan = m_selected->video;

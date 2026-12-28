@@ -1,5 +1,6 @@
 #pragma once
 #include "MediaPresentationSurface.h"
+#include "internal/graph/model/MediaVideoDecodeLineageProduct.h"
 
 #include "MediaRtpDecoderPreparation.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
@@ -18,6 +19,7 @@ struct MediaPacketPresentationSource final {
     std::size_t acquiringPackets;
     std::optional<MediaPreparedRtpStorageReservation> rtpReservation;
     MediaVideoSourcePlan video;
+    std::optional<MediaVideoDecodeLineageProduct> decoderProduct;
     std::shared_ptr<MediaPreparedVideoDecoder> decoder;
     MediaPresentationSurface surface;
     std::uint64_t decoderSurfaceBytes;

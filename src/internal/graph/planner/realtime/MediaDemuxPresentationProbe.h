@@ -30,7 +30,8 @@ struct MediaDemuxPresentationProbe final {
 class MediaPresentationFirstFrame final {
 public:
     explicit MediaPresentationFirstFrame(const MediaPreparationControl& control) : m_control(control) {}
-    Status open(const FFmpegInputStreamSnapshot& source, MediaInputVideoStreamInfo stream);
+    Status open(const FFmpegInputStreamSnapshot& source, MediaInputVideoStreamInfo stream,
+        MediaPacketIngressEvidence ingress);
     Result<bool> observe(const AVPacket& packet);
     std::optional<MediaDemuxPresentationProbe> product;
 

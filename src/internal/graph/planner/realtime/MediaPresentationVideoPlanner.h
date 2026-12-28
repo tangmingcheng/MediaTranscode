@@ -6,6 +6,8 @@
 
 namespace media::ffmpeg::graph {
 
+enum class MediaPacketIngressEvidence { Unavailable, TransportRead };
+
 struct MediaPresentationVideoPlan final {
     MediaHardwareDescriptor target;
     MediaVideoSourcePlan video;
@@ -14,7 +16,7 @@ struct MediaPresentationVideoPlan final {
 class MediaPresentationVideoPlanner final {
 public:
     static Result<MediaPresentationVideoPlan> select(const MediaInputVideoStreamInfo& stream,
-        const MediaVideoSourceTiming& timing);
+        const MediaVideoSourceTiming& timing, MediaPacketIngressEvidence ingress);
     static Result<MediaPresentationSurface> verifySurface(MediaVideoSourcePlan& plan, AVFrame& first,
         const MediaInputVideoStreamInfo& stream, AVRational packetTimeBase,
         const MediaHardwareDescriptor& target, const MediaVideoSourceTiming& timing);

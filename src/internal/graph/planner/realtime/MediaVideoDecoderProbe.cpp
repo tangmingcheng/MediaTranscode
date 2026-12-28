@@ -18,7 +18,8 @@ Status MediaVideoDecoderProbe::readRetention(const CodecResolverDecoderContextBu
     if (!retention) return Status::failure(::media::ErrorInfo::unsupported(
         "Video prepared decoder has no authoritative packet retention"));
     candidate.decoder.preparedInputRetention = *retention;
-    if (std::holds_alternative<MediaSourcePresentationTiming>(timing)) {
+    if (std::holds_alternative<MediaSourcePresentationTiming>(timing) ||
+        candidate.decoderLineagePropagation == MediaVideoLineagePropagation::CodecCopyOpaque) {
         auto opaque = MediaDecoderOpaqueRetentionAdapter::readAfterOpen(*decoder.context, candidate.decoder.hwaccelName);
         if (!opaque) return Status::failure(::media::ErrorInfo::unsupported(
             "Video decoder has no authoritative opaque retention contract"));

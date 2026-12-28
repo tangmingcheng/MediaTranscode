@@ -26,7 +26,8 @@ public:
         if (!m_open) {
             auto stream = MediaRealtimeTsInputPlanner::videoStream(*m_source, duration);
             if (!stream) return Result<bool>::failure(stream.error());
-            if (auto status = frame.open(*m_source, std::move(stream).value()); !status)
+            if (auto status = frame.open(*m_source, std::move(stream).value(),
+                    MediaPacketIngressEvidence::TransportRead); !status)
                 return Result<bool>::failure(status.error());
             m_open = true;
         }

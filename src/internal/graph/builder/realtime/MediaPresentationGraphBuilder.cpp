@@ -41,7 +41,7 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
     options.formatSourcePort = endpoints.videoFormat.port;
     options.packetSourceNode = endpoints.videoPacket.node;
     options.packetSourcePort = endpoints.videoPacket.port;
-    auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(graph, options, std::nullopt);
+    auto decoder = MediaVideoTranscodeBranchBuilder::buildSourceDecoder(graph, options, source.decoderProduct);
     if (!decoder) return Nodes::failure(decoder.error());
     const auto& decoded = decoder.value().frame;
     if (!source.video.filterActive)

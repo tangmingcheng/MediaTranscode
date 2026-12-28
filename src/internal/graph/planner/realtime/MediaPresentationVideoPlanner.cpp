@@ -10,7 +10,8 @@
 namespace media::ffmpeg::graph {
 
 Result<MediaPresentationVideoPlan> MediaPresentationVideoPlanner::select(
-    const MediaInputVideoStreamInfo& stream, const MediaVideoSourceTiming& timing)
+    const MediaInputVideoStreamInfo& stream, const MediaVideoSourceTiming& timing,
+    MediaPacketIngressEvidence ingress)
 {
     using Source = Result<MediaPresentationVideoPlan>;
     const MediaSize size{stream.width, stream.height};
@@ -29,6 +30,10 @@ Result<MediaPresentationVideoPlan> MediaPresentationVideoPlanner::select(
             plan.transferDirection == MediaHardwareTransferDirection::None; });
     if (selected == ranked.value().end())
         return Source::failure(ErrorInfo::unsupported("No direct hardware presentation candidate"));
+    // Direct presentation has no synchronized AU contract. Only measured
+    // transport input can attach a receive observation to a decoded picture.
+    selected->decoderLineagePropagation = ingress == MediaPacketIngressEvidence::TransportRead
+        ? MediaVideoLineagePropagation::CodecCopyOpaque : MediaVideoLineagePropagation::SubmissionOrder;
     return Source::success({std::move(target).value(), std::move(*selected)});
 }
 
@@ -52,7 +57,9 @@ Result<MediaPresentationSurface> MediaPresentationVideoPlanner::verifySurface(Me
             return Format::failure(ErrorInfo::unsupported("Display decoder is not in the target frame domain"));
         plan.filterActive = false;
         plan.filter = {};
+        const auto propagation = plan.decoderLineagePropagation;
         auto execution = MediaPipelinePlanner::materializeSourceExecutionContract(plan, timing, stream.frameRate);
+        plan.decoderLineagePropagation = propagation;
         if (!execution) return Format::failure(execution.error());
     } else if (cuda || !plan.filterActive) {
         return Format::failure(ErrorInfo::unsupported("Borrowed display surfaces require synchronous isolation"));
