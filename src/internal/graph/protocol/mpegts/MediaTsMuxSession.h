@@ -49,6 +49,9 @@ public:
     struct AdvanceResult final {
         MediaRunningTime nextDeadline;
         std::size_t packetsWritten;
+        // Finishing an AU is progress even when its entire PES is discarded.
+        // A retired peer can still be waiting for its sender receipt.
+        bool finishedPendingEmission;
     };
     static ::media::Result<std::unique_ptr<MediaTsMuxSession>> create(Binding binding);
     ~MediaTsMuxSession();

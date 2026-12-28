@@ -577,18 +577,13 @@ MediaTsMuxSession::maintenanceObligations(
         m_nextPcr < m_nextPsi ? m_nextPcr : m_nextPsi;
     if (masterNow < deadline) {
         return ::media::Result<AdvanceResult>::success(
-            AdvanceResult{deadline, 0});
+            AdvanceResult{deadline, 0, false});
     }
 
     // Poll advances exactly one transport deadline. The caller may poll again
     // to catch up, preserving the planned PCR cadence without turning transport
     // maintenance into a second access-unit pacing authority.
-    auto advanced = advanceThroughAvailable(deadline, masterNow);
-    if (!advanced) {
-        return ::media::Result<AdvanceResult>::failure(advanced.error());
-    }
-    return ::media::Result<AdvanceResult>::success(AdvanceResult{
-        advanced.value().nextDeadline, advanced.value().packetsWritten});
+    return advanceThroughAvailable(deadline, masterNow);
 }
 
 ::media::Status MediaTsMuxSession::retireEmission(
@@ -656,7 +651,7 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     }
     if (const auto* boundary = std::get_if<MediaTsMaintenancePublicationBoundary>(&decision.value())) {
         if (masterNow < boundary->release)
-            return ::media::Result<AdvanceResult>::success(AdvanceResult{boundary->release, 0});
+            return ::media::Result<AdvanceResult>::success(AdvanceResult{boundary->release, 0, false});
         // Reserve maintenance before resuming the same PID's payload cursor.
         // The adapter drains these batches before polling the AU again.
         return advanceThroughAvailable(boundary->release, masterNow);
@@ -679,7 +674,7 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     if (m_pendingObservation->stream == MediaScheduledStream::Video)
         observeVideoWindow();
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{prefix.window.completionLimit, materialized.value()});
+        AdvanceResult{prefix.window.completionLimit, materialized.value(), false});
 }
 
 ::media::Result<MediaTsMuxSession::AdvanceResult> MediaTsMuxSession::finishPendingEmission(
@@ -706,7 +701,7 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     m_preparationObservation.reset();
     m_emissionDiagnostics.recordPendingBytes(0);
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0});
+        AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0, true});
 }
 
 ::media::Result<std::size_t> MediaTsMuxSession::preparePendingPrefix(
@@ -779,7 +774,7 @@ MediaTsMuxSession::advanceThroughAvailable(
     m_lastAdvance = emitOnMaster;
     const auto deadline = m_nextPcr < m_nextPsi ? m_nextPcr : m_nextPsi;
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{deadline, packetCount.value()});
+        AdvanceResult{deadline, packetCount.value(), false});
 }
 
 ::media::Result<std::size_t>
@@ -1019,7 +1014,7 @@ MediaTsMuxSession::writeAccessUnit(
     // Ownership has transferred. Publication and pressure are handled by poll;
     // returning WouldBlock now would make the caller submit this AU twice.
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{unit.emitOnMaster, advanced.value().packetsWritten});
+        AdvanceResult{unit.emitOnMaster, advanced.value().packetsWritten, false});
 }
 
 ::media::Status MediaTsMuxSession::finish()
