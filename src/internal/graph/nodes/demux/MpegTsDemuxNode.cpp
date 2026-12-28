@@ -311,9 +311,13 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!receivedAt || *receivedAt <= 0)
         return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
             "MPEG-TS packet lacks ingress timestamp evidence")));
+    // A continuation may inherit the active PES for clock recovery. An
+    // unknown AVPacket position cannot independently establish latency.
+    const bool located = envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+        packet->pos >= 0 &&
+        envelope.provenance.originByteOffset == static_cast<std::uint64_t>(packet->pos);
     const MediaTsPacketArrival arrival{*receivedAt,
-        envelope.provenance.readiness == MediaSourceClockReadiness::Locked
-            ? envelope.provenance.originReceivedAtNs : std::nullopt};
+        located ? envelope.provenance.originReceivedAtNs : std::nullopt};
     if (packet->data && packet->size > 0 &&
         (streamKind == MediaStreamKind::Video || streamKind == MediaStreamKind::Audio)) {
         const auto activity = context.inputActivity();
