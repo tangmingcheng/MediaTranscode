@@ -105,7 +105,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     auto& raw = transport.value();
     raw.video = std::move(source.video);
     const auto timing = observed.value().timing;
-    auto selected = MediaPresentationVideoPlanner::select(raw.video, timing, MediaPacketIngressEvidence::Unavailable);
+    auto selected = MediaPresentationVideoPlanner::select(raw.video, timing, MediaPacketIngressEvidence::TransportRead);
     if (!selected) return Source::failure(selected.error());
     auto& video = selected.value().video;
     auto opened = MediaRtpDecoderPreparation::open(raw, video, nullptr, control);

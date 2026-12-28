@@ -3,6 +3,9 @@
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/sync/MediaScheduledAccessUnit.h"
 #include "internal/graph/runtime/buffer/MediaEncodedAudioLineageBuffer.h"
+#include "internal/graph/sync/lineage/MediaCodecLineage.h"
+
+#include <limits>
 
 namespace media::ffmpeg::graph {
 
@@ -32,6 +35,28 @@ const AVPacket* FFmpegPacketView::muxPacket(const MediaBufferRef& buffer) noexce
 {
     const auto* scheduled = dynamic_cast<const MediaScheduledAccessUnit*>(buffer.get());
     return packet(scheduled ? scheduled->media() : buffer);
+}
+
+::media::Result<MediaVideoIngressLineage>
+FFmpegPacketView::videoIngressLineage(const MediaBufferRef& buffer)
+{
+    using Result = ::media::Result<MediaVideoIngressLineage>;
+    const auto* packet = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
+    if (!packet || packet->streamKind() != MediaStreamKind::Video ||
+        packet->sourceTiming().has_value() == packet->rtpProvenance().has_value()) {
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Video ingress requires exactly one packet timing origin"));
+    }
+    if (const auto& timing = packet->sourceTiming())
+        return Result::success({timing->generation, timing->ingressNs});
+
+    const auto& raw = *packet->rtpProvenance();
+    // RTCP starts at generation zero. Codec tokens reserve zero for an
+    // invalid identity. Translate only this local, unsynchronized observation.
+    if (raw.ingressGeneration == (std::numeric_limits<std::uint64_t>::max)())
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "RTP ingress generation exceeds the codec token range"));
+    return Result::success({raw.ingressGeneration + 1, raw.firstReceivedAtNs});
 }
 
 std::shared_ptr<const MediaCanonicalLineage>

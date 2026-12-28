@@ -356,11 +356,10 @@ void VideoDecodeNode::resetRuntimeState() noexcept
                 pendingLineage = sourceInput->lineage();
             }
         } else if (m_lineageProduct == MediaVideoDecodeLineageProduct::Ingress) {
-            const auto* inputPacket = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
-            if (inputPacket && inputPacket->sourceTiming()) {
-                const auto& source = *inputPacket->sourceTiming();
-                pendingLineage = MediaVideoIngressLineage{source.generation, source.ingressNs};
-            }
+            auto ingress = FFmpegPacketView::videoIngressLineage(buffer);
+            if (!ingress)
+                return ::media::Result<MediaNodeProcessResult>::failure(ingress.error());
+            pendingLineage = ingress.value();
         } else if (m_lineageProduct == MediaVideoDecodeLineageProduct::Canonical) {
             if (auto canonical = FFmpegPacketView::canonicalLineage(buffer)) pendingLineage = canonical;
         }

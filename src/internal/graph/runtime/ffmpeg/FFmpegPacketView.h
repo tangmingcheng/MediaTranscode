@@ -2,10 +2,12 @@
 
 #include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
+#include "media_transcode/Result.h"
 
 namespace media::ffmpeg::graph {
 
 struct MediaCanonicalLineage;
+struct MediaVideoIngressLineage;
 
 class FFmpegPacketView final {
 public:
@@ -14,6 +16,8 @@ public:
     static const AVPacket* packet(const MediaBufferRef& buffer) noexcept;
     static const AVPacket* muxPacket(const MediaBufferRef& buffer) noexcept;
     static bool isPacket(const MediaBufferRef& buffer) noexcept;
+    static ::media::Result<MediaVideoIngressLineage> videoIngressLineage(
+        const MediaBufferRef& buffer);
     static std::shared_ptr<const MediaCanonicalLineage> canonicalLineage(
         const MediaBufferRef& buffer) noexcept;
     static const std::shared_ptr<MediaGraphPayloadCreditLease>& payloadCredit(
