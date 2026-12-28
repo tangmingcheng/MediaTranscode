@@ -60,7 +60,7 @@ namespace media::ffmpeg::graph {
         if (sender) ++senders;
         bool connected = false;
         for (const auto& edge : graph.edges()) {
-            if (edge.from.nodeId != id || !carriesDrainMedia(edge.payloadKind)) continue;
+            if (edge.from.nodeId != id || drainPayload(edge.payloadKind) == MediaDrainPayload::Other) continue;
             connected = true;
             if (contains(edge.to.nodeId)) continue;
             if (members.size() == owned.size()) return Result::failure(::media::ErrorInfo::invalidArgument(
@@ -74,7 +74,7 @@ namespace media::ffmpeg::graph {
         "Scheduled drain requires exactly one common sender"));
     for (const auto& edge : graph.edges()) {
         if (edge.to.nodeId != scheduler && contains(edge.to.nodeId) &&
-            carriesDrainMedia(edge.payloadKind) && !contains(edge.from.nodeId))
+            drainPayload(edge.payloadKind) != MediaDrainPayload::Other && !contains(edge.from.nodeId))
             return Result::failure(::media::ErrorInfo::invalidArgument(
                 "An output media path bypasses the scheduled drain boundary"));
     }

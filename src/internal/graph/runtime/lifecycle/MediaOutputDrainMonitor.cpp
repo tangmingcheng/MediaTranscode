@@ -6,7 +6,7 @@
 #include "internal/graph/runtime/MediaGraphRuntime.h"
 #include "internal/graph/sync/MediaAvAggregateCoordination.h"
 
-#include <algorithm>
+#include <optional>
 #include <thread>
 
 namespace media::ffmpeg::graph {
@@ -31,9 +31,7 @@ namespace media::ffmpeg::graph {
 {
     const auto* continuous = std::get_if<std::reference_wrapper<const MediaAvOutputDomainRuntimeState>>(&owner);
     const auto* scheduled = std::get_if<std::reference_wrapper<const MediaAvOutputSchedulerNode>>(&owner);
-    const auto member = [&](MediaNodeId node) {
-        return std::find(members.begin(), members.end(), node) != members.end();
-    };
+    const auto silence = std::chrono::nanoseconds(plan.maximumProgressSilence.nanoseconds());
     const auto trace = [&](const char* stage) {
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeLifecycle,
             std::string(continuous ? "continuous_output_drain" : "scheduled_output_drain") + " stage=" + stage);
@@ -69,14 +67,18 @@ namespace media::ffmpeg::graph {
             if (state.value().exited && !state.value().finished)
                 return ::media::Status::failure(::media::ErrorInfo::internalError(
                     "Output worker exited before normal drain completion"));
-        }
-        // Only output-domain media movement counts. Source ingress and purge
-        // activity must not keep a blocked output drain alive.
-        for (const auto* channel : runtime.context().channels().channels()) {
-            if (!member(channel->binding().from.nodeId) ||
-                !carriesDrainMedia(channel->binding().payloadKind)) continue;
-            progress += channel->metrics().pushed.load(std::memory_order_relaxed);
-            progress += channel->metrics().popped.load(std::memory_order_relaxed);
+            // Before its producer exits a datagram edge may carry periodic
+            // PCR/PSI or RTCP indefinitely, even when an upstream AU is
+            // stuck. After exit its unread suffix is finite.
+            for (const auto* channel : runtime.context().channels().channels()) {
+                const auto& edge = channel->binding();
+                if (edge.from.nodeId != id) continue;
+                const auto payload = drainPayload(edge.payloadKind);
+                if (payload == MediaDrainPayload::Other ||
+                    (payload == MediaDrainPayload::Datagrams && !finished)) continue;
+                progress += channel->metrics().pushed.load(std::memory_order_relaxed);
+                progress += channel->metrics().popped.load(std::memory_order_relaxed);
+            }
         }
         if (complete) {
             if (const auto failure = runtime.threadedExecutor().primaryFailure())
@@ -86,10 +88,15 @@ namespace media::ffmpeg::graph {
         }
         const auto now = std::chrono::steady_clock::now();
         if (!lastProgress || progress != *lastProgress) { lastProgress = progress; lastProgressAt = now; }
-        else if (now - lastProgressAt >= std::chrono::nanoseconds(plan.maximumProgressSilence.nanoseconds()))
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - lastProgressAt);
+        if (elapsed >= silence)
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "Output drain made no media progress within its planned silence bound"));
-        std::this_thread::sleep_for(pollInterval);
+        const auto remaining = silence - elapsed;
+        if (pollInterval <= std::chrono::duration_cast<std::chrono::milliseconds>(remaining))
+            std::this_thread::sleep_for(pollInterval);
+        else
+            std::this_thread::sleep_for(remaining);
     }
 }
 } // namespace media::ffmpeg::graph
