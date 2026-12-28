@@ -17,7 +17,7 @@ Result<MediaOpenedRtpDecoder> MediaRtpDecoderPreparation::open(
             "Video decoder requires its prepared RTP stream descriptor"));
     auto parameters = snapshot->cloneCodecParameters();
     if (!parameters) return Opened::failure(parameters.error());
-    auto options = MediaVideoDecoderPlanOptionCodec::encode(candidate.decoder, std::nullopt);
+    auto options = MediaVideoDecoderPlanOptionCodec::encode(candidate.decoder);
     if (!options) return Opened::failure(options.error());
     auto decoded = CodecResolverDecoderContextBuilder::build({
         parameters.value().get(), snapshot->time, &options.value(), device, candidate.decoderLineagePropagation, control});

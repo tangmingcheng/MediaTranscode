@@ -260,7 +260,7 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
     const MediaPipelineChainPlan& chain = plan.selected;
     MediaNodeOptions decoderOptions;
     if (nodes.videoDecode.isValid() || !chain.decoder.ffmpegName.empty()) {
-        auto encoded = MediaVideoDecoderPlanOptionCodec::encode(chain.decoder, std::nullopt);
+        auto encoded = MediaVideoDecoderPlanOptionCodec::encode(chain.decoder);
         if (!encoded) return ::media::Result<void>::failure(encoded.error());
         decoderOptions = std::move(encoded).value();
     }
@@ -338,7 +338,7 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
         !nodes.codecResolver.isValid() || !nodes.videoDecode.isValid())
         return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
             "Video source decoder requires its planned resolver and decoder"));
-    auto decoder = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder, std::nullopt);
+    auto decoder = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder);
     if (!decoder) return ::media::Result<void>::failure(decoder.error());
     if (auto status = applyDecoderContracts(graph, nodes, decoder.value()); !status) return status;
     if (auto status = applySourceStageFacts(graph, {nodes.codecResolver, nodes.videoDecode},
@@ -366,7 +366,7 @@ const char* transferDirectionName(MediaHardwareTransferDirection direction) noex
         (maximumDuplicationGap && (maximumDuplicationGap->num <= 0 || maximumDuplicationGap->den <= 0)))
         return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
             "Video source frame processing differs from its planned timing product"));
-    auto decoder = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder, std::nullopt);
+    auto decoder = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder);
     if (!decoder) return ::media::Result<void>::failure(decoder.error());
     if (auto status = applySourceStageFacts(graph, {nodes.hardwareTransfer, nodes.videoFrameRate, nodes.videoFilter},
             plan, decoder.value()); !status) return status;

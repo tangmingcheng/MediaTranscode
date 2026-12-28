@@ -31,7 +31,7 @@ Status MediaPresentationFirstFrame::open(const FFmpegInputStreamSnapshot& source
     if (bytes.value() > (std::numeric_limits<std::size_t>::max)())
         return Status::failure(ErrorInfo::invalidArgument("demux packet admission exceeds address space"));
     m_limit = static_cast<std::size_t>(bytes.value());
-    auto options = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder, std::nullopt);
+    auto options = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder);
     if (!options) return Status::failure(options.error());
     auto opened = CodecResolverDecoderContextBuilder::build({m_source->codec.parameters(),
         m_source->time, &options.value(), nullptr, plan.decoderLineagePropagation, m_control});

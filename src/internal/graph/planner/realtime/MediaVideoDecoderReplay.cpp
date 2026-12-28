@@ -16,7 +16,7 @@ try {
         !plan.decoder.outputFrame || !plan.decoder.preparedInputRetention)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Video replay requires the admitted decoder, source and retention plan"));
-    auto options = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder, std::nullopt);
+    auto options = MediaVideoDecoderPlanOptionCodec::encode(plan.decoder);
     if (!options) return ::media::Status::failure(options.error());
     const auto facts = std::move(decoder.runtimeFacts);
     const auto threads = decoder.context->thread_count;

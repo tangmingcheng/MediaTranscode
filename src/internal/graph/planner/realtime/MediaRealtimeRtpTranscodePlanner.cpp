@@ -674,7 +674,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ::media::ErrorInfo::notInitialized("Synchronized video decoder requires a prepared stream snapshot"));
         auto parameters = snapshot->cloneCodecParameters();
         if (!parameters) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(parameters.error());
-        auto decoderOptions = MediaVideoDecoderPlanOptionCodec::encode(decoder, std::nullopt);
+        auto decoderOptions = MediaVideoDecoderPlanOptionCodec::encode(decoder);
         if (!decoderOptions) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(decoderOptions.error());
         if (auto status = control->check("synchronized decoder preparation"); !status)
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
