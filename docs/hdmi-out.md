@@ -4401,3 +4401,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 两次独立发流各 943 帧，间隔 8 秒。16:44:17.230 获得新代完整关键帧，两次停源均清退相应代，最后进入 waiting_for_input，主动停止得到 source_retired、caller_stop 退出 0。经同步释放、解码、两级 RGA 和编码的 DRM PRIME 帧 1856，软件帧 0。等待、接屏边各丢 160、961。接屏平台接受 895 次，全数缺输入时间，另口 1696 次尝试也全缺。对照 D26 单视频 906 次均有时标，不能把缺测记作零延迟。
 - CPU 单核均值/峰值 52.22%/263.69%，243 点 RSS 13660→37148 KiB。图峰值 156275032 B，末 0，workerErrors=0。两代漂移各 15 点，原相位 7228 至 25936、−8079 至 8219 ns，滤波 15552 至 25652、−835 至 5669 ns，末 15692、−51 ns，伸缩 −2 至 0 ppm，无恢复。两代复用 aborted，分别 9、8 个发布前过期，调度欠时最大 1216673806、1466666665 ns。超大、缺参考、发送过期和迟交为 0。
 - 媒体报 18254+17676，RTCP 5+5，实抓与提交相符。同一 SSRC 序号连续，但换代时 RTP、RTCP 源端口均变化，D12 风险仍在。四个 PID 均有 discontinuity_indicator，视频 PID 先以无载荷 PCR 包标记，无未标记 CC 跳变。第 938 个视频 PES 含 SPS、PPS、IDR，距上个 PES 8542826 µs，PTS 跨度 8541844 µs。跨代 PCR 墙钟间隔 7229307 µs。视频 1845、AAC 1443，代内 PTS 步长 1500、1920，离线解码 1845 帧退出 0。VLC 抽查两段运动，初始视频迟显 5 次最大 80 ms。换代时 PSI 连续计数告警、缓冲丢弃和最长 7559 ms 迟显，保留排查。已恢复桌面，无新增拔插证据。
+
+### 2026-12-28 RKMPP D34 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 6 项双轨同步计时候选复测
+
+使用 aa2f3e34 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd34-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd34- --scene-path=$CAPTURE_DIR rtp://@:62020
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61886?rtcpport=61887&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 两次独立发流各 943 帧，间隔 8 秒。16:56:22.855 新代完整关键帧就绪。两次停源清退各自代，末段保持 waiting_for_input，主动停止得到 source_retired、caller_stop 退出 0。解码、两级 RGA 和编码各 1856 帧 DRM PRIME，软件帧 0。等待、接屏边分别丢 116、960。接屏受理 452+444 次，全部缺测，另口 1740 次尝试也全缺。D33 的计时问题仍存在，不能将本轮记作修复通过。
+- CPU 单核均值/峰值 19.02%/195.83%（含约 141 秒空闲），635 点 RSS 4720→38360 KiB。图峰值 156120697 B，末 0，workerErrors=0。两代漂移各 15 点，原相位 4960 至 23668、−8079 至 8219 ns，滤波 13284 至 23384、−835 至 5669 ns，末 13424、−51 ns，伸缩 −2 至 0 ppm，无恢复。两代复用 aborted，各 9、8 个发布前过期，调度欠时最大 1216676074、1466666665 ns。超大、缺参考、发送过期和迟交为 0。
+- 媒体报 18254+17676，RTCP 5+5，实抓与提交相符。同一 SSRC 序号连续，RTP、RTCP 源端口均变化。四个 PID 均有不连续标记，无未标记 CC 跳变。第 938 个视频 PES 含 SPS、PPS、IDR，距上个 PES 8537349 µs，PTS 跨度 8536344 µs，跨代 PCR 墙钟间隔 7222421 µs。视频 1845、AAC 1443，代内 PTS 步长 1500、1920，离线解码 1845 帧退出 0。VLC 可见两段运动，初始迟显 5 次最大 82 ms，换代仍有 PSI 告警、缓冲丢弃和最长 7554 ms 迟显。已恢复桌面，无新增现场证据。
+- 两名独立审查者对 aa2f3e34 同判 FAIL。同步解码在 RKMPP 上按提交顺序取首包时间，[FFmpeg 收发契约](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html)允许丢帧和重排，无法据此保证归属。须核验打开后的逐帧关联能力和令牌预算，同时继续定位首收时刻丢失点。
