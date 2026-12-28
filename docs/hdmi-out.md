@@ -3746,3 +3746,29 @@ for i,(x,y) in enumerate(zip(seq,seq[1:]),1):
 for i in (839,840,841,1800,1801):
  if i<len(units):print('access unit',i+1,'payload bytes',len(units[i][1]),[(v[0]>>1)&63 for v in re.findall(b'\0\0\1(.)',units[i][1],re.S)][:12])
 ```
+
+### 2026-12-28 RKMPP D8 TS/UDP H.264 + AAC → 双 HDMI 离线 + TS/UDP HEVC 2560×1440p60 CBR 12000 kb/s、AAC 48 kHz 双声道 CBR 192 kb/s，断流重入失败
+
+.174 水扇原片 ffprobe 360740、awk 360741，管道末端退出 0，共 943 帧，从第 1 帧起每 30 帧一个关键帧。再用 D6 构建，映射同一 PPS 库。观察结束时 CLI 已自行失败，未向 CLI 发送信号。
+```sh
+/usr/bin/ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,dts_time,flags -of csv=p=0 /home/tang/Video_weapon_skin_shuishan.mp4 | awk -F, 'NR<=3||/K/{print NR,$0} END{print "total",NR,$0}' & pr=$!;echo AWK=$pr; jobs -l;wait $pr;echo RC=$?
+```
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd8-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd8- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd8.pcap 'udp and ((dst host 192.168.96.122 and dst port 62020) or (src host 192.168.130.174 and dst host 192.168.130.229 and dst port 61884))' </dev/null 2>/tmp/mtd8.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd8.cap; date -u +%s.%N
+date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd8.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd8.mode; sleep .25;done) >/tmp/mtd8.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp | grep :61884; grep libavcodec /proc/$cp/maps|head -1; tail -3 /tmp/mtd8.cli|cut -c1-178
+for i in 1 2; do if [ "$i" = 2 ]; then sleep 20; fi; date +%T.%N; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -map 0:a:0 -r 60 -c:v copy -c:a copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' </dev/null >/tmp/mtd8.$i 2>&1 & sp=$!; echo FF=$sp; wait $sp; echo RC=$?; date +%T.%N; tail -c 340 /tmp/mtd8.$i; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; sleep 2; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd8.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 17772; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=17772').CommandLine -like '*mtd8-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd8* -Name
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd8.ts -map 0:v:0 -map 0:a:0 -f null - </dev/null >/tmp/mtd8.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd8.ts /tmp/mtd8.decode; tr '\r' '\n' < /tmp/mtd8.decode |grep -v '^frame=' |head -12; tail -c 175 /tmp/mtd8.decode
+```
+
+- VLC 17772、.229 抓包 2037296、CLI 2037301、监控 2037302。.174 FFmpeg 366014、368930 各 943 帧、退出 0。抓包退出 0，47052 报，过滤器收 47053、内核丢弃 0。输入端口 51440/55036，共 28450 报、1886 个视频 PES 和 452 个 AAC PES，源重启重置五个 PID 的 CC，第 944 帧 PTS 回到 126000、首包间隔 20175294 µs。
+- 11:40:02.153 硬解首包 PTS 261000 对应入站第 91 帧，第一段 943−90−2=851，与解码和两级滤镜计数相符。尾部 PTS 1537500 退役，1539000 报 Packet corrupt，invalid_boundary_pes 1。显示等待 848/842，边 28、29 分别丢旧帧 3/9，两口提交、清退计数均 0。
+- 11:40:35.967 报 av_reacquisition phase=purging old=1 next=2 transition=1 reason=1，同毫秒音频节点 5 realtime.av_sync.audio.generation_gate 报 InvalidArgument: Locked packet gate discontinuity requires the active generation。任务 failed→retired，CLI 退出 1，workerErrors=1，stalledIntervals=3。保留 MPP client 12 与 cleaning misc group 提示。单核均/峰 39.99/191.67%，150 次 RSS 14820→59844 KiB，工作集峰 61280256 B，载荷 19265 次均释放，峰 12027608 B。按 D6 统计第一代校正 14 样本，原始 −8362 至 7936 ns，滤波 −36 至 5386 ns，首末 5386→621 ns。
+- 仅第一段交付。1513 AU，产生、提交和实抓同为 18602，没有发送过期、迟交、超限、WouldBlock 和 CC 跳变。视频 849 个 PES，步长 1500，AAC 664 个，步长 1920。406 个 PCR，实到最大间隔 87002 µs。VLC 9 张图抽查 1/361/541 有变化，901/1441 重复，迟显 16–83 ms 五次，另报 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。离线 FFmpeg 2045460 退出 0，解码 849 帧，无损坏告警。
+- D6 解析改为 /tmp/mtd8.pcap。读入站 2043440，在 ports.add(src) 前加 if dst!=61884:continue，视频/音频 PID 改为 256/257、hevc=False，在输出 wire 前增加下行。出站 2044438 只加 if dst!=62020:continue，2045459 再同步写出 /tmp/mtd8.ts。
+```python
+print('key',[(i+1,u[0]) for i,u in enumerate(units) if any(v[0]&31==5 for v in re.findall(b'\0\0\1(.)',u[1],re.S))][:5])
+```
