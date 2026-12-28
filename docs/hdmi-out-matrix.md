@@ -63,7 +63,7 @@
 |57|RKMPP|HDMI IN|原始帧|RTP|HEVC|待验|提交至少 2534 次，VLC 抽查 5 帧有变化，缓冲异常待查，待目视及拔插|
 |58|RKMPP|HDMI IN|原始帧|TS/UDP|H.264|待验|6fd9caee 超大 14、缺参考 1522，10 秒空档后 SPS/PPS/IDR 恢复，末段仍等待，VLC 迟显待查，待目视拔插|
 |59|RKMPP|HDMI IN|原始帧|TS/UDP|HEVC|待验|原过期 122，c070ff40 离线等待下整帧取消 1、32831 报无过期，VLC 花屏待查，待接屏与拔插|
-|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|6fd9caee 超大 11、缺参考 1270，空档后 IDR 恢复，37819 报序号连续，待查迟显及拔插|
+|60|RKMPP|HDMI IN|原始帧|TS/RTP|H.264|待验|原超大 11、缺参考 1270，D23 配套 0bba7904 离线等待，63243 报、3687 帧连续，起播迟显 5 次，4 对 PCR 墙钟间隔超 100 ms，待接屏拔插|
 |61|RKMPP|HDMI IN|原始帧|TS/RTP|HEVC|待验|原过期 351、迟交 1，另轮 EINVAL。D22 配套 0bba7904 离线等待，61114 报、3959 帧连续，起播迟显 5 次，待接屏拔插|
 |62|RKMPP|HDMI IN|原始帧|RTSP Publish|H.264|待验|提交至少 1705 次，VLC 抽查 5 帧有变化，服务端报丢弃 144，待目视及拔插|
 |63|RKMPP|HDMI IN|原始帧|RTSP Publish|HEVC|待验|提交至少 1682 次，VLC 抽查 5 帧有变化，服务端报丢弃 51，待目视及拔插|

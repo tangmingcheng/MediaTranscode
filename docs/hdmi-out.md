@@ -4113,3 +4113,52 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd22.ts -map 0:v:0 -map 
 - 226 点 RSS 12152→峰及末 31808 KiB，单核均/峰 79.04%/134.01%，工作集 29233152→峰 32571392 B，图峰 107952848 B、124 对象、101203 次预留全释放。D6 漂移脚本 mtd22，67 点原相位 12330 至 33021 ns、滤波 13322 至 23295 ns、末 22652 ns，伸缩 0–3 ppm，无恢复。播放结束桌面仍有效，SIGINT caller_stop 退出 0，封装 aborted，边 22/23 丢 14/23，编码包推弹 31353/31317，workerErrors=0。停止时 VideoEncodeNode 报 Cancelled: graph payload credit waiters were cancelled，CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed，另见 client 12 driver is not ready!、mpp_buffer_service_deinit cleaning misc group。
 - D12 出站脚本 mtd22，在 TS 解析与导出打印 AAC 前加 `print('pes peak B',max((len(u[1]),i+1) for i,u in enumerate(units)), 'sum B',sum(len(u[1]) for u in units))`。抓包 2668445 退出 0，共 61130 报内核丢 0，TS/RTP 解析 2675941/2675973，导出 2676694。媒体生成 61115，提交 61114 + 控制 16。超大、缺参考、窗口不足、过期、迟交、WouldBlock、恢复请求均 0。60569 上 SSRC 1289210479 序号 8962→4539 跨回绕连续，无时间戳回退，最大间隔 53576 µs，55097 上 SR/SDES 各 16。TS CC 断点 0，PCR 793 个最大间隔 96634 µs，AAC 3092 个步长 1920，视频 3959 个步长 1500，PES 视频负载共 68834248 B、峰 85073 B（第 1375 个）。
 - VLC 34972 绑定 62020，22 图抽查 1/541/901/1261/1621/2161 可见两段水扇与桌面。首轮缓冲 1083 ms 用时 1007 ms，紧接 playback too late (103310) 和 75/58/42/25/8 ms 迟显，后续未再出现。关闭时 orphaned video window、0x800706F4，退出 0。原 PPS FFmpeg 2677019 离线解 72341084 B TS 得 3959 帧，退出 0，未见损坏。原规格 HEVC 发送连续，未验实际显示或拔插。LightDM active。
+
+### 2026-12-28 RKMPP D23 HDMI IN 1920×1080p60 → 双离线 HDMI OUT + TS/RTP H.264 CBR 12000 kb/s，AAC CBR 192 kb/s，复测第 60 项网络部分
+
+CLI 44288cea，maps 核实与 D22 相同的两份 0bba7904 候选库及哈希。三次读回 rc=1 mode=2 I=P=412504 retries=1 split=out=drop=0 cbr_worker=1 priority=1，未开 rc_debug。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd23-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd23- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd23.pcap 'udp and dst host 192.168.96.122 and dst portrange 62020-62021' </dev/null 2>/tmp/mtd23.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd23.cap; date -u +%s.%N
+t=1798439360; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; date +%T.%N; LD_LIBRARY_PATH=/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr/lib:/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr/lib/aarch64-linux-gnu:$LD_LIBRARY_PATH /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mtd23.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd23.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd23.mode; sleep .25;done) >/tmp/mtd23.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 3; grep completed_commits /tmp/mtd23.cli|tail -1; tail -1 /tmp/mtd23.stats; grep -E "libavcodec.so|librockchip_mpp.so" /proc/$cp/maps|tr -s " " |cut -d" " -f6|sort -u|xargs -r sha256sum; tail -2 /tmp/mtd23.cli|cut -c1-178
+t=1798439358; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; for i in 1 2; do if [ "$i" = 2 ]; then sleep 8; fi; date +%T.%N; runuser -u firefly -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u firefly) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mtd23.$i 2>&1 & sp=$!; sleep .4; echo RUN=$sp; pgrep -P $sp -a; wait $sp; echo RC=$?; date +%T.%N; tail -c 140 /tmp/mtd23.$i; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; sleep 2; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd23.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 37568; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=37568').CommandLine -like '*mtd23-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd23* -Name
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd23.ts -map 0:v:0 -map 0:a:0 -f null - </dev/null >/tmp/mtd23.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd23.ts /tmp/mtd23.decode; tr '\r' '\n' < /tmp/mtd23.decode |grep -v '^frame=' |head -12; tail -c 175 /tmp/mtd23.decode
+```
+
+- .174 runuser/mpv 1216996/1217001、1220205/1220210 均 0，仍缺 libvdpau_rockchip.so。CLI/监控 2688283/2688284，出队 3724，4 槽峰租 1，序号连续，DRM PRIME 3702、软件 0。A-1/A-2 各 3701 样本，均 11898943/11917601 ns，峰 430392008/540427001 ns，均 disconnected，无缺测或无效，提交 0。
+- 210 点 RSS 11952→峰及末 31556 KiB，单核均/峰 84.04%/146.24%，工作集 28676096→峰 32313344 B，图峰 111062934 B、125 对象、95970 次预留全释放。D6 漂移脚本 mtd23，63 点原相位 −9921 至 9779 ns、滤波 −7512 至 617 ns、末 549 ns，伸缩 0–3 ppm，无恢复。两段播完桌面仍有效，SIGINT caller_stop 退出 0，封装 aborted，边 22/23 丢 23/23，编码包推弹 29198/29160，workerErrors=0，另见 client 12 driver is not ready!、mpp_buffer_service_deinit cleaning misc group。
+- D12/D22 出站脚本 mtd23，抓包 2687529 退出 0，过滤 63259、捕获 63258 与提交总数一致，内核丢 0，TS/RTP 解析 2694432/2694444，导出 2695060。媒体生成及提交 63243 + 控制 15。超大、缺参考、窗口不足、过期、迟交、WouldBlock、恢复请求均 0。48519 上 SSRC 1289210479 序号 8962→6668 连续，无时间戳回退，最大间隔 46835 µs，48931 上 SR/SDES 各 15。TS CC 断点 0，AAC 2879 个步长 1920，视频 3687 个步长 1499/1500/1501 各 1229/1228/1229 次，无原长空档。PES 视频负载 72430468 B、峰 122825 B（第 1305 个）。
+- VLC 37568 绑定 62020，21 图抽查 1/541/901/1261/1621/2161 可见两段水扇与桌面。首次缓冲 1083 ms 用时 1011 ms，紧接 playback too late (107851) 和 78/61/45/28/11 ms 迟显，后续未再出现。关闭时 orphaned video window、0x800706F4，退出 0。原 PPS FFmpeg 2695102 离线解 75861008 B TS 得 3687 帧，退出 0，无损坏报告。LightDM active。
+- PCR 738 个，出站解析 2698748 发现 4 对墙钟间隔 100297/101097/100346/100141 µs，紧随其后各 66569/66295/67432/67329 µs。每对的 RTP 和 PCR 基值均前进 7500/90000 秒，pacing_maximum_submit_lateness_ns=17403227，deadline_misses=0。原规格 CBR 超帧引发的断流未复现。保留发送调度偏差、迟显、接屏及拔插待查，不计为整项通过。
+
+```sh
+python3 - <<'PY'
+import os,struct
+print('clock',os.getpid())
+f=open('/tmp/mtd23.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+p=[];n=0
+while h:=f.read(16):
+ s,u,l,w=struct.unpack('<IIII',h)
+ a=f.read(l)
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ if dst!=62020:continue
+ b=a[i+8:i+size]; n+=1
+ assert b[0]==128 and b[1]&127==33
+ stamp=int.from_bytes(b[4:8],'big')
+ for j in range(12,len(b),188):
+  t=b[j:j+188]
+  if t[3]&32 and t[4]>=7 and t[5]&16:
+   p.append((n,s*1000000+u,stamp,int.from_bytes(t[6:11],'big')>>7))
+def step(a,b):
+ return (b[0]-a[0],b[1]-a[1],(b[2]-a[2])%(1<<32),(b[3]-a[3])%(1<<33))
+for k,(a,b) in enumerate(zip(p,p[1:])):
+ if b[1]-a[1]>100000:print(k,a[0],[step(x,y) for x,y in zip(p[max(k-1,0):k+2],p[max(k-1,0)+1:k+3])])
+PY
+grep 'scheduled_datagram_sender stage=finished' /tmp/mtd23.cli |tr ' ' '\n' | grep -E 'maximum.*(pacing|residence|release|jitter|late)|deadline_misses|expired_unsubmitted'|head -16
+```
