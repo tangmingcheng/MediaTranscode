@@ -7,23 +7,6 @@
 #include <thread>
 
 namespace media::ffmpeg::graph {
-namespace {
-bool mediaMovement(MediaPayloadKind kind) noexcept
-{
-    switch (kind) {
-    case MediaPayloadKind::Frame:
-    case MediaPayloadKind::Packet:
-    case MediaPayloadKind::TsAccessUnit:
-    case MediaPayloadKind::ScheduledDatagramBatch:
-    case MediaPayloadKind::WireDatagramBatch:
-    case MediaPayloadKind::ScheduledWireDatagramBatch:
-    case MediaPayloadKind::MpegTsProtocolDatagramBatch:
-        return true;
-    default:
-        return false;
-    }
-}
-}
 ::media::Status MediaContinuousOutputDrain::finish(MediaGraphRuntime& runtime,
     const MediaRuntimeBranchDrainPlan& plan, std::chrono::milliseconds pollInterval)
 {
@@ -80,7 +63,7 @@ bool mediaMovement(MediaPayloadKind kind) noexcept
         // activity must not keep a blocked output drain alive.
         for (const auto* channel : runtime.context().channels().channels()) {
             if (!member(channel->binding().from.nodeId) ||
-                !mediaMovement(channel->binding().payloadKind)) continue;
+                !carriesDrainMedia(channel->binding().payloadKind)) continue;
             progress += channel->metrics().pushed.load(std::memory_order_relaxed);
             progress += channel->metrics().popped.load(std::memory_order_relaxed);
         }
