@@ -3559,3 +3559,18 @@ if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-releas
 .174 runuser/mpv 4168392/4168406 播放水扇自然退出 0，缺 libvdpau_rockchip.so。.229 CLI 1757955、监控 1757956，3 个 DAG 工作线程。fd 17/18 绑定两个真实接口，两端口的等待计数均 99→1317→1979，提交均 0。外部 flock 1758528/1758530 均冲突返回 75，退出后 1760225/1760227 均返回 0。采集 1985，V4L2 序号连续，设备池 4、峰值借用 1。边 1、3 各推弹 1984、丢弃 0。单核均峰 8.62%/12.97%，工作集初始与峰值 19501056 B，图峰值 8246784 B，4008 对预留释放，压力失败和 errors 均 0。离线没有提交，stalledIntervals=6。无网络、音频和漂移。保留 MPP client 12 driver is not ready、收尾 Cancelled: FFmpegNodeRuntime output channel closed。源停仍有桌面信号，核实身份后 SIGINT，caller_stop 退出 0，fuser 返回 1，LightDM active。
 
 仅证明双离线绑定及释放。两名审查者对 4626f86c 均判 FAIL，重连时尚无活动模式或无可用显示资源可能停止整图，未覆盖冷接入、双屏提交和拔插。
+
+### 2026-12-28 RKMPP HDMI IN 1080p60 → 双 HDMI OUT 第二口冲突，原始帧无编码码率或 RC
+
+cca70b21 为运行中已接纳的端口区分未连接、未激活、显示控制权、控制器、平面、拓扑变更和清理等待，按原刷新请求重试。仅 [drm_setmaster_ioctl 返回 EBUSY](https://github.com/torvalds/linux/blob/v5.10/drivers/gpu/drm/drm_auth.c#L218) 归入控制权等待，其他申请错误保留。断连清理失败保持帧持有和独立重试。[Windows 显示路径](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 查询成功且端口暂缺，或运行中切换至克隆桌面时暂停该分支。初始身份未知或已确认不支持仍拒绝。Windows 仅源码核查。
+
+本地功能分支 14 个文件同步至 .229 /home/tang/MediaTranscode 并逐一核验，PID 1766309 重编等待处理至 out/build/rk-release/media_transcode_realtime_video_cli，退出 0。沿用 mtenv on、ffenv on 和 /home/tang/ffmpeg-rkmpp-92aec19-pps。
+
+```sh
+exec {hold}</sys/class/drm/card0-HDMI-A-2; /usr/bin/flock -n "$hold" & l=$!; wait $l; echo LOCK=$? PID=$l FD=$hold SHELL=$$
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mtd2.1 2>&1 & sp=$!; echo RUN=$sp; sleep .5; pgrep -P $sp -a; wait $sp; echo EXIT=$?; tail -4 /tmp/mtd2.1
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id dual-hdmi --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd2.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=; do sleep .25; done) >/tmp/mtd2.stats & mon=$!; echo CLI=$cp MON=$mon; wait $cp; echo EXIT=$?;wait $mon; tail -c 720 /tmp/mtd2.cli; cat /tmp/mtd2.stats; fuser /dev/video11; echo fuser=$?; for p in /sys/class/drm/card0-HDMI-A-{1,2}; do /usr/bin/flock --nonblock --conflict-exit-code 75 "$p" /usr/bin/true & l=$!; wait $l; echo $p PID=$l rc=$?; done
+exec {hold}<&-; for p in /sys/class/drm/card0-HDMI-A-{1,2}; do /usr/bin/flock --nonblock --conflict-exit-code 75 "$p" /usr/bin/true & l=$!; wait $l; echo $p PID=$l rc=$?; done
+```
+
+.174 runuser/mpv 4187821/4187825 水扇原片自然结束 0，libvdpau_rockchip.so 缺失。.229 独立终端 1735846 的 fd 10 经 1771386 锁定 HDMI-A-2。CLI 1771887 在 preflight 返回 WouldBlock: HDMI port_id=/sys/devices/platform/display-subsystem/HDMI-A-2 HDMI port already reserved，退出 1，MPP client 12 driver is not ready。监控 1771888 仅一条 0.0% CPU、RSS 12156 KiB，未进入 DAG，无漂移或网络播放。fuser 返回 1。1771899/1771901 分别返回 0/75，证明 A-1 回收且 A-2 仍由原持有者独占。关闭 fd 10 后 1772381/1772383 均返回 0。此为冲突回收证据，未验证运行中重连。
