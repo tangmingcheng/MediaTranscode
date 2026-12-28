@@ -594,7 +594,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         timeDescriptor.timeBase = MediaRational{
             frame->time_base.num, frame->time_base.den};
         failure.value().release(); // publish owns the moved frame and its failure scope.
-        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), nullptr);
+        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), nullptr, std::nullopt);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
         }

@@ -13,24 +13,37 @@ namespace media::ffmpeg::graph {
 
 ::media::Result<MediaBufferRef> MediaVideoFrameReadinessBinding::publish(::media::ffmpeg::FramePtr frame,
     const MediaNodeOptions* options, const std::shared_ptr<MediaPreparationMemoryResource>& resource,
-        std::shared_ptr<const MediaFfmpegPayloadReferences> consumedInputs)
+        std::shared_ptr<const MediaFfmpegPayloadReferences> consumedInputs,
+        std::optional<std::int64_t> videoIngressNs)
 {
     using Result = ::media::Result<MediaBufferRef>;
     auto plan = options ? MediaVideoFrameReadinessPlanCodec::decode(*options)
         : ::media::Result<std::optional<MediaVideoFrameProducerFacts>>::success(std::nullopt);
     if (!plan) return Result::failure(plan.error());
     MediaVideoProducerFailureScope failure(plan.value());
-    if (!plan.value()) return FFmpegBufferFactory::wrapFrame(std::move(frame), MediaStreamKind::Video, MediaRuntimeLineageAllocation{});
-    if (!frame || !resource) return Result::failure(::media::ErrorInfo::notInitialized("Planned readiness requires frame and reference budget"));
-    auto ready = captureMediaVideoFrameReadiness(*frame, resource, *plan.value(), std::move(consumedInputs));
-    if (!ready) return Result::failure(ready.error());
-    failure.release();
-    auto wrapped = FFmpegBufferFactory::wrapFrame(std::move(frame), MediaStreamKind::Video, MediaPreparedLineageAllocation{resource});
+    std::optional<MediaVideoFrameReadiness> readiness;
+    MediaLineageAllocationScope allocation{MediaRuntimeLineageAllocation{}};
+    if (plan.value()) {
+        if (!frame || !resource) return Result::failure(::media::ErrorInfo::notInitialized(
+            "Planned readiness requires frame and reference budget"));
+        auto ready = captureMediaVideoFrameReadiness(*frame, resource, *plan.value(), std::move(consumedInputs));
+        if (!ready) return Result::failure(ready.error());
+        failure.release();
+        readiness.emplace(std::move(ready).value());
+        allocation = MediaPreparedLineageAllocation{resource};
+    }
+    auto wrapped = FFmpegBufferFactory::wrapFrame(std::move(frame), MediaStreamKind::Video, std::move(allocation));
     if (!wrapped) return wrapped;
     auto* target = dynamic_cast<FFmpegFrameBuffer*>(wrapped.value().get());
     if (!target) return Result::failure(::media::ErrorInfo::internalError("Readiness frame wrapper is absent"));
-    auto bound = target->setReadiness(std::move(ready).value());
-    if (!bound) return Result::failure(bound.error());
+    if (readiness) {
+        auto bound = target->setReadiness(std::move(*readiness));
+        if (!bound) return Result::failure(bound.error());
+    }
+    if (videoIngressNs) {
+        auto bound = target->bindVideoIngress(*videoIngressNs);
+        if (!bound) return Result::failure(bound.error());
+    }
     return wrapped;
 }
 ::media::Status MediaVideoFrameReadinessBinding::admitInput(const MediaBufferRef& buffer, const MediaNodeOptions* options)

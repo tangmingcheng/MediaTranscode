@@ -71,6 +71,7 @@ void VideoFilterLineageState::clearGenerationLineage() noexcept
     pendingObservation.reset();
     pendingFrame.reset();
     pendingInputAllocations.reset();
+    singleInputIngressNs.reset();
     acceptedInputOutputCount.reset();
     pendingPayloadCredit.reset();
     pendingLineage.reset();
@@ -583,6 +584,10 @@ void VideoFilterNode::resetRuntimeState() noexcept
     m_lineageState->pendingObservation = mediaSourceVideoObservationFacts(buffer);
     if (m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::Input, *m_lineageState->pendingObservation);
+    // Only an immediate, one-input/one-output plan can associate by this
+    // slot. Delayed filters cannot inherit the most recently submitted time.
+    if (m_executionPlan->inputConsumption)
+        m_lineageState->singleInputIngressNs = FFmpegFrameView::videoIngressNs(buffer);
     m_lineageState->pendingFrame = std::move(pendingFrame);
     m_lineageState->pendingPayloadCredit = inputPayloadCredit;
     m_lineageState->pendingLineage = std::move(pendingLineage);
@@ -723,6 +728,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
                         "Immediate filter consumption requires exactly one output per accepted input"));
                 m_lineageState->acceptedInputOutputCount.reset();
                 m_lineageState->pendingInputAllocations.reset();
+                m_lineageState->singleInputIngressNs.reset();
             }
             failure.value().release();
             if (ret == AVERROR_EOF) m_lineageState->filterEof = true;
@@ -806,7 +812,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
         m_lineageState->lastDisplayPresentation = display->presentation;
     }
     failure.value().release(); // publish owns the moved frame and failure scope.
-    auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), m_lineageState->pendingInputAllocations);
+    auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(),
+        m_lineageState->pendingInputAllocations, m_lineageState->singleInputIngressNs);
     if (!buffer) {
         return ::media::Status::failure(buffer.error());
     }

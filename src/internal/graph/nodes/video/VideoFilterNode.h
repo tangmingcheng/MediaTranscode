@@ -53,6 +53,7 @@ public:
     ::media::ffmpeg::FramePtr pendingFrame;
     std::shared_ptr<const MediaFfmpegPayloadReferences> pendingInputAllocations;
     std::optional<std::size_t> acceptedInputOutputCount;
+    std::optional<std::int64_t> singleInputIngressNs;
     std::shared_ptr<MediaGraphPayloadCreditLease> pendingPayloadCredit;
     std::optional<MediaCodecLineage> pendingLineage;
     std::optional<MediaSourceVideoObservationFacts> pendingObservation;
