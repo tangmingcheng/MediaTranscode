@@ -3864,3 +3864,61 @@ with open('/tmp/mtd11.ts','rb') as f:
 PY
 ```
 - 离线 FFmpeg 2210041 解码 1788 帧退出 0，报 timestamp discontinuity ±20178923，未见 D10 的出站损坏提示。VLC 14 图抽查 1/541/1081/1441/1801/2161/2341 两段有变化，最后两张重复。启动迟显 13–80 ms，重入 19294–19329 ms，收尾 23942–24006 ms。保留 PID 0/256 libdvbpsi discontinuity、More than 11 late frames、orphaned video window、0x800706F4，退出 0。桌面 active。仅证实本次重入发送的改善，未判完整链路或 HDMI 实屏通过。
+
+### 2026-12-28 RKMPP D12 TS/UDP H.264 + AAC → 双 HDMI 离线 + TS/RTP HEVC 2560×1440p60 CBR 12000 kb/s、AAC 48 kHz 双声道 CBR 192 kb/s，重入时发送源端口改变
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd12-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd12- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd12.pcap 'udp and ((dst host 192.168.96.122 and dst portrange 62020-62021) or (src host 192.168.130.174 and dst host 192.168.130.229 and dst port 61884))' </dev/null 2>/tmp/mtd12.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd12.cap; date -u +%s.%N
+date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mtd12.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd12.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd12.mode; sleep .25;done) >/tmp/mtd12.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp | grep :61884; grep libavcodec /proc/$cp/maps|head -1; tail -3 /tmp/mtd12.cli|cut -c1-178
+for i in 1 2; do if [ "$i" = 2 ]; then sleep 20; fi; date +%T.%N; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -map 0:a:0 -r 60 -c:v copy -c:a copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' </dev/null >/tmp/mtd12.$i 2>&1 & sp=$!; echo FF=$sp; wait $sp; echo RC=$?; date +%T.%N; tail -c 340 /tmp/mtd12.$i; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; sleep 2; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd12.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 9696; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=9696').CommandLine -like '*mtd12-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd12* -Name
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd12.ts -map 0:v:0 -map 0:a:0 -f null - </dev/null >/tmp/mtd12.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd12.ts /tmp/mtd12.decode; tr '\r' '\n' < /tmp/mtd12.decode |grep -v '^frame=' |head -12; tail -c 175 /tmp/mtd12.decode
+```
+
+- 复用 D11 的 86dd70e2，VLC 9696，.229 抓包 2217576、CLI 2217581、监控 2217582，映射 PPS 库 libavcodec.so.62.28.102。.174 FFmpeg 605932、608855 各 943 帧，退出 0。D8 入站 2223560，D11 出站 2223558、导出 2224388 改为 rtp=True，TS 标志检查 2225998 和 D6 漂移只换文件名。实抓 67453，过滤器 67454，内核丢 0，抓包退出 0。保留 1 报差异，实抓入站 28450、出站 RTP 38985 和 RTCP 18 可逐数对账。输入视频 1886、音频 452，5 个 PID 重置 CC，第 944 帧含 SPS/PPS/IDR，实到间隔 20177977 µs。保留输入 DTS 126000 < 1539000 out of order、1539000 Packet corrupt，清退 1537500，invalid_boundary_pes 1，首证据偏移 17101796。
+- 12:29:21.664 发起 1→2，.666 回齐 7 个确认，.797 命中首帧，12:29:22.495 media_resumed。第二代主时钟释放 36112146576 ns。两代接受并交付硬解 851/941，最后 PTS 1536000，lineage_admission_receive_retries 0，双滤镜、编码各 1792 DRM 帧，软件帧 0。HDMI 各清退 1 次、代际拒显 0，等待 1780/1783、边 28/29 丢旧帧 12/9，实屏提交 0。
+- 12:29:50.115 回 waiting_for_input，确认后 SIGINT，caller_stop 0。保留关闭时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed、MPP client 12、cleaning misc group。workerErrors 0、stalledIntervals 7、排队峰 224，单核均/峰 44.15/194.92%，269 次 RSS 4084→63644 KiB，报告工作集峰 62742528 B，采样范围不同。载荷峰 12259542 B、40473 次预留与释放相符。两代校正 14/15 样本，原始 −8362..7936、−9212..9637 ns，滤波 −36..5386、−9212..735 ns，各 −2..0 ppm。
+- 两代 1513/1673 AU、18602/20383 个媒体报。提交 39003 与实抓出站一致，无过期、迟交、WouldBlock、超大帧或视频恢复请求。视频 849+939、AAC 664+734。第 850 帧带 VPS/SPS/PPS/IDR，PTS 跳 1820690，实到间隔 20231317 µs。四个 PID 的 CC 重置均有指示（视频 TS 序号 118627，CC 15、标志 0x90），无额外跳变。PCR 最大实到间隔 625708 µs。离线 FFmpeg 2224552 解码 1788 帧，退出 0，报 timestamp discontinuity 20197889、−20197889、20197890，未见损坏提示。VLC 13 图抽查 1/541/1081/1261/1621/1981/2161 两段有变化，启动迟显 22–89 ms、重入 19312–19362 ms。保留 PID 0/256 libdvbpsi discontinuity、More than 11 late frames、orphaned video window、0x800706F4，退出 0。桌面 active。
+- SDP 版本 1→2，MP2T/90000、SSRC 1289210479 不变。序号 8962→47946 无跳号，RTP 时间戳不回退，最大间隔 624835 µs。重入从序号 27564 起 RTP 源端口 48795→42157，RTCP 50900→58258，各 9 个 SR+SDES，18 个 SR 包计数均与当时实抓相符。根据 [RFC 3550 §8.2](https://www.rfc-editor.org/rfc/rfc3550.html#section-8.2)，保留同一 SSRC 而变更地址有被误识别为环路的互通风险。本次 VLC 仍出图，未证实该风险导致迟显，不判完整验收。2224361 使用下列命令去掉 3 行 SR 单项打印分支，2228593 执行全文。
+```sh
+python3 - <<'PY'
+import os,struct,collections,re
+print('reader',os.getpid())
+f=open('/tmp/mtd12.pcap','rb')
+assert f.read(4)==bytes.fromhex('d4c3b2a1')
+f.read(20)
+rtp=True
+hevc=True
+audio=[];skew=[];ports=set();seq=[];dgrams=0;last={};errors=[];units=[];pcr=[];times=[]
+media={};control=collections.Counter();changes=[];prior=None
+while True:
+ h=f.read(16)
+ if not h:break
+ s,u,n,w=struct.unpack('<IIII',h)
+ a=f.read(n)
+ assert n==w and a[12:14]==b'\x08\x00'
+ i=14+4*(a[14]&15)
+ src,dst,size=struct.unpack_from('!HHH',a,i)
+ b=a[i+8:i+size]
+ if dst==62020:
+  assert len(b)>=12 and b[0]==128 and b[1]&127==33
+  sn,stamp,ssid=struct.unpack_from('!HII',b,2)
+  if prior!=(src,ssid):changes.append((src,sn,stamp,ssid));prior=(src,ssid)
+  media.setdefault(ssid,[]).append((s*1000000+u,sn,stamp))
+ elif dst==62021:
+  while b:
+   sz=4*(int.from_bytes(b[2:4],'big')+1)
+   assert sz<=len(b) and sz>=8
+   if b[1]==200:
+    stream=media.get(int.from_bytes(b[4:8],'big'),[])
+    print('sr',src,struct.unpack_from('!III',b,16),len(stream),stream[-1][2] if stream else None)
+   control[src,b[1],int.from_bytes(b[4:8],'big')]+=1
+   b=b[sz:]
+print('changes',changes[:8],'RTCP',control)
+for key,rows in media.items():
+ pairs=list(zip(rows,rows[1:]))
+ print(key,len(rows),rows[0],rows[-1],'seqbreaks',sum((b[1]-a[1])%65536!=1 for a,b in pairs),'max us',max((b[0]-a[0] for a,b in pairs),default=0),'timestamp back',sum((b[2]-a[2])%4294967296>2147483647 for a,b in pairs))
+PY
+```
