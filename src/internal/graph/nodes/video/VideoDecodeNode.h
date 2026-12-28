@@ -59,14 +59,8 @@ private:
 
 class VideoDecodeNode final : public FFmpegCodecNodeRuntime, public MediaSourceReferenceAllocation {
 public:
-    explicit VideoDecodeNode(MediaNodeId nodeId);
-    VideoDecodeNode(
-        MediaNodeId nodeId,
-        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry);
-    VideoDecodeNode(
-        MediaNodeId nodeId,
-        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
-        std::shared_ptr<MediaVideoDecoderCodecApi> codecApi);
+    VideoDecodeNode(MediaNodeId nodeId, std::shared_ptr<MediaCodecLineageRegistry> registry,
+        std::optional<MediaVideoDecodeLineageProduct> product, bool copyOpaque);
     static MediaNodeKind staticKind() noexcept;
     static std::string_view generationPurgeIdentity() noexcept;
     std::shared_ptr<MediaAvGenerationPurgeTarget>
@@ -97,8 +91,8 @@ private:
     bool m_firstSubmitDiagnosticEmitted = false;
     bool m_firstFrameDiagnosticEmitted = false;
     std::optional<MediaHardwareDescriptor> m_outputContract;
-    std::optional<bool> m_copyOpaqueLineage;
-    std::optional<MediaVideoDecodeLineageProduct> m_lineageProduct;
+    const bool m_copyOpaqueLineage;
+    const std::optional<MediaVideoDecodeLineageProduct> m_lineageProduct;
     std::optional<std::chrono::nanoseconds> m_receiveInterval;
     std::uint64_t m_acceptedPackets = 0;
     std::int64_t m_lastAcceptedPts = AV_NOPTS_VALUE;

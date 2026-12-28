@@ -84,6 +84,8 @@
 #include "internal/graph/nodes/video/VideoFrameRateNode.h"
 #include "internal/graph/nodes/video/VideoTimestampNode.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
+#include "internal/graph/sync/lineage/MediaVideoDecodeLineageOption.h"
 #include "internal/graph/sync/lineage/MediaVideoFrameRateState.h"
 #include "internal/graph/nodes/mux/ScheduledRtpPacketizerSessionFactory.h"
 #include "internal/graph/runtime/filesystem/MediaPlatformAtomicFileReplacePort.h"
@@ -283,6 +285,23 @@ template <typename Node>
 
 } // namespace
 
+::media::Result<std::unique_ptr<VideoDecodeNode>> MediaRuntimeNodeFactory::createVideoDecoder(const MediaNode& node)
+{
+    using Created = ::media::Result<std::unique_ptr<VideoDecodeNode>>;
+    if (node.kind != MediaNodeKind::VideoDecode)
+        return Created::failure(ErrorInfo::invalidArgument("Expected a video decoder declaration"));
+    auto copy = parseMediaVideoLineageCopyOpaqueOption(&node.options, "video.lineage.decoder_copy_opaque");
+    if (!copy) return Created::failure(copy.error());
+    auto product = parseMediaVideoDecodeLineageOption(&node.options, copy.value());
+    if (!product) return Created::failure(product.error());
+    auto registry = prepareMediaVideoLineageStage(node, VideoDecodeNode::generationPurgeIdentity());
+    if (!registry) return Created::failure(registry.error());
+    if (product.value().has_value() != static_cast<bool>(registry.value()))
+        return Created::failure(ErrorInfo::invalidArgument("Decoder lineage product requires its planned registry"));
+    return Created::success(std::make_unique<VideoDecodeNode>(
+        node.id, std::move(registry).value(), product.value(), copy.value()));
+}
+
 ::media::Result<std::unique_ptr<MediaRuntimeNode>> MediaRuntimeNodeFactory::create(const MediaNode& node)
 {
     return create(node, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
@@ -415,8 +434,12 @@ template <typename Node>
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<PacketFanoutNode>(node.id));
     case MediaNodeKind::FrameRoute:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<FrameRouteNode>(node.id));
-    case MediaNodeKind::VideoDecode:
-        return createVideoLineageStage<VideoDecodeNode>(node, VideoDecodeNode::generationPurgeIdentity());
+    case MediaNodeKind::VideoDecode: {
+        using Created = ::media::Result<std::unique_ptr<MediaRuntimeNode>>;
+        auto decoder = createVideoDecoder(node);
+        if (!decoder) return Created::failure(decoder.error());
+        return Created::success(std::move(decoder).value());
+    }
     case MediaNodeKind::EncodedVideoOutputFanout:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
             std::make_unique<EncodedVideoOutputFanoutNode>(node.id));

@@ -2,6 +2,7 @@
 #include "internal/graph/planner/realtime/MediaPacketPresentationResourcePlanner.h"
 #include "internal/graph/nodes/metadata/CodecResolverNode.h"
 #include "internal/graph/nodes/video/VideoDecodeNode.h"
+#include "internal/graph/runtime/factory/MediaRuntimeNodeFactory.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/builder/MediaVideoPlanOptionApplier.h"
 #include "MediaRealtimeInputGraphBuilder.h"
@@ -114,7 +115,11 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     auto references = MediaPreparationMemoryResource::create(budget.value());
     if (!references) return Built::failure(references.error());
     auto resolver = std::make_unique<CodecResolverNode>(nodes.resolver);
-    auto decoder = std::make_unique<VideoDecodeNode>(nodes.decoder);
+    const auto* declaration = graph.findNode(nodes.decoder);
+    if (!declaration) return Built::failure(ErrorInfo::internalError("Display decoder declaration is missing"));
+    auto created = MediaRuntimeNodeFactory::createVideoDecoder(*declaration);
+    if (!created) return Built::failure(created.error());
+    auto decoder = std::move(created).value();
     if (auto status = resolver->bindPreparedDecoder(std::move(source.decoder)); !status)
         return Built::failure(status.error());
     if (auto status = decoder->bindSourceReferenceResource(references.value()); !status)

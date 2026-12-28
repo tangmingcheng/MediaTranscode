@@ -1,4 +1,5 @@
 #include "internal/graph/builder/codec/MediaDecoderInputRetentionOptionCodec.h"
+#include "internal/graph/builder/codec/MediaDecoderOpaqueRetentionOptionCodec.h"
 #include "internal/graph/sync/lineage/MediaVideoDecodeLineageOption.h"
 #include "internal/graph/runtime/buffer/MediaPreparedVideoDecoder.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
@@ -118,6 +119,8 @@ MediaPreparedVideoDecoder::claim(const FFmpegInputStreamSnapshot& source,
             "Prepared source publication requires planned decoder retention"));
     const auto& context = *m_decoder->context;
     if (auto retained = MediaDecoderInputRetentionOptionCodec::validateOpened(context, options); !retained)
+        return Result::failure(retained.error());
+    if (auto retained = MediaDecoderOpaqueRetentionOptionCodec::validateOpened(context, options); !retained)
         return Result::failure(retained.error());
     auto frameContract = MediaVideoFrameContractValidator::contractFromOptions(
         &options, "decoder.pipeline.output", "prepared decoder claim");
