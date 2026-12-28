@@ -37,10 +37,13 @@ std::vector<MediaPipelineStagePlan> MediaVideoOutputPlanner::planCandidates(
         encoder.deviceKind(), rateControlRequest, outputFrameRate, lowLatency);
     if (!rateControl) return Result::failure(rateControl.error());
     auto& plan = rateControl.value();
-    if (use == MediaVideoEncoderUse::RealtimeComposition &&
-        encoder.deviceKind() == MediaHardwareDeviceKind::RKMPP &&
-        (encoder.ffmpegName == "h264_rkmpp" || encoder.ffmpegName == "hevc_rkmpp") &&
-        plan.mode == MediaRateControlMode::Vbr && plan.bufferSizeKbits) {
+    // A recovery IDR still competes for the same emission window as the
+    // interrupted picture. Retry inside the encoder before packetization.
+    const bool retryOversize =
+        (use == MediaVideoEncoderUse::RealtimeRandomAccess && plan.mode == MediaRateControlMode::Cbr) ||
+        (use == MediaVideoEncoderUse::RealtimeComposition && plan.mode == MediaRateControlMode::Vbr);
+    if (retryOversize && encoder.deviceKind() == MediaHardwareDeviceKind::RKMPP &&
+        (encoder.ffmpegName == "h264_rkmpp" || encoder.ffmpegName == "hevc_rkmpp")) {
         auto bits = MediaEncoderEmissionPreflightAdapter::planSuperFrameRetryBits(plan, outputFrameRate);
         if (!bits) return Result::failure(bits.error());
         plan.superFrameRetryBits = bits.value();
