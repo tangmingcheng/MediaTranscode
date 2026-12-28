@@ -3,6 +3,7 @@
 #include "DrmPlaneCommit.h"
 #include "DrmScanoutLease.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
+#include <array>
 
 namespace media::display {
 
@@ -17,6 +18,10 @@ public:
 
     DrmCommitStatus present(const ffmpeg::graph::MediaBufferRef& buffer);
     Status stop();
+    static constexpr std::size_t retainedFrameSlots() noexcept
+    {
+        return std::tuple_size_v<decltype(m_slots)>;
+    }
     bool active() const noexcept { return m_active != nullptr; }
 
 private:
@@ -28,8 +33,7 @@ private:
     Status import(Slot& slot, const ffmpeg::graph::MediaBufferRef& buffer);
     std::unique_ptr<DrmScanoutLease> m_route;
     DrmPlaneCommit m_commit;
-    Slot m_first;
-    Slot m_second;
+    std::array<Slot, 2> m_slots; // Current scanout and pending replacement.
     Slot* m_active = nullptr;
 };
 } // namespace media::display

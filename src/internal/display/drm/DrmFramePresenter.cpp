@@ -1,8 +1,9 @@
 #include "DrmFramePresenter.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
-#include <cstdio>
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoFrameReadiness.h"
+#include <algorithm>
+#include <cstdio>
 
 namespace media::display {
 using ffmpeg::graph::FFmpegFrameView;
@@ -38,7 +39,7 @@ Status DrmFramePresenter::import(Slot& slot, const MediaBufferRef& buffer)
 DrmCommitStatus DrmFramePresenter::present(const MediaBufferRef& buffer)
 {
     using Wait = ffmpeg::graph::MediaPresentationWait;
-    auto* next = m_active == &m_first ? &m_second : &m_first;
+    auto* next = m_active == &m_slots.front() ? &m_slots.back() : &m_slots.front();
     if (auto clean = next->retire(); !clean)
         return DrmCommitStatus::failure({clean.error(), Wait::None});
     if (auto imported = import(*next, buffer); !imported)
@@ -60,16 +61,20 @@ Status DrmFramePresenter::stop()
         if (auto detached = m_commit.detach(m_active->framebuffer); !detached) return detached;
         m_active = nullptr;
     }
-    auto first = m_first.retire();
-    auto second = m_second.retire();
-    return first ? second : first;
+    auto result = Status::success();
+    for (auto& slot : m_slots) {
+        auto retired = slot.retire();
+        if (result && !retired) result = std::move(retired);
+    }
+    return result;
 }
 
 DrmFramePresenter::~DrmFramePresenter() noexcept
 {
     // Abort can bypass node stop. RMFB by itself need not disable a CRTC we
     // activated. Retry the same ownership-checked detach before dropping the FB.
-    if (!m_active && !m_first.framebuffer.id() && !m_second.framebuffer.id()) return;
+    if (!m_active && std::none_of(m_slots.begin(), m_slots.end(),
+            [](const Slot& slot) { return slot.framebuffer.id() != 0; })) return;
     try {
         if (auto result = stop(); !result) {
             using namespace ffmpeg::graph;
