@@ -218,7 +218,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         }
         m_lineageState->pendingSubmissionLineage = opaque.value();
     }
-    if (m_lineageState->pendingLineage) {
+    if (m_lineageState->synchronized()) {
         m_lineageState->lineageGenerations.insert(
             mediaCodecLineageGeneration(*m_lineageState->pendingLineage));
     }
@@ -355,6 +355,12 @@ void VideoDecodeNode::resetRuntimeState() noexcept
                 }
                 pendingLineage = sourceInput->lineage();
             }
+        } else if (m_lineageProduct == MediaVideoDecodeLineageProduct::Ingress) {
+            const auto* inputPacket = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
+            if (inputPacket && inputPacket->sourceTiming()) {
+                const auto& source = *inputPacket->sourceTiming();
+                pendingLineage = MediaVideoIngressLineage{source.generation, source.ingressNs};
+            }
         } else if (m_lineageProduct == MediaVideoDecodeLineageProduct::Canonical) {
             if (auto canonical = FFmpegPacketView::canonicalLineage(buffer)) pendingLineage = canonical;
         }
@@ -363,6 +369,11 @@ void VideoDecodeNode::resetRuntimeState() noexcept
                 ::media::ErrorInfo::invalidArgument(
                     "VideoDecodeNode input does not match its planned lineage product"));
         }
+    } else if (sourceInput) {
+        return ::media::Result<MediaNodeProcessResult>::failure(
+            ::media::ErrorInfo::invalidArgument("Source-AU input requires a planned lineage registry"));
+    }
+    if (m_lineageState->synchronized()) {
         const auto generation = mediaCodecLineageGeneration(*pendingLineage);
         auto disposition = m_lineageState->classifyObservation(
             generation);
@@ -379,9 +390,6 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             !status) {
             return ::media::Result<MediaNodeProcessResult>::failure(status.error());
         }
-    } else if (sourceInput) {
-        return ::media::Result<MediaNodeProcessResult>::failure(
-            ::media::ErrorInfo::invalidArgument("Source-AU input requires a planned lineage registry"));
     }
 
     m_lineageState->pendingObservation = mediaSourceVideoObservationFacts(buffer);
@@ -524,32 +532,38 @@ void VideoDecodeNode::resetRuntimeState() noexcept
 
         std::shared_ptr<const MediaCanonicalLineage> lineage;
         std::shared_ptr<const MediaVideoDecodeLineage> sourceLineage;
+        std::optional<MediaVideoIngressLineage> ingress;
         if (m_lineageRegistry) {
-            AVBufferRef* outputLineage = frame->opaque_ref;
-            if (!m_copyOpaqueLineage) {
+            ::media::ffmpeg::BufferRefPtr outputLineage;
+            if (m_copyOpaqueLineage) {
+                outputLineage.reset(std::exchange(frame->opaque_ref, nullptr));
+            } else {
                 if (m_lineageState->submissionOrderLineage.empty()) {
                     return ::media::Result<bool>::failure(
                         ::media::ErrorInfo::invalidArgument(
                             "VideoDecodeNode received a frame without planned submission-order lineage"));
                 }
-                outputLineage = m_lineageState->submissionOrderLineage.front();
+                outputLineage.reset(m_lineageState->submissionOrderLineage.front());
                 m_lineageState->submissionOrderLineage.pop_front();
             }
-            if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit) {
-                auto resolved = m_lineageRegistry->resolveOutput<MediaVideoDecodeLineage>(outputLineage, nullptr);
-                if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Result<bool>::failure(resolved.error()); }
-                if (resolved.value()) sourceLineage = std::move(*resolved.value());
-            } else {
-                auto resolved = m_lineageRegistry->resolveOutput<MediaCanonicalLineage>(outputLineage, nullptr);
-                if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Result<bool>::failure(resolved.error()); }
-                if (resolved.value()) lineage = std::move(*resolved.value());
+            const auto resolve = [&]<class T>(auto& destination) -> ::media::Status {
+                auto resolved = m_lineageRegistry->resolveOutput<T>(outputLineage.get(), nullptr);
+                if (!resolved) return ::media::Status::failure(resolved.error());
+                if (resolved.value()) destination = std::move(*resolved.value());
+                return ::media::Status::success();
+            };
+            const auto resolved = [&] {
+                if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit)
+                    return resolve.template operator()<MediaVideoDecodeLineage>(sourceLineage);
+                if (m_lineageProduct == MediaVideoDecodeLineageProduct::Ingress)
+                    return resolve.template operator()<MediaVideoIngressLineage>(ingress);
+                return resolve.template operator()<MediaCanonicalLineage>(lineage);
+            }();
+            if (!resolved) {
+                m_sourceVideoObservation.unresolved();
+                return ::media::Result<bool>::failure(resolved.error());
             }
-            if (outputLineage == frame->opaque_ref) {
-                av_buffer_unref(&frame->opaque_ref);
-            } else {
-                av_buffer_unref(&outputLineage);
-            }
-            if (!lineage && !sourceLineage) { m_sourceVideoObservation.unresolved(); continue; }
+            if (!lineage && !sourceLineage && !ingress) { m_sourceVideoObservation.unresolved(); continue; }
         }
         auto decodedTimeBase = resolveMediaDecodedVideoTimeBase(codecContext(), *frame,
             static_cast<bool>(sourceLineage));
@@ -559,7 +573,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         timeDescriptor.timeBase = MediaRational{
             frame->time_base.num, frame->time_base.den};
         failure.value().release(); // publish owns the moved frame and its failure scope.
-        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), nullptr, std::nullopt);
+        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(),
+            nullptr, ingress ? ingress->receivedAtNs : std::nullopt);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
         }
