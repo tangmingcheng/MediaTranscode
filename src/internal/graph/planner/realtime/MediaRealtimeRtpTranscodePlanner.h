@@ -44,6 +44,7 @@ struct MediaRealtimeRtpTranscodePlanCore {
     RealtimeOutputStreamLayout outputLayout;
     MediaOutputTransportKind outputTransport;
     MediaPipelinePlan videoPlan;
+    std::size_t presentationCount{};
     MediaInputVideoStreamInfo preparedVideoSource;
     MediaVideoTranscodeParameters videoParameters;
     std::optional<MediaRealtimeGraphResourceLedgerPlan> resourceLedger;

@@ -1,6 +1,8 @@
 #include "VideoPresentationNode.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+#include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
+#include "internal/graph/sync/startup/MediaAvStartupVideoPreparationState.h"
 
 namespace media::ffmpeg::graph {
 
@@ -9,16 +11,84 @@ VideoPresentationNode::VideoPresentationNode(MediaNodeId id,
     : FFmpegNodeRuntime(id, MediaNodeKind::VideoPresentation, "VideoPresentationNode"),
       m_target(std::move(target)) {}
 
+Status VideoPresentationNode::bindSourceGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group,
+    std::shared_ptr<MediaAvStartupVideoPreparationState> preparation)
+{
+    if (!group || !preparation || preparation->snapshot().groupKey != group->key() ||
+        m_bindingFrozen || m_group)
+        return Status::failure(ErrorInfo::invalidArgument("Display requires one immutable source binding"));
+    m_group = std::move(group);
+    m_preparation = std::move(preparation);
+    m_purge = std::make_shared<MediaOwnerThreadGenerationPurge>();
+    return Status::success();
+}
+
 Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
 {
     if (!m_target || !context.findInputChannel(nodeId(), "frame"))
         return Status::failure(ErrorInfo::notInitialized("presentation requires a target and frame edge"));
+    m_bindingFrozen = true;
+    if (m_purge) {
+        if (auto started = m_purge->start(context.sharedNodeWakeup(nodeId())); !started) return started;
+    }
+    m_minimumGeneration = 0;
+    m_generationDrops = 0;
+    m_generationPurges = 0;
     m_formatPending = context.findInputChannel(nodeId(), "format") != nullptr;
     m_wait = m_target->waitReason();
     m_presented = 0;
     m_skipped = 0;
     m_skippedWaiting = 0;
     return FFmpegNodeRuntime::start(context);
+}
+
+Status VideoPresentationNode::flushTarget()
+{
+    auto status = m_target->clear(VideoPresentationTarget::Reset::Flush);
+    m_wait = m_target->waitReason();
+    m_refresh = true;
+    return status;
+}
+
+Result<MediaNodeProcessResult> VideoPresentationNode::process(MediaGraphExecutionContext& context)
+{
+    if (m_purge) {
+        if (const auto request = m_purge->pending()) {
+            // Admission and clearing run on the sole display owner. Never hold the
+            // source publication lock across driver I/O or acknowledge in-flight work.
+            auto status = flushTarget();
+            if (status) {
+                m_minimumGeneration = request->nextGeneration;
+                ++m_generationPurges;
+            }
+            auto completed = m_purge->complete(*request, status);
+            return processProgress(completed ? status : completed);
+        }
+    }
+    return FFmpegNodeRuntime::process(context);
+}
+
+Result<bool> VideoPresentationNode::acceptGeneration(std::uint64_t generation) const
+{
+    if (!generation) return Result<bool>::failure(ErrorInfo::invalidArgument(
+        "Synchronized display requires frame generation evidence"));
+    if (generation < m_minimumGeneration) return Result<bool>::success(false);
+    auto authority = m_group->reserveGenerationArbitration();
+    if (!authority) return Result<bool>::failure(authority.error());
+    const auto& transition = authority.value().reacquisition();
+    const auto preparation = m_preparation->snapshot();
+    const auto epoch = m_group->epochTransitionSnapshot();
+    if (transition.phase == MediaAvReacquisitionPhase::Inactive && !transition.transition &&
+        !epoch.poisoned && !epoch.activation && !epoch.outputPermitted &&
+        epoch.readiness == MediaAvGenerationReadiness::Acquiring && !epoch.completedTransitionSequence) {
+        return Result<bool>::success(preparation.generation == generation && preparation.releaseIdentity &&
+            (preparation.phase == MediaAvStartupVideoPreparationPhase::Feeding ||
+             preparation.phase == MediaAvStartupVideoPreparationPhase::OutputReady));
+    }
+    auto disposition = classifyMediaAvGenerationEvidence(transition, epoch, generation);
+    if (!disposition) return Result<bool>::failure(disposition.error());
+    return Result<bool>::success(epoch.outputPermitted &&
+        disposition.value() == MediaAvGenerationEvidenceDisposition::Target);
 }
 
 Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecutionContext& context)
@@ -36,17 +106,27 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (buffer->isEof()) return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
     auto generationEnd = mediaEndGeneration(buffer);
     if (!generationEnd) return Step::failure(generationEnd.error());
-    if (buffer->isFlush() || generationEnd.value()) {
-        auto cleared = m_target->clear(VideoPresentationTarget::Reset::Flush);
-        m_wait = m_target->waitReason();
-        return processProgress(std::move(cleared));
+    if (buffer->isFlush()) return processProgress(flushTarget());
+    if (!generationEnd.value()) {
+        if (m_formatPending) {
+            m_formatPending = false;
+            return processProgress();
+        }
+        if (!FFmpegFrameView::isFrame(buffer))
+            return Step::failure(ErrorInfo::invalidArgument("presentation received non-frame data"));
     }
-    if (m_formatPending) {
-        m_formatPending = false;
-        return processProgress();
+    if (m_group) {
+        const auto generation = generationEnd.value() ? generationEnd.value() : FFmpegFrameView::generation(buffer);
+        if (!generation) return Step::failure(ErrorInfo::invalidArgument(
+            "Synchronized display received an untagged frame"));
+        auto accepted = acceptGeneration(*generation);
+        if (!accepted) return Step::failure(accepted.error());
+        if (!accepted.value() || m_purge->pending()) {
+            if (!generationEnd.value()) ++m_generationDrops;
+            return processProgress();
+        }
     }
-    if (!FFmpegFrameView::isFrame(buffer))
-        return Step::failure(ErrorInfo::invalidArgument("presentation received non-frame data"));
+    if (generationEnd.value()) return processProgress(flushTarget());
     auto result = m_target->submit(buffer, m_refresh.exchange(false));
     if (!result) return Step::failure(result.error());
     m_wait = m_target->waitReason();
@@ -58,6 +138,7 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
 
 Status VideoPresentationNode::stop(MediaGraphExecutionContext& context)
 {
+    if (m_purge) m_purge->stop();
     auto cleared = m_target ? m_target->clear(VideoPresentationTarget::Reset::Stop) : Status::success();
     auto stopped = FFmpegNodeRuntime::stop(context);
     return cleared ? stopped : cleared;
@@ -65,6 +146,7 @@ Status VideoPresentationNode::stop(MediaGraphExecutionContext& context)
 
 void VideoPresentationNode::abort(MediaGraphExecutionContext& context) noexcept
 {
+    if (m_purge) m_purge->stop();
     m_target.reset();
     FFmpegNodeRuntime::abort(context);
 }

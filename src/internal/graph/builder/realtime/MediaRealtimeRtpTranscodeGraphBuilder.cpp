@@ -137,6 +137,9 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     MediaRealtimeRtpTranscodePlan& plan,
     std::optional<MediaAvRuntimeRegistrationPlan>& registration, MediaPresentationAttachment* display)
 {
+    if (plan.presentationCount != (display ? display->plan.display.targets.size() : 0))
+        return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::invalidArgument(
+            "Presentation attachment differs from planned branch count"));
     if (auto status = MediaRealtimeRtpTranscodePlanner::validatePlannedProduct(
             plan); !status) {
         return ::media::Result<MediaGraph>::failure(status.error());

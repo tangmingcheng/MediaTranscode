@@ -2,9 +2,13 @@
 
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/model/MediaPresentationWait.h"
+#include "internal/graph/sync/MediaOwnerThreadGenerationPurge.h"
 #include <atomic>
 
 namespace media::ffmpeg::graph {
+
+class MediaAvSyncGroupRuntime;
+class MediaAvStartupVideoPreparationState;
 
 class VideoPresentationTarget {
 public:
@@ -19,6 +23,10 @@ public:
 class VideoPresentationNode final : public FFmpegNodeRuntime {
 public:
     VideoPresentationNode(MediaNodeId id, std::unique_ptr<VideoPresentationTarget> target);
+    Status bindSourceGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group,
+        std::shared_ptr<MediaAvStartupVideoPreparationState> preparation);
+    std::shared_ptr<MediaAvGenerationPurgeTarget> generationPurgeTarget() const noexcept { return m_purge; }
+    Result<MediaNodeProcessResult> process(MediaGraphExecutionContext& context) override;
     Status start(MediaGraphExecutionContext& context) override;
     Status stop(MediaGraphExecutionContext& context) override;
     void abort(MediaGraphExecutionContext& context) noexcept override;
@@ -26,6 +34,8 @@ public:
 
     std::uint64_t skipped() const noexcept { return m_skipped.load(); }
     std::uint64_t skippedWaiting() const noexcept { return m_skippedWaiting.load(); }
+    std::uint64_t generationDrops() const noexcept { return m_generationDrops.load(); }
+    std::uint64_t generationPurges() const noexcept { return m_generationPurges.load(); }
     void requestRefresh() noexcept { m_refresh.store(true); }
     MediaPresentationWait waitReason() const noexcept { return m_wait.load(); }
 
@@ -33,7 +43,17 @@ protected:
     Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
 
 private:
+    Result<bool> acceptGeneration(std::uint64_t generation) const;
+    Status flushTarget();
+
     std::unique_ptr<VideoPresentationTarget> m_target;
+    std::shared_ptr<MediaAvSyncGroupRuntime> m_group;
+    std::shared_ptr<MediaAvStartupVideoPreparationState> m_preparation;
+    std::shared_ptr<MediaOwnerThreadGenerationPurge> m_purge;
+    std::uint64_t m_minimumGeneration{};
+    bool m_bindingFrozen{};
+    std::atomic<std::uint64_t> m_generationDrops{0};
+    std::atomic<std::uint64_t> m_generationPurges{0};
     std::atomic<std::uint64_t> m_presented{0};
     std::atomic<std::uint64_t> m_skipped{0};
     std::atomic<std::uint64_t> m_skippedWaiting{0};

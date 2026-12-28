@@ -38,6 +38,7 @@ struct MediaPresentationPlan {
 
 class MediaPresentationPlanner final {
 public:
+    static std::string sinkIdentity(std::size_t index);
     static Result<MediaPresentationBranches> planBranches(
         std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
         const MediaPacketPresentationSource* packet);

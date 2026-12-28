@@ -27,7 +27,7 @@ public:
         const MediaRealtimeAvProtocolOutput& output,
         MediaAvSyncSourceClockMode sourceClockMode,
         MediaBranchMode audioBranchMode,
-        const MediaPipelinePlan& video,
+        const MediaPipelinePlan& video, std::size_t presentationCount,
         MediaRunningTime acknowledgementTimeout);
 };
 

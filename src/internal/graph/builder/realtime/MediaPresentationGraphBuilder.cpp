@@ -73,7 +73,7 @@ Result<MediaPresentationSinks> MediaPresentationGraphBuilder::append(
     sinks.reserve(branches.targets.size());
     for (auto& target : branches.targets) {
         if (!target) return Sinks::failure(ErrorInfo::invalidArgument("unbound presentation target"));
-        const auto name = "output.display." + std::to_string(sinks.size());
+        const auto name = MediaPresentationPlanner::sinkIdentity(sinks.size());
         const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, name, "Video presentation");
         if (!sink.isValid() ||
             !graph.addInputPort(sink, "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame,

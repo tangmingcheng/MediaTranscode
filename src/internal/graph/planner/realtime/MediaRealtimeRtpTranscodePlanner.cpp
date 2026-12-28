@@ -864,6 +864,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     plan.outputLayout = *options.output.streamLayout;
     plan.outputTransport = *options.output.transport;
     plan.videoPlan = std::move(videoPlan);
+    plan.presentationCount = options.hdmiPortIds.size();
     if (rawInput) plan.preparedVideoSource = rawInput->video;
     else if (preparedInput) plan.preparedVideoSource = preparedInput->video;
     else return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(

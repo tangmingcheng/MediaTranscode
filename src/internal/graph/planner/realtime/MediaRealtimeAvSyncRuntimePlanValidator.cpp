@@ -214,7 +214,7 @@ namespace media::ffmpeg::graph {
         runtime.protocolOutput,
         *runtime.synchronization.sourceClockMode,
         runtime.audioPipeline.branchMode,
-        outer.videoPlan,
+        outer.videoPlan, outer.presentationCount,
         runtime.transition.acknowledgementTimeout);
     if (runtime.transition.participants.size() !=
         expected.participants.size()) {

@@ -116,7 +116,7 @@ MediaRealtimeAvSyncRuntimePlanner::plan(
         outputPlan.protocolOutput,
         *synchronization.sourceClockMode,
         audio.branchMode,
-        outer.videoPlan,
+        outer.videoPlan, outer.presentationCount,
         *facts.value().timing.acknowledgementTimeout);
     auto reservationStorage = MediaOutputReservationStoragePlanner::plan(MediaRuntimeLineageAllocation{});
     if (!reservationStorage) return ::media::Result<MediaRealtimeAvSyncRuntimePlan>::failure(reservationStorage.error());

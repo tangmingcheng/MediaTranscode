@@ -15,6 +15,7 @@
 #include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
 #include "internal/graph/nodes/input/RawRtpInputNode.h"
 #include "internal/graph/nodes/video/HardwareTransferNode.h"
+#include "internal/graph/nodes/video/VideoPresentationNode.h"
 #include "internal/graph/nodes/input/MediaRtpControlOutputNode.h"
 #include "internal/graph/runtime/resource/MediaSourceReferenceAllocation.h"
 #include "internal/graph/nodes/sync/MediaRtpClockGroupNode.h"
@@ -444,6 +445,17 @@ namespace media::ffmpeg::graph {
         }
         auto assembler = MediaAvGenerationParticipantAssembler::create(*transitionPlan);
         if (!assembler) return ::media::Status::failure(assembler.error());
+        // Display adapters are pre-registered by the application and absent from preparedNodes.
+        for (const auto member : source.members) {
+            const auto* node = context.graph()->findNode(member);
+            if (!node || node->kind != MediaNodeKind::VideoPresentation) continue;
+            auto* sink = dynamic_cast<VideoPresentationNode*>(scheduler.findNode(member));
+            if (!sink) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "Synchronized presentation requires its registered display adapter"));
+            if (auto status = sink->bindSourceGroup(group, source.preparation); !status) return status;
+            if (auto status = assembler.value().registerTarget(MediaAvGenerationParticipant::CanonicalLineage,
+                    {node->name, sink->generationPurgeTarget()}); !status) return status;
+        }
         for (auto& runtimeNode : preparedNodes) {
             if (std::find(source.members.begin(), source.members.end(), runtimeNode->nodeId()) == source.members.end()) continue;
             auto registration = MediaRuntimeNodeFactory::generationPurgeRegistration(*runtimeNode);

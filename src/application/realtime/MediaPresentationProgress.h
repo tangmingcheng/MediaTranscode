@@ -52,6 +52,8 @@ public:
                         " waiting_device=" + std::to_string(waiting) +
                         " skipped_connected=" + std::to_string(sink->skipped()) +
                         " skipped_waiting=" + std::to_string(sink->skippedWaiting()) +
+                        " generation_drops=" + std::to_string(sink->generationDrops()) +
+                        " generation_purges=" + std::to_string(sink->generationPurges()) +
                         " port_id=" + port +
                         " wait_reason=" + mediaPresentationWaitName(reason) +
                         " idle_ms=" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(

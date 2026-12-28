@@ -17,6 +17,11 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+std::string MediaPresentationPlanner::sinkIdentity(std::size_t index)
+{
+    return "output.display." + std::to_string(index);
+}
+
 Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
     std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
     [[maybe_unused]] const MediaPacketPresentationSource* packet)
