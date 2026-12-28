@@ -4284,3 +4284,17 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 
 - 将现有状态轮询间隔设为 10 s。原片自然结束，HDMI IN 持续采集桌面。首个媒体报在 15:55:33.980 出站，running 在 15:55:43.285，随后 15:55:43.772 发 SIGINT，晚于目标窗口。15:55:52.909 请求排空，15:55:52.921 封装和发送工作线程已完成，15:56:02.909 才观察到完成。最终 caller_stop、退出 0，workerErrors=0。边 18 停止时积压 212 帧，图峰从 D28 的 117425675 B 升至 761296534 B，474 对象，36202 次预留全部释放。需排查轮询延迟导致的上游积压。
 - 实抓 16275 个媒体报与生成和提交一致，另 7 个 RTCP 复合报含 1 次 BYE，未见序号、CC 断点或超期、超大、缺参考、积压撤销。视频 1134、AAC 885，PTS 步长 1500、1920，PCR 228 次最大间隔 91683 µs。离线解码 1134 帧，VLC 抽查仅见桌面，首次缓冲后 5 次迟显，最大 77 ms。采集 1393 帧、序号断点 0，DRM PRIME 1149、软件 0，接屏端平台接受 571、丢 601，P95 上界 61.866 ms。102 点 RSS 14564→34284 KiB，CLI 单核均值和峰均 70.12%，24 点原相位 12330 至 33022 ns、滤波 13322 至 23120 ns、末 22331 ns，伸缩 0–3 ppm，无恢复。桌面已恢复。无目视和拔插，不计通过。
+
+### 2026-12-28 RKMPP D29b HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项运行通知前主动停止
+
+使用 391aea3d 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd29b-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd29b- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --poll-interval-ms 18000 --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 18 s 轮询，原片于 15:59:13.341 播完。15:59:07.214 已实抓首个媒体报，15:59:20.592 发 SIGINT 时仍为 waiting_for_random_access，最终直接 retired，全程无 running 通知。15:59:24.111 请求排空，15:59:24.123 发送线程结束，15:59:36.111 报完成，命中 12 s 进度静默上限的等待路径。最终 caller_stop、退出 0，workerErrors=0。上游边 18 再次积压 212 帧，图峰 764422022 B、474 对象，30430 次预留全部释放。
+- 15906 个媒体报生成、提交、抓包一致，6 个 RTCP 复合报含 1 次 BYE。RTP 断序、CC 断点、缺参考、超大、超期、积压撤销均 0。视频 1012、AAC 789，PTS 步长 1500、1920，203 个 PCR 最大间隔 90258 µs。离线解码 1012 帧，VLC 见水扇运动和桌面，首次缓冲后 5 次迟显，最大 82 ms。采集 1271 帧无序号断点，DRM PRIME 1027、软件 0，平台接受 510、丢 540，P95 上界 62.390 ms。101 点 RSS 11860→32548 KiB，外采进程累计单核峰 122%、末 49.5%，CLI 长轮询期间 CPU 报 0，不能作为使用率。22 点原相位 −9921 至 9496 ns、滤波 −7512 至 617 ns、末 −450 ns，伸缩 0–3 ppm，无恢复。桌面已恢复。未目视、未拔插，不计通过。
