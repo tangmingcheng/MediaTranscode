@@ -4209,3 +4209,16 @@ ffmpeg -hide_banner -nostdin -nostats -loglevel info -debug_ts -threads:v 1 -i $
 - 水扇原片独立播放三次，各自然结束。两路显示边各入 5825 帧，未接屏端出 5040、丢 785，已接屏端出 2896、丢 2928、余 1。60 fps 输入对 30 Hz 屏，队列峰 1，不能把丢弃统称为超时。平台接受 2896，未测、无效均 0。接收至接受均 58.052 ms，P50/P95/P99 上界 58.720/61.342/61.604 ms，最大 585.936 ms。接收至节点均 24.853 ms，最大 540.913 ms。无拔插状态变化及目视确认，非屏幕出光测量。
 - 采集 5826，无序号断点，4 槽峰租 1。DRM PRIME 5804，软件帧 0。单核均/峰 88.04%/137.63%，328 点 RSS 9140→32108 KiB，图峰 114205655 B、126 对象，149315 次预留全释放。漂移 97 点原相位 −9921 至 10063 ns、滤波 −7511 至 617 ns、末 76 ns，伸缩 0–3 ppm、无恢复。播完采集仍运行，SIGINT caller_stop 退出 0，封装 aborted，捕获节点报告通道关闭，workerErrors=0。
 - 实抓与提交均为 99526 媒体报 + 23 控制报，无缺参考、超大、过期、迟交、内核丢包、序号或 TS CC 断点。视频 5788 个步长均 1500，AAC 4520 个步长均 1920，PCR 1159 个，最大出站间隔 95252 µs。VLC 见三段水扇与桌面，首次缓冲后 80/64/47/30/14 ms 迟显。离线 FFmpeg 解出 5788 帧，退出 0 仍报 error while decoding MB 38 54, bytestream -5 和 corrupt decoded frame。单线程追至第 5788 帧 PTS 96.45 s，为最后一个 P 帧。停止时媒体生成 99532，未提交 6 报共 6392 B，活动批次 99540–99554 只交至 99549，末 TS 包仍承载 184 B 视频。待修主动停止截断，未通过。
+
+### 2026-12-28 RKMPP D26 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI 3840×2160p30 直显，未重编码、RC 不适用，第 1 项计时复测
+
+a3ef1e7e 和 a350b00f 按 [WebRTC 接收端](https://webrtc.googlesource.com/src/+/refs/heads/main/video/rtp_video_stream_receiver2.cc#1041) 对有效分片取最早原始收包时间，保留重排时钟和重放调度。按 [RFC 6184 §5.1](https://www.rfc-editor.org/rfc/rfc6184.html#section-5.1)、[RFC 7798 §4.1](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.1) 沿用既有组帧与完整性约束。通过 [FFmpeg COPY_OPAQUE](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/avcodec.h#L246-L279) 关联解码帧，仅解码令牌将零起始代次加一，溢出显式失败。两名独立审查者均通过 e4265b0d..a350b00f 的源码。原 rk-release 使用 D25 默认配套库，8 核重编 83 项成功。先启动 CLI 等待绑定，再独立执行同一条 FFmpeg 命令两次。
+
+```sh
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -an -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-h264 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --no-audio --hdmi-out $PORT_2
+```
+
+- 两次各 943 帧，15.70 s，8220.4 kb/s，均退出 0。首段 448 次提交，停源后保持监听，第二段换 SSRC，关键帧恢复，generation=1，接收间隔 34985728232 ns。共 1 个标记无完整单元，29 个单元等关键帧，42 个包等时钟。准入、DRM PRIME 解码、RGA 各 1856，软件 0。边 3–5 无丢弃，显示边 6 入 1856、出 906、丢 950。60 fps 源对 30 Hz 屏，队列丢弃不能算作延迟超限次数。
+- 节点到达、平台接受、计时各 906，缺测、无效均 0。收包至平台接受均 60668121 ns，P50/P95/P99 上界 56098815/73924607/74973183 ns，最大 875873878 ns 已出现在前 7 个样本。节点前均 27496637 ns、峰 853491016 ns。D24 离线 1856 次缺测，本次接屏计入平台样本，不能直接对比两次的提交总数。
+- 302 点 RSS 3216→峰及末 26688 KiB，单核均/峰 10.08%/34.04%，图峰 150265167 B、13 对象，23189 次预留全部释放。无音频、VLC 回送。停源后再次等待，SIGINT caller_stop 退出 0，workerErrors=0。桌面已恢复。第 1 项目视、乱序专项及 Windows 同规格复验仍待进行。
