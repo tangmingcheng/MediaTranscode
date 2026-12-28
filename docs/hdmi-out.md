@@ -3613,3 +3613,32 @@ PY
 ### 2026-12-28 RKMPP 双口只读枚举复核
 
 a8c787dc 从本地分支同步 DrmObjectProperties.cpp 并核验至 .229 /home/tang/MediaTranscode，沿用 mtenv on、ffenv on、/home/tang/ffmpeg-rkmpp-92aec19-pps。为复测重复属性，PID 1791930 重编 out/build/rk-release 内 media_transcode_hdmi_devices 和 media_transcode_realtime_video_cli，退出 0。复用上一节设备枚举命令，1792437 退出 0，保留 MPP client 12 driver is not ready。A-1/A-2 断开，各自候选 CRTC 68/88 空闲。54/74/94/114 均 type=1，zpos 0/1/2/3，支持 NV12，134/148/162/176 均 type=0，zpos 4/6/8/10，未列 NV12。LightDM 保持 active，未执行显示提交。
+
+### 2026-12-28 RKMPP HDMI IN 1080p60 → 双 HDMI 离线 + TS/RTP H.264 1080p60 CBR 12000 kb/s，末帧损坏
+
+14736cfb 从本地 codex/hdmi-out 核对 12 个文件至 .229 /home/tang/MediaTranscode，mtenv on、ffenv on，/home/tang/ffmpeg-rkmpp-92aec19-pps。为验证冷接入规划，PID 1805669 重编 out/build/rk-release 下的 media_transcode_hdmi_devices 和 media_transcode_realtime_video_cli，退出 0。CLI maps 确认该前缀的 libavcodec.so.62.28.102。未编译 Windows。
+
+[Rockchip fbdev](https://github.com/rockchip-linux/kernel/blob/develop-5.10/drivers/gpu/drm/drm_fb_helper.c#L1818-L1824) 在其他 master 持有期间可推迟热插拔处理。结合 [Weston KMS](https://sources.debian.org/src/weston/16.0.2-1/libweston/backend-drm/kms.c/#L4532)、[KMS](https://docs.kernel.org/gpu/drm-kms.html) 和 [DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html)，无活动路由时只规划已声明的首选逐行时序、空闲独立控制器及可用主平面。首帧预检和提交用同一 FB、模式 blob 和请求，停用前检查在用 FB。物理连接、激活和撤销仍待实测。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd3-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd3- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd3.pcap 'udp and dst host 192.168.96.122 and dst port 62020' </dev/null 2>/tmp/mtd3.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd3.cap; date -u +%s.%N
+t=1798425394; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; for i in 1 2; do if [ "$i" = 2 ]; then sleep 8; fi; date +%T.%N; runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mtd3.$i 2>&1 & sp=$!; sleep .4; echo RUN=$sp; pgrep -P $sp -a; wait $sp; echo RC=$?; date +%T.%N; tail -c 140 /tmp/mtd3.$i; done
+t=1798425396; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mtd3.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd3.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd3.mode; sleep .25;done) >/tmp/mtd3.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 3; grep completed_commits /tmp/mtd3.cli|tail -1; tail -1 /tmp/mtd3.stats; grep libavcodec /proc/$cp/maps|head -1; tail -2 /tmp/mtd3.cli|cut -c1-178
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd3.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 10728; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=10728').CommandLine -like '*mtd3-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd3* -Name
+```
+
+.174 的 runuser/mpv 49443/49447、52479/52487 两次自然结束 0，保留 libvdpau_rockchip.so 加载告警。桌面保持 HDMI IN，观察后按 PID 收尾。VLC 10728、.229 抓包 1808592、CLI 1809165、监测 1809166 均已退出，CLI end_reason=caller_stop，未留存三者退出码。LightDM active，/dev/video11 无占用。MPP client 12 driver is not ready 与 cleaning misc group 仍出现。
+
+- 17 个 worker，采集 2810，序列断点 0，峰值租用 1/4，编码 DRM PRIME 2742，软件帧 0。A-1/A-2 同为 disconnected，末次各跳过 2735，idle_ms=0、提交 0。单核 CPU 均值/峰值 36.15/60.22%，工作集 27852800 → 34349056 B，158 个 ps 样本末值 31624 KiB、峰值 34632 KiB。载荷高水位 12729105 B，14753 次借还相等，worker 错误、停滞与压力失败均 0。仅视频，无 A/V 漂移数据。
+- 2741 个 AU，8 个超大、1 个窗口不足、931 个缺参考。841 的 895676 B 至少需 150.914 ms，超过原 100 ms。2281 尾段首次失约时余下 523956 B 需 86.387 ms，已经完成两个前缀，仅余 84.009 ms。2282 启动也失约。生成 33224、提交 33068（媒体 33056，控制 12），过期未提交 168，迟发和 WouldBlock 均 0。
+- mt59m 解析脚本改用 /tmp/mtd3.pcap、rtp=True 和 hevc=False，PID 1845311、1846557，后者在末尾增加下行。1847437 再按 mt61m 方法写 /tmp/mtd3.ts。抓包 33056，内核丢包 0，RTP 在 41775 → 41944 缺 168，TS CC 统计 0 断点仍有末帧残缺。1801 个 PES，第 841 个间隔 721500/90000 秒，恢复含 SPS/PPS/IDR，其他 1799 个步长 1500。末 PES 351608 B。PCR 最大实时间隔 90733 µs。VLC 11 张图见两段运动、桌面与恢复，另报迟帧 7044 ms、丢帧和 SetThumbNailClip 0x800706F4。离线 FFmpeg 1847591 退出 0，明确报 Packet corrupt、error while decoding MB 50 47, bytestream -5、corrupt decoded frame。两口等待未阻断整个任务，网络不满足完整性要求，不能算实屏或矩阵通过。
+
+```python
+print('end',len(units[-1][1]), [(len(v),v[0]&31) for v in re.split(b'\0\0\1',units[-1][1]) if v], 'seq',seq[-6:], 'seqgap',[(j,x,y) for j,(x,y) in enumerate(zip(seq,seq[1:])) if (y-x)%65536!=1])
+```
+
+```sh
+ffmpeg -hide_banner -nostdin -v warning -i /tmp/mtd3.ts -map 0:v:0 -an -f null - </dev/null >/tmp/mtd3.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd3.ts /tmp/mtd3.decode;tail -15 /tmp/mtd3.decode
+```
