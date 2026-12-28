@@ -1,6 +1,24 @@
 --- a/mpp/codec/rc/rc_model_v2.c
 +++ b/mpp/codec/rc/rc_model_v2.c
-@@ -1647,7 +1647,7 @@
+@@ -702,8 +702,15 @@
+     RcModelV2Ctx *p = (RcModelV2Ctx *)ctx;
+
+     rc_dbg_func("enter %p\n", p);
+-    p->next_ratio = 160 * (4 * (cfg->bit_real - p->cur_super_thd) / cfg->bit_target);
+-    p->next_ratio = mpp_clip(p->next_ratio, 128, 640);
++    if (cfg->bit_target <= 0) {
++        mpp_err_f("invalid super-frame target %d\n", cfg->bit_target);
++        return MPP_NOK;
++    }
++
++    /* Keep the original integer division, but clip before narrowing. */
++    RK_S64 excess = (RK_S64)cfg->bit_real - p->cur_super_thd;
++    RK_S64 ratio = 160 * (4 * excess / cfg->bit_target);
++    p->next_ratio = (RK_S32)MPP_CLIP3(128, 640, ratio);
+     rc_dbg_func("leave %p\n", p);
+     return MPP_OK;
+ }
+@@ -1647,7 +1654,7 @@
              else
                  start_qp = (p->pre_i_qp + qp_scale_t) >> 1;
 
@@ -9,7 +27,7 @@
                  RK_U32 index = mpp_clip(mpp_data_mean_v2(p->madi) / 4, 0, 7);
                  RK_S32 max_ip_delta = max_ip_qp_dealt[index];
 
-@@ -1659,9 +1659,7 @@
+@@ -1659,9 +1666,7 @@
                            usr_cfg->i_quality_delta, max_ip_delta,
                            start_qp - i_quality_delta, p->reenc_cnt);
 
@@ -19,3 +37,17 @@
              }
 
              start_qp = mpp_clip(start_qp, qpmin, usr_cfg->fqp_max_i);
+@@ -1781,8 +1786,11 @@
+         } break;
+         case MPP_ENC_RC_DROP_FRM_DISABLED :
+         default : {
+-            if (p->re_calc_ratio)
+-                p->re_calc_ratio(p, cfg);
++            if (p->re_calc_ratio) {
++                MPP_RET ret = p->re_calc_ratio(p, cfg);
++                if (ret)
++                    return ret;
++            }
+
+             if (p->next_ratio != 0 && cfg->quality_target < cfg->quality_max) {
+                 p->reenc_cnt++;
