@@ -4230,3 +4230,19 @@ D25b 的 caller_stop 先关闭所有 worker，截断已开始发送的 P 帧。�
 - planner 按已登记的 A/V scheduler 及媒体边规划到 datagram sender 的有序结束路径，启动前核实归属、终点和进度时限。固定合屏沿用聚合器排空，动态分支沿用其入口 EOF。RTSP 由独立发布器管理，未使用该发送器。
 - 控制线程只请求并唤醒。调度线程先完成在途事务，再在单元边界发布当前代 EOF，已发布的代次结束按既有屏障处理。已清理的旧代不重启。下游按原队列、截止和背压依次完成封装、协议尾报及端口关闭。无新媒体线程、无额外像素或报文缓存。
 - 只统计目标链路的载荷进度及线程完成，失败保留首错，无进展受现有超时约束。重测接屏 D25b 的发送批次、VLC、停源行为、最后帧、RTCP、漂移与资源，同时核对 HEVC、TS/UDP 和分离 RTP。共用 Windows 路径保留待验。
+
+### 2026-12-28 RKMPP D27 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项主动停止复测
+
+使用 6a52855b 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd27-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd27- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 为复查 D25b，RKMPP Release 在原构建目录全 8 核重编，22 步完成。水扇原片依次播放三次，自然结束，HDMI IN 仍在采集桌面。SIGINT 后 caller_stop，调度输出排空从 requested 到 completed 用时 250 ms，封装 completed，退出 0。采集节点仍报告通道关闭 Cancelled，workerErrors=0。仅覆盖已调度单元，未承诺排空未调度输入。
+- TS 生成、发送与实抓均 105091 个媒体报，另 25 个 RTCP 复合报含 1 次 BYE，积压撤销、缺参考、超大、过期、越期、内核丢包、RTP 序号和 TS CC 断点均 0。视频 6068、AAC 4739，PTS 步长 1500、1920，PCR 1215 个，最大出站间隔 92401 µs。离线 FFmpeg 解码 6068 帧，未复现 D25b 末帧损坏。VLC 见三段画面和桌面，首次缓冲后仍有七次迟显，最大 81 ms。
+- 采集 6120 帧，无序号断点，4 槽峰租 1。DRM PRIME 6083，软件帧 0。两显示边各入 6105 帧，未接屏端等待 5215、丢弃 890，接屏端接受 2993、丢弃 3112。测时缺失和无效均 0，接收至节点均值 24.511 ms，至平台接受均值 58.197 ms，P50/P95/P99 上界 57.672/60.293/61.080 ms，峰 570.076 ms。桌面保护在 CLI 停止前启动，收尾后已确认桌面重新接管。未目视、未拔插，平台提交不能证明实际出光。启动和代次交错仍待修复，不计完整验收通过。
+- 单核均/峰 82.26%/139.68%，346 点 RSS 12120→32336 KiB，图峰 120307343 B、130 对象，153742 次预留全部释放。漂移 102 点原相位 12330 至 33021 ns、滤波 13322 至 23295 ns、末 22682 ns，伸缩 0–3 ppm，无恢复。
