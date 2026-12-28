@@ -76,7 +76,80 @@
      enc_dbg_detail("task %d enc proc hal\n", frm->seq_idx);
 --- a/mpp/codec/rc/rc_model_v2.c
 +++ b/mpp/codec/rc/rc_model_v2.c
-@@ -702,8 +702,15 @@
+@@ -17,6 +17,7 @@
+ #define MODULE_TAG "rc_model_v2"
+
+ #include <math.h>
++#include <stdint.h>
+ #include <string.h>
+
+ #include "mpp_env.h"
+@@ -32,11 +33,12 @@
+ #define P_WINDOW2_LEN 8
+ #define MAX_BIT_COUNT_VALUE 1000000000000000
+
+-static const RK_S32 max_i_delta_qp[51] = {
++/* AVC/HEVC include QP 51, where no upward step remains. */
++static const RK_S32 max_i_delta_qp[] = {
+     640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640,
+     576, 576, 512, 512, 448, 448, 384, 384, 320, 320, 320, 256, 256, 256,
+     192, 192, 192, 192, 192, 128, 128, 128, 128, 128, 128, 64,  64,  64,
+-    64,  64,  64,  0,   0,   0,   0,   0,   0,
++    64,  64,  64,  0,   0,   0,   0,   0,   0,   0,
+ };
+
+ RK_S32 tab_lnx[64] = {
+@@ -563,30 +565,30 @@
+ MPP_RET calc_next_i_ratio(RcModelV2Ctx *ctx)
+ {
+     RcCfg *usr_cfg = &ctx->usr_cfg;
+-    RK_S32 max_i_prop = usr_cfg->max_i_bit_prop * 16;
+-    RK_S32 gop_len    = usr_cfg->igop;
+-    RK_S32 pre_qp     = ctx->pre_i_qp;
+-    RK_S32 bits_alloc;
++    RK_S64 prop = usr_cfg->max_i_bit_prop;
++    RK_S64 gop_len = usr_cfg->igop;
++    RK_S32 pre_qp = ctx->pre_i_qp;
++    RK_S64 bits_alloc = ctx->gop_total_bits;
+
+     rc_dbg_func("enter %p\n", ctx);
++    if (pre_qp < 0 || (RK_U32)pre_qp >= MPP_ARRAY_ELEMS(max_i_delta_qp) ||
++        ctx->pre_real_bits < 0 || bits_alloc <= 0 || prop <= 0)
++        return MPP_NOK;
++
++    /* Cancel the common factor 16 before computing the I-frame share. */
+     if (gop_len > 1) {
+-        bits_alloc = ctx->gop_total_bits * max_i_prop / (max_i_prop + 16 * (gop_len - 1));
+-    } else {
+-        bits_alloc = ctx->gop_total_bits * max_i_prop / max_i_prop;
+-    }
++        if (bits_alloc > INT64_MAX / prop)
++            return MPP_NOK;
++        bits_alloc = bits_alloc * prop / (prop + gop_len - 1);
++    }
++    if (bits_alloc <= 0 || bits_alloc > INT64_MAX / 256)
++        return MPP_NOK;
+
+     if (ctx->pre_real_bits > bits_alloc || ctx->next_i_ratio) {
+-        RK_S32 ratio = ((ctx->pre_real_bits - bits_alloc) << 8) / bits_alloc;
+-
+-        ratio = mpp_clip(ratio, -256, 256);
+-        ratio = ctx->next_i_ratio + ratio;
+-        if (ratio >= 0) {
+-            if (ratio > max_i_delta_qp[pre_qp])
+-                ratio = max_i_delta_qp[pre_qp];
+-        } else {
+-            ratio = 0;
+-        }
+-        ctx->next_i_ratio = ratio;
++        RK_S64 ratio = (ctx->pre_real_bits - bits_alloc) * 256 / bits_alloc;
++
++        ratio = ctx->next_i_ratio + MPP_CLIP3(-256, 256, ratio);
++        ctx->next_i_ratio = (RK_S32)MPP_CLIP3(0, max_i_delta_qp[pre_qp], ratio);
+         rc_dbg_rc("ctx->next_i_ratio %d", ctx->next_i_ratio);
+     }
+
+@@ -702,8 +704,15 @@
      RcModelV2Ctx *p = (RcModelV2Ctx *)ctx;
 
      rc_dbg_func("enter %p\n", p);
@@ -94,7 +167,18 @@
      rc_dbg_func("leave %p\n", p);
      return MPP_OK;
  }
-@@ -1472,6 +1479,7 @@
+@@ -1445,7 +1454,9 @@
+
+     p->next_ratio = 0;
+     if (p->last_frame_type == INTRA_FRAME) {
+-        calc_next_i_ratio(p);
++        MPP_RET ret = calc_next_i_ratio(p);
++        if (ret)
++            return ret;
+     }
+
+     if (!p->first_frm_flg) {
+@@ -1472,6 +1483,7 @@
      rc_dbg_rc("quality [%d : %d : %d]\n", info->quality_min, info->quality_target, info->quality_max);
 
      p->reenc_cnt = 0;
@@ -102,7 +186,7 @@
      p->last_frame_type = info->frame_type;
 
      rc_dbg_func("leave %p\n", ctx);
-@@ -1562,6 +1570,50 @@
+@@ -1562,6 +1574,50 @@
      }
 
      return qp_min;
@@ -130,7 +214,7 @@
 +    RK_S64 scaled;
 +
 +    if (limit <= 0 || qp < 0 || qp < info->quality_min ||
-+        qp > max_qp || max_qp > 51)
++        qp > max_qp || (RK_U32)max_qp >= MPP_ARRAY_ELEMS(max_i_delta_qp))
 +        return MPP_NOK;
 +
 +    lo = MPP_MIN(qp + 1, max_qp);
@@ -153,7 +237,7 @@
  }
 
  MPP_RET rc_model_v2_hal_start(void *ctx, EncRcTask *task)
-@@ -1604,8 +1656,13 @@
+@@ -1604,8 +1660,13 @@
          return MPP_OK;
      }
 
@@ -169,7 +253,7 @@
          RK_S32 i_quality_delta = usr_cfg->i_quality_delta;
          p->pre_target_bits_fix_count = 0;
          p->pre_real_bits_count = 0;
-@@ -1647,7 +1704,7 @@
+@@ -1647,7 +1708,7 @@
              else
                  start_qp = (p->pre_i_qp + qp_scale_t) >> 1;
 
@@ -178,7 +262,7 @@
                  RK_U32 index = mpp_clip(mpp_data_mean_v2(p->madi) / 4, 0, 7);
                  RK_S32 max_ip_delta = max_ip_qp_dealt[index];
 
-@@ -1659,9 +1716,7 @@
+@@ -1659,9 +1720,7 @@
                            usr_cfg->i_quality_delta, max_ip_delta,
                            start_qp - i_quality_delta, p->reenc_cnt);
 
@@ -188,7 +272,7 @@
              }
 
              start_qp = mpp_clip(start_qp, qpmin, usr_cfg->fqp_max_i);
-@@ -1781,8 +1836,11 @@
+@@ -1781,8 +1840,11 @@
          } break;
          case MPP_ENC_RC_DROP_FRM_DISABLED :
          default : {
