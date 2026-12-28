@@ -23,7 +23,6 @@ struct MediaAvReacquisitionCoordinatorTestAccess;
 
 class MediaAvSyncGroupRuntime final {
 public:
-    enum class GenerationDisposition { Old, Current, ReacquisitionRequired };
     enum class LifecycleState { AwaitingEpoch, Active, ReacquisitionRequired, Aborted };
     static ::media::Result<std::shared_ptr<MediaAvSyncGroupRuntime>> create(
         MediaAvSyncGroupKey key,
@@ -63,8 +62,6 @@ public:
     reserveActivatedOutput() const;
     ::media::Status pollEpochReacquisitionTimeout();
     ::media::Result<std::optional<MediaRunningTime>> progressGenerationPurge();
-    ::media::Result<GenerationDisposition> observeGeneration(
-        std::uint64_t generation);
     ::media::Status requestReacquisition(MediaAvReacquisitionRequest request) noexcept;
     ::media::Status installReacquisitionCoordinator(
         std::shared_ptr<MediaAvReacquisitionCoordinator> coordinator);
@@ -87,7 +84,6 @@ public:
         MediaAvStartupReleaseKind kind,
         std::uint64_t generation,
         std::optional<std::uint64_t> transitionSequence);
-    std::optional<MediaAvReacquisitionRequest> reacquisitionRequest() const noexcept;
     void markAborted() noexcept;
     void shutdown() noexcept;
     LifecycleState lifecycleState() const noexcept;
@@ -126,7 +122,6 @@ private:
     mutable std::mutex m_epochMutex;
     std::shared_ptr<MediaAvReacquisitionCoordinator>
         m_reacquisitionCoordinator;
-    std::optional<MediaAvReacquisitionRequest> m_reacquisitionRequest;
 };
 
 } // namespace media::ffmpeg::graph

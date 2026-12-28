@@ -197,7 +197,6 @@ public:
     bool preservesActivatedOutput() const noexcept;
     ::media::Status observeClockEvidence(std::uint64_t generation, std::uint64_t revision);
     std::optional<MediaAvSourceClockEvidence> clockEvidence() const noexcept;
-    ::media::Status observe(MediaAvReacquisitionRequest request);
     ::media::Status request(MediaAvReacquisitionRequest request);
     ::media::Status pollTimeout();
     ::media::Result<std::optional<MediaRunningTime>> progressPurge();
@@ -239,8 +238,8 @@ private:
     ::media::Result<bool> requestSatisfiedLocked(
         const MediaAvReacquisitionRequest& request) const;
     ::media::Status beginRequestLocked(MediaAvReacquisitionRequest request);
-    ::media::Status validateAndQueueRequest(
-        MediaAvReacquisitionRequest request);
+    ::media::Status validatePublishedRequest(
+        const MediaAvReacquisitionRequest& request, const MediaAvEpochTransitionSnapshot& active) const;
     std::unique_lock<std::mutex> acquireActivationArbitration();
     bool matchesActiveRequest(
         const MediaAvReacquisitionRequest& request) const noexcept;
