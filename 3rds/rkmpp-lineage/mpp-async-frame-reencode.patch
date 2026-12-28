@@ -73,6 +73,25 @@
          }
          mpp->mOutputTaskCount = 8;
 
+--- a/mpp/codec/mpp_enc_v2.c
++++ b/mpp/codec/mpp_enc_v2.c
+@@ -276,7 +276,16 @@
+              strof_coding_type(enc->coding), getpid());
+
+     enc->thread_enc = mpp_thread_create(mpp_enc_async_thread, enc->mpp, name);
++    if (!enc->thread_enc)
++        return MPP_ERR_MALLOC;
++
+     mpp_thread_start(enc->thread_enc);
++    /* A failed pthread_create restores UNINITED. Let mpp_clear release the
++     * handle before the first synchronous control can wait on this worker. */
++    if (mpp_thread_get_status(enc->thread_enc, THREAD_WORK) != MPP_THREAD_RUNNING) {
++        mpp_err_f("failed to start asynchronous encoder worker\n");
++        return MPP_NOK;
++    }
+
+     enc_dbg_func("%p out\n", enc);
+
 --- a/mpp/codec/mpp_enc_impl.c
 +++ b/mpp/codec/mpp_enc_impl.c
 @@ -2780,6 +2780,48 @@
