@@ -59,7 +59,7 @@ Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
             error.message = "HDMI port_id=" + port + " " + error.message;
             return Plan::failure(std::move(error));
         }
-        branches.targets.push_back(std::move(target).value());
+        branches.targets.push_back({port, std::move(target).value()});
     }
     return Plan::success(std::move(branches));
 #else

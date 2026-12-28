@@ -16,8 +16,13 @@ namespace media::ffmpeg::graph {
 struct MediaPipelinePlan;
 struct MediaPacketPresentationSource;
 
+struct MediaPresentationEndpoint {
+    std::string portId;
+    std::unique_ptr<VideoPresentationTarget> target;
+};
+
 struct MediaPresentationBranches {
-    std::vector<std::unique_ptr<VideoPresentationTarget>> targets;
+    std::vector<MediaPresentationEndpoint> targets;
     MediaEdgePolicy formatEdge;
     MediaEdgePolicy frameEdge;
     std::uint64_t retainedFrames;

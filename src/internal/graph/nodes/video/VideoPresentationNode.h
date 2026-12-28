@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
+#include "internal/graph/diagnostics/MediaPresentationLatency.h"
 #include "internal/graph/model/MediaPresentationWait.h"
 #include "internal/graph/model/MediaPresentationReceipt.h"
 #include "internal/graph/sync/MediaOwnerThreadGenerationPurge.h"
@@ -22,7 +23,9 @@ public:
 
 class VideoPresentationNode final : public FFmpegNodeRuntime {
 public:
-    VideoPresentationNode(MediaNodeId id, std::unique_ptr<VideoPresentationTarget> target);
+    VideoPresentationNode(MediaNodeId id, std::string portId, std::unique_ptr<VideoPresentationTarget> target);
+    const std::string& portId() const noexcept { return m_portId; }
+    void reportLatency(std::string_view stage) const noexcept { m_latency.report(m_portId, stage); }
     Status bindSourceGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group,
         std::shared_ptr<MediaAvStartupVideoPreparationState> preparation);
     std::shared_ptr<MediaAvGenerationPurgeTarget> generationPurgeTarget() const noexcept { return m_purge; }
@@ -46,6 +49,9 @@ private:
     Result<bool> acceptGeneration(std::uint64_t generation) const;
     Status flushTarget();
 
+    const std::string m_portId;
+    MediaPresentationLatency m_latency;
+    bool m_observing{};
     std::unique_ptr<VideoPresentationTarget> m_target;
     std::shared_ptr<MediaAvSyncGroupRuntime> m_group;
     std::shared_ptr<MediaAvStartupVideoPreparationState> m_preparation;

@@ -71,8 +71,9 @@ Result<MediaPresentationSinks> MediaPresentationGraphBuilder::append(
         return Sinks::failure(ErrorInfo::invalidArgument("incomplete presentation branches"));
     MediaPresentationSinks sinks;
     sinks.reserve(branches.targets.size());
-    for (auto& target : branches.targets) {
-        if (!target) return Sinks::failure(ErrorInfo::invalidArgument("unbound presentation target"));
+    for (auto& [portId, target] : branches.targets) {
+        if (!target || portId.empty())
+            return Sinks::failure(ErrorInfo::invalidArgument("unbound presentation target"));
         const auto name = MediaPresentationPlanner::sinkIdentity(sinks.size());
         const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, name, "Video presentation");
         if (!sink.isValid() ||
@@ -84,7 +85,7 @@ Result<MediaPresentationSinks> MediaPresentationGraphBuilder::append(
                 MediaPayloadKind::FormatContext).isValid() ||
             !graph.connect(format->node, format->port, sink, "format", name + ".format", branches.formatEdge).isValid()))
             return Sinks::failure(ErrorInfo::internalError("cannot bind presentation format"));
-        sinks.push_back(std::make_unique<VideoPresentationNode>(sink, std::move(target)));
+        sinks.push_back(std::make_unique<VideoPresentationNode>(sink, std::move(portId), std::move(target)));
     }
     return Sinks::success(std::move(sinks));
 }

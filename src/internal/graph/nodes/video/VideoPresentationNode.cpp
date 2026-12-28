@@ -1,4 +1,6 @@
 #include "VideoPresentationNode.h"
+#include "internal/graph/time/MediaSteadyClock.h"
+#include <utility>
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
@@ -6,10 +8,10 @@
 
 namespace media::ffmpeg::graph {
 
-VideoPresentationNode::VideoPresentationNode(MediaNodeId id,
+VideoPresentationNode::VideoPresentationNode(MediaNodeId id, std::string portId,
     std::unique_ptr<VideoPresentationTarget> target)
     : FFmpegNodeRuntime(id, MediaNodeKind::VideoPresentation, "VideoPresentationNode"),
-      m_target(std::move(target)) {}
+      m_portId(std::move(portId)), m_target(std::move(target)) {}
 
 Status VideoPresentationNode::bindSourceGroup(std::shared_ptr<MediaAvSyncGroupRuntime> group,
     std::shared_ptr<MediaAvStartupVideoPreparationState> preparation)
@@ -28,6 +30,8 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     if (!m_target || !context.findInputChannel(nodeId(), "frame"))
         return Status::failure(ErrorInfo::notInitialized("presentation requires a target and frame edge"));
     m_bindingFrozen = true;
+    m_observing = context.diagnosticsEnabled();
+    if (m_observing) m_latency.reset();
     if (m_purge) {
         if (auto started = m_purge->start(context.sharedNodeWakeup(nodeId())); !started) return started;
     }
@@ -128,7 +132,9 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     }
     if (generationEnd.value()) return processProgress(flushTarget());
     MediaPresentationReceipt receipt;
+    const auto atSink = mediaSteadyClockNowNs();
     auto result = m_target->submit(buffer, m_refresh.exchange(false), receipt);
+    if (m_observing) m_latency.observe(FFmpegFrameView::videoIngressNs(buffer), atSink, receipt);
     if (!result) return Step::failure(result.error());
     if (receipt.completed && !receipt.acceptedAtNs)
         return Step::failure(ErrorInfo::internalError("Display completion lacks platform acceptance"));
@@ -143,6 +149,7 @@ Status VideoPresentationNode::stop(MediaGraphExecutionContext& context)
 {
     if (m_purge) m_purge->stop();
     auto cleared = m_target ? m_target->clear(VideoPresentationTarget::Reset::Stop) : Status::success();
+    if (std::exchange(m_observing, false)) reportLatency("stop");
     auto stopped = FFmpegNodeRuntime::stop(context);
     return cleared ? stopped : cleared;
 }
@@ -150,6 +157,7 @@ Status VideoPresentationNode::stop(MediaGraphExecutionContext& context)
 void VideoPresentationNode::abort(MediaGraphExecutionContext& context) noexcept
 {
     if (m_purge) m_purge->stop();
+    if (std::exchange(m_observing, false)) reportLatency("abort");
     m_target.reset();
     FFmpegNodeRuntime::abort(context);
 }
