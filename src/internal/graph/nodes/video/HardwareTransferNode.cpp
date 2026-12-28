@@ -118,17 +118,9 @@ void HardwareTransferNode::resetRuntimeState() noexcept
     return ::media::Status::success();
 }
 
-std::optional<std::uint64_t> HardwareTransferNode::generation(const MediaBufferRef& buffer) const noexcept
-{
-    if (const auto lineage = FFmpegFrameView::canonicalLineage(buffer)) return lineage->generation;
-    if (const auto display = FFmpegFrameView::displayLineage(buffer); display && display->accessUnit)
-        return display->accessUnit->generation;
-    return std::nullopt;
-}
-
 bool HardwareTransferNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const noexcept
 {
-    return !m_lineage || m_lineage->pendingOutputIsCurrent(buffer, generation(buffer));
+    return !m_lineage || m_lineage->pendingOutputIsCurrent(buffer, FFmpegFrameView::generation(buffer));
 }
 
 ::media::Result<MediaOutputCommitReservation> HardwareTransferNode::reserveOutputCommit(
@@ -142,7 +134,7 @@ bool HardwareTransferNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) 
         ::media::ErrorInfo::cancelled("Hardware transfer retires stale publication"));
     const auto end = mediaEndGeneration(buffer);
     if (!end) return Result::failure(end.error());
-    const auto mediaGeneration = generation(buffer);
+    const auto mediaGeneration = FFmpegFrameView::generation(buffer);
     const auto value = end.value() ? *end.value() : mediaGeneration.value_or(m_generation);
     const auto& transition = authority.value().reacquisition();
     const auto preparation = m_preparation->snapshot();
@@ -285,7 +277,7 @@ void HardwareTransferNode::logSummary() const
     }
 
     if (m_lineage) {
-        const auto frameGeneration = generation(buffer);
+        const auto frameGeneration = FFmpegFrameView::generation(buffer);
         if (!frameGeneration) return processProgress(::media::Status::failure(
             ::media::ErrorInfo::invalidArgument("Hardware transfer requires source frame lineage")));
         auto disposition = m_lineage->classifyObservation(*frameGeneration);

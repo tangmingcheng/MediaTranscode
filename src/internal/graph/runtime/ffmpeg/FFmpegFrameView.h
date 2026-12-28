@@ -2,6 +2,8 @@
 
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
+#include <cstdint>
+#include <optional>
 
 namespace media::ffmpeg::graph {
 
@@ -14,6 +16,7 @@ public:
     static const AVFrame* frame(const MediaBufferRef& buffer) noexcept;
     static const MediaVideoFrameReadiness* readiness(const MediaBufferRef& buffer) noexcept;
     static bool isFrame(const MediaBufferRef& buffer) noexcept;
+    static std::optional<std::uint64_t> generation(const MediaBufferRef& buffer) noexcept;
     static std::shared_ptr<const MediaCanonicalLineage> canonicalLineage(
         const MediaBufferRef& buffer) noexcept;
     static std::shared_ptr<const MediaVideoDisplayLineage> displayLineage(

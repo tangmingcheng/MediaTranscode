@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
+#include "internal/graph/sync/lineage/MediaVideoDisplayLineage.h"
 
 namespace media::ffmpeg::graph {
 
@@ -56,6 +57,14 @@ const MediaVideoFrameReadiness* FFmpegFrameView::readiness(const MediaBufferRef&
     if (const auto* canonical = dynamic_cast<const MediaCanonicalVideoFrameBuffer*>(buffer.get())) return readiness(canonical->media());
     const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(buffer.get());
     return frame ? frame->readiness() : nullptr;
+}
+
+std::optional<std::uint64_t> FFmpegFrameView::generation(const MediaBufferRef& buffer) noexcept
+{
+    if (const auto lineage = canonicalLineage(buffer)) return lineage->generation;
+    if (const auto display = displayLineage(buffer); display && display->accessUnit)
+        return display->accessUnit->generation;
+    return std::nullopt;
 }
 
 bool FFmpegFrameView::isFrame(const MediaBufferRef& buffer) noexcept

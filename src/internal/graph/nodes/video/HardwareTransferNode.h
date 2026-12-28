@@ -46,7 +46,6 @@ private:
 
     void resetRuntimeState() noexcept;
     ::media::Status servicePurge();
-    std::optional<std::uint64_t> generation(const MediaBufferRef& buffer) const noexcept;
     void logSummary() const;
     ::media::Status emitTracedOutput(MediaGraphExecutionContext& context,
                                      const MediaBufferRef& buffer);
