@@ -13,6 +13,10 @@ namespace media::ffmpeg::graph {
 class MediaGraphRuntime;
 class MediaAvOutputSchedulerNode;
 struct MediaAvOutputDomainRuntimeState;
+struct MediaScheduledOutputDrainPlan;
+
+::media::Status drainScheduledOutput(MediaGraphRuntime& runtime,
+    const MediaScheduledOutputDrainPlan& plan, std::chrono::milliseconds pollInterval);
 
 using MediaOutputDrainOwner = std::variant<
     std::reference_wrapper<const MediaAvOutputDomainRuntimeState>,

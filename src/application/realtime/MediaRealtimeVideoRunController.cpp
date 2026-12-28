@@ -17,6 +17,7 @@
 #include "internal/graph/runtime/lifecycle/MediaRealtimeProgressTracker.h"
 #include "internal/graph/runtime/lifecycle/MediaRealtimeRuntimeCompletion.h"
 #include "internal/graph/runtime/lifecycle/MediaContinuousOutputDrain.h"
+#include "internal/graph/runtime/lifecycle/MediaOutputDrainMonitor.h"
 #include "internal/graph/planner/realtime/MediaRealtimeBranchDrainPlanner.h"
 
 #include <algorithm>
@@ -639,15 +640,6 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         if (!request.hdmiPortIds.empty() && request.composition)
             return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a single video source"),
                 MediaRealtimeVideoRunStage::Preflight);
-        std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
-        if (request.composition) {
-            auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);
-            if (!silence) return returnFailure(silence.error(), MediaRealtimeVideoRunStage::PolicyValidation);
-            auto drain = MediaRealtimeBranchDrainPlanner::plan(silence.value());
-            if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::PolicyValidation);
-            continuousDrainPlan = drain.value();
-        }
-
         bool rtspPublication = false;
         std::optional<MediaRealtimeVideoSessionFacts> sessionFacts;
         std::optional<MediaRealtimeInitialOutputProducts> initialProducts;
@@ -738,6 +730,25 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
 
         }
         MediaRealtimeExecutableGraph executable = std::move(*preparedExecutable);
+        std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
+        std::optional<MediaScheduledOutputDrainPlan> scheduledDrainPlan;
+        if (request.composition || (!rtspPublication && prepared.streamSet == MediaTranscodeStreamSet::AudioVideo)) {
+            auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);
+            if (!silence) return returnFailure(silence.error(), MediaRealtimeVideoRunStage::PolicyValidation);
+            if (request.composition) {
+                auto drain = MediaRealtimeBranchDrainPlanner::plan(silence.value());
+                if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::PolicyValidation);
+                continuousDrainPlan = drain.value();
+            } else {
+                const auto* binding = std::get_if<MediaAvSyncRuntimeBinding>(&executable.runtimeBinding);
+                if (!binding) return returnFailure(::media::ErrorInfo::notInitialized(
+                    "Fixed datagram output lacks its synchronized runtime binding"),
+                    MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                auto drain = MediaRealtimeBranchDrainPlanner::planScheduled(silence.value(), executable.graph, *binding);
+                if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                scheduledDrainPlan.emplace(std::move(drain).value());
+            }
+        }
 
         if (rtspPublication || request.composition || prepared.streamSet == MediaTranscodeStreamSet::AudioVideo) {
             fixedOutput.emplace(0, prepared.outputDescription.path, control, observer, rtspPublication);
@@ -850,9 +861,13 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
         enterStage(MediaRealtimeVideoRunStage::RuntimeCompletion);
         auto outputCompletion = outputs ? outputs->finish(waitOutcome.status) : ::media::Status::success();
-        if (waitOutcome.status && outputCompletion && continuousDrainPlan && fixedOutput &&
-            fixedOutput->running() && waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop)
-            outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
+        if (waitOutcome.status && outputCompletion && fixedOutput &&
+            fixedOutput->running() && waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop) {
+            if (continuousDrainPlan)
+                outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
+            else if (scheduledDrainPlan)
+                outputCompletion = drainScheduledOutput(runtime, *scheduledDrainPlan, policy.pollInterval());
+        }
         const auto completion = MediaRealtimeRuntimeCompletion::complete(
             runtime, !waitOutcome.status ? waitOutcome.status : outputCompletion);
         if (!completion.status) {

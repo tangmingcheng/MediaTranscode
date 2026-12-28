@@ -2,6 +2,7 @@
 
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/nodes/sync/MediaAvOutputSchedulerNode.h"
+#include "internal/graph/planner/realtime/MediaRealtimeBranchDrainPlanner.h"
 #include "internal/graph/runtime/MediaGraphRuntime.h"
 #include "internal/graph/sync/MediaAvAggregateCoordination.h"
 
@@ -9,6 +10,21 @@
 #include <thread>
 
 namespace media::ffmpeg::graph {
+::media::Status drainScheduledOutput(MediaGraphRuntime& runtime,
+    const MediaScheduledOutputDrainPlan& plan, std::chrono::milliseconds pollInterval)
+{
+    if (!runtime.threadedRunning() || pollInterval.count() <= 0 ||
+        plan.limits.maximumProgressSilence.nanoseconds() <= 0 ||
+        plan.members.empty() || plan.members.front() != plan.scheduler)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Scheduled drain requires running workers, planned members and explicit wait bounds"));
+    auto* scheduler = dynamic_cast<MediaAvOutputSchedulerNode*>(runtime.scheduler().findNode(plan.scheduler));
+    if (!scheduler) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "Scheduled drain has no registered access-unit scheduler"));
+    if (auto status = scheduler->requestDrain(runtime.context()); !status) return status;
+    return waitForOutputDrain(runtime, plan.limits, pollInterval, plan.members, std::cref(*scheduler));
+}
+
 ::media::Status waitForOutputDrain(MediaGraphRuntime& runtime,
     const MediaRuntimeBranchDrainPlan& plan, std::chrono::milliseconds pollInterval,
     std::span<const MediaNodeId> members, MediaOutputDrainOwner owner)
