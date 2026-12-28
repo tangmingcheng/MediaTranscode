@@ -4341,3 +4341,18 @@ media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps
 
 - 水扇原片在独立电脑自然播完，随后采集持续输出的 HDMI 桌面。CLI 报告等待随机访问点时发送 SIGINT，88 ms 后同一毫秒记录 requested 和 before_publication，46 ms 后输出 retired，caller_stop 退出 0。workerErrors 和预算压力失败均为 0，载荷峰值 5,136,384 B，结束归零。CPU 单核均值/峰值 17.78%/53.33%，8 次采样 RSS 5,580 → 29,900 KiB，短时启动数据不能判定长期趋势。
 - HDMI 提交和延迟样本均为 0，VLC 未出图，无有效 A/V 漂移样本。抓包仅有文件头，过滤器计数 2，内核丢包 0，不能据此断言线上无包。验证范围仅为首发前停止，未执行离线解码、目视或物理拔插。桌面已恢复。
+
+### 2026-12-28 RKMPP D30 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP HEVC 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 61 项接屏复测
+
+使用 bb20f3dd 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd30-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd30- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 水扇原片三次自然结束，HDMI IN 持续采集。4818 帧无序号断点，编码器 DRM PRIME 4794、软件 0。未接屏等待分支和接屏分支分别丢 236、2423 帧。接屏 2393 次接受全部计时，均值 49.239 ms，P50/95/99 上界 49.021/51.642/52.167 ms，最大 565.083 ms。首份非空统计仅 2 次接受就已达最大值，其中到显示节点最大 530.358 ms，后续最大值未增加。仍需核对起播积压。
+- 78048 媒体报、20 个 RTCP 复合报含一次 BYE，生成、提交与实抓对应，RTP 序号及 CC 无断点，无超大、缺参考、过期或迟交。视频 4779、AAC 3733，PTS 步长 1500、1920。957 个 PCR，实抓最大间隔 93539 µs。首帧 PTS 比首 PCR 领先 13880 个 90 kHz 刻度，首 PES 晚 52979 µs 出站。离线 4779 帧解码退出 0。VLC 抽查三段运动和间隔桌面，初始缓冲 1083 ms、音频迟到 108767 µs，视频迟显 5 次最大 80 ms，关闭时有缩略图错误。
+- CLI 单核 CPU 均值/峰值 87.63%/139.13%，272 点 RSS 19328→32620 KiB，图载荷峰值 114203549 B、末 0。漂移 81 点原相位 12330 至 33021 ns，滤波 13322 至 23295 ns、末 22419 ns，伸缩 0–3 ppm，无恢复。16:29:48.289 请求排空，.301 完成，.306 采集节点报告输出通道已关闭的 Cancelled。边 18 无积压，workerErrors=0，caller_stop 退出 0。桌面已恢复。未目视、未拔插。
