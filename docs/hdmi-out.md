@@ -3824,3 +3824,43 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd10.ts -map 0:v:0 -map 
 errors.append((pid,len(units),dgrams,bool(t[3]&32 and t[4] and t[5]&128)))
 print('pids',list(last));print('pcr100ms',[(i,b[0]-a[0],b[1]-a[1],a[0]-times[0]) for i,(a,b) in enumerate(zip(pcr,pcr[1:])) if b[0]-a[0]>100000][:9])
 ```
+
+### 2026-12-28 RKMPP 共享音视频激活时序
+
+D10 第二代首个 TS 报文的截止时刻等于激活主时钟减去传输提前量，尚未预约便已过期。参照 [GStreamer 时延补偿](https://gstreamer.freedesktop.org/documentation/additional/design/latency.html)、[同步与时钟](https://gstreamer.freedesktop.org/documentation/additional/design/synchronisation.html)、[FFmpeg 复用时间约束](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegtsenc.c#L1338) 和 [RFC 2250](https://www.rfc-editor.org/rfc/rfc2250.html)，86dd70e2 在协议产品确定后，将共享组采集协调和首次重锚绑定到同一 activationOutputLead。TS 按传输提前量加协议准备与启动预滚中的较大值，分离 RTP 的 senderLead 继续按部署事实独立校验，RTSP 仍由复用准备时间主导。构图前校验两节点，未改工作线程、载荷所有权、队列、发包限速和超时策略。Windows 使用共享实现，本轮未在 Windows 编译。
+
+2026-12-28 本地 codex/hdmi-out 86dd70e2 的 3 个文件核对哈希同步到 .229 /home/tang/MediaTranscode。在 mtenv on、ffenv on 下使用 /home/tang/ffmpeg-rkmpp-92aec19-pps，为复测 D10 在 out/build/rk-release 重编 media_transcode_realtime_video_cli，PID 2199518，5/5，退出 0。两名独立审查者对 ff81b62c..86dd70e2 均给出源码 PASS，重入处理积压仍可能消耗协议准备窗口。
+
+### 2026-12-28 RKMPP D11 TS/UDP H.264 + AAC → 双 HDMI 离线 + TS/UDP HEVC 2560×1440p60 CBR 12000 kb/s、AAC 48 kHz 双声道 CBR 192 kb/s，重入发送未复现过期、VLC 有告警
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd11-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd11- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd11.pcap 'udp and ((dst host 192.168.96.122 and dst port 62020) or (src host 192.168.130.174 and dst host 192.168.130.229 and dst port 61884))' </dev/null 2>/tmp/mtd11.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd11.cap; date -u +%s.%N
+date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd11.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd11.mode; sleep .25;done) >/tmp/mtd11.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp | grep :61884; grep libavcodec /proc/$cp/maps|head -1; tail -3 /tmp/mtd11.cli|cut -c1-178
+for i in 1 2; do if [ "$i" = 2 ]; then sleep 20; fi; date +%T.%N; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -map 0:a:0 -r 60 -c:v copy -c:a copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' </dev/null >/tmp/mtd11.$i 2>&1 & sp=$!; echo FF=$sp; wait $sp; echo RC=$?; date +%T.%N; tail -c 340 /tmp/mtd11.$i; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; sleep 2; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd11.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 29156; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=29156').CommandLine -like '*mtd11-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd11* -Name
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd11.ts -map 0:v:0 -map 0:a:0 -f null - </dev/null >/tmp/mtd11.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd11.ts /tmp/mtd11.decode; tr '\r' '\n' < /tmp/mtd11.decode |grep -v '^frame=' |head -12; tail -c 175 /tmp/mtd11.decode
+```
+
+- VLC 29156，.229 抓包 2202762、CLI 2202828、监控 2202829，映射上述 PPS 版 libavcodec.so.62.28.102。.174 FFmpeg 586342、589301 各 943 帧，退出 0。D8 入站 2209043、D10 出站 2209046、导出 2210026 及 D6 漂移只换文件名。抓包退出 0，67521 报与过滤器计数相等，内核丢 0。入站 28450 报、1886 视频和 452 AAC PES，重入跨 20174172 µs，5 个 PID 重置 CC，第 944 帧含 SPS/PPS/IDR。保留输入 DTS 126000 < 1539000 out of order、1539000 Packet corrupt，清退 1537500，invalid_boundary_pes=1，首证据偏移 17101796。
+- 12:25:21.186 发起 1→2，.188 回齐 6 个确认，.317 命中首帧，.781 media_resumed。首代源释放从 1741586400 重锚到 1765624501 ns，第二代释放与激活同为 36109883893 ns。两代硬解接受及交付 851/941、末 PTS 1536000、lineage_admission_receive_retries 0，两级滤镜及编码各 1792 DRM 帧，软件帧 0。HDMI 两口各清退 1 次、代际拒显 0，等待 1784/1782、边 28/29 丢旧帧 8/10，实屏提交 0。
+- 12:25:49.651 回 waiting_for_input，确认后 SIGINT，caller_stop 0。保留关闭时 MpegTsDemuxNode Cancelled: FFmpegNodeRuntime output channel closed、MPP client 12、cleaning misc group。workerErrors 0、stalledIntervals 7、排队峰 221。单核均/峰 40.49/183.96%，280 次 RSS 3352→60648 KiB，工作集峰 62103552 B。载荷峰 12182786 B、40398 次预留与释放相符。两代校正 14/15 样本，原始 −8362..7936、−9212..9637 ns，滤波 −36..5386、−9212..735 ns，各 −2..0 ppm。
+- 两代产生 1513/1673 AU、18602/20469 报。总提交 39071 与实抓一致，过期、迟交、WouldBlock、超大帧、请求视频恢复均 0。出站端口 57102、38879，视频 849+939、AAC 664+734，视频第 850 帧带 VPS/SPS/PPS/IDR，PTS 跳 1818983，实到间隔 20211495 µs。PCR 跨清退最大间隔 597350 µs。视频 PID 257 首先发送仅含适配字段的 PCR 包（TS 序号从 0 起算 118627，CC 15、标志 0x90），随后第 118634 包首载荷 CC 0。四个 PID 首次复位均有中断指示，未见额外 CC 跳变。补查命令如下。
+```sh
+python3 - <<'PY'
+import os
+print('reader',os.getpid())
+seen={}
+at=None
+with open('/tmp/mtd11.ts','rb') as f:
+ for j,t in enumerate(iter(lambda:f.read(188),b'')):
+  assert len(t)==188 and t[0]==71
+  pid=int.from_bytes(t[1:3],'big')&8191
+  af=t[5] if t[3]&32 and t[4] else 0
+  if af&128 and not at:at=j;print('before',seen)
+  if at and j-at<20:print(j,pid,t[3]&15,t[3]>>4,hex(af),bool(t[1]&64))
+  seen[pid]=(j,t[3]&15,hex(af))
+PY
+```
+- 离线 FFmpeg 2210041 解码 1788 帧退出 0，报 timestamp discontinuity ±20178923，未见 D10 的出站损坏提示。VLC 14 图抽查 1/541/1081/1441/1801/2161/2341 两段有变化，最后两张重复。启动迟显 13–80 ms，重入 19294–19329 ms，收尾 23942–24006 ms。保留 PID 0/256 libdvbpsi discontinuity、More than 11 late frames、orphaned video window、0x800706F4，退出 0。桌面 active。仅证实本次重入发送的改善，未判完整链路或 HDMI 实屏通过。
