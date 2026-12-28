@@ -4028,3 +4028,13 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd18.ts -map 0:v:0 -map 
 2026-12-28，`56cf391d` 撤回 D18 未真正执行的实时 CBR 重试请求。将本地功能分支对应源文件同步到 .229 的 `/home/tang/MediaTranscode` 并核对摘要，`mtenv on`、`ffenv on` 使用 `/home/tang/ffmpeg-rkmpp-92aec19-pps`，在 `out/build/rk-release` 重编同目录 `media_transcode_realtime_video_cli`，PID 2452722，3/3，退出 0。两名独立审查者对 `805135db..56cf391d` 的撤回均给出 PASS。D18 仍为失败，现用库未更换。
 
 配套候选沿用 .229 已装 MPP 的源码 `560734e83e7d3d8a0a2a337d07108f04f4030caa` 及已有三处工程变更，原构建件与现用 `librockchip_mpp.so.0` SHA256 均为 `9acb34618336539c6360885f45995edf60d8e54dcd101ffbd455a37b301508cd`。只在 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr` 下验证配套库，保留原前缀。
+
+### D19 前置构建 · 2026-12-28 · 异步整帧重试配套候选
+
+[MPP 普通编码线程](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/mpp_enc_impl.c#L2576-L2598) 等待硬件后执行 [RC 重试判断](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/rc/rc_model_v2.c#L1246-L1289)，[帧并行线程](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/mpp_enc_impl.c#L3274-L3339) 缺这一步。目标源码 `mpp/hal/mpp_enc_hal.c:131` 用实际任务数创建任务组，VEPU580 按任务数启用帧并行。配套实现保留异步非阻塞收发、原有队列及输入归还，只在明确要求 CBR 重试时将硬件任务限制为一。当前帧完成重试、包分段回退和 RC 结算后才允许下一帧使用参考图。FFmpeg 通过版本化入口核对任务模式，再核对实际 RC 配置。planner 使用 [FFmpeg AVOption 能力查询](https://ffmpeg.org/doxygen/trunk/opt_8h_source.html) 区分可设置阈值和实际线程支持，已规划但缺少实际读回则失败。阈值由现有峰值帧预算与 VBV 推出，实际包仍受原发送门禁约束。Windows NVENC 不使用 MPP，未在 Windows 编译。
+
+.229 依赖前缀 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr`，仅测试进程选择。全部编译来自同机原开发依赖及本分支逐文件校验的变更。
+
+- MPP `560734e83-mt-async-reencode-74d4f17b`，原始工作树 `/home/tang/MediaTranscode-composition-09093919/out/dependency-work/mpp-lineage` 保持不动，候选前缀下 `mpp-560734e/src` → `mpp-560734e/build`，GCC 12.4 Release，PID 2496863 退出 0。相对现用库仅新增 `mpp_init_async_reencode_v1` 导出。三个 `lib/librockchip_mpp.so{,.0,.1}` 同源，SHA256 `fdd6e3a9dcde4becc5bb33bbf0233e9aa12ae25761888c5e48440f455aa94b46`。
+- FFmpeg Rockchip `92aec19cedcfc55cd5ef0a8b2fff1ca998bcb696` 同前缀 `src` 增量构建，保留原 PPS 与 D18 阈值补丁。`a48dd9a0` 联动 MPP，PID 2504464 退出 0。`25997df7` 补齐 EXPORT + READONLY，PID 2511374 退出 0。使用后者 `92aec19-mt-pps-cbr-25997df7` 的 `bin/ffmpeg`、`bin/ffprobe` 和 `lib/libavcodec.so.62.28.102`，编码库 SHA256 `071b57684b3a361126b3e7dceeff51ac15357a60a7e29068b7a715248f1e4c95`。沿用原基础库与 `libavutil`。候选 257 项 SHA256 校验通过，清单 SHA256 `b49c9986703409ab1f6199aa4b624a80b6ac17b441606c144aee644efaa1df0d`，上述新件无 RPATH/RUNPATH。`ffmpeg -version` 同时报告 `mpp_platform: client 12 driver is not ready!`，保留此探测告警。
+- CLI `44288cea`，同步 .229 `/home/tang/MediaTranscode` 后按 `mtenv on`、`ffenv on` 在原 `out/build/rk-release` 重编 `media_transcode_realtime_video_cli`，PID 2514049，8/8 链接完成。SHA256 `567dfac63d9c41c1b877b2e240f8ada52642a1e5ae25063a6debf6569e170ccc`，存在原 `AVCodec::pix_fmts` 弃用告警。默认解析仍为 `/home/tang/ffmpeg-rkmpp-92aec19-pps`。
