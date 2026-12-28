@@ -12,13 +12,17 @@
 
 namespace media::ffmpeg::graph {
 
-// An ingress observation has no playback or synchronization authority.
-// Its generation belongs to the input, not to a synchronized clock group.
-struct MediaVideoIngressLineage final {
-    std::uint64_t generation;
+// Keep arrival evidence on the decoder token, separate from playback timing.
+// Only the ingress-only plan carries a local generation instead of a timeline.
+struct MediaVideoPacketLineage final {
+    using Canonical = std::shared_ptr<const MediaCanonicalLineage>;
+    using Source = std::shared_ptr<const MediaVideoDecodeLineage>;
+    std::variant<std::uint64_t, Canonical, Source> origin;
     std::optional<std::int64_t> receivedAtNs;
 
-    bool valid() const noexcept { return generation && (!receivedAtNs || *receivedAtNs > 0); }
+    std::uint64_t generation() const noexcept;
+
+    bool valid() const noexcept { return generation() && (!receivedAtNs || *receivedAtNs > 0); }
 };
 
 using MediaCodecLineage = std::variant<
@@ -26,17 +30,17 @@ using MediaCodecLineage = std::variant<
     std::shared_ptr<const MediaVideoDecodeLineage>,
     std::shared_ptr<const MediaVideoDisplayLineage>,
     MediaVideoEncodeLineage,
-    MediaVideoIngressLineage>;
+    MediaVideoPacketLineage>;
 
 template<class T>
 concept MediaCodecLineageProduct = std::same_as<T, MediaCanonicalLineage> ||
     std::same_as<T, MediaVideoDecodeLineage> ||
     std::same_as<T, MediaVideoDisplayLineage> ||
-    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>;
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoPacketLineage>;
 
 template<MediaCodecLineageProduct T>
 using MediaCodecLineageValue = std::conditional_t<
-    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>,
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoPacketLineage>,
     T, std::shared_ptr<const T>>;
 
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage);
@@ -53,7 +57,7 @@ template<MediaCodecLineageProduct T>
                 "Codec lineage does not match the consumer's planned product"));
     }
     const bool present = [&] {
-        if constexpr (std::same_as<T, MediaVideoIngressLineage>)
+        if constexpr (std::same_as<T, MediaVideoPacketLineage>)
             return selected->valid();
         else if constexpr (std::same_as<T, MediaVideoEncodeLineage>)
             return static_cast<bool>(selected->canonical);

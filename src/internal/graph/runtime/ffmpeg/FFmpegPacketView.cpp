@@ -6,6 +6,7 @@
 #include "internal/graph/sync/lineage/MediaCodecLineage.h"
 
 #include <limits>
+#include <utility>
 
 namespace media::ffmpeg::graph {
 
@@ -37,26 +38,50 @@ const AVPacket* FFmpegPacketView::muxPacket(const MediaBufferRef& buffer) noexce
     return packet(scheduled ? scheduled->media() : buffer);
 }
 
-::media::Result<MediaVideoIngressLineage>
-FFmpegPacketView::videoIngressLineage(const MediaBufferRef& buffer)
+namespace {
+::media::Result<MediaVideoPacketLineage> rawVideoPacketLineage(const MediaRtpPacketProvenance& raw)
 {
-    using Result = ::media::Result<MediaVideoIngressLineage>;
-    const auto* packet = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
-    if (!packet || packet->streamKind() != MediaStreamKind::Video ||
-        packet->sourceTiming().has_value() == packet->rtpProvenance().has_value()) {
-        return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Video ingress requires exactly one packet timing origin"));
-    }
-    if (const auto& timing = packet->sourceTiming())
-        return Result::success({timing->generation, timing->ingressNs});
-
-    const auto& raw = *packet->rtpProvenance();
+    using Result = ::media::Result<MediaVideoPacketLineage>;
     // RTCP starts at generation zero. Codec tokens reserve zero for an
     // invalid identity. Translate only this local, unsynchronized observation.
     if (raw.ingressGeneration == (std::numeric_limits<std::uint64_t>::max)())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "RTP ingress generation exceeds the codec token range"));
     return Result::success({raw.ingressGeneration + 1, raw.firstReceivedAtNs});
+}
+} // namespace
+
+::media::Result<MediaVideoPacketLineage>
+FFmpegPacketView::videoPacketLineage(
+    const MediaBufferRef& buffer, MediaVideoDecodeLineageProduct product)
+{
+    using Result = ::media::Result<MediaVideoPacketLineage>;
+    const auto* packet = packetBuffer(buffer);
+    if (!packet || packet->streamKind() != MediaStreamKind::Video ||
+        packet->sourceTiming().has_value() == packet->rtpProvenance().has_value()) {
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Video ingress requires exactly one packet timing origin"));
+    }
+    const auto& timing = packet->sourceTiming();
+    switch (product) {
+    case MediaVideoDecodeLineageProduct::Canonical:
+        if (auto canonical = canonicalLineage(buffer);
+            timing && canonical && canonical->generation == timing->generation)
+            return Result::success({std::move(canonical), timing->ingressNs});
+        break;
+    case MediaVideoDecodeLineageProduct::SourceAccessUnit:
+        if (auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
+            timing && source && !source->decodedSequence() &&
+            source->lineage()->generation == timing->generation)
+            return Result::success({source->lineage(), timing->ingressNs});
+        break;
+    case MediaVideoDecodeLineageProduct::Ingress:
+        if (packet != buffer.get()) break;
+        if (timing) return Result::success({timing->generation, timing->ingressNs});
+        return rawVideoPacketLineage(*packet->rtpProvenance());
+    }
+    return Result::failure(::media::ErrorInfo::invalidArgument(
+        "Decoder packet does not match its planned lineage or generation"));
 }
 
 std::shared_ptr<const MediaCanonicalLineage>
