@@ -18,6 +18,7 @@ public:
     DrmPortLease& operator=(const DrmPortLease&) = delete;
 
     Result<DrmConnectorSnapshot> snapshot() const;
+    const std::string& portId() const noexcept { return m_port; }
 
 private:
     explicit DrmPortLease(std::string port) : m_port(std::move(port)) {}

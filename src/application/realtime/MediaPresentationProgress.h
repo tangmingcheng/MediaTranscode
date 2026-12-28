@@ -4,6 +4,7 @@
 #include "internal/graph/nodes/video/VideoPresentationNode.h"
 #include "internal/graph/runtime/MediaGraphRuntime.h"
 
+#include <chrono>
 #include <span>
 #include <string>
 #include <vector>
@@ -26,19 +27,23 @@ public:
             auto* sink = sinks[i].get();
             if (!sink) return Status::failure(ErrorInfo::notInitialized("missing presentation node"));
             if (auto status = runtime.registerRuntimeNode(std::move(sinks[i])); !status) return status;
-            m_outputs.push_back({sink, ports[i]});
+            m_outputs.push_back({sink, ports[i], 0, Clock::now()});
         }
         return Status::success();
     }
 
-    Sample poll(bool diagnostics) const
+    Sample poll(bool diagnostics)
     {
         // Only an entirely disconnected group suspends the direct display watchdog.
         Sample total{0, true};
-        for (const auto& [sink, port] : m_outputs) {
+        const auto now = Clock::now();
+        for (auto& [sink, port, previous, lastProgress] : m_outputs) {
             sink->requestRefresh();
             const auto count = sink->presented();
-            const auto waiting = sink->waiting();
+            const auto reason = sink->waitReason();
+            const bool waiting = reason != MediaPresentationWait::None;
+            if (count != previous || waiting) lastProgress = now;
+            previous = count;
             total.commits += count;
             total.waiting &= waiting;
             if (diagnostics)
@@ -47,15 +52,21 @@ public:
                         " waiting_device=" + std::to_string(waiting) +
                         " skipped_connected=" + std::to_string(sink->skipped()) +
                         " skipped_waiting=" + std::to_string(sink->skippedWaiting()) +
-                        " port_id=" + port);
+                        " port_id=" + port +
+                        " wait_reason=" + mediaPresentationWaitName(reason) +
+                        " idle_ms=" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                            now - lastProgress).count()));
         }
         return total;
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
     struct Output {
         VideoPresentationNode* sink; // Owned by the running graph.
         std::string port;
+        std::uint64_t previous;
+        Clock::time_point lastProgress;
     };
     std::vector<Output> m_outputs;
 };

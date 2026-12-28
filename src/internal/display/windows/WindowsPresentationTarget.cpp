@@ -16,31 +16,38 @@ public:
         : m_plan(std::move(plan)), m_aspect(aspect) {}
 
     bool submitted() const noexcept override { return m_submitted; }
-    bool waiting() const noexcept override { return !m_chain; }
+    MediaPresentationWait waitReason() const noexcept override { return m_wait; }
 
-    Status clear() override
+    Status clear() override { return suspend(MediaPresentationWait::Topology); }
+
+    Status suspend(MediaPresentationWait reason)
     {
+        m_wait = reason;
         m_chain.reset();
         m_mode.reset();
         m_submitted = false;
         return Status::success();
     }
 
-    Status refreshDesktop()
+    Status refreshDesktop(bool initial)
     {
         auto snapshot = m_plan.lease->snapshot();
         if (!snapshot) return Status::failure(snapshot.error());
-        const auto& port = snapshot.value();
-        if (!port.connected || !port.active) return clear();
+        if (!snapshot.value() || !snapshot.value()->connected)
+            return suspend(MediaPresentationWait::Disconnected);
+        const auto& port = *snapshot.value();
+        if (!port.active) return suspend(MediaPresentationWait::Inactive);
         const auto id = m_plan.device.identity();
         if (id.low != port.adapter.low || id.high != port.adapter.high)
             return Status::failure(ErrorInfo::hardwareUnavailable("HDMI adapter changed after preparation"));
+        if (!initial && port.active->cloned) return suspend(MediaPresentationWait::Controller);
         if (m_chain && !m_chain->invalidated() && m_mode == port.active) return Status::success();
         if (auto status = clear(); !status) return status;
         auto opened = m_plan.openDesktop(*port.active);
         if (!opened) return Status::failure(opened.error());
         m_mode = port.active;
         m_chain = std::move(opened).value();
+        m_wait = MediaPresentationWait::None;
         m_viewport = m_plan.fitViewport(*m_mode, m_aspect);
         return Status::success();
     }
@@ -49,7 +56,7 @@ public:
     {
         m_submitted = false;
         if (refresh || (m_chain && m_chain->invalidated())) {
-            if (auto status = refreshDesktop(); !status) return status;
+            if (auto status = refreshDesktop(false); !status) return status;
         }
         if (!m_chain) return Status::success();
         const auto* frame = FFmpegFrameView::frame(buffer);
@@ -71,6 +78,7 @@ private:
     D3D11_VIEWPORT m_viewport{};
     std::unique_ptr<WindowsSwapChain> m_chain;
     bool m_submitted{};
+    MediaPresentationWait m_wait{MediaPresentationWait::Topology};
 };
 } // namespace
 
@@ -85,7 +93,7 @@ Planned planWindowsPresentation(const std::string& port, const ffmpeg::graph::Me
     if (!plan) return Planned::failure(plan.error());
     const auto aspect = (double(stream.width) * sar.num) / (double(stream.height) * sar.den);
     auto target = std::make_unique<WindowsTarget>(std::move(plan).value(), aspect);
-    if (auto status = target->refreshDesktop(); !status) return Planned::failure(status.error());
+    if (auto status = target->refreshDesktop(true); !status) return Planned::failure(status.error());
     return Planned::success(std::move(target));
 }
 } // namespace media::display

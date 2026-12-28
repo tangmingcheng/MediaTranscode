@@ -13,7 +13,7 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     if (!m_target || !context.findInputChannel(nodeId(), "frame"))
         return Status::failure(ErrorInfo::notInitialized("presentation requires a target and frame edge"));
     m_formatPending = context.findInputChannel(nodeId(), "format") != nullptr;
-    m_waiting = m_target->waiting();
+    m_wait = m_target->waitReason();
     m_presented = 0;
     m_skipped = 0;
     m_skippedWaiting = 0;
@@ -33,7 +33,11 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     }
     const auto& buffer = *popped.value();
     if (buffer->isEof()) return processFinished(m_target->clear());
-    if (buffer->isFlush()) return processProgress(m_target->clear());
+    if (buffer->isFlush()) {
+        auto cleared = m_target->clear();
+        m_wait = m_target->waitReason();
+        return processProgress(std::move(cleared));
+    }
     if (m_formatPending) {
         m_formatPending = false;
         return processProgress();
@@ -42,9 +46,9 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
         return Step::failure(ErrorInfo::invalidArgument("presentation received non-frame data"));
     auto result = m_target->submit(buffer, m_refresh.exchange(false));
     if (!result) return Step::failure(result.error());
-    m_waiting = m_target->waiting();
+    m_wait = m_target->waitReason();
     if (m_target->submitted()) ++m_presented;
-    else if (m_waiting) ++m_skippedWaiting;
+    else if (m_wait != MediaPresentationWait::None) ++m_skippedWaiting;
     else ++m_skipped;
     return processProgress();
 }

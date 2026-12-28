@@ -25,6 +25,11 @@ Snapshot lookup(std::string_view portId)
             return Snapshot::failure(ErrorInfo::hardwareUnavailable(inventory.errors.front()));
         return Snapshot::failure(ErrorInfo::invalidArgument("unknown HDMI port_id"));
     }
+    // Do not mistake failed KMS property or encoder reads for a resource wait.
+    for (const auto& error : inventory.errors) {
+        if (error.starts_with(match->card + " "))
+            return Snapshot::failure(ErrorInfo::hardwareUnavailable(error));
+    }
     return Snapshot::success(std::move(*match));
 }
 

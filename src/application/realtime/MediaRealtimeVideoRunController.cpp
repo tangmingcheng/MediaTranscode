@@ -282,7 +282,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     MediaRealtimeVideoRunControl& control,
     const MediaRealtimeVideoRunObserver& observer,
     MediaRealtimeOutputRunController* outputs,
-    MediaRealtimeFixedOutputLifecycle* fixedOutput, const MediaPresentationProgress& displays)
+    MediaRealtimeFixedOutputLifecycle* fixedOutput, MediaPresentationProgress& displays)
 {
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();

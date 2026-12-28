@@ -10,7 +10,7 @@ namespace media::display {
 class WindowsPortLease final {
 public:
     static Result<std::unique_ptr<WindowsPortLease>> acquire(const std::string& port);
-    Result<WindowsConnectorSnapshot> snapshot() const;
+    Result<std::optional<WindowsConnectorSnapshot>> snapshot() const;
     ~WindowsPortLease();
     WindowsPortLease(const WindowsPortLease&) = delete;
     WindowsPortLease& operator=(const WindowsPortLease&) = delete;

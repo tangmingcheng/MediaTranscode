@@ -86,9 +86,11 @@ Result<MediaWindowsPresentationPlan> MediaWindowsPresentationPlan::prepare(
     if (!lease) return Plan::failure(lease.error());
     auto selected = lease.value()->snapshot();
     if (!selected) return Plan::failure(selected.error());
+    if (!selected.value())
+        return Plan::failure(ErrorInfo::hardwareUnavailable("Unknown HDMI port: " + port));
     auto cuda = decoder.retainHardwareDevice();
     if (!cuda) return Plan::failure(cuda.error());
-    auto target = display::D3D11PresentationDevice::open(selected.value().adapter);
+    auto target = display::D3D11PresentationDevice::open(selected.value()->adapter);
     if (!target) return Plan::failure(target.error());
     auto planes = display::CudaD3D11Textures::open(target.value(), cuda.value().get(), width, height);
     if (!planes) return Plan::failure(planes.error());

@@ -41,15 +41,17 @@ Result<std::unique_ptr<WindowsPortLease>> WindowsPortLease::acquire(const std::s
     return Lease::success(std::move(lease));
 }
 
-Result<WindowsConnectorSnapshot> WindowsPortLease::snapshot() const
+Result<std::optional<WindowsConnectorSnapshot>> WindowsPortLease::snapshot() const
 {
-    using Snapshot = Result<WindowsConnectorSnapshot>;
+    using Snapshot = Result<std::optional<WindowsConnectorSnapshot>>;
     auto inventory = inspectHdmiConnectors();
     // Enumeration already excludes ambiguous connector identities.
     for (auto& connector : inventory.connectors)
         if (connector.port == m_port) return Snapshot::success(std::move(connector));
-    return Snapshot::failure(ErrorInfo::hardwareUnavailable(
-        inventory.errors.empty() ? "Unknown HDMI port: " + m_port : inventory.errors.front()));
+    if (!inventory.errors.empty())
+        return Snapshot::failure(ErrorInfo::hardwareUnavailable(inventory.errors.front()));
+    // A complete topology can temporarily omit a previously bound output.
+    return Snapshot::success(std::nullopt);
 }
 
 WindowsPortLease::~WindowsPortLease()

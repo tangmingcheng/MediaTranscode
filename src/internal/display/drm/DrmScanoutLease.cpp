@@ -10,6 +10,7 @@
 #include <xf86drm.h>
 
 namespace media::display {
+using Wait = ffmpeg::graph::MediaPresentationWait;
 struct DrmScanoutLease::Master {
     explicit Master(const std::string& card)
         : path(card), fd(::open(path.c_str(), O_RDWR | O_CLOEXEC)) {}
@@ -29,25 +30,28 @@ struct DrmScanoutLease::Registry {
 };
 
 namespace {
-Result<DrmPlanePlacement> planPlacement(const DrmConnectorSnapshot& port, int width, int height,
+Result<DrmPlanePlacement, DrmScanoutFailure> planPlacement(const DrmConnectorSnapshot& port, int width, int height,
     unsigned format, const std::vector<DrmPlanePlacement>& reserved)
 {
-    using Route = Result<DrmPlanePlacement>;
-    if (port.connection != DRM_MODE_CONNECTED || !port.active || !port.activeCrtcId)
-        return Route::failure(ErrorInfo::hardwareUnavailable("no active mode on the reserved HDMI connector"));
+    using Route = Result<DrmPlanePlacement, DrmScanoutFailure>;
+    if (port.connection != DRM_MODE_CONNECTED)
+        return Route::failure({ErrorInfo::hardwareUnavailable("unknown HDMI connection state"), Wait::None});
+    if (!port.active || !port.activeCrtcId)
+        return Route::failure({ErrorInfo::hardwareUnavailable("no active mode on the reserved HDMI connector"),
+            Wait::Inactive});
     if (std::any_of(reserved.begin(), reserved.end(), [&](const auto& route) {
             return route.crtc == port.activeCrtcId;
         }))
-        return Route::failure(ErrorInfo::wouldBlock("HDMI scanout already reserved on this CRTC"));
+        return Route::failure({ErrorInfo::wouldBlock("HDMI scanout already reserved on this CRTC"), Wait::Controller});
     const auto& mode = *port.active;
     if (int64_t(width) * mode.vdisplay != int64_t(height) * mode.hdisplay)
-        return Route::failure(ErrorInfo::unsupported("presentation needs a planned aspect conversion"));
+        return Route::failure({ErrorInfo::unsupported("presentation needs a planned aspect conversion"), Wait::None});
     // Do not replace a bound plane. It may be the console framebuffer.
     std::optional<std::uint64_t> occupiedTop;
     for (const auto& route : port.routes) {
         if (route.crtcId != port.activeCrtcId || route.boundCrtcId != port.activeCrtcId) continue;
         if (!route.zPosition)
-            return Route::failure(ErrorInfo::unsupported("active KMS plane has unknown stacking order"));
+            return Route::failure({ErrorInfo::unsupported("active KMS plane has unknown stacking order"), Wait::None});
         if (!occupiedTop || *route.zPosition > *occupiedTop) occupiedTop = route.zPosition;
     }
     const auto candidate = std::find_if(port.routes.begin(), port.routes.end(), [&](const auto& route) {
@@ -59,18 +63,18 @@ Result<DrmPlanePlacement> planPlacement(const DrmConnectorSnapshot& port, int wi
             });
     });
     if (candidate == port.routes.end())
-        return Route::failure(ErrorInfo::hardwareUnavailable("no visible unbound plane for the planned KMS format"));
+        return Route::failure({ErrorInfo::hardwareUnavailable("no visible unbound plane for the planned KMS format"), Wait::Plane});
     return Route::success({candidate->crtcId, candidate->planeId, static_cast<unsigned>(width),
         static_cast<unsigned>(height), 0, 0, mode.hdisplay, mode.vdisplay});
 }
 } // namespace
 
-Result<std::unique_ptr<DrmScanoutLease>> DrmScanoutLease::acquire(
+Result<std::unique_ptr<DrmScanoutLease>, DrmScanoutFailure> DrmScanoutLease::acquire(
     const DrmPortLease& port, int width, int height, unsigned format)
 {
-    using Lease = Result<std::unique_ptr<DrmScanoutLease>>;
+    using Lease = Result<std::unique_ptr<DrmScanoutLease>, DrmScanoutFailure>;
     auto found = port.snapshot();
-    if (!found) return Lease::failure(found.error());
+    if (!found) return Lease::failure({found.error(), Wait::None});
     if (found.value().connection == DRM_MODE_DISCONNECTED) return Lease::success(nullptr);
     const auto& path = found.value().card;
     static const auto registry = std::make_shared<Registry>();
@@ -79,18 +83,21 @@ Result<std::unique_ptr<DrmScanoutLease>> DrmScanoutLease::acquire(
     std::unique_ptr<Master> opened;
     if (existing == registry->cards.end()) {
         opened = std::make_unique<Master>(path);
-        if (opened->fd < 0) return Lease::failure(ErrorInfo::ioFailure("open KMS card", errno));
+        if (opened->fd < 0) return Lease::failure({ErrorInfo::ioFailure("open KMS card", errno), Wait::None});
         // Authentication alone does not establish ownership on vendor kernels.
-        if (drmSetMaster(opened->fd) != 0)
-            return Lease::failure(ErrorInfo::ioFailure("dedicated HDMI requires DRM master", errno));
+        if (drmSetMaster(opened->fd) != 0) {
+            const int error = errno;
+            return Lease::failure({ErrorInfo::ioFailure("dedicated HDMI requires DRM master", error),
+                error == EBUSY ? Wait::DisplayOwner : Wait::None});
+        }
         if (drmSetClientCap(opened->fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0)
-            return Lease::failure(ErrorInfo::ioFailure("enable DRM atomic modesetting", errno));
+            return Lease::failure({ErrorInfo::ioFailure("enable DRM atomic modesetting", errno), Wait::None});
     }
     auto& master = opened ? *opened : *existing->second;
     auto snapshot = port.snapshot();
-    if (!snapshot) return Lease::failure(snapshot.error());
+    if (!snapshot) return Lease::failure({snapshot.error(), Wait::None});
     if (snapshot.value().card != path)
-        return Lease::failure(ErrorInfo::hardwareUnavailable("KMS card changed during reservation"));
+        return Lease::failure({ErrorInfo::hardwareUnavailable("KMS card changed during reservation"), Wait::None});
     if (snapshot.value().connection == DRM_MODE_DISCONNECTED) return Lease::success(nullptr);
     auto placement = planPlacement(snapshot.value(), width, height, format, master.reservations);
     if (!placement) return Lease::failure(placement.error());

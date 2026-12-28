@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
+#include "internal/graph/model/MediaPresentationWait.h"
 #include <atomic>
 
 namespace media::ffmpeg::graph {
@@ -10,7 +11,7 @@ public:
     virtual ~VideoPresentationTarget() = default;
     virtual Status submit(const MediaBufferRef& buffer, bool refresh) = 0;
     virtual bool submitted() const noexcept = 0;
-    virtual bool waiting() const noexcept = 0;
+    virtual MediaPresentationWait waitReason() const noexcept = 0;
     virtual Status clear() = 0;
 };
 
@@ -25,7 +26,7 @@ public:
     std::uint64_t skipped() const noexcept { return m_skipped.load(); }
     std::uint64_t skippedWaiting() const noexcept { return m_skippedWaiting.load(); }
     void requestRefresh() noexcept { m_refresh.store(true); }
-    bool waiting() const noexcept { return m_waiting.load(); }
+    MediaPresentationWait waitReason() const noexcept { return m_wait.load(); }
 
 protected:
     Result<MediaNodeProcessResult> onProcess(MediaGraphExecutionContext& context) override;
@@ -36,7 +37,7 @@ private:
     std::atomic<std::uint64_t> m_skipped{0};
     std::atomic<std::uint64_t> m_skippedWaiting{0};
     std::atomic<bool> m_refresh{false};
-    std::atomic<bool> m_waiting{false};
+    std::atomic<MediaPresentationWait> m_wait{MediaPresentationWait::None};
     bool m_formatPending = false;
 };
 } // namespace media::ffmpeg::graph
