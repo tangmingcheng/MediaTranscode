@@ -43,6 +43,7 @@ namespace media::ffmpeg::graph {
     for (;;) {
         // Snapshot before inspecting any predicate. A completion concurrent with
         // the scan must wake this iteration, but never renew the silence budget.
+        const auto scanStartedAt = std::chrono::steady_clock::now();
         const auto observed = completion.sequence();
         if (const auto failure = runtime.threadedExecutor().primaryFailure())
             return ::media::Status::failure(failure->error);
@@ -98,9 +99,11 @@ namespace media::ffmpeg::graph {
         if (!lastProgress || progress != *lastProgress) { lastProgress = progress; lastProgressAt = now; }
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - lastProgressAt);
         if (elapsed >= silence) {
-            // The last owner may have published its exit while we were
-            // inspecting a different member. Recheck without crediting a wake.
-            if (completion.sequence() != observed) continue;
+            // Media pushes and pops do not signal worker completion. A scan
+            // spanning the deadline may have missed progress on an early edge.
+            // Require a full scan begun after expiry without renewing the budget.
+            if (scanStartedAt - lastProgressAt < silence || completion.sequence() != observed)
+                continue;
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "Output drain made no media progress within its planned silence bound"));
         }
