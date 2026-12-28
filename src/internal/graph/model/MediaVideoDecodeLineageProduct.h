@@ -9,8 +9,15 @@ namespace media::ffmpeg::graph {
 // timing through decoding; it is not valid canonical coverage or copy dispatch.
 enum class MediaVideoDecodeLineageProduct {
     Canonical,
-    SourceAccessUnit
+    SourceAccessUnit,
+    Ingress
 };
+
+constexpr bool requiresMediaDecoderCopyOpaque(MediaVideoDecodeLineageProduct product) noexcept
+{
+    return product == MediaVideoDecodeLineageProduct::SourceAccessUnit ||
+           product == MediaVideoDecodeLineageProduct::Ingress;
+}
 
 constexpr std::string_view mediaVideoDecodeLineageProductName(
     MediaVideoDecodeLineageProduct product) noexcept
@@ -18,6 +25,7 @@ constexpr std::string_view mediaVideoDecodeLineageProductName(
     switch (product) {
     case MediaVideoDecodeLineageProduct::Canonical: return "canonical";
     case MediaVideoDecodeLineageProduct::SourceAccessUnit: return "source_access_unit";
+    case MediaVideoDecodeLineageProduct::Ingress: return "ingress";
     }
     return {};
 }
@@ -26,7 +34,8 @@ inline ::media::Result<MediaVideoDecodeLineageProduct> decodeMediaVideoDecodeLin
     std::string_view value)
 {
     for (const auto product : {MediaVideoDecodeLineageProduct::Canonical,
-                              MediaVideoDecodeLineageProduct::SourceAccessUnit}) {
+                              MediaVideoDecodeLineageProduct::SourceAccessUnit,
+                              MediaVideoDecodeLineageProduct::Ingress}) {
         if (value == mediaVideoDecodeLineageProductName(product))
             return ::media::Result<MediaVideoDecodeLineageProduct>::success(product);
     }

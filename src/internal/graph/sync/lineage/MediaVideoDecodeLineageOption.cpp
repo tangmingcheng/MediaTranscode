@@ -12,9 +12,9 @@ parseMediaVideoDecodeLineageOption(const MediaNodeOptions* options, bool copyOpa
         "Decoder lineage requires both capacity and an explicit product"));
     auto decoded = decodeMediaVideoDecodeLineageProduct(options->value("video.lineage.decoder_product"));
     if (!decoded) return Result::failure(decoded.error());
-    if (decoded.value() == MediaVideoDecodeLineageProduct::SourceAccessUnit && !copyOpaque)
+    if (requiresMediaDecoderCopyOpaque(decoded.value()) && !copyOpaque)
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Source-AU decoding requires planned COPY_OPAQUE propagation"));
+            "Picture identity requires planned COPY_OPAQUE propagation"));
     return Result::success(decoded.value());
 }
 } // namespace media::ffmpeg::graph

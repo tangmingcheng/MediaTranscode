@@ -5,26 +5,39 @@
 #include "internal/graph/sync/lineage/MediaVideoDisplayLineage.h"
 #include "internal/graph/sync/lineage/MediaVideoEncodeLineage.h"
 #include <concepts>
+#include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <variant>
 
 namespace media::ffmpeg::graph {
 
+// An ingress observation has no playback or synchronization authority.
+// Its generation belongs to the input, not to a synchronized clock group.
+struct MediaVideoIngressLineage final {
+    std::uint64_t generation;
+    std::optional<std::int64_t> receivedAtNs;
+
+    bool valid() const noexcept { return generation && (!receivedAtNs || *receivedAtNs > 0); }
+};
+
 using MediaCodecLineage = std::variant<
     std::shared_ptr<const MediaCanonicalLineage>,
     std::shared_ptr<const MediaVideoDecodeLineage>,
     std::shared_ptr<const MediaVideoDisplayLineage>,
-    MediaVideoEncodeLineage>;
+    MediaVideoEncodeLineage,
+    MediaVideoIngressLineage>;
 
 template<class T>
 concept MediaCodecLineageProduct = std::same_as<T, MediaCanonicalLineage> ||
     std::same_as<T, MediaVideoDecodeLineage> ||
     std::same_as<T, MediaVideoDisplayLineage> ||
-    std::same_as<T, MediaVideoEncodeLineage>;
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>;
 
 template<MediaCodecLineageProduct T>
 using MediaCodecLineageValue = std::conditional_t<
-    std::same_as<T, MediaVideoEncodeLineage>, T, std::shared_ptr<const T>>;
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>,
+    T, std::shared_ptr<const T>>;
 
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage);
 std::uint64_t mediaCodecLineageGeneration(const MediaCodecLineage& lineage) noexcept;
@@ -40,7 +53,9 @@ template<MediaCodecLineageProduct T>
                 "Codec lineage does not match the consumer's planned product"));
     }
     const bool present = [&] {
-        if constexpr (std::same_as<T, MediaVideoEncodeLineage>)
+        if constexpr (std::same_as<T, MediaVideoIngressLineage>)
+            return selected->valid();
+        else if constexpr (std::same_as<T, MediaVideoEncodeLineage>)
             return static_cast<bool>(selected->canonical);
         else
             return static_cast<bool>(*selected);

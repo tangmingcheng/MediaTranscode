@@ -7,7 +7,12 @@ namespace media::ffmpeg::graph {
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage)
 {
     return std::visit([](const auto& value) -> ::media::Status {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
+            if (!value.valid())
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Invalid video packet ingress evidence"));
+            return ::media::Status::success();
+        } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
             if (!value.canonical)
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                     "Video encode lineage requires canonical identity"));
@@ -63,7 +68,9 @@ namespace media::ffmpeg::graph {
 std::uint64_t mediaCodecLineageGeneration(const MediaCodecLineage& lineage) noexcept
 {
     return std::visit([](const auto& value) -> std::uint64_t {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
+            return value.generation;
+        } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
             return value.canonical ? value.canonical->generation : 0;
         } else {
         using Product = typename std::decay_t<decltype(value)>::element_type;

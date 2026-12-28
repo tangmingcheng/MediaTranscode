@@ -283,10 +283,10 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
         }
         const auto productName = mediaVideoDecodeLineageProductName(decoderProduct);
         if (productName.empty() ||
-            (decoderProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit &&
+            (requiresMediaDecoderCopyOpaque(decoderProduct) &&
              decoderLineage != MediaVideoLineagePropagation::CodecCopyOpaque))
             return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
-                "Source-AU decoding requires its planned COPY_OPAQUE lineage"));
+                "Picture identity requires its planned COPY_OPAQUE lineage"));
         for (const auto id : {nodes.codecResolver, nodes.videoDecode}) {
             if (!nodes.videoDecode.isValid() || !id.isValid()) continue;
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id,

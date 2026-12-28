@@ -19,7 +19,7 @@ namespace media::ffmpeg::graph {
     }
     if (lineage && (lineage->capacity == 0 ||
         mediaVideoDecodeLineageProductName(lineage->product).empty() ||
-        (lineage->product == MediaVideoDecodeLineageProduct::SourceAccessUnit &&
+        (requiresMediaDecoderCopyOpaque(lineage->product) &&
          lineage->propagation != MediaVideoLineagePropagation::CodecCopyOpaque) ||
         (lineage->propagation != MediaVideoLineagePropagation::CodecCopyOpaque &&
          lineage->propagation != MediaVideoLineagePropagation::SubmissionOrder))) {
