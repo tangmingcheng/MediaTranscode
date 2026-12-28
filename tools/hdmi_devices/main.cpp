@@ -52,7 +52,8 @@ void printConnector(const media::display::DrmConnectorSnapshot& port)
     std::cout << "port_id=" << port.port << " card=" << port.card << " connector=" << port.connectorId
               << " state=" << (port.connection == DRM_MODE_CONNECTED ? "connected" :
                   port.connection == DRM_MODE_DISCONNECTED ? "disconnected" : "unknown")
-              << " modes=" << port.modes.size() << " crtc=" << port.activeCrtcId;
+              << " modes=" << port.modes.size() << " crtc=" << port.activeCrtcId
+              << " cloned=" << port.cloned;
     if (port.active) {
         std::cout << " active=";
         printMode(*port.active);
@@ -66,6 +67,8 @@ void printConnector(const media::display::DrmConnectorSnapshot& port)
     }
     for (const auto& route : port.routes) {
         std::cout << "  candidate_crtc=" << route.crtcId << " plane=" << route.planeId
+                  << " crtc_idle=" << route.idleCrtc
+                  << " plane_type=" << (route.planeType ? std::to_string(*route.planeType) : "unknown")
                   << " bound_crtc=" << route.boundCrtcId << " zpos="
                   << (route.zPosition ? std::to_string(*route.zPosition) : "unknown") << " formats=";
         for (auto format : route.formats) {

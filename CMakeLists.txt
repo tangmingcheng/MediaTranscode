@@ -292,6 +292,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(TARGET PkgConfig::MT_DRM)
         add_library(media_transcode_drm STATIC
             src/internal/display/drm/DrmConnectorSnapshot.cpp
+            src/internal/display/drm/DrmObjectProperties.cpp
             src/internal/display/drm/DrmPrimeFramebuffer.cpp
             src/internal/display/drm/DrmPlaneCommit.cpp
             src/internal/display/drm/DrmScanoutLease.cpp

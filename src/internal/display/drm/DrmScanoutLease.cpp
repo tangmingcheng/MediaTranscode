@@ -82,6 +82,7 @@ Result<std::unique_ptr<DrmScanoutLease>, DrmScanoutFailure> DrmScanoutLease::acq
     auto existing = registry->cards.find(path);
     std::unique_ptr<Master> opened;
     if (existing == registry->cards.end()) {
+        std::lock_guard access(drmPrimaryAccess());
         opened = std::make_unique<Master>(path);
         if (opened->fd < 0) return Lease::failure({ErrorInfo::ioFailure("open KMS card", errno), Wait::None});
         // Authentication alone does not establish ownership on vendor kernels.
