@@ -16,7 +16,8 @@ public:
     DrmFramePresenter& operator=(const DrmFramePresenter&) = delete;
     ~DrmFramePresenter() noexcept;
 
-    DrmCommitStatus present(const ffmpeg::graph::MediaBufferRef& buffer);
+    DrmCommitStatus present(const ffmpeg::graph::MediaBufferRef& buffer,
+                            ffmpeg::graph::MediaPresentationReceipt& receipt);
     Status stop();
     static constexpr std::size_t retainedFrameSlots() noexcept
     {

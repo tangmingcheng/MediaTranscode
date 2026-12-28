@@ -36,7 +36,8 @@ Status DrmFramePresenter::import(Slot& slot, const MediaBufferRef& buffer)
     return status;
 }
 
-DrmCommitStatus DrmFramePresenter::present(const MediaBufferRef& buffer)
+DrmCommitStatus DrmFramePresenter::present(const MediaBufferRef& buffer,
+    ffmpeg::graph::MediaPresentationReceipt& receipt)
 {
     using Wait = ffmpeg::graph::MediaPresentationWait;
     auto* next = m_active == &m_slots.front() ? &m_slots.back() : &m_slots.front();
@@ -44,7 +45,7 @@ DrmCommitStatus DrmFramePresenter::present(const MediaBufferRef& buffer)
         return DrmCommitStatus::failure({clean.error(), Wait::None});
     if (auto imported = import(*next, buffer); !imported)
         return DrmCommitStatus::failure({imported.error(), Wait::None});
-    if (auto shown = m_commit.present(next->framebuffer, !m_active); !shown) return shown;
+    if (auto shown = m_commit.present(next->framebuffer, !m_active, receipt); !shown) return shown;
     // A successful blocking atomic commit has retired the previous scanout.
     auto* previous = m_active;
     m_active = next;

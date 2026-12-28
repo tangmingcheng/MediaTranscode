@@ -20,11 +20,12 @@ struct ModeBlob {
 };
 } // namespace
 
-DrmCommitStatus DrmPlaneCommit::present(const DrmPrimeFramebuffer& frame, bool first) const
+DrmCommitStatus DrmPlaneCommit::present(const DrmPrimeFramebuffer& frame, bool first,
+    ffmpeg::graph::MediaPresentationReceipt& receipt) const
 {
     if (!frame.id())
         return DrmCommitStatus::failure({ErrorInfo::invalidArgument("missing KMS presentation framebuffer"), Wait::None});
-    return submit(frame.id(), first);
+    return submit(frame.id(), first, &receipt);
 }
 
 Status DrmPlaneCommit::detach(const DrmPrimeFramebuffer& frame) const
@@ -34,11 +35,12 @@ Status DrmPlaneCommit::detach(const DrmPrimeFramebuffer& frame) const
     if (!current) return Status::failure(ErrorInfo::ioFailure("drmModeGetPlane on detach", errno));
     // Do not disable a plane that was already detached or replaced by a modeset.
     if (current->fb_id != frame.id() || current->crtc_id != m_placement.crtc) return Status::success();
-    auto result = submit(0, true);
+    auto result = submit(0, true, nullptr);
     return result ? Status::success() : Status::failure(result.error().error);
 }
 
-DrmCommitStatus DrmPlaneCommit::submit(unsigned fb, bool changeRoute) const
+DrmCommitStatus DrmPlaneCommit::submit(unsigned fb, bool changeRoute,
+    ffmpeg::graph::MediaPresentationReceipt* receipt) const
 {
     const auto& p = m_placement;
     std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> request(
@@ -98,6 +100,7 @@ DrmCommitStatus DrmPlaneCommit::submit(unsigned fb, bool changeRoute) const
         }
         return DrmCommitStatus::failure({std::move(error), wait ? Wait::Plane : Wait::None});
     }
+    if (receipt) receipt->accept();
     return DrmCommitStatus::success();
 }
 } // namespace media::display

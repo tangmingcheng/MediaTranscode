@@ -56,12 +56,13 @@ Chain WindowsSwapChain::open(const D3D11PresentationDevice& device, const Window
     return Chain::success(std::move(owner));
 }
 
-Result<WindowsPresentResult> WindowsSwapChain::present()
+Result<WindowsPresentResult> WindowsSwapChain::present(ffmpeg::graph::MediaPresentationReceipt& receipt)
 {
     using State = WindowsPresentResult;
     using Delivery = Result<State>;
     if (invalidated()) return Delivery::success(State::TopologyChanged);
     const auto hr = m_chain->Present(0, DXGI_PRESENT_DO_NOT_WAIT | DXGI_PRESENT_RESTRICT_TO_OUTPUT);
+    if (hr == S_OK) receipt.accept();
     if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return Delivery::success(State::Busy);
     if (hr == DXGI_STATUS_OCCLUDED) return Delivery::success(State::Occluded);
     if (hr == DXGI_STATUS_MODE_CHANGED || hr == DXGI_STATUS_MODE_CHANGE_IN_PROGRESS || invalidated())

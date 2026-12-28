@@ -127,10 +127,13 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
         }
     }
     if (generationEnd.value()) return processProgress(flushTarget());
-    auto result = m_target->submit(buffer, m_refresh.exchange(false));
+    MediaPresentationReceipt receipt;
+    auto result = m_target->submit(buffer, m_refresh.exchange(false), receipt);
     if (!result) return Step::failure(result.error());
+    if (receipt.completed && !receipt.acceptedAtNs)
+        return Step::failure(ErrorInfo::internalError("Display completion lacks platform acceptance"));
     m_wait = m_target->waitReason();
-    if (m_target->submitted()) ++m_presented;
+    if (receipt.completed) ++m_presented;
     else if (m_wait != MediaPresentationWait::None) ++m_skippedWaiting;
     else ++m_skipped;
     return processProgress();

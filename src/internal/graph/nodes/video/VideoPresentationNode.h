@@ -2,6 +2,7 @@
 
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/model/MediaPresentationWait.h"
+#include "internal/graph/model/MediaPresentationReceipt.h"
 #include "internal/graph/sync/MediaOwnerThreadGenerationPurge.h"
 #include <atomic>
 
@@ -14,8 +15,7 @@ class VideoPresentationTarget {
 public:
     enum class Reset { Flush, Stop };
     virtual ~VideoPresentationTarget() = default;
-    virtual Status submit(const MediaBufferRef& buffer, bool refresh) = 0;
-    virtual bool submitted() const noexcept = 0;
+    virtual Status submit(const MediaBufferRef& buffer, bool refresh, MediaPresentationReceipt& receipt) = 0;
     virtual MediaPresentationWait waitReason() const noexcept = 0;
     virtual Status clear(Reset reason) = 0;
 };

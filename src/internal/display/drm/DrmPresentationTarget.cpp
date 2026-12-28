@@ -29,10 +29,10 @@ public:
         : m_lease(std::move(lease)), m_scanout(std::move(scanout)), m_width(width), m_height(height),
           m_wait(m_scanout ? Wait::None : Wait::Disconnected) {}
 
-    bool submitted() const noexcept override { return m_wait == Wait::None; }
     Wait waitReason() const noexcept override { return m_wait; }
 
-    Status submit(const ffmpeg::graph::MediaBufferRef& frame, bool refresh) override
+    Status submit(const ffmpeg::graph::MediaBufferRef& frame, bool refresh,
+                  ffmpeg::graph::MediaPresentationReceipt& receipt) override
     {
         // Keep the two pinned buffers and their route until detachment succeeds.
         if (m_wait == Wait::Retirement) {
@@ -59,8 +59,9 @@ public:
             }
         }
         if (!m_scanout) return Status::success();
-        auto status = m_scanout->present(frame);
+        auto status = m_scanout->present(frame, receipt);
         if (status) {
+            receipt.completed = true;
             m_wait = Wait::None;
             return Status::success();
         }

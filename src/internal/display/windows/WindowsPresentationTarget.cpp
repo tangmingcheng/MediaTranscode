@@ -15,7 +15,6 @@ public:
     WindowsTarget(MediaWindowsPresentationPlan plan, double aspect)
         : m_plan(std::move(plan)), m_aspect(aspect) {}
 
-    bool submitted() const noexcept override { return m_submitted; }
     MediaPresentationWait waitReason() const noexcept override { return m_wait; }
 
     Status clear(Reset) override { return suspend(MediaPresentationWait::Topology); }
@@ -25,7 +24,6 @@ public:
         m_wait = reason;
         m_chain.reset();
         m_mode.reset();
-        m_submitted = false;
         return Status::success();
     }
 
@@ -52,9 +50,8 @@ public:
         return Status::success();
     }
 
-    Status submit(const MediaBufferRef& buffer, bool refresh) override
+    Status submit(const MediaBufferRef& buffer, bool refresh, MediaPresentationReceipt& receipt) override
     {
-        m_submitted = false;
         if (refresh || (m_chain && m_chain->invalidated())) {
             if (auto status = refreshDesktop(false); !status) return status;
         }
@@ -64,10 +61,10 @@ public:
             return Status::failure(ErrorInfo::unsupported("HDMI frame colorimetry changed"));
         if (auto status = m_plan.textures->transfer(buffer); !status) return status;
         m_plan.renderer->draw(m_chain->target(), m_viewport, m_plan.textures->luma(), m_plan.textures->chroma());
-        auto result = m_chain->present();
+        auto result = m_chain->present(receipt);
         if (!result) return Status::failure(result.error());
         if (result.value() == WindowsPresentResult::TopologyChanged) return suspend(MediaPresentationWait::Topology);
-        m_submitted = result.value() == WindowsPresentResult::Submitted;
+        receipt.completed = result.value() == WindowsPresentResult::Submitted;
         return Status::success();
     }
 
@@ -77,7 +74,6 @@ private:
     std::optional<WindowsDesktopMode> m_mode;
     D3D11_VIEWPORT m_viewport{};
     std::unique_ptr<WindowsSwapChain> m_chain;
-    bool m_submitted{};
     MediaPresentationWait m_wait{MediaPresentationWait::Topology};
 };
 } // namespace

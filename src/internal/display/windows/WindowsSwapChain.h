@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/display/windows/D3D11PresentationDevice.h"
+#include "internal/graph/model/MediaPresentationReceipt.h"
 #include "internal/display/windows/WindowsPresentationWindow.h"
 
 #include <dxgi1_2.h>
@@ -15,7 +16,7 @@ public:
         const WindowsDesktopMode& mode, const DXGI_SWAP_CHAIN_DESC1& description);
     bool invalidated() const noexcept { return m_window->invalidated(); }
     ID3D11RenderTargetView* target() const noexcept { return m_target.Get(); }
-    Result<WindowsPresentResult> present();
+    Result<WindowsPresentResult> present(ffmpeg::graph::MediaPresentationReceipt& receipt);
 
 private:
     WindowsSwapChain() = default;

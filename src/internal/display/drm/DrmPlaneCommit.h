@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DrmPrimeFramebuffer.h"
+#include "internal/graph/model/MediaPresentationReceipt.h"
 #include "DrmScanoutPlanner.h"
 
 namespace media::display {
@@ -13,10 +14,11 @@ class DrmPlaneCommit final {
 public:
     DrmPlaneCommit(int fd, const DrmPlanePlacement& placement)
         : m_fd(fd), m_placement(placement) {}
-    DrmCommitStatus present(const DrmPrimeFramebuffer& frame, bool first) const;
+    DrmCommitStatus present(const DrmPrimeFramebuffer& frame, bool first,
+                            ffmpeg::graph::MediaPresentationReceipt& receipt) const;
     Status detach(const DrmPrimeFramebuffer& frame) const;
 private:
-    DrmCommitStatus submit(unsigned fb, bool changeRoute) const;
+    DrmCommitStatus submit(unsigned fb, bool changeRoute, ffmpeg::graph::MediaPresentationReceipt* receipt) const;
     int m_fd;
     const DrmPlanePlacement& m_placement;
 };
