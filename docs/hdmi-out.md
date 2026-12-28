@@ -3574,3 +3574,38 @@ exec {hold}<&-; for p in /sys/class/drm/card0-HDMI-A-{1,2}; do /usr/bin/flock --
 ```
 
 .174 runuser/mpv 4187821/4187825 水扇原片自然结束 0，libvdpau_rockchip.so 缺失。.229 独立终端 1735846 的 fd 10 经 1771386 锁定 HDMI-A-2。CLI 1771887 在 preflight 返回 WouldBlock: HDMI port_id=/sys/devices/platform/display-subsystem/HDMI-A-2 HDMI port already reserved，退出 1，MPP client 12 driver is not ready。监控 1771888 仅一条 0.0% CPU、RSS 12156 KiB，未进入 DAG，无漂移或网络播放。fuser 返回 1。1771899/1771901 分别返回 0/75，证明 A-1 回收且 A-2 仍由原持有者独占。关闭 fd 10 后 1772381/1772383 均返回 0。此为冲突回收证据，未验证运行中重连。
+
+### 2026-12-28 RKMPP 双口探测被重复属性拒绝
+
+35f08313 从本地分支同步 7 文件并核验至 .229 /home/tang/MediaTranscode，为区分活动、闲置与克隆路径，使用 mtenv on、ffenv on、/home/tang/ffmpeg-rkmpp-92aec19-pps，PID 1784801 在 out/build/rk-release 重编 media_transcode_hdmi_devices 和 media_transcode_realtime_video_cli，日志到第 10/10 步并完成两个链接。运行设备工具 PID 1786049 退出 1，保留 MPP client 12 driver is not ready。两口断开。54/74/94/114 探测为主平面，134/148/162/176 均报 Unsupported: ambiguous DRM object property。此为只读探测，无媒体和 A/V 漂移。
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices 2>&1 | sed -E "s/ formats=.*NV12.*/ NV12/;s/ formats=.*//"; echo CLI_EXIT=${PIPESTATUS[0]}; systemctl is-active lightdm
+grep DRM_PROP_NAME_LEN /usr/include/libdrm/drm_mode.h | head -1
+python3 - <<'PY'
+import ctypes as c,os,collections
+print('query',os.getpid())
+u=c.c_uint32
+class Obj(c.Structure):
+ _fields_=[('n',u),('keys',c.POINTER(u)),('values',c.POINTER(c.c_uint64))]
+class Prop(c.Structure):
+ _fields_=[('id',u),('flags',u),('name',c.c_char*32)]
+lib=c.CDLL('libdrm.so.2')
+lib.drmModeObjectGetProperties.restype=c.POINTER(Obj)
+lib.drmModeGetProperty.restype=c.POINTER(Prop)
+fd=os.open('/dev/dri/card0',os.O_RDONLY)
+assert lib.drmSetClientCap(fd,c.c_uint64(3),c.c_uint64(1))==0
+for plane in (54,74,94,114,134,148,162,176):
+ o=lib.drmModeObjectGetProperties(fd,u(plane),u(0xeeeeeeee))
+ v=collections.defaultdict(list)
+ for i in range(o.contents.n):
+  prop=lib.drmModeGetProperty(fd,u(o.contents.keys[i]))
+  v[prop.contents.name.decode()].append((prop.contents.id,o.contents.values[i]))
+  lib.drmModeFreeProperty(prop)
+ print(plane,{k:p for k,p in v.items() if len(p)>1 or k in ('type','zpos')})
+ lib.drmModeFreeObjectProperties(o)
+os.close(fd)
+PY
+```
+
+按本机 libdrm 2.4.101 的头文件读取 card0，PID 1787572。后四个平面各自的 SHARE_ID 重复两次，均是同一编号 34，同一平面内值相同，依次为 0/2/4/6。type 编号 8、zpos 编号 139/153/167/181 各只出现一次。按 [DRM 属性的对象和值](https://docs.kernel.org/gpu/drm-kms.html) 核对同一个对象内的属性名、编号、当前值，三者全部一致才合为一条，编号或值冲突仍拒绝。未对厂商属性名作特判。

@@ -16,8 +16,11 @@ Result<DrmObjectProperties> readDrmProperties(int fd, unsigned object, unsigned 
         std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> prop(
             drmModeGetProperty(fd, props->props[i]), drmModeFreeProperty);
         if (!prop) return Properties::failure(ErrorInfo::ioFailure("drmModeGetProperty", errno));
-        if (!values.emplace(prop->name, DrmProperty{prop->prop_id, props->prop_values[i]}).second)
-            return Properties::failure(ErrorInfo::unsupported("ambiguous DRM object property"));
+        const DrmProperty current{prop->prop_id, props->prop_values[i]};
+        const auto [it, inserted] = values.emplace(prop->name, current);
+        if (!inserted && (it->second.id != current.id || it->second.value != current.value))
+            return Properties::failure(ErrorInfo::unsupported(
+                "conflicting DRM object property " + std::string(prop->name)));
     }
     return Properties::success(std::move(values));
 }
