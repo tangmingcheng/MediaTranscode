@@ -3530,3 +3530,17 @@ PY
 按文件名顺序，PNG 解码进程 .229 为 1683780、1684238、1684353、1684433、1684917、1684966、1685427，.174 为 4085370、4085435、4085493、4085836、4086026、4086077、4086141。原片 SHA256 为 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。
 
 </details>
+
+### 2026-12-28 RKMPP 双 HDMI OUT 直显基线，HDMI IN 原始 1080p60，无编码码率与 RC
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_hdmi_devices
+runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mtd0.1 2>&1 & sp=$!; echo RUN=$sp; sleep .5; pgrep -P $sp -a; wait $sp; echo EXIT=$?; tail -4 /tmp/mtd0.1
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id dual-hdmi --input-type hdmi --input /dev/video11 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd0.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=; do sleep .25; done) >/tmp/mtd0.stats & mon=$!; echo CLI=$cp MON=$mon; wait $cp; echo EXIT=$?;wait $mon; head -c 390 /tmp/mtd0.cli; cat /tmp/mtd0.stats; fuser /dev/video11; echo fuser=$?
+```
+
+c070ff40 实际运行。.174 水扇原片 runuser/mpv 4106140/4106144 自然结束 0，libvdpau_rockchip.so 缺失。.229 探测 1709962，card0 的 HDMI-A-1/2 分别为连接器 197/211，候选 CRTC 68/88，均断开，共用 NV12 候选平面 54/74/94/114。/dev/video11 有 1920×1080p60 信号。CLI 1711235 报 one --hdmi-out port_id is required for direct display，退出 2。监控 1711236 无采样，未进入 DAG，fuser 返回 1。MPP client 12 driver is not ready。纯视频无漂移，无网络播放器。此项为拒绝基线。
+
+实施沿用 [GStreamer tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 的分支隔离和 [queue](https://gstreamer.freedesktop.org/documentation/coreelements/queue.html) 的旧帧淘汰，单次采集或解码，每个端口有独立工作线程、单帧队列、呈现计数和绑定。planner 按分支累加持有上限，网络编码消费原共享源。初始绑定失败整组回收，断开只释放对应显示资源。
+
+[DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html) 规定每个设备同时仅有一个当前 master，同一文件描述上重复导入可返回同一个 GEM 句柄。[kmssink](https://gstreamer.freedesktop.org/documentation/kms/index.html) 支持指定设备 fd。[Weston 的平面检查](https://sources.debian.org/src/weston/16.0.2-1/libweston/backend-drm/drm.c/#L5327) 同时考虑在途、已占用和可路由状态。专用 DRM 按卡共享 master，预留不冲突的活动 CRTC 和空闲平面，互斥区只覆盖同卡 PRIME 导入至 GEM 关闭，不跨越阻塞显示提交。Windows 使用已有桌面窗口和交换链，不采用 DRM API，本轮不编译。
