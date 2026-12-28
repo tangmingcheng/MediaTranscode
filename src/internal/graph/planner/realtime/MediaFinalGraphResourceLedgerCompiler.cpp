@@ -249,10 +249,6 @@ compileLedger(
     ledger.terminalControlObjects = 0;
     std::uint64_t videoFrameEdgeSurfaces = 0;
     std::uint64_t pipelinePendingSurfaces = 0;
-    const bool hasVideoFilter = std::any_of(
-        graph.nodes().begin(), graph.nodes().end(), [&](const MediaNode& node) {
-            return selected(node.id) && node.kind == MediaNodeKind::VideoFilter;
-        });
 
     try {
         ledger.entries.reserve(graph.edges().size() + graph.nodes().size());
@@ -612,13 +608,24 @@ compileLedger(
             }
             std::vector<std::uint64_t> incidentCapacities;
             std::string filterInputRetentionAuthority;
+            std::optional<std::uint64_t> acquiringCapacity, descriptorCapacity, filterRetainedInputs;
             std::uint64_t retainedVideoSurfaces = 0;
-            // Presentation holds upstream frame references, never encoder input pool surfaces.
-            if (node.kind == MediaNodeKind::VideoFrameRate &&
-                !hasVideoFilter) {
-                retainedVideoSurfaces = 2;
-            } else if (node.kind == MediaNodeKind::VideoFilter) {
-                retainedVideoSurfaces = 1;
+            // Only storage retained on the encoder side of this branch belongs to its pool.
+            if (node.kind == MediaNodeKind::VideoFilter) {
+                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+                if (!execution) return Result::failure(execution.error());
+                filterRetainedInputs = execution.value().output.maximumRetainedInputFrames;
+                filterInputRetentionAuthority = execution.value().output.inputRetentionAuthority;
+                if (execution.value().timing == MediaVideoFilterTimingAuthority::PreparedEncoderMetadata)
+                    retainedVideoSurfaces = 1;
+            } else if (node.kind == MediaNodeKind::VideoFrameRate) {
+                for (const auto& edge : graph.edges()) {
+                    if (edge.from.nodeId != node.id || edge.payloadKind != MediaPayloadKind::Frame) continue;
+                    const auto* target = graph.findNode(edge.to.nodeId);
+                    if (!target) return Result::failure(::media::ErrorInfo::invalidArgument(
+                        "Frame rate output lacks a downstream surface owner"));
+                    if (target->kind != MediaNodeKind::VideoFilter) retainedVideoSurfaces = 2;
+                }
             } else if (node.kind == MediaNodeKind::VideoPreparation) {
                 // Pending input is moved into the reservation, not copied pixels.
                 retainedVideoSurfaces = 1;
@@ -636,7 +643,6 @@ compileLedger(
                 if (edge.from.nodeId == node.id || edge.to.nodeId == node.id)
                     incidentCapacities.push_back(static_cast<std::uint64_t>(edge.policy.queuePolicy.capacity));
             }
-            std::optional<std::uint64_t> acquiringCapacity, descriptorCapacity, filterRetainedInputs;
             if (node.kind == MediaNodeKind::RtpPacketClockBinder) {
                 auto acquiring = optionUnsigned(node, "rtp_clock_binder.acquiring_capacity");
                 if (!acquiring) return Result::failure(acquiring.error());
@@ -646,12 +652,6 @@ compileLedger(
                 auto descriptors = optionUnsigned(node, "rtp.ingress.descriptor_capacity");
                 if (!descriptors) return Result::failure(descriptors.error());
                 descriptorCapacity = descriptors.value();
-            }
-            if (node.kind == MediaNodeKind::VideoFilter) {
-                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
-                if (!execution) return Result::failure(execution.error());
-                filterRetainedInputs = execution.value().output.maximumRetainedInputFrames;
-                filterInputRetentionAuthority = execution.value().output.inputRetentionAuthority;
             }
             auto nodeRetention = MediaNodeReferenceRetentionPlanner::plan({node.kind, incidentCapacities,
                 acquiringCapacity, descriptorCapacity, filterRetainedInputs});
