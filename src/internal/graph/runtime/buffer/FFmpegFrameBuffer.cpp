@@ -34,6 +34,14 @@ const AVFrame* FFmpegFrameBuffer::frame() const noexcept
     return m_frame.get();
 }
 
+::media::Status FFmpegFrameBuffer::bindVideoIngress(std::int64_t receivedAtNs)
+{
+    if (!m_frame || streamKind() != MediaStreamKind::Video || m_videoIngressNs || receivedAtNs <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid or repeated video ingress time"));
+    m_videoIngressNs = receivedAtNs;
+    return ::media::Status::success();
+}
+
 ::media::Status FFmpegFrameBuffer::bindCaptureClock(std::uint64_t generation)
 {
     if (!m_frame || m_captureTiming || !generation || m_frame->pts == AV_NOPTS_VALUE ||
@@ -50,7 +58,8 @@ const AVFrame* FFmpegFrameBuffer::frame() const noexcept
 
 MediaOwnedVideoFrame FFmpegFrameBuffer::takeFrame() noexcept
 {
-    return {std::move(m_frame), std::exchange(m_readiness, std::nullopt)};
+    return {std::move(m_frame), std::exchange(m_readiness, std::nullopt),
+        std::exchange(m_videoIngressNs, std::nullopt)};
 }
 
 ::media::Status FFmpegFrameBuffer::setReadiness(MediaVideoFrameReadiness readiness)

@@ -87,7 +87,14 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (!reservation) return Step::failure(reservation.error());
         using Clock = CaptureTiming::Clock;
         const auto beforeRead = Clock::now();
-        auto frame = audio ? m_session->readAudio(*m_audioBlock) : m_session->readVideo();
+        std::optional<std::int64_t> videoIngress;
+        auto frame = [&]() -> Result<FramePtr> {
+            if (audio) return m_session->readAudio(*m_audioBlock);
+            auto video = m_session->readVideo();
+            if (!video) return Result<FramePtr>::failure(video.error());
+            videoIngress = video.value().receivedAtNs;
+            return Result<FramePtr>::success(std::move(video.value().frame));
+        }();
         if (!frame) {
             if (frame.error().code == ErrorCode::WouldBlock) continue;
             return Step::failure(frame.error());
@@ -151,9 +158,12 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
         if (!payload) return Step::failure(payload.error());
         payload.value()->setTimeDescriptor(time);
+        auto* captured = dynamic_cast<FFmpegFrameBuffer*>(payload.value().get());
+        if (!captured) return Step::failure(ErrorInfo::internalError("Capture output requires a frame buffer"));
+        if (videoIngress) {
+            if (auto status = captured->bindVideoIngress(*videoIngress); !status) return Step::failure(status.error());
+        }
         if (m_generation) {
-            auto* captured = dynamic_cast<FFmpegFrameBuffer*>(payload.value().get());
-            if (!captured) return Step::failure(ErrorInfo::internalError("Capture output requires a frame buffer"));
             if (auto status = captured->bindCaptureClock(*m_generation); !status) return Step::failure(status.error());
         }
         if (auto status = reservation.value().attachTo(*payload.value()); !status)

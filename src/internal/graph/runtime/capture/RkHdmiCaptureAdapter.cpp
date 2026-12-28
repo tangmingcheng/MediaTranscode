@@ -55,9 +55,9 @@ public:
         return Result<void>::success();
     }
 
-    Result<FramePtr> readVideo() override
+    Result<MediaCapturedVideo> readVideo() override
     {
-        if (!m_pool) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has not started"));
+        if (!m_pool) return Result<MediaCapturedVideo>::failure(ErrorInfo::notInitialized("capture has not started"));
         auto frame = m_pool->dequeue();
         const auto now = Clock::now();
         const auto period = std::chrono::microseconds(m_videoDuration);
@@ -66,37 +66,38 @@ public:
             // A missed period triggers a wire query, never a synthetic loss event.
             if (frame.error().code == ErrorCode::WouldBlock && now >= m_nextSignalCheck) {
                 auto status = m_receiver->verifySignal();
-                if (!status) return Result<FramePtr>::failure(status.error());
+                if (!status) return Result<MediaCapturedVideo>::failure(status.error());
                 m_nextSignalCheck = now + period;
             }
-            return Result<FramePtr>::failure(frame.error());
+            return Result<MediaCapturedVideo>::failure(frame.error());
         }
         m_nextSignalCheck = now + period;
         // Audio can change without a video source event. Sample once per
         // delivered frame, never on repeated nonblocking dequeue attempts.
         auto rate = probeRkHdmiAudioRate(m_receiver->descriptor());
-        if (!rate) return Result<FramePtr>::failure(rate.error());
+        if (!rate) return Result<MediaCapturedVideo>::failure(rate.error());
         if (rate.value().has_value() != m_facts.audio.has_value()) {
             // The last queued frame can outlive the link and its audio packets.
             if (!rate.value()) {
                 auto signal = m_receiver->verifySignal();
-                if (!signal) return Result<FramePtr>::failure(signal.error());
+                if (!signal) return Result<MediaCapturedVideo>::failure(signal.error());
             }
-            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::hardwareUnavailable(
                 rate.value() ? "HDMI audio appeared; reopen capture"
                              : "HDMI audio disappeared; reopen capture"));
         }
         if (rate.value() && *rate.value() != m_facts.audio->sampleRate)
-            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::hardwareUnavailable(
                 "HDMI audio sample rate changed; reopen capture"));
+        const auto receivedAt = frame.value()->receivedAtNs();
         const auto sequence = frame.value()->sequence();
         if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
-            return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
 #ifdef MT_HAVE_RGA_CANVAS
         const int dma = m_transfer ? frame.value()->dmaBufDescriptor(0) : -1;
 #endif
         auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
-        if (!wrapped) return wrapped;
+        if (!wrapped) return Result<MediaCapturedVideo>::failure(wrapped.error());
         // Keep the raw driver stamp for capture diagnostics. Media PTS denotes
         // the first active pixel, in the same monotonic domain as PCM sample 0.
         m_lastPts = wrapped.value()->pts;
@@ -108,9 +109,13 @@ public:
         ++m_dequeued;
         wrapped.value()->duration = m_videoDuration;
 #ifdef MT_HAVE_RGA_CANVAS
-        if (m_transfer) return m_transfer->convert(*wrapped.value(), dma);
+        if (m_transfer) {
+            auto converted = m_transfer->convert(*wrapped.value(), dma);
+            if (!converted) return Result<MediaCapturedVideo>::failure(converted.error());
+            wrapped = std::move(converted);
+        }
 #endif
-        return wrapped;
+        return Result<MediaCapturedVideo>::success({std::move(wrapped).value(), receivedAt});
     }
 
     Result<void> stop() override

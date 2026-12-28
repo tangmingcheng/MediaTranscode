@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/capture/V4l2CaptureBuffers.h"
 
 #ifdef __linux__
+#include "internal/graph/time/MediaSteadyClock.h"
 #include <cerrno>
 #include <new>
 #include <sys/ioctl.h>
@@ -48,6 +49,7 @@ Result<std::unique_ptr<V4l2CapturedFrame>> V4l2CaptureBuffers::dequeue()
         if (error == EAGAIN) return Frame::failure(ErrorInfo::wouldBlock("V4L2 frame is not ready"));
         return Frame::failure(ErrorInfo::ioFailure("V4L2 VIDIOC_DQBUF", error));
     }
+    frame->m_receivedAtNs = mediaSteadyClockNowNs();
     if (buffer.index >= m_slots.size()) return Frame::failure(ErrorInfo::ioFailure("invalid V4L2 slot index"));
     frame->m_owner = shared_from_this();
     frame->m_index = buffer.index;

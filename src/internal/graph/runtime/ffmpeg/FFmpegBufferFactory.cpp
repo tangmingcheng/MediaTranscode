@@ -289,11 +289,15 @@ namespace media::ffmpeg::graph {
         : MediaLineageAllocationScope(MediaRuntimeLineageAllocation{});
     auto wrapped = wrapFrame(std::move(cloned), streamKind, std::move(allocation));
     if (!wrapped) return wrapped;
-    if (const auto* readiness = FFmpegFrameView::readiness(source)) {
-        auto* target = dynamic_cast<FFmpegFrameBuffer*>(wrapped.value().get());
-        if (!target) return ::media::Result<MediaBufferRef>::failure(
-            ::media::ErrorInfo::internalError("Cloned frame wrapper lacks readiness binding"));
-        auto bound = target->setReadiness(*readiness);
+    auto* target = dynamic_cast<FFmpegFrameBuffer*>(wrapped.value().get());
+    if (!target) return ::media::Result<MediaBufferRef>::failure(
+        ::media::ErrorInfo::internalError("Cloned frame lacks storage"));
+    if (sourceReadiness) {
+        auto bound = target->setReadiness(*sourceReadiness);
+        if (!bound) return ::media::Result<MediaBufferRef>::failure(bound.error());
+    }
+    if (auto received = FFmpegFrameView::videoIngressNs(source)) {
+        auto bound = target->bindVideoIngress(*received);
         if (!bound) return ::media::Result<MediaBufferRef>::failure(bound.error());
     }
     const auto& payloadCredit = FFmpegFrameView::payloadCredit(source);

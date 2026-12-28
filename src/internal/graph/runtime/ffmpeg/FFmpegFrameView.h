@@ -14,6 +14,7 @@ class FFmpegFrameView final {
 public:
     static AVFrame* writableFrame(const MediaBufferRef& buffer) noexcept;
     static const AVFrame* frame(const MediaBufferRef& buffer) noexcept;
+    static std::optional<std::int64_t> videoIngressNs(const MediaBufferRef& buffer) noexcept;
     static const MediaVideoFrameReadiness* readiness(const MediaBufferRef& buffer) noexcept;
     static bool isFrame(const MediaBufferRef& buffer) noexcept;
     static std::optional<std::uint64_t> generation(const MediaBufferRef& buffer) noexcept;
