@@ -12,17 +12,20 @@
 
 找到目标接口所在行。复制 port_id= 之后、下一个空格之前的完整字符串。state=connected 表示已接屏。多个端口同时连接时，先核对物理接线。该字符串标识本机接口，无需打开对应文件。不要填 connector 数字、显卡设备、采集设备、显示器型号或 IP。换主机、换口或驱动拓扑变化后重新枚举。
 
-实时 CLI 已接入 Linux RKMPP 单路 HDMI IN 纯视频直显，需要专用 DRM 权限、活动显示模式和可用 NV12 平面。SDK 和 JSON 计划使用相同的 port_id 字符串，尚未接入。
+RKMPP 实时 CLI 支持 HDMI IN、RTP、TS/UDP 和 RTSP 的视频直显，也可与硬件视频转码并行。每个显示口分别写一次 `--hdmi-out`，同一物理口不能重复。下例在 .229 指定 A-2，最后一行示例同时使用两个端口。两种示例择一追加到带 `--no-audio` 的实时输入命令。SDK 和 JSON 尚未接入。
+
+Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已知接口断开时仍保留跨进程独占，日志中按 port_id 查看 wait_reason、skipped_waiting、completed_commits。设备接入后依赖新视频帧刷新。无活动路由时可按驱动声明的首选逐行模式规划空闲控制器，双口冷接入仍待实屏验证。
 
 ```text
 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
+--hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
 ```
 
 2026-12-23 用 ae659536 的 tools/hdmi_devices/main.cpp 同步至 .229 原工程，沿用前述环境、前缀及构建目录，重编 media_transcode_hdmi_devices 核对字段。上述命令退出 0，HDMI-A-2 连接 Samsung U28E590，当前 3840×2160p30，HDMI-A-1 未连接。HDMI IN 为 /dev/video11，1920×1080p60。.111 的 4K 电视待接入，届时在该主机独立确认端口。
 
 ### Windows 桌面接口查询
 
-在已登录桌面运行 `D:\Code\MyCode\MediaTranscode\out\build\x64-release\media_transcode_hdmi_devices.exe`。当前仅查询端口，尚未接入 Windows 视频呈现。
+在已登录桌面运行 `D:\Code\MyCode\MediaTranscode\out\build\x64-release\media_transcode_hdmi_devices.exe`。已接入使用 CUDA 和 D3D11 的桌面全屏直显代码，需活动的独立桌面、匹配的适配器和已验证的媒体格式。Windows 并行网络输出尚未打通。本轮只编译 RKMPP，双口改动未在 Windows 编译或验收。
 
 复制 `port_id=win-hdmi-...` 等号右侧完整值，保留所有 `~` 转义。前段数字是 HDMI 实例，余下是显卡设备路径。不能只填接口序号。按 [Microsoft 接口实例定义](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_target_device_name)，同类接口仅一个时实例可为 0。显卡、驱动或拓扑变化后需重新枚举。
 
