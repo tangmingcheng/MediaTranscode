@@ -40,6 +40,7 @@ private:
         std::optional<MediaNodeProcessResult> completedCommitResult;
         std::optional<MediaControlBufferKind> videoEnd;
         std::optional<MediaControlBufferKind> audioEnd;
+        bool mediaPublished = false;
         bool generationEndPublished = false;
         bool nextEqualTimeVideo = false;
         bool firstVideoHeadDiagnosticEmitted = false;
@@ -103,7 +104,8 @@ public:
     generationPurgeTarget() const noexcept;
     ::media::Status start(MediaGraphExecutionContext& context) override;
     ::media::Status requestDrain(MediaGraphExecutionContext& context);
-    bool drainRetiredByPurge() const noexcept;
+    enum class DrainState { Open, Requested, PublishingEof, BeforePublication, SourceRetired };
+    DrainState drainState() const noexcept;
     ::media::Result<MediaNodeProcessResult> process(
         MediaGraphExecutionContext& context) override;
     ::media::Status flush(MediaGraphExecutionContext& context) override;
@@ -123,7 +125,6 @@ protected:
         const MediaBufferRef& buffer) override;
 
 private:
-    enum class DrainState { Open, Requested, RetiredByPurge };
     std::atomic<DrainState> m_drain{DrainState::Open};
     using Input = MediaAvSchedulerInput;
     ::media::Status configure(MediaGraphExecutionContext& context);

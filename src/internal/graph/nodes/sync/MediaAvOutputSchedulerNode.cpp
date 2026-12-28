@@ -82,9 +82,9 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
     return ::media::Status::success();
 }
 
-bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
+MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() const noexcept
 {
-    return m_drain.load(std::memory_order_acquire) == DrainState::RetiredByPurge;
+    return m_drain.load(std::memory_order_acquire);
 }
 
 ::media::Status MediaAvOutputSchedulerNode::configure(
@@ -258,8 +258,9 @@ bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no registered sync group"));
     }
-    const auto drain = m_drain.load(std::memory_order_acquire);
-    if (drain == DrainState::RetiredByPurge) return processWaiting();
+    const auto drain = drainState();
+    if (drain == DrainState::BeforePublication || drain == DrainState::SourceRetired)
+        return processWaiting();
     const bool awaitingEpoch = m_group->lifecycleState() == MediaAvSyncGroupRuntime::LifecycleState::AwaitingEpoch;
     if (awaitingEpoch && drain == DrainState::Open) {
         return ::media::Result<MediaNodeProcessResult>::success(
@@ -270,6 +271,33 @@ bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
         if (!arbitration) {
             return ::media::Result<MediaNodeProcessResult>::failure(arbitration.error());
         }
+        if (drain == DrainState::Requested) {
+            auto& owner = arbitration.value();
+            if (!owner.scheduledDrain()) {
+                if (auto status = owner.requestScheduledDrain(); !status)
+                    return processProgress(std::move(status));
+            }
+            const auto closing = *owner.scheduledDrain();
+            using Stage = MediaAvScheduledDrainStage;
+            if (closing.stage == Stage::SourceRetired) {
+                m_drain.store(DrainState::SourceRetired, std::memory_order_release);
+                return processWaiting();
+            }
+            if (closing.stage != Stage::SourceFence) {
+                // Only this worker publishes access units. A retained first
+                // transfer has to commit even before the observer sees Running.
+                refreshGenerationSession();
+                if (!m_generationData->mediaPublished && !m_generationData->pendingCommit) {
+                    m_drain.store(DrainState::BeforePublication, std::memory_order_release);
+                    return processWaiting();
+                }
+                if (closing.stage != Stage::OrderedEof || !m_generationData->activation ||
+                    closing.generation != m_generationData->activation->generation)
+                    return processProgress(::media::Status::failure(::media::ErrorInfo::cancelled(
+                        "Scheduled output stop lost its published generation")));
+                m_drain.store(DrainState::PublishingEof, std::memory_order_release);
+            }
+        }
         const auto phase = arbitration.value().reacquisition().phase;
         if (reacquisitionInProgress(phase)) {
             // Purge callbacks can still replace the session in Purging. Only
@@ -277,12 +305,6 @@ bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
             // arbitration that prevents another transition from beginning.
             if (phase != MediaAvReacquisitionPhase::Acquiring &&
                 phase != MediaAvReacquisitionPhase::ReadyForActivation) {
-                return processWaiting();
-            }
-            // All owners, including the sender, have acknowledged the purge.
-            // No target generation can publish while arbitration is held.
-            if (drain == DrainState::Requested) {
-                m_drain.store(DrainState::RetiredByPurge, std::memory_order_release);
                 return processWaiting();
             }
             auto mutation = m_generationState->reserveSessionMutation();
@@ -352,10 +374,9 @@ bool MediaAvOutputSchedulerNode::drainRetiredByPurge() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no active scheduling state"));
     }
-    // The base completes any retained transfer before calling onProcess.
-    // An ordered source fence already in progress must reach the sender first.
-    if (m_drain.load(std::memory_order_acquire) == DrainState::Requested &&
-        !m_group->sourceDrainSnapshot())
+    // The owner chose EOF under generation arbitration. The base finishes
+    // any retained transfer first, without holding that arbitration lock.
+    if (drainState() == DrainState::PublishingEof)
         return publishEnd(context, MediaControlBufferKind::Eof);
     auto video = fillHead(context, Input::Video);
     if (!video) return ::media::Result<MediaNodeProcessResult>::failure(video.error());
@@ -1048,6 +1069,8 @@ MediaAvOutputSchedulerNode::reserveOutputCommit(
 MediaNodeProcessResult MediaAvOutputSchedulerNode::applyCommit(
     MediaAvSchedulerPendingCommit commit)
 {
+    if (commit.kind != MediaAvSchedulerCommitKind::Terminal)
+        m_generationData->mediaPublished = true;
     if (commit.kind == MediaAvSchedulerCommitKind::Video) {
         m_generationData->videoProgress = std::move(commit.videoProgress);
         m_generationData->videoHead.reset();

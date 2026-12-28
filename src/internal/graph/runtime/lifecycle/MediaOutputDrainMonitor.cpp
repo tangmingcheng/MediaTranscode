@@ -42,9 +42,13 @@ namespace media::ffmpeg::graph {
     for (;;) {
         if (const auto failure = runtime.threadedExecutor().primaryFailure())
             return ::media::Status::failure(failure->error);
-        if (scheduled && scheduled->get().drainRetiredByPurge()) {
-            trace("retired_by_purge");
-            return ::media::Status::success();
+        if (scheduled) {
+            using State = MediaAvOutputSchedulerNode::DrainState;
+            const auto state = scheduled->get().drainState();
+            if (state == State::BeforePublication || state == State::SourceRetired) {
+                trace(state == State::BeforePublication ? "before_publication" : "source_retired");
+                return ::media::Status::success();
+            }
         }
         // The aggregates can keep servicing control traffic after closing
         // their media outputs. Ordinary workers must finish and exit.

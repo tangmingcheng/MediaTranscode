@@ -850,8 +850,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         enterStage(MediaRealtimeVideoRunStage::RuntimeCompletion);
         auto outputCompletion = outputs ? outputs->finish(waitOutcome.status) : ::media::Status::success();
         if (waitOutcome.status && outputCompletion && fixedOutput &&
-            fixedOutput->running() && waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop) {
-            if (continuousDrainPlan)
+            waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop) {
+            if (continuousDrainPlan && fixedOutput->running())
                 outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
             else if (scheduledDrainPlan)
                 outputCompletion = drainScheduledOutput(runtime, *scheduledDrainPlan, policy.pollInterval());
