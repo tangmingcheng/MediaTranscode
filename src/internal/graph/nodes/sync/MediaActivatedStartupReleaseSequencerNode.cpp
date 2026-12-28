@@ -397,29 +397,24 @@ MediaActivatedStartupReleaseSequencerNode::process(
             return failTerminal(::media::ErrorInfo::notInitialized(
                 "Activation release sequencer requires its A/V sync group"));
         }
-        // Enter arbitration after channel capacity is locked, including
-        // prepared outputs. Keep it through publication of the same event.
-        const auto activate = [&]() -> ::media::Status {
-            auto reserved = activationGroup->reserveGenerationArbitration();
-            if (!reserved) return ::media::Status::failure(reserved.error());
-            initialReservation.emplace(std::move(reserved).value());
-            if (initialReservation->scheduledDrain())
-                return ::media::Status::failure(::media::ErrorInfo::wouldBlock(
-                    "Output stop withheld the initial activation"));
-            const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(eventForCommit.get());
-            if (!event) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                "Initial release requires its bound activation event"));
-            return m_capability.activateInitial(event->activation());
-        };
+        // Display and hardware transfer take generation arbitration before
+        // observing startup preparation. Keep that order for authorization.
+        // The prepared channels cannot publish until authorization succeeds.
+        auto reserved = activationGroup->reserveGenerationArbitration();
+        if (!reserved) return failTerminal(reserved.error());
+        initialReservation.emplace(std::move(reserved).value());
+        if (initialReservation->scheduledDrain())
+            return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
+
+        const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(eventForCommit.get());
+        if (!event) return failTerminal(::media::ErrorInfo::invalidArgument(
+            "Initial release requires its bound activation event"));
+        const auto activate = [this, event] { return m_capability.activateInitial(event->activation()); };
         auto activated = m_preparationCapability
             ? m_preparationCapability->authorizeRelease(release->epoch().generation,
-                  transaction->releaseIdentity(), [&activate] { return activate(); })
+                  transaction->releaseIdentity(), activate)
             : activate();
-        if (!activated) {
-            if (initialReservation && initialReservation->scheduledDrain())
-                return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
-            return failTerminal(activated.error());
-        }
+        if (!activated) return failTerminal(activated.error());
         // Classification takes the coordinator state mutex only. A second
         // publication reservation would reacquire the held arbitration lock.
         const auto disposition = activationGroup->classifyStartupRelease(
