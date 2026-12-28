@@ -81,6 +81,7 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS full packet arrived before its provenance prefix"));
         }
+        if (auto counted = m_pesProvenance->onPacket(packet); !counted) return counted;
         auto assembled = m_assembler->onPacket(packet);
         if (!assembled) return assembled;
         if (!m_inventoryDirty) return ::media::Status::success();
