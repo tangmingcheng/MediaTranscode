@@ -3666,3 +3666,11 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd4.ts -map 0:v:0 -an -f
 .174 FFmpeg 141007、144211 各发 943 帧自然退出 0，第二次前间隔 20 秒。.229 CLI 1870555 确认监听后发流，监测 1870556。停源后仍监听，SIGINT caller_stop 退出 0。MPP client 12 driver is not ready、cleaning misc group 保留。两路 disconnected 各接收并跳过 1822，边 17/18 丢 0，提交 0。第 2 代接收差 20229410631 ns，输入 Packet corrupt 对应 invalid_boundary_pes 丢 1 个 PTS 1539000。两次合计源 1886，解码接收及输出各 1822，边 11 进出 1822，边 12 进出 1815，RGA 后段和编码 1814，软件帧 0。差额尚未完全归因。单核 CPU 均/峰 25.21/74.32%，工作集 29761536 → 77414400 B，298 个 ps 样本 RSS 峰/末 76924/76856 KiB。载荷 38468 次借还平衡，峰值 11806036 B，worker 错误、压力失败均 0，stalledIntervals=8。仅视频，无 A/V 漂移。
 
 提交 38376，过期、迟发和 WouldBlock 均 0。tcpdump 1870548 退出 0，捕获 38376，过滤计数 38383，内核丢包 0。PID 1878620 复用 mt59m 解析脚本改为 /tmp/mtd4.pcap，1880135 同步写出每包 UDP 载荷至 /tmp/mtd4.ts。CC 跳变 0，1814 个 PES 中 1812 个步长 1500，序号 874 步长 1821623，实到间隔 20240082 µs，NAL 类型 1。PCR 实到间隔最大 100729 µs。离线 FFmpeg 1880140 退出 0，报 timestamp discontinuity 20223589，解码 1814 帧无损坏告警。VLC 3804 退出 0，14 张抽 9 张，停源重复画面后再次变化。迟显 32 次，重启约 19.36 s，窗口关闭后仍报 30.96 s、D3D11VA 6/28 及 SetThumbNailClip 0x800706F4。保留帧差、停顿和迟显问题，不计第 41 项实屏验收通过。
+
+### 2026-12-28 RKMPP TS/UDP → 双 HDMI 视频 + TS/UDP HEVC 2560×1440p60 CBR 12000 kb/s、AAC 48 kHz 双声道 CBR 192 kb/s 预检拒绝
+
+```sh
+/home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null & cp=$!; echo CLI=$cp; ps -p $cp -o pid,pcpu,rss; wait $cp; echo RC=$?; ps -p $cp -o pid,comm; ss -lunp|grep 61884
+```
+
+.229 版本 3d4db92f，CLI 1890045 在绑定前报 Unsupported: Shared display requires a video-only source，退出 1。尚未到媒体探测，未启动发流、接收和抓包。ps 首样未留存，未建立 CPU/RSS 趋势，无 A/V 漂移。无该 PID 或 61884 占用，未创建临时文件。请求仅让网络分支编码音频，现有控制器将整个输入错误地限制成纯视频。
