@@ -4222,3 +4222,11 @@ media_transcode_realtime_video_cli --media-id hdmi-rtp-h264 --input-type rtp --o
 - 两次各 943 帧，15.70 s，8220.4 kb/s，均退出 0。首段 448 次提交，停源后保持监听，第二段换 SSRC，关键帧恢复，generation=1，接收间隔 34985728232 ns。共 1 个标记无完整单元，29 个单元等关键帧，42 个包等时钟。准入、DRM PRIME 解码、RGA 各 1856，软件 0。边 3–5 无丢弃，显示边 6 入 1856、出 906、丢 950。60 fps 源对 30 Hz 屏，队列丢弃不能算作延迟超限次数。
 - 节点到达、平台接受、计时各 906，缺测、无效均 0。收包至平台接受均 60668121 ns，P50/P95/P99 上界 56098815/73924607/74973183 ns，最大 875873878 ns 已出现在前 7 个样本。节点前均 27496637 ns、峰 853491016 ns。D24 离线 1856 次缺测，本次接屏计入平台样本，不能直接对比两次的提交总数。
 - 302 点 RSS 3216→峰及末 26688 KiB，单核均/峰 10.08%/34.04%，图峰 150265167 B、13 对象，23189 次预留全部释放。无音频、VLC 回送。停源后再次等待，SIGINT caller_stop 退出 0，workerErrors=0。桌面已恢复。第 1 项目视、乱序专项及 Windows 同规格复验仍待进行。
+
+### D25b 后续设计，单源固定音视频网络输出的主动停止
+
+D25b 的 caller_stop 先关闭所有 worker，截断已开始发送的 P 帧。按 [GStreamer EOS](https://gstreamer.freedesktop.org/documentation/additional/design/events.html#eos)、[有界队列](https://gstreamer.freedesktop.org/documentation/coreelements/queue.html#queue:flush-on-eos) 和 [FFmpeg 封装收尾](https://ffmpeg.org/doxygen/trunk/group__lavf__encoding.html) 区分尚未调度的积压和已交给协议栈的完整单元。[RFC 3550 §6.3.7](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.3.7) 对离会报告有发送条件，沿用现有协议节点的决定。
+
+- planner 按已登记的 A/V scheduler 及媒体边规划到 datagram sender 的有序结束路径，启动前核实归属、终点和进度时限。固定合屏沿用聚合器排空，动态分支沿用其入口 EOF。RTSP 由独立发布器管理，未使用该发送器。
+- 控制线程只请求并唤醒。调度线程先完成在途事务，再在单元边界发布当前代 EOF，已发布的代次结束按既有屏障处理。已清理的旧代不重启。下游按原队列、截止和背压依次完成封装、协议尾报及端口关闭。无新媒体线程、无额外像素或报文缓存。
+- 只统计目标链路的载荷进度及线程完成，失败保留首错，无进展受现有超时约束。重测接屏 D25b 的发送批次、VLC、停源行为、最后帧、RTCP、漂移与资源，同时核对 HEVC、TS/UDP 和分离 RTP。共用 Windows 路径保留待验。
