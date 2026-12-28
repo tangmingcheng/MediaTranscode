@@ -4356,3 +4356,18 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 水扇原片三次自然结束，HDMI IN 持续采集。4818 帧无序号断点，编码器 DRM PRIME 4794、软件 0。未接屏等待分支和接屏分支分别丢 236、2423 帧。接屏 2393 次接受全部计时，均值 49.239 ms，P50/95/99 上界 49.021/51.642/52.167 ms，最大 565.083 ms。首份非空统计仅 2 次接受就已达最大值，其中到显示节点最大 530.358 ms，后续最大值未增加。仍需核对起播积压。
 - 78048 媒体报、20 个 RTCP 复合报含一次 BYE，生成、提交与实抓对应，RTP 序号及 CC 无断点，无超大、缺参考、过期或迟交。视频 4779、AAC 3733，PTS 步长 1500、1920。957 个 PCR，实抓最大间隔 93539 µs。首帧 PTS 比首 PCR 领先 13880 个 90 kHz 刻度，首 PES 晚 52979 µs 出站。离线 4779 帧解码退出 0。VLC 抽查三段运动和间隔桌面，初始缓冲 1083 ms、音频迟到 108767 µs，视频迟显 5 次最大 80 ms，关闭时有缩略图错误。
 - CLI 单核 CPU 均值/峰值 87.63%/139.13%，272 点 RSS 19328→32620 KiB，图载荷峰值 114203549 B、末 0。漂移 81 点原相位 12330 至 33021 ns，滤波 13322 至 23295 ns、末 22419 ns，伸缩 0–3 ppm，无恢复。16:29:48.289 请求排空，.301 完成，.306 采集节点报告输出通道已关闭的 Cancelled。边 18 无积压，workerErrors=0，caller_stop 退出 0。桌面已恢复。未目视、未拔插。
+
+### 2026-12-28 RKMPP D31 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/UDP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 58 项接屏复测
+
+使用 bb20f3dd 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd31-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd31- --scene-path=$CAPTURE_DIR udp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://$RECEIVER:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 水扇原片三次自然结束，切回桌面后持续采集。采集 4713 无断号，编码器 DRM PRIME 4690、软件 0。等待、接屏分支各丢 413、2371 帧。接屏 2340 次接受全部计时，均值 52.278 ms，P50/95/99 上界 52.167/54.788/55.050 ms，最大 562.143 ms 在首批 3 次内，到显示节点已达 542.243 ms。16:34:02.097 首帧进入硬件转发，.098 首次同步放行，.193 网络报告运行。
+- 84447 个媒体报，生成、提交、实抓相符，最大间隔 46973 µs，无超大、缺参考、过期、迟交或 CC 断点。视频 4675、AAC 3651，PTS 步长 1500、1920。936 个 PCR，最大间隔 98305 µs。首帧 PTS 比首 PCR 领先 13260 个 90 kHz 刻度，首 PES 晚 46973 µs。离线解码 4675 帧退出 0。VLC 抽查三段画面和空档桌面，初始缓冲 1083 ms，音频迟到 109092 µs，视频迟显 5 次最大 79 ms。VLC 在停止请求及 EOF 后报告缓冲迟到丢弃 12587071 µs，末读取位置和发送、抓包 TS 字节数同为 102079112，未见相应时长断流。关闭有缩略图错误。
+- CPU 单核均值/峰值 84.13%/149.22%，266 点 RSS 7768→32040 KiB，图载荷峰值 114184881 B、末 0。79 点原相位 12330 至 33021 ns，滤波 13322 至 23295 ns、末 22905 ns，伸缩 0–3 ppm，无恢复。16:35:20.081 排空，.085 完成，.096 采集节点报告通道关闭 Cancelled，边 18 无积压，workerErrors=0，caller_stop 退出 0。恢复桌面，未目视或拔插。
