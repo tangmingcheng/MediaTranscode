@@ -133,8 +133,8 @@ try {
         MediaLineageVector<std::uint64_t>{MediaLineageAllocator<std::uint64_t>{m_allocation}}});
     const auto codec = lowercaseAscii(m_config.codecName);
     MediaRtpPacketAllocationAction action{false,
-        (codec == "h264" || codec == "hevc") && m_reservedAccessUnitTimestamp &&
-        *m_reservedAccessUnitTimestamp != packet.timestamp,
+        (codec == "h264" || codec == "hevc") && m_reservedAccessUnit &&
+        m_reservedAccessUnit->timestamp != packet.timestamp,
         MediaLineageVector<std::uint64_t>{MediaLineageAllocator<std::uint64_t>{m_allocation}}};
     // A held AAC fragment still requires header, marker and continuity
     // validation before its existing reservation authorizes another push.
@@ -187,8 +187,11 @@ try {
     if (!admittedReservations || m_waitingForClockEvidence)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "RTP depacketizer push requires admitted payload reservations"));
-    const auto codec = lowercaseAscii(m_config.codecName);
-    if (codec != "aac" && codec != "opus") m_reservedAccessUnitTimestamp = packet.timestamp;
+    if (!packet.receivedAtNs || *packet.receivedAtNs <= 0) {
+        releasePayloadState();
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "RTP access unit requires the original datagram receive time"));
+    }
     auto media = m_depacketizer->push(packet);
     if (!media) { releasePayloadState(); return Result::failure(media.error()); }
     const auto count = media.value().accessUnits.size();
@@ -197,9 +200,17 @@ try {
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "RTP depacketizer completion conflicts with its prepared payload reservation"));
     }
+    // Reorder delivery is in sequence order, not arrival order. Track the
+    // earliest original receive time only while this AU owns its reservation.
+    auto firstReceivedAtNs = *packet.receivedAtNs;
+    if (m_reservedAccessUnit && m_reservedAccessUnit->timestamp == packet.timestamp)
+        firstReceivedAtNs = (std::min)(firstReceivedAtNs, m_reservedAccessUnit->firstReceivedAtNs);
     const bool release = count || packet.marker;
-    if (release) releasePayloadState();
-    return Result::success({std::move(media).value(), release});
+    if (release)
+        releasePayloadState();
+    else
+        m_reservedAccessUnit = ReservedAccessUnit{packet.timestamp, firstReceivedAtNs};
+    return Result::success({std::move(media).value(), release, firstReceivedAtNs});
 } catch (const std::bad_alloc&) {
     releasePayloadState();
     return ::media::Result<MediaRtpPacketCompletion>::failure(
@@ -215,7 +226,7 @@ MediaRtpAccessUnitAdmission MediaRtpInputProtocolSession::admitAccessUnit(bool k
 }
 
 void MediaRtpInputProtocolSession::releasePayloadState() noexcept
-{ m_reservedAccessUnitTimestamp.reset(); }
+{ m_reservedAccessUnit.reset(); }
 void MediaRtpInputProtocolSession::requireKeyframe() noexcept
 { m_waitingForKeyFrame = *m_config.waitForKeyFrameAfterLoss; }
 void MediaRtpInputProtocolSession::resetAssembly() noexcept

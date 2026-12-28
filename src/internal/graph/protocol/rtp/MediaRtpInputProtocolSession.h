@@ -30,6 +30,7 @@ using MediaRtpPacketPreparation = std::variant<MediaRtpPacketAllocationAction, M
 struct MediaRtpPacketCompletion final {
     MediaRtpDepacketizerResult media;
     bool releaseReservations;
+    std::int64_t firstReceivedAtNs;
 };
 
 struct MediaRtpAccessUnitAdmission final {
@@ -108,7 +109,11 @@ private:
     MediaLineageAllocationScope m_allocation;
     MediaLineageUniquePtr<std::pmr::deque<PendingItem>> m_pending;
     std::size_t m_pendingCapacity;
-    std::optional<std::uint32_t> m_reservedAccessUnitTimestamp;
+    struct ReservedAccessUnit final {
+        std::uint32_t timestamp;
+        std::int64_t firstReceivedAtNs;
+    };
+    std::optional<ReservedAccessUnit> m_reservedAccessUnit;
     bool m_waitingForKeyFrame = false;
     bool m_waitingForClockEvidence = false;
 };

@@ -896,7 +896,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
                 std::move(unit.packet), m_config.streamKind, std::nullopt, std::nullopt,
                 MediaRtpPacketProvenance{packet.ssrc, m_protocol->generation(),
-                                         nextIngressSequence()});
+                                         nextIngressSequence(), completion.value().firstReceivedAtNs});
             if (!buffer) return ::media::Status::failure(buffer.error());
             if (auto status = m_pendingPayloadReservations[index]
                     .shrinkToActual(actualBytes); !status) {

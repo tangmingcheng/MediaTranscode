@@ -163,10 +163,10 @@ namespace media::ffmpeg::graph {
     }
 
     if (rtpProvenance && (sourceTiming || provenance ||
-            rtpProvenance->ingressSequence == 0)) {
+            rtpProvenance->ingressSequence == 0 || rtpProvenance->firstReceivedAtNs <= 0)) {
         return ::media::Result<MediaBufferRef>::failure(
             ::media::ErrorInfo::invalidArgument(
-                "Raw RTP packet requires exclusive provenance with a nonzero ingress sequence"));
+                "Raw RTP packet requires exclusive provenance, a nonzero sequence and a positive receive time"));
     }
     auto buffer = std::allocate_shared<FFmpegPacketBuffer>(
         std::pmr::polymorphic_allocator<FFmpegPacketBuffer>{&allocation}, std::move(packet), std::move(sourceTiming), std::move(provenance),

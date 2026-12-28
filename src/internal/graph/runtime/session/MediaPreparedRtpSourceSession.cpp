@@ -595,7 +595,7 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
                         return invalid("Prepared RTP ingress sequence exhausted");
                     auto buffer = FFmpegBufferFactory::wrapPacket(*s.resource, std::move(unit.packet), s.plan.depacketizer.streamKind,
                         std::nullopt, std::nullopt, MediaRtpPacketProvenance{packet->ssrc,
-                            s.protocol->generation(), s.nextSequence++});
+                            s.protocol->generation(), s.nextSequence++, completion.value().firstReceivedAtNs});
                     if (!buffer) return ::media::Status::failure(buffer.error());
                     if (auto status = buffer.value()->attachPreparationPayloadStorage(std::move(s.pending[i])); !status) return status;
                     buffer.value()->setTimeDescriptor(MediaTimeDescriptor{unit.timeBase});
