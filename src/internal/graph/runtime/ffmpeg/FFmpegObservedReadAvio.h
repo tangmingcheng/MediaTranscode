@@ -24,7 +24,7 @@ class FFmpegObservedByteSink {
 public:
     virtual ~FFmpegObservedByteSink() = default;
     virtual ::media::Status onBytes(std::uint64_t absoluteOffset,
-                                    std::span<const std::uint8_t> bytes) = 0;
+                                    std::span<const std::uint8_t> bytes, std::int64_t receivedAtNs) = 0;
 };
 
 class FFmpegAvioInterruptState final {

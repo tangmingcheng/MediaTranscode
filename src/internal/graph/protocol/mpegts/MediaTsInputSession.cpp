@@ -7,6 +7,7 @@
 #include "internal/graph/protocol/FFmpegInputReadTermination.h"
 #include "internal/graph/runtime/buffer/FFmpegInputStreamSnapshotFactory.h"
 
+#include <algorithm>
 #include <limits>
 #include <array>
 #include <optional>
@@ -54,9 +55,8 @@ public:
     }
 
     ::media::Status onBytes(std::uint64_t absoluteOffset,
-                            std::span<const std::uint8_t> bytes) override
+                            std::span<const std::uint8_t> bytes, std::int64_t receivedAtNs) override
     {
-        const auto receivedAtNs = mediaSteadyClockNowNs();
         std::lock_guard lock(m_mutex);
         if (absoluteOffset != m_nextOffset) {
             return ::media::Status::failure(
@@ -67,10 +67,15 @@ public:
                 ::media::ErrorInfo::invalidArgument("MPEG-TS observed offset overflow"));
         }
         m_nextOffset += bytes.size();
-        // FFmpeg can return the preceding PES only after a later start arrives.
-        // Timestamp the input chunk that established the prefix before demux.
+        m_chunkOffset = absoluteOffset;
         m_chunkReceivedAtNs = receivedAtNs;
-        return m_parser->push(bytes);
+        if (auto status = m_parser->push(bytes); !status) return status;
+        // An incomplete prefix can span reads. Save only the new bytes still
+        // held by the parser, after all callbacks using the old carry returned.
+        const auto keep = (std::min)(bytes.size(), m_parser->retainedByteCount());
+        for (auto offset = m_nextOffset - keep; offset < m_nextOffset; ++offset)
+            m_carryReceivedAtNs[offset % m_carryReceivedAtNs.size()] = receivedAtNs;
+        return ::media::Status::success();
     }
 
     ::media::Status onPacket(const MediaTsPacketView& packet) override
@@ -109,7 +114,17 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS continuity event was not merged with its packet evidence"));
         }
-        m_packetReceivedAtNs = m_chunkReceivedAtNs;
+        if (packet.byteOffset >= m_nextOffset ||
+            (packet.byteOffset < m_chunkOffset &&
+             m_chunkOffset - packet.byteOffset > m_carryReceivedAtNs.size()))
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "MPEG-TS packet origin is outside observed AVIO storage"));
+        m_packetReceivedAtNs = packet.byteOffset < m_chunkOffset
+            ? m_carryReceivedAtNs[packet.byteOffset % m_carryReceivedAtNs.size()]
+            : m_chunkReceivedAtNs;
+        if (m_packetReceivedAtNs <= 0)
+            return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "MPEG-TS prefix lacks its original read time"));
         if (!packet.pcr27Mhz && !m_pendingContinuityEvent) {
             return ::media::Status::success();
         }
@@ -290,6 +305,8 @@ private:
     std::optional<std::uint64_t> m_livePcrBoundary;
     bool m_inventoryDirty = false;
     mutable std::recursive_mutex m_mutex;
+    std::array<std::int64_t, MediaTsPacketParser::PacketSize> m_carryReceivedAtNs{};
+    std::uint64_t m_chunkOffset = 0;
     std::int64_t m_chunkReceivedAtNs = 0;
     std::int64_t m_packetReceivedAtNs = 0;
     std::uint64_t m_nextOffset = 0;

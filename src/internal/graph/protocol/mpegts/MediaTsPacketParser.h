@@ -65,6 +65,7 @@ public:
 
 class MediaTsPacketParser final {
 public:
+    static constexpr std::size_t PacketSize = 188;
     static ::media::Result<std::unique_ptr<MediaTsPacketParser>> create(
         std::size_t packetStride,
         MediaTsPacketSink& sink,
@@ -98,8 +99,8 @@ private:
 
     MediaTsPacketSink& m_sink;
     MediaTsIncrementalPacketSink* m_incrementalSink = nullptr;
-    std::array<uint8_t, 188> m_carry{};
-    std::array<uint8_t, 188> m_packetScratch{};
+    std::array<uint8_t, PacketSize> m_carry{};
+    std::array<uint8_t, PacketSize> m_packetScratch{};
     std::size_t m_carrySize = 0;
     uint64_t m_carryOffset = 0;
     uint64_t m_nextInputOffset = 0;

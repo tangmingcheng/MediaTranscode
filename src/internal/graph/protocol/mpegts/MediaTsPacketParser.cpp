@@ -25,7 +25,7 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
     MediaTsPacketSink& sink,
     MediaTsIncrementalPacketSink* incrementalSink)
 {
-    if (packetStride != 188) {
+    if (packetStride != PacketSize) {
         return ::media::Result<std::unique_ptr<MediaTsPacketParser>>::failure(
             ::media::ErrorInfo::unsupported("MPEG-TS evidence parser supports only 188-byte packets"));
     }
@@ -42,7 +42,6 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
         return invalidPacket("MPEG-TS absolute input offset overflow");
     }
 
-    constexpr std::size_t PacketSize = 188;
     const uint64_t inputOffset = m_nextInputOffset;
     m_nextInputOffset += bytes.size();
     std::size_t inputIndex = 0;
