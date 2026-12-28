@@ -2,6 +2,8 @@
 
 #include <cerrno>
 #include <memory>
+#include <string>
+#include <utility>
 
 namespace media::display {
 namespace {
@@ -69,18 +71,32 @@ DrmCommitStatus DrmPlaneCommit::submit(unsigned fb, bool changeRoute) const
     if (error)
         return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicAddProperty", error), Wait::None});
 
-    // Test and apply the same real framebuffer, mode blob and property set.
-    if (changeRoute &&
-        drmModeAtomicCommit(m_fd, request.get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) != 0) {
-        const int code = errno;
-        const bool rejected = code == EINVAL || code == ERANGE || code == ENOSPC || code == EBUSY;
-        return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicCommit TEST_ONLY", code),
-            rejected ? Wait::Plane : Wait::None});
+    // Both ioctls validate state. A sibling hotplug may change shared
+    // constraints between TEST_ONLY and the first real commit.
+    const auto test = [&] {
+        return drmModeAtomicCommit(m_fd, request.get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) == 0
+            ? 0 : errno;
+    };
+    const auto rejected = [](int code) {
+        return code == EINVAL || code == ERANGE || code == ENOSPC || code == EBUSY;
+    };
+    if (changeRoute) {
+        if (const int code = test(); code != 0)
+            return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicCommit TEST_ONLY", code),
+                rejected(code) ? Wait::Plane : Wait::None});
     }
     if (drmModeAtomicCommit(m_fd, request.get(), flags, nullptr) != 0) {
         const int code = errno;
-        return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicCommit", code),
-            code == EBUSY || code == ENOSPC ? Wait::Plane : Wait::None});
+        auto error = ErrorInfo::ioFailure("drmModeAtomicCommit", code);
+        bool wait = code == EBUSY || code == ENOSPC;
+        // Do not downgrade normal flips, teardown, or an unexplained ioctl
+        // error. Defer only if this exact route is now also rejected by TEST_ONLY.
+        if (changeRoute && fb && (code == EINVAL || code == ERANGE)) {
+            const int recheck = test();
+            error.message += " TEST_ONLY recheck errno=" + std::to_string(recheck);
+            wait = rejected(recheck);
+        }
+        return DrmCommitStatus::failure({std::move(error), wait ? Wait::Plane : Wait::None});
     }
     return DrmCommitStatus::success();
 }
