@@ -1,4 +1,6 @@
 #include "DrmFramePresenter.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
+#include <cstdio>
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/runtime/ffmpeg/MediaVideoFrameReadiness.h"
 
@@ -63,7 +65,21 @@ Status DrmFramePresenter::stop()
     return first ? second : first;
 }
 
-// Explicit stop reports driver errors. On exceptional teardown each owned FB
-// is removed before the corresponding graph reference is released.
-DrmFramePresenter::~DrmFramePresenter() = default;
+DrmFramePresenter::~DrmFramePresenter() noexcept
+{
+    // Abort can bypass node stop. RMFB by itself need not disable a CRTC we
+    // activated. Retry the same ownership-checked detach before dropping the FB.
+    if (!m_active && !m_first.framebuffer.id() && !m_second.framebuffer.id()) return;
+    try {
+        if (auto result = stop(); !result) {
+            using namespace ffmpeg::graph;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::Summary, MediaGraphDiagnosticPhase::RuntimeLifecycle,
+                "KMS teardown failed crtc=" + std::to_string(m_route->placement().crtc) +
+                " plane=" + std::to_string(m_route->placement().plane) + " error=" + result.error().describe());
+        }
+    } catch (...) {
+        // Cleanup and diagnostics may allocate while unwinding an earlier error.
+        std::fputs("KMS teardown threw during display destruction\n", stderr);
+    }
+}
 } // namespace media::display

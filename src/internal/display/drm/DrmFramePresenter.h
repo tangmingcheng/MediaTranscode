@@ -13,7 +13,7 @@ public:
         : m_route(std::move(route)), m_commit(m_route->fd(), m_route->placement()) {}
     DrmFramePresenter(const DrmFramePresenter&) = delete;
     DrmFramePresenter& operator=(const DrmFramePresenter&) = delete;
-    ~DrmFramePresenter();
+    ~DrmFramePresenter() noexcept;
 
     DrmCommitStatus present(const ffmpeg::graph::MediaBufferRef& buffer);
     Status stop();
