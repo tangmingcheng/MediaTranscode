@@ -218,15 +218,15 @@ constexpr const char* owner = "MediaRealtimeRtpTranscodeGraphBuilder";
     if (display) {
         const auto& bindings = video.value().bindings;
         const auto* roles = bindings ? std::get_if<MediaVideoBranchBindings>(&*bindings) : nullptr;
-        if (!roles || display->sink)
+        if (!roles || !display->sinks.empty())
             return ::media::Result<MediaGraph>::failure(::media::ErrorInfo::invalidArgument(
                 "Shared presentation requires a fresh attachment and video branch bindings"));
         auto frame = roles->endpoint(display->plan.producer);
         if (display->plan.producer == MediaVideoBranchRole::SourceCopy) frame.port = "frame";
-        auto sink = MediaPresentationGraphBuilder::append(graph, "output.display",
-            frame, std::nullopt, std::move(display->plan.display));
-        if (!sink) return ::media::Result<MediaGraph>::failure(sink.error());
-        display->sink = std::move(sink).value();
+        auto sinks = MediaPresentationGraphBuilder::append(graph, frame, std::nullopt,
+            std::move(display->plan.display));
+        if (!sinks) return ::media::Result<MediaGraph>::failure(sinks.error());
+        display->sinks = std::move(sinks).value();
     }
 
     if (avRuntime) {

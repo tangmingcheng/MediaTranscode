@@ -18,14 +18,16 @@ struct MediaPresentationSourceNodes {
     MediaEndpoint frame;
 };
 
+using MediaPresentationSinks = std::vector<std::unique_ptr<VideoPresentationNode>>;
+
 struct MediaPresentationAttachment {
     MediaSharedPresentationPlan plan;
-    std::unique_ptr<VideoPresentationNode> sink;
+    MediaPresentationSinks sinks;
 };
 
 struct MediaPresentationGraph {
     MediaRealtimeExecutableGraph executable;
-    std::unique_ptr<VideoPresentationNode> sink;
+    MediaPresentationSinks sinks;
     MediaThreadingPolicy threading;
     std::vector<std::unique_ptr<MediaRuntimeNode>> sourceNodes;
 };
@@ -34,11 +36,11 @@ class MediaPresentationGraphBuilder final {
 public:
     static Result<MediaPresentationSourceNodes> appendPacketSource(
         MediaGraph& graph, const MediaPacketPresentationSource& source);
-    static Result<std::unique_ptr<VideoPresentationNode>> append(
-        MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
-        const std::optional<MediaEndpoint>& format, MediaPresentationBranch branch);
+    static Result<MediaPresentationSinks> append(
+        MediaGraph& graph, const MediaEndpoint& frame,
+        const std::optional<MediaEndpoint>& format, MediaPresentationBranches branches);
     static Result<MediaPresentationGraph> build(MediaPacketPresentationSource source,
-                                                MediaPresentationBranch display);
+                                                MediaPresentationBranches display);
     static Result<MediaPresentationGraph> build(MediaPreparedRealtimeInput input,
                                                 MediaPresentationPlan plan);
 };

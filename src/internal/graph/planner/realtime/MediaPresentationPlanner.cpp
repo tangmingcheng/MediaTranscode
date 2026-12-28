@@ -10,25 +10,25 @@ extern "C" {
 #elif defined(_WIN32)
 #include "internal/display/windows/WindowsPresentationTarget.h"
 #endif
+#include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include <limits>
+#include <set>
+#include <string_view>
 
 namespace media::ffmpeg::graph {
 
-Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
-    const std::string& portId, int width, int height, AVPixelFormat surfaceFormat,
+Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
+    std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
     [[maybe_unused]] const MediaPacketPresentationSource* packet)
 {
-    using Branch = Result<MediaPresentationBranch>;
-    if (portId.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
-        return Branch::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
-#ifdef MT_HAVE_DRM_PRESENTATION
-    auto target = media::display::planDrmPresentation(portId, width, height, surfaceFormat);
-#elif defined(_WIN32)
-    if (!packet) return Branch::failure(ErrorInfo::unsupported("Windows display requires a prepared CUDA packet source"));
-    auto target = media::display::planWindowsPresentation(portId, *packet);
-#endif
-#if defined(MT_HAVE_DRM_PRESENTATION) || defined(_WIN32)
-    if (!target) return Branch::failure(target.error());
+    using Plan = Result<MediaPresentationBranches>;
+    if (ports.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
+        return Plan::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
+    std::set<std::string_view> unique;
+    for (const auto& id : ports) {
+        if (id.empty() || !unique.insert(id).second)
+            return Plan::failure(ErrorInfo::invalidArgument("HDMI outputs require distinct non-empty port_id values"));
+    }
     MediaGraphQueueParameters queues{};
     queues.metadata = 1; // Single format publication.
     queues.frame = 1; // Only the newest pending frame is useful to this sink.
@@ -36,22 +36,41 @@ Result<MediaPresentationBranch> MediaPresentationPlanner::planBranch(
     const std::uint64_t pending[] = {edges.videoFrame.queuePolicy.capacity};
     auto retained = MediaNodeReferenceRetentionPlanner::plan(
         {MediaNodeKind::VideoPresentation, pending, {}, {}, {}});
-    if (!retained) return Branch::failure(retained.error());
-    return Branch::success({std::move(target).value(), edges.metadata, edges.videoFrame, retained.value()});
+    if (!retained) return Plan::failure(retained.error());
+    auto total = MediaCheckedArithmetic::multiply(retained.value(), ports.size(), "display surface owners");
+    if (!total) return Plan::failure(total.error());
+#if defined(MT_HAVE_DRM_PRESENTATION) || defined(_WIN32)
+    MediaPresentationBranches branches{{}, edges.metadata, edges.videoFrame, total.value()};
+    branches.targets.reserve(ports.size());
+    for (const auto& port : ports) {
+#ifdef MT_HAVE_DRM_PRESENTATION
+        auto target = media::display::planDrmPresentation(port, width, height, surfaceFormat);
 #else
-    return Branch::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
+        if (!packet) return Plan::failure(ErrorInfo::unsupported("Windows display requires a prepared CUDA packet source"));
+        auto target = media::display::planWindowsPresentation(port, *packet);
+#endif
+        if (!target) {
+            auto error = target.error();
+            error.message = "HDMI port_id=" + port + " " + error.message;
+            return Plan::failure(std::move(error));
+        }
+        branches.targets.push_back(std::move(target).value());
+    }
+    return Plan::success(std::move(branches));
+#else
+    return Plan::failure(ErrorInfo::unsupported("no HDMI presentation backend in this build"));
 #endif
 }
 
 Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
-    const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, const std::string& portId)
+    const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, std::span<const std::string> ports)
 {
     using Branch = Result<MediaSharedPresentationPlan>;
     const auto& shared = video.sharedSource;
     if (video.branchMode != MediaBranchMode::TranscodeFrame || !shared)
         return Branch::failure(ErrorInfo::unsupported("Display requires a planned shared video source"));
     const auto bind = [&](MediaVideoBranchRole producer, int width, int height, AVPixelFormat format) {
-        auto display = planBranch(portId, width, height, format, nullptr);
+        auto display = planBranches(ports, width, height, format, nullptr);
         if (!display) return Branch::failure(display.error());
         return Branch::success({std::move(display).value(), producer});
     };
@@ -78,7 +97,7 @@ Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
 }
 
 Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
-    const MediaCaptureInputFacts& input, const std::string& portId)
+    const MediaCaptureInputFacts& input, std::span<const std::string> ports)
 {
     using Plan = Result<MediaPresentationPlan>;
     if (!input.videoImageBytes || !input.deviceResidentVideoBuffers ||
@@ -86,7 +105,7 @@ Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
         return Plan::failure(ErrorInfo::invalidArgument("missing capture buffer or timing facts"));
     if (!input.hardwareSurfaceFormat)
         return Plan::failure(ErrorInfo::unsupported("capture has no independent hardware surfaces"));
-    auto branch = planBranch(portId, input.width, input.height, *input.hardwareSurfaceFormat, nullptr);
+    auto branch = planBranches(ports, input.width, input.height, *input.hardwareSurfaceFormat, nullptr);
     if (!branch) return Plan::failure(branch.error());
     // The receiver rotates its own buffers plus one dequeued and one completion.
     constexpr unsigned completion = 1;
@@ -94,11 +113,15 @@ Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
     if (ring > std::numeric_limits<int>::max())
         return Plan::failure(ErrorInfo::invalidArgument("capture buffer count overflow"));
     // Capture processing and pending publication are upstream of the display edge.
-    const auto retained = completion + completion + branch.value().retainedFrames;
+    auto retained = MediaCheckedArithmetic::add(branch.value().retainedFrames, completion + completion,
+        "capture and presentation frame owners");
+    if (!retained) return Plan::failure(retained.error());
+    if (ports.size() == std::numeric_limits<std::size_t>::max())
+        return Plan::failure(ErrorInfo::invalidArgument("capture presentation worker count overflow"));
     MediaThreadingPolicy workers{};
     workers.mode = MediaThreadingMode::PerNodeWorker;
-    workers.maxWorkerThreads = 2; // One capture node and one presentation node.
+    workers.maxWorkerThreads = 1 + ports.size(); // One capture node plus one worker per display.
     return Plan::success({std::move(branch).value(),
-        workers, static_cast<std::uint32_t>(ring), input.videoImageBytes, retained});
+        workers, static_cast<std::uint32_t>(ring), input.videoImageBytes, retained.value()});
 }
 } // namespace media::ffmpeg::graph

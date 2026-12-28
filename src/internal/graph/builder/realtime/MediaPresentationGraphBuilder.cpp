@@ -62,28 +62,35 @@ Result<MediaPresentationSourceNodes> MediaPresentationGraphBuilder::appendPacket
         decoder.value().codecResolver, decoded.node, {copy.value(), "frame"}});
 }
 
-Result<std::unique_ptr<VideoPresentationNode>> MediaPresentationGraphBuilder::append(
-    MediaGraph& graph, const std::string& name, const MediaEndpoint& frame,
-    const std::optional<MediaEndpoint>& format, MediaPresentationBranch branch)
+Result<MediaPresentationSinks> MediaPresentationGraphBuilder::append(
+    MediaGraph& graph, const MediaEndpoint& frame, const std::optional<MediaEndpoint>& format,
+    MediaPresentationBranches branches)
 {
-    using Sink = Result<std::unique_ptr<VideoPresentationNode>>;
-    if (name.empty() || !branch.target || !frame.valid() || (format && !format->valid()))
-        return Sink::failure(ErrorInfo::invalidArgument("incomplete presentation branch"));
-    const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, name, "Video presentation");
-    if (!sink.isValid() ||
-        !graph.addInputPort(sink, "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame,
-            MediaPayloadKind::Frame).isValid() ||
-        !graph.connect(frame.node, frame.port, sink, "frame", name + ".frame", branch.frameEdge).isValid())
-        return Sink::failure(ErrorInfo::internalError("cannot bind presentation frame"));
-    if (format && (!graph.addInputPort(sink, "format", MediaStreamKind::Metadata, MediaEdgeKind::Metadata,
-            MediaPayloadKind::FormatContext).isValid() ||
-        !graph.connect(format->node, format->port, sink, "format", name + ".format", branch.formatEdge).isValid()))
-        return Sink::failure(ErrorInfo::internalError("cannot bind presentation format"));
-    return Sink::success(std::make_unique<VideoPresentationNode>(sink, std::move(branch.target)));
+    using Sinks = Result<MediaPresentationSinks>;
+    if (branches.targets.empty() || !frame.valid() || (format && !format->valid()))
+        return Sinks::failure(ErrorInfo::invalidArgument("incomplete presentation branches"));
+    MediaPresentationSinks sinks;
+    sinks.reserve(branches.targets.size());
+    for (auto& target : branches.targets) {
+        if (!target) return Sinks::failure(ErrorInfo::invalidArgument("unbound presentation target"));
+        const auto name = "output.display." + std::to_string(sinks.size());
+        const auto sink = graph.addNode(MediaNodeKind::VideoPresentation, name, "Video presentation");
+        if (!sink.isValid() ||
+            !graph.addInputPort(sink, "frame", MediaStreamKind::Video, MediaEdgeKind::RawFrame,
+                MediaPayloadKind::Frame).isValid() ||
+            !graph.connect(frame.node, frame.port, sink, "frame", name + ".frame", branches.frameEdge).isValid())
+            return Sinks::failure(ErrorInfo::internalError("cannot bind presentation frame"));
+        if (format && (!graph.addInputPort(sink, "format", MediaStreamKind::Metadata, MediaEdgeKind::Metadata,
+                MediaPayloadKind::FormatContext).isValid() ||
+            !graph.connect(format->node, format->port, sink, "format", name + ".format", branches.formatEdge).isValid()))
+            return Sinks::failure(ErrorInfo::internalError("cannot bind presentation format"));
+        sinks.push_back(std::make_unique<VideoPresentationNode>(sink, std::move(target)));
+    }
+    return Sinks::success(std::move(sinks));
 }
 
 Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
-    MediaPacketPresentationSource source, MediaPresentationBranch display)
+    MediaPacketPresentationSource source, MediaPresentationBranches display)
 {
     using Built = Result<MediaPresentationGraph>;
     MediaPresentationGraph result;
@@ -92,8 +99,8 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     if (!appended) return Built::failure(appended.error());
     const auto& nodes = appended.value();
     const auto retained = display.retainedFrames;
-    auto sink = append(graph, "output.display", nodes.frame, std::nullopt, std::move(display));
-    if (!sink) return Built::failure(sink.error());
+    auto sinks = append(graph, nodes.frame, std::nullopt, std::move(display));
+    if (!sinks) return Built::failure(sinks.error());
     auto planned = MediaPacketPresentationResourcePlanner::plan(graph, source,
         nodes.packetProducer, nodes.decoder, nodes.frame.node, retained);
     if (!planned) return Built::failure(planned.error());
@@ -121,7 +128,7 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     }
     result.executable.inputBindings.push_back({nodes.input, *source.ingress.kind(),
         std::move(source.ingress)});
-    result.sink = std::move(sink).value();
+    result.sinks = std::move(sinks).value();
     result.threading = resources.threading;
     return Built::success(std::move(result));
 }
@@ -139,8 +146,8 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
         MediaCaptureInputPlan{plan.captureBuffers, false, std::nullopt});
     if (!endpoints) return Built::failure(endpoints.error());
     const auto& source = endpoints.value().videoFrame;
-    auto sink = append(graph, "output.display", source, endpoints.value().videoFormat, std::move(plan.display));
-    if (!sink) return Built::failure(sink.error());
+    auto sinks = append(graph, source, endpoints.value().videoFormat, std::move(plan.display));
+    if (!sinks) return Built::failure(sinks.error());
     const auto* producer = graph.findNode(source.node);
     if (!producer) return Built::failure(ErrorInfo::internalError("presentation source absent"));
     auto contract = MediaGraphFrameCreditContractPlanner::plan(*producer,
@@ -158,7 +165,7 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
         return Built::failure(ErrorInfo::internalError("presentation payload credit binding failed"));
     result.executable.inputBindings.push_back({source.node, MediaPreparedRealtimeInputKind::Capture,
         std::move(input)});
-    result.sink = std::move(sink).value();
+    result.sinks = std::move(sinks).value();
     result.threading = plan.threading;
     return Built::success(std::move(result));
 }

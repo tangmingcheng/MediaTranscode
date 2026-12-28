@@ -282,7 +282,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     MediaRealtimeVideoRunControl& control,
     const MediaRealtimeVideoRunObserver& observer,
     MediaRealtimeOutputRunController* outputs,
-    MediaRealtimeFixedOutputLifecycle* fixedOutput, VideoPresentationNode* display)
+    MediaRealtimeFixedOutputLifecycle* fixedOutput, const MediaPresentationProgress& displays)
 {
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();
@@ -301,7 +301,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             auto changed = outputs->poll();
             if (!changed) return {::media::Status::failure(changed.error()), MediaRealtimeVideoRunEndReason::Failure};
         }
-        if (display) MediaPresentationProgress::poll(*display, runtime.diagnosticsEnabled());
+        displays.poll(runtime.diagnosticsEnabled());
         auto lifecycleStatus = runtime.synchronizeThreadedState();
         if (!lifecycleStatus) {
             return {
@@ -633,10 +633,10 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
 
         std::optional<MediaPresentationAttachment> display;
-        if (request.hdmiPortId && !request.output.transport)
+        if (!request.hdmiPortIds.empty() && !request.output.transport)
             return runPresentation(runtime, request, policy, control, observer);
 
-        if (request.hdmiPortId && (request.composition ||
+        if (!request.hdmiPortIds.empty() && (request.composition ||
                 request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly))
             return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a video-only source"),
                 MediaRealtimeVideoRunStage::Preflight);
@@ -717,11 +717,11 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             }
 
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
-            if (request.hdmiPortId) {
+            if (!request.hdmiPortIds.empty()) {
                 auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan,
-                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, *request.hdmiPortId);
+                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, request.hdmiPortIds);
                 if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
-                display.emplace(MediaPresentationAttachment{std::move(branch).value(), nullptr});
+                display.emplace(MediaPresentationAttachment{std::move(branch).value(), {}});
             }
             auto executableResult =
                 MediaRealtimeRtpTranscodeGraphBuilder::buildExecutable(
@@ -784,9 +784,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
 
         enterStage(MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
-        auto* displayNode = display ? display->sink.get() : nullptr;
+        MediaPresentationProgress displays;
         if (display) {
-            auto registered = runtime.registerRuntimeNode(std::move(display->sink));
+            auto registered = displays.bind(runtime, std::move(display->sinks), request.hdmiPortIds);
             if (!registered) return returnFailure(registered.error(), MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
         }
         auto registerStatus = runtime.registerDefaultRuntimeNodes();
@@ -842,7 +842,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         enterStage(MediaRealtimeVideoRunStage::RuntimeProgress);
         const MediaRealtimeVideoWaitOutcome waitOutcome =
             waitForRealtimeProgress(runtime, policy, control, observer, outputs.get(),
-                fixedOutput ? &*fixedOutput : nullptr, displayNode);
+                fixedOutput ? &*fixedOutput : nullptr, displays);
         if (!waitOutcome.status) {
             control.recordFirstFailureSignal(
                 waitOutcome.status.error(),

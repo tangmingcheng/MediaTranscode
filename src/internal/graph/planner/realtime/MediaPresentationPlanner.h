@@ -6,25 +6,29 @@
 #include "internal/graph/model/MediaThreadingPolicy.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
 
+#include <span>
+#include <string>
+#include <vector>
+
 namespace media::ffmpeg::graph {
 
 struct MediaPipelinePlan;
 struct MediaPacketPresentationSource;
 
-struct MediaPresentationBranch {
-    std::unique_ptr<VideoPresentationTarget> target;
+struct MediaPresentationBranches {
+    std::vector<std::unique_ptr<VideoPresentationTarget>> targets;
     MediaEdgePolicy formatEdge;
     MediaEdgePolicy frameEdge;
     std::uint64_t retainedFrames;
 };
 
 struct MediaSharedPresentationPlan {
-    MediaPresentationBranch display;
+    MediaPresentationBranches display;
     MediaVideoBranchRole producer;
 };
 
 struct MediaPresentationPlan {
-    MediaPresentationBranch display;
+    MediaPresentationBranches display;
     MediaThreadingPolicy threading;
     std::uint32_t captureBuffers;
     std::uint64_t frameBytes;
@@ -33,12 +37,12 @@ struct MediaPresentationPlan {
 
 class MediaPresentationPlanner final {
 public:
-    static Result<MediaPresentationBranch> planBranch(
-        const std::string& portId, int width, int height, AVPixelFormat surfaceFormat,
+    static Result<MediaPresentationBranches> planBranches(
+        std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
         const MediaPacketPresentationSource* packet);
     static Result<MediaSharedPresentationPlan> planShared(
-        const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, const std::string& portId);
+        const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, std::span<const std::string> ports);
     static Result<MediaPresentationPlan> planCapture(
-        const MediaCaptureInputFacts& input, const std::string& portId);
+        const MediaCaptureInputFacts& input, std::span<const std::string> ports);
 };
 } // namespace media::ffmpeg::graph

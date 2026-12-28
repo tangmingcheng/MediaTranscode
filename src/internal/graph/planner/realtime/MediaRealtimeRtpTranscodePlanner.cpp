@@ -1173,7 +1173,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                     MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
             }
             // Static publishers share the source through graph edges, without dynamic subscriptions.
-            if (plan.videoPlan.outputFanout || options.hdmiPortId) {
+            if (plan.videoPlan.outputFanout || !options.hdmiPortIds.empty()) {
                 auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
                 if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
                 plan.videoPlan.sharedSource = std::move(sharedSource).value();

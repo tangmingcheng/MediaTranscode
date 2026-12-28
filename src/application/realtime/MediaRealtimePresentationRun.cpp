@@ -30,7 +30,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             auto source = MediaPacketPresentationSource::prepare(request, control.stopToken());
             if (!source) return Built::failure(source.error());
             const auto& video = source.value().stream;
-            auto display = MediaPresentationPlanner::planBranch(*request.hdmiPortId,
+            auto display = MediaPresentationPlanner::planBranches(request.hdmiPortIds,
                 video.width, video.height, source.value().surface.format, &source.value());
             if (!display) return Built::failure(display.error());
             control.setActiveStage(Stage::ExecutableGraphBuild);
@@ -40,7 +40,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         if (!input) return Built::failure(input.error());
         const auto* facts = input.value().captureFacts();
         if (!facts) return Built::failure(ErrorInfo::notInitialized("missing capture facts"));
-        auto plan = MediaPresentationPlanner::planCapture(*facts, *request.hdmiPortId);
+        auto plan = MediaPresentationPlanner::planCapture(*facts, request.hdmiPortIds);
         if (!plan) return Built::failure(plan.error());
         control.setActiveStage(Stage::ExecutableGraphBuild);
         return MediaPresentationGraphBuilder::build(std::move(input).value(), std::move(plan).value());
@@ -56,8 +56,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
     for (auto& node : graph.sourceNodes) {
         if (auto status = runtime.registerRuntimeNode(std::move(node)); !status) return failure(status.error());
     }
-    auto* sink = graph.sink.get();
-    if (auto status = runtime.registerRuntimeNode(std::move(graph.sink)); !status) return failure(status.error());
+    MediaPresentationProgress displays;
+    if (auto status = displays.bind(runtime, std::move(graph.sinks), request.hdmiPortIds); !status)
+        return failure(status.error());
     if (auto status = runtime.registerDefaultRuntimeNodes(); !status) return failure(status.error());
     control.setActiveStage(Stage::RuntimeStart);
     if (!control.tryClaimRuntimeStart())
@@ -83,7 +84,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
             reason = End::MaximumDuration;
             break;
         }
-        const auto [count, waiting] = MediaPresentationProgress::poll(*sink, runtime.diagnosticsEnabled());
+        const auto [count, waiting] = displays.poll(runtime.diagnosticsEnabled());
         if (waiting || count != frames) {
             lastProgress = now;
             frames = count;
