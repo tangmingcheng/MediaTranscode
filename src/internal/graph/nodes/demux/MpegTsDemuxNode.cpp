@@ -390,17 +390,23 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         m_acquiringPackets->clear();
         m_lastResetOffset = reset;
     }
-    // A PES origin can be exact before the initial PCR calibration is ready.
+    const bool invalidPesProvenance =
+        envelope.provenance.readiness == MediaSourceClockReadiness::ReacquireRequired;
+    // Only intact PES may wait for initial PCR calibration. Losing a single
+    // PES cannot trigger reacquisition before an epoch has been published.
     if (!m_lockedSourceGeneration &&
         checkpoint.value().generation == m_initialSourceGeneration &&
-        checkpoint.value().readiness == MediaSourceClockReadiness::Acquiring &&
-        envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
-        envelope.provenance.originByteOffset == envelope.provenance.evidenceByteOffset) {
-        return retainInitialPacket();
+        checkpoint.value().readiness == MediaSourceClockReadiness::Acquiring) {
+        if (invalidPesProvenance && !envelope.provenance.originByteOffset) {
+            m_discards.invalidAcquiringPes.record(packet->stream_index, packet->pts, packet->dts,
+                *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
+            return processProgress();
+        }
+        if (envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+            envelope.provenance.originByteOffset == envelope.provenance.evidenceByteOffset) {
+            return retainInitialPacket();
+        }
     }
-    const bool invalidPesProvenance =
-        envelope.provenance.readiness ==
-        MediaSourceClockReadiness::ReacquireRequired;
     if (m_lockedProjectionGeneration &&
         checkpoint.value().readiness ==
             MediaSourceClockReadiness::ReacquireRequired &&

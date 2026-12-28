@@ -45,6 +45,7 @@ struct MediaTsDemuxDiscards {
 
     Counter supersededReset;
     Counter retiredCheckpoint;
+    Counter invalidAcquiringPes;
     Counter invalidLockedPes;
     Counter invalidBoundaryPes;
     Counter retiredProjection;
@@ -55,6 +56,7 @@ struct MediaTsDemuxDiscards {
             try {
                 supersededReset.report("superseded_reset");
                 retiredCheckpoint.report("retired_checkpoint");
+                invalidAcquiringPes.report("invalid_acquiring_pes");
                 invalidLockedPes.report("invalid_locked_pes");
                 invalidBoundaryPes.report("invalid_boundary_pes");
                 retiredProjection.report("retired_projection");
