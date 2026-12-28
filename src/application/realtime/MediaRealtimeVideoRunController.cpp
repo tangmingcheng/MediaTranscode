@@ -636,9 +636,8 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         if (!request.hdmiPortIds.empty() && !request.output.transport)
             return runPresentation(runtime, request, policy, control, observer);
 
-        if (!request.hdmiPortIds.empty() && (request.composition ||
-                request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly))
-            return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a video-only source"),
+        if (!request.hdmiPortIds.empty() && request.composition)
+            return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a single video source"),
                 MediaRealtimeVideoRunStage::Preflight);
         std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
         if (request.composition) {
@@ -719,7 +718,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
             if (!request.hdmiPortIds.empty()) {
                 auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan,
-                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, request.hdmiPortIds);
+                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, prepared.streamSet, request.hdmiPortIds);
                 if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
                 display.emplace(MediaPresentationAttachment{std::move(branch).value(), {}});
             }

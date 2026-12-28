@@ -258,7 +258,7 @@ int runRealtimeVideoCli(int argc, char** argv)
     const bool helpRequested = hasArg(argc, argv, "--help") || hasArg(argc, argv, "-h");
     if (argc < 5 || helpRequested) {
         std::cout << "Usage: media_transcode_realtime_video_cli --media-id ID --input-type url|rtp|mpegts-udp|hdmi --output-layout separate|mpegts --output-transport udp|rtp|rtsp --egress-capacity-bps BPS [--maximum-wire-residence-ms MS] [--max-duration SECONDS] [options]\n";
-        std::cout << "Parallel display: add --hdmi-out PORT_ID to a video-only hardware transcode with shared source isolation. Specify --no-audio. Repeat --hdmi-out for each distinct display.\n";
+        std::cout << "Parallel display: add --hdmi-out PORT_ID for each distinct display to a single-source hardware transcode with shared source isolation. HDMI displays video only. Audio options apply to network output.\n";
         std::cout << "Direct display: --media-id ID (--input-type hdmi --input DEVICE_ID | --input-type rtp [RTP input options] | --input-type mpegts-udp [TS/UDP input options] | --input-type url --input rtsp://HOST:PORT/PATH --rtsp-transport TRANSPORT [network input options]) --no-audio --hdmi-out PORT_ID [--hdmi-out PORT_ID ...] (copy each port_id from media_transcode_hdmi_devices). Linux requires dedicated DRM access.\n";
         std::cout << "HDMI input: --input-type hdmi --input DEVICE_ID. The capture adapter probes video timing and audio presence. Omit network input options.\n";
         std::cout << "RTSP publication: --output-layout separate --output-transport rtsp --output rtsp://HOST:PORT/PATH. The server must accept publishing.\n";

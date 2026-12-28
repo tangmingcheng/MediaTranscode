@@ -278,6 +278,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         case MediaNodeKind::HardwareTransfer:
         case MediaNodeKind::VideoTimestamp:
         case MediaNodeKind::VideoPreparation:
+        case MediaNodeKind::VideoPresentation:
         case MediaNodeKind::VideoFrameRate:
         case MediaNodeKind::VideoFilter:
         case MediaNodeKind::PacketNormalize:

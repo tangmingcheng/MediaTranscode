@@ -1,6 +1,7 @@
 #include "internal/graph/runtime/validation/MediaAvCommonCoreShapeValidator.h"
 
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
+#include "internal/graph/nodes/video/MediaVideoFilterExecutionPlanCodec.h"
 #include "internal/graph/runtime/validation/MediaGraphShapeQuery.h"
 #include "internal/graph/nodes/sync/MediaAvSyncSourceClockModeNodeOptionCodec.h"
 #include "internal/graph/runtime/validation/MediaAvSyncGraphShape.h"
@@ -185,6 +186,44 @@ const GroupOptionContract* findContract(
     return ::media::Status::success();
 }
 
+// A display observes a credited hardware source. It is never a second
+// consumer of the atomic startup-release or preparation publication.
+::media::Status validatePresentation(const MediaGraph& graph, const MediaAvSyncGraphShape& shape,
+    const MediaAvDomainValidationView& binding, const MediaAvPresentationRegistration& display)
+{
+    const auto invalid = [](const char* message) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(message));
+    };
+    const auto* source = graph.findNode(display.frameSource);
+    if (!source || !binding.contains(display.frameSource) || !display.portCount)
+        return invalid("A/V display requires an owned frame producer and display sinks");
+    if (binding.plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic) {
+        if (source->kind != MediaNodeKind::HardwareTransfer || source->options.value("transfer.direction") != "none")
+            return invalid("Capture preview requires the unmodified released hardware frame");
+    } else {
+        if (source->kind != MediaNodeKind::VideoFilter)
+            return invalid("Packet preview requires a source isolation filter");
+        auto isolation = MediaVideoFilterExecutionPlanCodec::decode(source->options);
+        if (!isolation) return ::media::Status::failure(isolation.error());
+        if (isolation.value().timing != MediaVideoFilterTimingAuthority::SourceFrame ||
+            isolation.value().output.allocation != MediaVideoFilterAllocation::IndependentOutputPool ||
+            isolation.value().output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)
+            return invalid("Packet preview requires completed independent source frames");
+    }
+    const auto* output = source->findOutputPort("frame");
+    if (!MediaGraphShapeQuery::validPort(output, MediaPortDirection::Output,
+            MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame))
+        return invalid("A/V display producer lacks a video frame output");
+    for (const auto* sink : shape.nodes(MediaNodeKind::VideoPresentation)) {
+        const auto* input = sink->findInputPort("frame");
+        const auto* edge = input ? MediaGraphShapeQuery::singleIncomingEdge(graph, input->id) : nullptr;
+        if (sink->inputPorts.size() != 1 || !sink->outputPorts.empty() || !edge ||
+            edge->from.nodeId != source->id || edge->from.portId != output->id ||
+            edge->policy != display.frameEdge)
+            return invalid("A/V display differs from its planned independent frame edge");
+    }
+    return ::media::Status::success();
+}
 } // namespace
 
 ::media::Status MediaAvCommonCoreShapeValidator::validate(
@@ -227,6 +266,11 @@ const GroupOptionContract* findContract(
     }
     const bool audioTranscode = hasAudio && binding.audioExecutionProduct ==
         MediaSynchronizedAudioExecutionProduct::FrameTranscode;
+    const auto* shared = std::get_if<MediaAvSharedSourceOutputDomainBinding>(&binding.role);
+    const auto* display = shared && shared->registration.presentation ? &*shared->registration.presentation : nullptr;
+    if (display) {
+        if (auto status = validatePresentation(graph, shape, binding, *display); !status) return status;
+    }
     auto cardinality = shape.requireExact({
         {MediaNodeKind::SourceClockStateFanout, sourceCount,
          "source-clock state fanout"},
@@ -250,8 +294,9 @@ const GroupOptionContract* findContract(
         {MediaNodeKind::HardwareTransfer, sourceCount, "hardware transfer"},
         {MediaNodeKind::VideoPreparation, sourceCount, "video preparation publication"},
         {MediaNodeKind::VideoFrameRate, canonicalSource ? sourceCount : 0u, "video frame-rate controller"},
-        {MediaNodeKind::VideoFilter, filterActive ? sourceCount : 0u,
+        {MediaNodeKind::VideoFilter, (filterActive ? sourceCount : 0u) + (display ? decoderCount : 0u),
          "planner-selected video filter"},
+        {MediaNodeKind::VideoPresentation, display ? display->portCount : 0u, "video presentation"},
         {MediaNodeKind::VideoEncode, outputCount, "video encoder"},
         {MediaNodeKind::PacketSourceConfig, hasAudio && !audioTranscode ? 1u : 0u,
          "audio packet-copy source config"},

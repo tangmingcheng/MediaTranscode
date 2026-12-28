@@ -1,4 +1,5 @@
 #include "VideoPresentationNode.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 
 namespace media::ffmpeg::graph {
@@ -33,7 +34,9 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     }
     const auto& buffer = *popped.value();
     if (buffer->isEof()) return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
-    if (buffer->isFlush()) {
+    auto generationEnd = mediaEndGeneration(buffer);
+    if (!generationEnd) return Step::failure(generationEnd.error());
+    if (buffer->isFlush() || generationEnd.value()) {
         auto cleared = m_target->clear(VideoPresentationTarget::Reset::Flush);
         m_wait = m_target->waitReason();
         return processProgress(std::move(cleared));

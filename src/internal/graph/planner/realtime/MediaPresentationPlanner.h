@@ -4,6 +4,7 @@
 #include "internal/graph/planner/video/MediaVideoBranchConnectionsPlanner.h"
 #include "internal/graph/runtime/capture/MediaCaptureInput.h"
 #include "internal/graph/model/MediaThreadingPolicy.h"
+#include "internal/graph/model/MediaTranscodeStreamSet.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
 
 #include <span>
@@ -41,7 +42,8 @@ public:
         std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
         const MediaPacketPresentationSource* packet);
     static Result<MediaSharedPresentationPlan> planShared(
-        const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, std::span<const std::string> ports);
+        const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture,
+        MediaTranscodeStreamSet streams, std::span<const std::string> ports);
     static Result<MediaPresentationPlan> planCapture(
         const MediaCaptureInputFacts& input, std::span<const std::string> ports);
 };

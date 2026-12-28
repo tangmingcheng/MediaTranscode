@@ -63,7 +63,8 @@ Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
 }
 
 Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
-    const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture, std::span<const std::string> ports)
+    const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture,
+        MediaTranscodeStreamSet streams, std::span<const std::string> ports)
 {
     using Branch = Result<MediaSharedPresentationPlan>;
     const auto& shared = video.sharedSource;
@@ -79,7 +80,13 @@ Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
         if (!capture->hardwareSurfaceFormat || !capture->videoImageBytes || shared->copy ||
             shared->allocation != MediaVideoSourceAllocation::DecoderOutput)
             return Branch::failure(ErrorInfo::unsupported("Shared capture requires independent hardware frames"));
-        return bind(MediaVideoBranchRole::Frame, capture->width, capture->height, *capture->hardwareSurfaceFormat);
+        // The synchronized release extractor has one atomic consumer. Observe
+        // the exact same capture surface after that consumer has forwarded it.
+        const bool synchronized = streams == MediaTranscodeStreamSet::AudioVideo;
+        if (synchronized && video.selected.transferDirection != MediaHardwareTransferDirection::None)
+            return Branch::failure(ErrorInfo::unsupported("Capture preview requires hardware frame forwarding"));
+        return bind(synchronized ? MediaVideoBranchRole::Transfer : MediaVideoBranchRole::Frame,
+            capture->width, capture->height, *capture->hardwareSurfaceFormat);
     }
     const auto& decoded = video.selected.decoder.outputFrame;
     if (!decoded || !decoded->isHardwareBacked() || !decoded->size.isValid())
