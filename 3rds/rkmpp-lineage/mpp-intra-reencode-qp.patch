@@ -1,0 +1,21 @@
+--- a/mpp/codec/rc/rc_model_v2.c
++++ b/mpp/codec/rc/rc_model_v2.c
+@@ -1647,7 +1647,7 @@
+             else
+                 start_qp = (p->pre_i_qp + qp_scale_t) >> 1;
+
+-            if (i_quality_delta) {
++            if (i_quality_delta && !p->reenc_cnt) {
+                 RK_U32 index = mpp_clip(mpp_data_mean_v2(p->madi) / 4, 0, 7);
+                 RK_S32 max_ip_delta = max_ip_qp_dealt[index];
+
+@@ -1659,9 +1659,7 @@
+                           usr_cfg->i_quality_delta, max_ip_delta,
+                           start_qp - i_quality_delta, p->reenc_cnt);
+
+-                //if (!p->reenc_cnt) {
+                 start_qp -= i_quality_delta;
+-                //}
+             }
+
+             start_qp = mpp_clip(start_qp, qpmin, usr_cfg->fqp_max_i);
