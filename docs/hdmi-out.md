@@ -4313,3 +4313,18 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 依据 [FFmpeg 调度器的完成信号](https://ffmpeg.org/doxygen/trunk/ffmpeg__sched_8c_source.html)、[C++ 条件变量](https://eel.is/c++draft/thread.condition.condvar)和 [GStreamer 串行 EOS](https://gstreamer.freedesktop.org/documentation/additional/design/events.html#eos)，统一主图与聚合输出的收尾等待。线程释放并发布退出、首错、汇聚关闭或调度确认无发布时通知。监视器先取通知序号再查完成条件，按单调绝对截止等待，扫描跨过截止点后复查媒体计数。唤醒本身不续期。每个完整图、抽离段和新分段各计一份固定条件变量存储，无新增线程或每帧通知。两位独立审查者先后指出 d0090500 漏计和误超时、1ff69f09 漏掉扫描中媒体进度，修正后均通过 391aea3d 至 bb20f3dd 的增量源码复审。Windows 使用同一实现，未编译、未运行。
 - 18 s 轮询复现同样的启动窗口。原片播完后于 16:16:18.327 发 SIGINT，首个 RTP 媒体报已于 16:16:06.841 出站。状态从 waiting_for_random_access 直接 retired。16:16:23.677 请求排空，16:16:23.700 发送线程完成并观察到排空完成。排空从 D29b 的 12000 ms 缩短到 23 ms，不含信号桥约 5.35 s 的轮询。采集端收尾 Cancelled，最终 caller_stop、退出 0，workerErrors=0。边 18 入出各 1046，积压从 212 帧降到 0。图峰从 764422022 B 降至 114197212 B、127 对象，27057 次预留全部释放。
 - 15642 个媒体报生成、提交、抓包一致，另 6 个 RTCP 复合报含一次 BYE，无断序、CC 错、超大、缺参考、过期、越期、积压撤销。视频 1009、AAC 787，PTS 步长 1500、1920，203 个 PCR 最大间隔 90157 µs。离线解码 1009 帧。VLC 抽查见水扇与桌面，首次缓冲后 5 次迟显，最大 78 ms。采集 1047 帧无序号断点，DRM PRIME 1024、软件 0。接屏端接受 508、丢 538，均值 58.762 ms，P95 和 P99 上界 60.555 ms，峰 570.361 ms，无缺测。62 点 RSS 2880→33412 KiB，进程累计单核峰 94.3%、末 72.1%，CLI 长轮询 CPU 报 0。19 点原相位 13322 至 33022 ns、滤波 13322 至 23120 ns、末 22138 ns，伸缩 0–3 ppm，无恢复。桌面已恢复，未目视、未拔插，不计完整通过。
+
+### 2026-12-28 RKMPP D29d HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项运行通知后停止
+
+使用 bb20f3dd 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd29d-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd29d- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --poll-interval-ms 10000 --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 10 s 轮询。原片自然播完后 HDMI IN 继续采集桌面。16:19:36.313 状态 running，16:19:41.226 发 SIGINT，16:19:45.915 受理排空，16:19:45.936 发送线程结束并确认完成。排空从 D29 的 10000 ms 降到 21 ms，信号桥仍有约 4.69 s 轮询。caller_stop、退出 0，workerErrors=0。边 18 入出各 1171，积压从 212 降到 0，图峰从 761296534 降至 107915838 B、122 对象，31607 次预留全部释放。68 点 RSS 15096→33100 KiB，CLI 单核均值及峰值均 67.47%。21 点原相位 13322 至 33022 ns、滤波 13322 至 23119 ns、末 22696 ns，伸缩 0–3 ppm，无恢复。
+- 16271 个媒体报生成、提交、实抓一致，另 7 个 RTCP 复合报含一次 BYE。无断序、CC 错、超大、缺参考、越期或撤销。视频 1134、AAC 885，PTS 步长 1500、1920，离线解码 1134 帧。采集 1171 帧无序号断点，DRM PRIME 1149、软件 0，接屏平台接受 571、丢 599，P95 上界 61.604 ms，无缺测。VLC 抽查仅桌面，首次缓冲 1083 ms、解码等待 0 ms、音频迟到 108624 µs、5 次视频迟显最大 84 ms。首帧 PTS 相对首 PCR 领先 13625 个 90 kHz 刻度，首帧 PES 晚 50032 µs 出站，按最近 PCR 与实抓间隔推算的首帧余量约 101357 µs。不能据此证明接收端内部处理时间。
+- 共 228 个 PCR，实抓一对间隔 100293 µs，相邻两对 83910 和 65790 µs。三对 PCR 和 RTP 时标均前进 7500 个 90 kHz 刻度。媒体报 13068 到 13069 间隔 24715 µs，控制报前出现积压。发送诊断序号 13074 请求等待 175969 ns，等待 API 实耗 24594955 ns，目标晚醒 24432403 ns，提交耗时 87793 ns。未观察到提交截止违约。保留实际出站间隔异常，尚不能确定内核延迟原因。桌面已恢复，未目视、未拔插，不计完整通过。
