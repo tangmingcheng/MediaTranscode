@@ -96,9 +96,13 @@ namespace media::ffmpeg::graph {
         const auto now = std::chrono::steady_clock::now();
         if (!lastProgress || progress != *lastProgress) { lastProgress = progress; lastProgressAt = now; }
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - lastProgressAt);
-        if (elapsed >= silence)
+        if (elapsed >= silence) {
+            // The last owner may have published its exit while we were
+            // inspecting a different member. Recheck without crediting a wake.
+            if (completion.sequence() != observed) continue;
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "Output drain made no media progress within its planned silence bound"));
+        }
         const auto remaining = silence - elapsed;
         const auto bound = pollInterval <= std::chrono::duration_cast<std::chrono::milliseconds>(remaining)
             ? std::chrono::duration_cast<std::chrono::nanoseconds>(pollInterval) : remaining;
