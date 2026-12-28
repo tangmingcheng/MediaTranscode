@@ -85,7 +85,7 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
     std::uint64_t& extendedTimestamp)
 {
     auto* source = dynamic_cast<FFmpegPacketBuffer*>(buffer.get());
-    if (!source || !source->packet() || source->sourceTiming() ||
+    if (!source || !source->packet() || !source->rtpProvenance() || source->sourceTiming() ||
         source->streamKind() != m_streamKind ||
         source->packet()->pts == AV_NOPTS_VALUE || source->packet()->pts < 0 ||
         source->packet()->pts > std::numeric_limits<std::uint32_t>::max() ||
@@ -118,12 +118,13 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
     if (!timing) {
         return ::media::Result<MediaBufferRef>::failure(timing.error());
     }
+    // Clock binding changes the media timeline, never the local arrival of this AU.
+    timing.value().ingressNs = source->rtpProvenance()->firstReceivedAtNs;
     const bool sourcePresentation = m_videoTiming &&
         m_videoTiming->product == MediaRtpVideoTimingProduct::SourcePresentation;
     std::shared_ptr<const MediaVideoDecodeLineage> lineage;
     if (sourcePresentation) {
-        if (!source->rtpProvenance() || !source->rtpProvenance()->ingressSequence ||
-            !timing.value().presentationNs)
+        if (!source->rtpProvenance()->ingressSequence || !timing.value().presentationNs)
             return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::invalidArgument(
                 "RTP source presentation requires AU provenance and mapped PTS"));
         timing.value().decodeNs.reset();
