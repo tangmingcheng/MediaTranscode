@@ -52,11 +52,6 @@ public:
         const MediaTsPesProvenanceAnchor& anchor) const;
 
 private:
-    enum class BoundaryApplication {
-        Live,
-        Historical
-    };
-
     struct Range final {
         std::uint64_t startByteOffset = 0;
         std::optional<std::uint64_t> endByteOffset;
@@ -89,10 +84,7 @@ private:
     ::media::Status appendRange(Range range);
     ::media::Status invalidate(std::uint64_t byteOffset,
                                std::uint16_t pid);
-    ::media::Status applySourceClockBoundary(std::uint64_t byteOffset);
-    ::media::Status invalidateSelectedRangesAt(
-        std::uint64_t byteOffset,
-        BoundaryApplication application);
+    void invalidateSelectedRangesAt(std::uint64_t byteOffset) noexcept;
     Range* openRange(std::uint16_t pid);
     void evictSafeRanges() const;
 

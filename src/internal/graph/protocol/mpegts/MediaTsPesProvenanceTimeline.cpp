@@ -227,16 +227,6 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
     return ::media::Status::success();
 }
 
-::media::Status MediaTsPesProvenanceTimeline::onSourceClockBoundary(
-    std::uint64_t byteOffset)
-{
-    MediaTsPesProvenanceTimeline candidate = *this;
-    auto status = candidate.applySourceClockBoundary(byteOffset);
-    if (!status) return status;
-    *this = std::move(candidate);
-    return ::media::Status::success();
-}
-
 ::media::Status MediaTsPesProvenanceTimeline::replaySourceClockBoundaries(
     std::span<const std::uint64_t> byteOffsets)
 {
@@ -254,9 +244,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
         if (!candidate.m_lastPacketOffset || byteOffset > *candidate.m_lastPacketOffset) {
             return invalid("PES provenance replay boundary exceeds observed packets");
         }
-        auto status = candidate.invalidateSelectedRangesAt(
-            byteOffset, BoundaryApplication::Historical);
-        if (!status) return status;
+        candidate.invalidateSelectedRangesAt(byteOffset);
         candidate.m_lastSourceClockBoundaryOffset = byteOffset;
         previous = byteOffset;
     }
@@ -264,7 +252,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
     return ::media::Status::success();
 }
 
-::media::Status MediaTsPesProvenanceTimeline::applySourceClockBoundary(
+::media::Status MediaTsPesProvenanceTimeline::onSourceClockBoundary(
     std::uint64_t byteOffset)
 {
     if (!m_selection) {
@@ -278,40 +266,20 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
         return invalid("PES provenance source boundary offsets must increase strictly");
     }
 
-    auto status = invalidateSelectedRangesAt(byteOffset, BoundaryApplication::Live);
-    if (!status) return status;
+    invalidateSelectedRangesAt(byteOffset);
     m_lastSourceClockBoundaryOffset = byteOffset;
     return ::media::Status::success();
 }
 
-::media::Status MediaTsPesProvenanceTimeline::invalidateSelectedRangesAt(
-    std::uint64_t byteOffset,
-    BoundaryApplication application)
+void MediaTsPesProvenanceTimeline::invalidateSelectedRangesAt(std::uint64_t byteOffset) noexcept
 {
-    std::vector<std::uint16_t> selected(
-        m_selection->selectedPids.begin(), m_selection->selectedPids.end());
-    std::sort(selected.begin(), selected.end());
-    for (const auto pid : selected) {
-        auto range = std::find_if(m_ranges.begin(), m_ranges.end(),
-            [pid, byteOffset](const Range& item) {
-                return item.pid == pid && item.startByteOffset <= byteOffset &&
-                       (!item.endByteOffset || byteOffset < *item.endByteOffset);
-            });
-        if (range == m_ranges.end()) {
-            if (application == BoundaryApplication::Historical) continue;
-            auto appended = appendRange(Range{
-                byteOffset, std::nullopt, pid, byteOffset, std::nullopt,
-                MediaTsPesProvenanceValidity::Invalid});
-            if (!appended) return appended;
-            continue;
-        }
-        if (application == BoundaryApplication::Historical &&
-            range->startByteOffset == byteOffset) {
-            continue;
-        }
-        range->invalidateAt(byteOffset);
+    // Selection already removed unbound PIDs. A clock reset only cuts a PES
+    // spanning this boundary. The next payload establishes its own range.
+    for (auto& range : m_ranges) {
+        if (range.startByteOffset < byteOffset &&
+            (!range.endByteOffset || byteOffset < *range.endByteOffset))
+            range.invalidateAt(byteOffset);
     }
-    return ::media::Status::success();
 }
 
 ::media::Result<MediaTsPesProvenanceAnchor> MediaTsPesProvenanceTimeline::resolveAnchor(
