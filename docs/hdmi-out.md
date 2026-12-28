@@ -4179,3 +4179,17 @@ date +%T; ps -p $cp -o pid,pcpu,rss,etime;grep completed_commits /tmp/mtd24.cli|
 
 - .229 CLI/监控 2723327/2723328 已绑定 61884，A-2 FLOCK 独占；.174 FFmpeg 1261405、1265030 均 943 帧 15.70 s、8220.4 kb/s，退出 0。探测第 25 次 804 报，跳过 29，送 5 AU 得首帧。第一段 943 次到达。第二段完整关键帧恢复，generation=1，receiver_gap_ns=30105036878。clock_wait_packets=0，markers_without_unit=1，keyframe_wait_units=29。准入、DRM PRIME 解码和 RGA 各 1856，软件帧 0，边 3–6 推取各 1856 无丢弃。A-2 disconnected，1856 次均 sink_unmeasured，sink_samples、invalid_time、platform_accepts 均 0。尚未启用 RTP 直显接收时间传递。无音频、网络回送或 VLC。
 - D6 ps 脚本 mtd24，301 点 RSS 9252→峰及末 28064 KiB，单核均/峰 7.78%/25.13%，工作集初值和峰 26992640 B，图峰 150265167 B、11 对象，22920 次预留全部释放。停源后保持监听，stalledIntervals=15、workerErrors=0，核对后 SIGINT 退出 0，caller_stop，RawRtpInputNode 报 Cancelled: RTP runtime receive was stopped。锁和监听口释放，LightDM active。
+
+### 2026-12-28 RKMPP D25 HDMI IN 1920×1080p60 → 双离线 HDMI OUT + TS/RTP H.264 CBR 12000 kb/s，AAC CBR 192 kb/s，默认库复核第 60 项网络分支
+
+同一源码 44288cea，D24 配置，原 rk-release 目录对齐已启用的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-0bba7904。Release 重编 886 项成功，保留 FFmpeg 弃用警告。两 CLI、枚举工具无 RPATH/RUNPATH，进程映射与 D22 相符。源机独立播放水扇原片两次，间隔 8 秒。下列命令用变量代替环境信息，详单单独留存。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd25-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd25- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 输入原始逐行 1080p60，采集 3363 帧无序号断点，DRM PRIME 3342、软件 0。两个离线端口各有 3352/3341 次到达，缺测、无效、平台接受均 0。单核均/峰 85.11%/136.79%，RSS 12080→32196 KiB，图预留 86852 次全释放。滤波相位 57 点 −7512 至 617 ns，末 224 ns，伸缩 0–3 ppm。两段结束后仍采桌面，caller_stop 退出 0，封装 aborted，捕获节点报告通道关闭，边 22/23 丢 10/21，workerErrors=0。
+- 生成媒体 58822，提交 58820 + 控制 14，与抓包一致，停止差 2 报共 376 B。无超大、缺参考、过期、迟交和序号断点。3326 帧步长 1500，2597 个 AAC 步长 1920。666 个 PCR 出站最大间隔 86346 µs，未复现 D23 的超时。离线全解 3326 帧，VLC 可见两段运动与桌面，均退出 0。首次缓冲 1083 ms 用时 1010 ms，紧接 80/63/47/30/13 ms 迟显。保留起播、停止差额及接屏拔插待查，未判整项通过。
