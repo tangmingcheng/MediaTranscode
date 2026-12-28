@@ -868,6 +868,15 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     else if (preparedInput) plan.preparedVideoSource = preparedInput->video;
     else return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
         ::media::ErrorInfo::notInitialized("realtime video plan lacks its prepared source facts"));
+    // Both A/V and video-only graphs share one isolated hardware source.
+    // Static sinks need the same allocation evidence as dynamic distributors.
+    const bool dynamicVideo = options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly && !publish;
+    if (plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame &&
+        (dynamicVideo || !options.hdmiPortIds.empty())) {
+        auto shared = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
+        if (!shared) return PlanResult::failure(shared.error());
+        plan.videoPlan.sharedSource = std::move(shared).value();
+    }
     plan.audioPlan = std::move(audioPlan);
     plan.videoParameters = std::move(videoParameters);
     plan.queues = resourceLedger.value().queues;
@@ -1171,12 +1180,6 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                 plan.videoPlan.outputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume,
                     MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
-            }
-            // Static publishers share the source through graph edges, without dynamic subscriptions.
-            if (plan.videoPlan.outputFanout || !options.hdmiPortIds.empty()) {
-                auto sharedSource = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
-                if (!sharedSource) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(sharedSource.error());
-                plan.videoPlan.sharedSource = std::move(sharedSource).value();
             }
         }
         auto runtime = MediaRealtimeVideoRuntimePlanner::plan(

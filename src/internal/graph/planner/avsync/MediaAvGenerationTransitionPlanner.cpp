@@ -1,4 +1,6 @@
 #include "internal/graph/planner/avsync/MediaAvGenerationTransitionPlanner.h"
+#include "internal/graph/planner/MediaPipelinePlanner.h"
+#include "internal/graph/model/MediaVideoFilterExecutionPlan.h"
 #include "internal/graph/sync/MediaDemuxClockBinderGenerationIdentities.h"
 #include "internal/graph/sync/MediaRtpIngressFrontiers.h"
 #include "internal/graph/sync/lineage/MediaAudioLineageIdentities.h"
@@ -11,10 +13,14 @@ namespace media::ffmpeg::graph {
 namespace {
 
 enum class ProcessingDomain { SharedSourceOutput, SourceContribution };
+struct VideoFilters {
+    bool sourceCopy;
+    bool encoderFilter;
+};
 
 template<class Visitor> void visitProcessingChildren(
     MediaAvSyncSourceClockMode sourceClockMode, MediaBranchMode audioBranchMode,
-    bool videoFilterActive, MediaVideoStartupReadiness videoReadiness,
+    VideoFilters filters, MediaVideoStartupReadiness videoReadiness,
     ProcessingDomain domain, bool selectedAudio, Visitor&& visit)
 {
     if (sourceClockMode == MediaAvSyncSourceClockMode::DemuxTimestamps) {
@@ -30,7 +36,8 @@ template<class Visitor> void visitProcessingChildren(
         visit("video_frame_rate");
     else if (videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan)
         visit("decoded_video_startup");
-    if (videoFilterActive) visit("video_filter");
+    if (filters.sourceCopy) visit(MediaVideoSourceCopyIdentity);
+    if (filters.encoderFilter) visit(MediaVideoFilterIdentity);
     if (domain == ProcessingDomain::SharedSourceOutput) visit("video_encode");
     if (audioBranchMode == MediaBranchMode::TranscodeFrame) {
         if (hasInputDecoder) visit(MediaAudioDecodeLineageIdentity);
@@ -57,11 +64,11 @@ template<class Visitor> void visitProcessingChildren(
 
 std::vector<MediaAvGenerationParticipantPlan> processingParticipants(
     MediaAvSyncSourceClockMode sourceClockMode, MediaBranchMode audioBranchMode,
-    bool videoFilterActive, MediaVideoStartupReadiness videoReadiness,
+    VideoFilters filters, MediaVideoStartupReadiness videoReadiness,
     ProcessingDomain domain, bool selectedAudio)
 {
     const auto visit = [&](auto&& writer) {
-        visitProcessingChildren(sourceClockMode, audioBranchMode, videoFilterActive,
+        visitProcessingChildren(sourceClockMode, audioBranchMode, filters,
             videoReadiness, domain, selectedAudio, writer);
     };
     std::size_t childCount = 0;
@@ -100,7 +107,7 @@ std::vector<MediaAvGenerationParticipantPlan> processingParticipants(
         bytes += value.value();
     };
     std::size_t children = 0;
-    visitProcessingChildren(clock, audio, filter, readiness,
+    visitProcessingChildren(clock, audio, {false, filter}, readiness,
         ProcessingDomain::SourceContribution, selectedAudio, [&](std::string_view identity) {
             ++children;
             add(Geometry::stringCopy(identity.size()));
@@ -137,7 +144,7 @@ MediaAvGenerationTransitionPlanner::planSourceContribution(
             ::media::ErrorInfo::invalidArgument(
                 "source contribution transition requires an explicit clock, frame audio and positive timing"));
     }
-    auto participants = processingParticipants(sourceClockMode, audioBranchMode, videoFilterActive,
+    auto participants = processingParticipants(sourceClockMode, audioBranchMode, {false, videoFilterActive},
         videoReadiness, ProcessingDomain::SourceContribution, selectedAudio);
     return ::media::Result<MediaAvGenerationTransitionPlan>::success({
         std::move(participants), acknowledgementTimeout});
@@ -147,11 +154,12 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     const MediaRealtimeAvProtocolOutput& output,
     MediaAvSyncSourceClockMode sourceClockMode,
     MediaBranchMode audioBranchMode,
-    bool videoFilterActive,
+    const MediaPipelinePlan& video,
     MediaRunningTime acknowledgementTimeout)
 {
+    const VideoFilters filters{video.sharedSource && video.sharedSource->copy.has_value(), video.filterActive};
     MediaAvGenerationTransitionPlan transition{
-        processingParticipants(sourceClockMode, audioBranchMode, videoFilterActive,
+        processingParticipants(sourceClockMode, audioBranchMode, filters,
             MediaVideoStartupReadiness::IntervalCoverage, ProcessingDomain::SharedSourceOutput, false), acknowledgementTimeout};
     transition.participants.push_back({
         MediaAvGenerationParticipant::Scheduler,

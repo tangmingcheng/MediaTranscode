@@ -208,11 +208,13 @@ namespace media::ffmpeg::graph {
             if (!service) return ::media::Status::failure(service.error());
         }
     }
+    if (runtime.videoFilterActive != outer.videoPlan.filterActive)
+        return invalid("video filter execution");
     const auto expected = MediaAvGenerationTransitionPlanner::plan(
         runtime.protocolOutput,
         *runtime.synchronization.sourceClockMode,
         runtime.audioPipeline.branchMode,
-        runtime.videoFilterActive,
+        outer.videoPlan,
         runtime.transition.acknowledgementTimeout);
     if (runtime.transition.participants.size() !=
         expected.participants.size()) {
