@@ -6,6 +6,7 @@
 #include "internal/graph/nodes/sync/MediaAvSyncSourceClockModeNodeOptionCodec.h"
 #include "internal/graph/runtime/validation/MediaAvSyncGraphShape.h"
 
+#include <algorithm>
 #include <array>
 #include <string_view>
 
@@ -197,7 +198,24 @@ const GroupOptionContract* findContract(
     const auto* source = graph.findNode(display.frameSource);
     if (!source || !binding.contains(display.frameSource) || !display.portCount)
         return invalid("A/V display requires an owned frame producer and display sinks");
-    if (binding.plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic) {
+    const auto hasFrameBranch = [&](const MediaNode& producer, const MediaNode& consumer,
+                                    const MediaEdgePolicy& policy, std::size_t siblings) {
+        const auto* output = producer.findOutputPort("frame");
+        const auto* input = consumer.findInputPort("frame");
+        if (!MediaGraphShapeQuery::validPort(output, MediaPortDirection::Output,
+                MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame) ||
+            !MediaGraphShapeQuery::validPort(input, MediaPortDirection::Input,
+                MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame)) return false;
+        const auto* edge = MediaGraphShapeQuery::singleIncomingEdge(graph, input->id);
+        if (!edge || edge->from.nodeId != producer.id || edge->from.portId != output->id ||
+            edge->policy != policy) return false;
+        const auto count = std::count_if(graph.edges().begin(), graph.edges().end(),
+            [&](const MediaEdge& candidate) { return candidate.from.portId == output->id; });
+        return count > 0 && static_cast<std::size_t>(count - 1) == siblings;
+    };
+    const auto& frame = binding.edgePolicies.synchronizedVideoFrame;
+    const bool captured = binding.plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic;
+    if (captured) {
         if (source->kind != MediaNodeKind::HardwareTransfer || source->options.value("transfer.direction") != "none")
             return invalid("Capture preview requires the unmodified released hardware frame");
     } else {
@@ -209,17 +227,17 @@ const GroupOptionContract* findContract(
             isolation.value().output.allocation != MediaVideoFilterAllocation::IndependentOutputPool ||
             isolation.value().output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)
             return invalid("Packet preview requires completed independent source frames");
+        const auto decoders = shape.nodes(MediaNodeKind::VideoDecode);
+        if (decoders.size() != 1 || source->inputPorts.size() != 1 || source->outputPorts.size() != 1 ||
+            !hasFrameBranch(*decoders.front(), *source, frame, 0))
+            return invalid("Packet preview must exclusively consume its own synchronized decoder frame");
     }
-    const auto* output = source->findOutputPort("frame");
-    if (!MediaGraphShapeQuery::validPort(output, MediaPortDirection::Output,
-            MediaStreamKind::Video, MediaEdgeKind::RawFrame, MediaPayloadKind::Frame))
-        return invalid("A/V display producer lacks a video frame output");
+    const auto downstream = shape.nodes(captured ? MediaNodeKind::VideoFrameRate : MediaNodeKind::HardwareTransfer);
+    if (downstream.size() != 1 || !hasFrameBranch(*source, *downstream.front(), frame, display.portCount))
+        return invalid("A/V preview must preserve exactly one synchronized network branch");
     for (const auto* sink : shape.nodes(MediaNodeKind::VideoPresentation)) {
-        const auto* input = sink->findInputPort("frame");
-        const auto* edge = input ? MediaGraphShapeQuery::singleIncomingEdge(graph, input->id) : nullptr;
-        if (sink->inputPorts.size() != 1 || !sink->outputPorts.empty() || !edge ||
-            edge->from.nodeId != source->id || edge->from.portId != output->id ||
-            edge->policy != display.frameEdge)
+        if (sink->inputPorts.size() != 1 || !sink->outputPorts.empty() ||
+            !hasFrameBranch(*source, *sink, display.frameEdge, display.portCount))
             return invalid("A/V display differs from its planned independent frame edge");
     }
     return ::media::Status::success();
