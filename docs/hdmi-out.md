@@ -3463,3 +3463,70 @@ VLC 29456 绑定 62020，.174 runuser/mpv 4023312/4023318、4025988/4025992 均�
 产生、提交、抓包均 32831，内核丢弃 0，抓包退出 0。源端口 50918，1801 个视频 PES，TS 各载荷 PID 连续计数无跳变，615 个 PCR，最大到包间隔 95589 µs、PCR 步长最大 7500（90 kHz）。第 841 个 PES 对比前一个 PTS 跳 721500，首包间隔 8016653 µs，NAL 32/33/34/19。其余 1799 步为 1500。过期、迟交、WouldBlock 和发送器恢复请求均 0。VLC 11 张抽帧，1/361 运动，721 桌面，901 花屏，1081/1441/1621 运动，1801 桌面。53 条 More than 11 late frames 告警、迟显含 7089–7104 ms，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。不能据此证明全程可播。
 
 编码包推弹各 12284，单核均峰 33.15%/55.61%，工作集初始/峰值 26488832/32862208 B，图峰值 13045843 B，15914 对预留释放，压力失败、errors、stalledIntervals 均 0。MPP client 12 driver is not ready、cleaning misc group。源停后保留桌面信号，核实身份后 kill -INT 1648136，caller_stop 退出 0，fuser /dev/video11 返回 1。纯视频无 A/V 漂移。缺实际显示与物理拔插，未通过整项验收。
+
+### 2026-12-28 RKMPP 61 HDMI IN 1080p60 → HDMI 离线等待 + TS/RTP HEVC 1080p60 CBR 12000 kb/s
+
+沿用 c070ff40 和第 59 项的库，进程映射确认 libavcodec.so.62.28.102。HDMI-A-1、A-2 均断开，LightDM 保持 active。VLC 16192 绑定 62020，第一轮接收抓包在发流前到时（会话 7175，未留 PID，0 包，退出 0），重开 24344 后发流。.174 runuser/mpv 4057641/4057652、4060461/4060465 均自然结束 0，仍有 libvdpau_rockchip.so 缺失提示。.229 tcpdump 1670557，CLI 1671084，监控 1671085。fd 17 持有 HDMI-A-2，提交 0，skipped_waiting 158→1031→1678→3034，未测试接屏与拔插。
+
+采集 3096 帧序号连续，编码 DRM PRIME 3027、软件帧 0。第 841 帧 739879 B 至少需 124661760 ns，超过原 100 ms。超大 11、缺参考 1096、首批剩余时间不足 0、发布前过期 0。发出媒体 35454、控制 14，过期、迟交、WouldBlock 和发送器恢复请求均 0。板端抓到 35454（过滤器收到 35463、内核丢弃 0），网卡收到 35454、丢弃 0，抓包均退出 0。源端口 58600，SSRC 0x4CD7CA6F，RTP 序号和各载荷 PID 连续计数无跳变，接收间隔最大 83.503 ms。两侧按序 44121160 B UDP 载荷的逐包小写十六进制加 CRLF，SHA256 均为 4fcb67db0383615d1a28ba4d52b1f6a8c84a1027e333c6c1231cac1038248620。tshark 额外尾行 No matching RTP/H.264 payload dumped. 已单独核对，未计入 35454 行。网卡到达不证明 VLC 零丢弃。
+
+1920 个视频 PES，1918 步为 1500，第 841 个相对前一个 PTS 跳 721500，首包间隔 8016683 µs，NAL 32/33/34/19。607 个 PCR，最大到包间隔 87525 µs、时钟步长最大 7500（90 kHz）。VLC 12 张取样，首段运动、901 桌面、1081 叠化、1261–1801 运动、1981 桌面。10 条迟显（含 7101–7147 ms）、More than 11 late frames, dropping frame，关闭时 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。时间空档和迟显仍在，未通过整项验收。
+
+离线解出完整 1920 帧和源片 943 帧，均退出 0。VLC 181/721/1081/1261/1441/1621 的 96×54 灰度最近帧在抓包为 173/713/985/1165/1345/1525，在水扇原片为 375/915/171/352/532/713。1081 到两者的灰度均方根误差为 1.63、3.63。另取原片第 171 帧目视确认相同叠化，不能据此张认定花屏。901 桌面与原片误差 46.1，静态桌面不能唯一定位帧号。此对照不追溯其他轮次。
+
+单核均峰 34.43%/57.78%，初始/峰值工作集 27385856/33718272 B，图峰值 15549788 B，12362 对预留释放，编码包推弹各 12112，压力失败、errors、stalledIntervals 均 0。纯视频无 A/V 漂移。MPP client 12 driver is not ready、cleaning misc group。源停后仍有桌面信号，核实后 kill -INT 1671084，CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，fuser /dev/video11 返回 1。
+
+<details><summary>mt61m 实际命令与离线对照</summary>
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mt61m- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance rtp://@:62020
+D:/Wireshark/dumpcap.exe -i 6 -f "udp and src host 192.168.130.229 and dst host 192.168.96.122 and dst port 62020" -a duration:100 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-wire.pcapng -q
+D:/Wireshark/dumpcap.exe -i 6 -f "udp and src host 192.168.130.229 and dst host 192.168.96.122 and dst port 62020" -a duration:100 -w D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-wire.pcapng -q
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mt61m.pcap 'udp and dst host 192.168.96.122 and dst port 62020' </dev/null 2>/tmp/mt61m.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mt61m.cap; date -u +%s.%N
+t=1798423184; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; for i in 1 2; do if [ "$i" = 2 ]; then sleep 8; fi; date +%T.%N; runuser -u firefly -- env DISPLAY=:0 mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio /home/tang/Video_weapon_skin_shuishan.mp4 >/tmp/mt61m.$i 2>&1 & sp=$!; sleep .4; echo RUN=$sp; pgrep -P $sp -a; wait $sp; echo RC=$?; date +%T.%N; tail -c 140 /tmp/mt61m.$i; done
+t=1798423186; d=$((t-$(date +%s))); if [ "$d" -gt 0 ]; then sleep $d; fi; date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host 192.168.96.122 --rtp-port 62020 --sdp /tmp/mt61m.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mt61m.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mt61m.mode; sleep .25;done) >/tmp/mt61m.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 3; grep completed_commits /tmp/mt61m.cli|tail -1; tail -1 /tmp/mt61m.stats; grep libavcodec /proc/$cp/maps|head -1; tail -2 /tmp/mt61m.cli|cut -c1-178
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mt61m.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-wire.pcapng -d udp.port==62020,rtp -q -z rtp,streams
+D:/Wireshark/tshark.exe -n -r D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-wire.pcapng -T fields -e udp.payload > D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-udp.txt
+Get-FileHash -LiteralPath D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-udp.txt | Format-List
+Get-Content D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-udp.txt -TotalCount 35454 | Set-Content D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-payload.txt -Encoding ascii
+Get-FileHash D:/Code/MyCode/MediaTranscode/out/acceptance/mt61n-payload.txt
+C:/Windows/System32/OpenSSH/scp.exe D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00181.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00721.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00901.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01081.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01261.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01441.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01621.png root@192.168.130.229:/tmp/
+C:/Windows/System32/OpenSSH/scp.exe -P 10022 D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00181.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00721.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-00901.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01081.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01261.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01441.png D:/Code/MyCode/MediaTranscode/out/acceptance/mt61m-01621.png root@192.168.130.174:/tmp/
+```
+
+板端解析 PID 1675716 使用 mt59m 脚本，文件改为 /tmp/mt61m.pcap 且 rtp=True。沿用该脚本读到 assert len(b)==size-8（含），哈希 PID 1677198、1678213 在循环前 import hashlib 并初始化 h1、h2 为 hashlib.sha256()，后者增印头尾和长度。抽取 TS 的 PID 1681748 在同一脚本循环前打开 out=open('/tmp/mt61m.ts','xb')，每轮在 b=b[12:] 后写 out.write(b) 并在循环结束 out.close()。
+
+```sh
+# 两次哈希循环及收尾，第二次另计字节
+ if not dgrams:print(b.hex()[:40])
+ dgrams+=len(b)
+ h1.update(b.hex().encode()+b'\n'); h2.update(b.hex().encode()+b'\r\n')
+print(dgrams,b.hex()[:40]);print(h1.hexdigest(),h2.hexdigest())
+# .229 PID 1681750，.174 PID 4082438
+ffmpeg -hide_banner -nostdin -v warning -i /tmp/mt61m.ts -vf scale=96:54,format=gray -fps_mode passthrough -f rawvideo /tmp/mt61m.y </dev/null >/tmp/mt61m.ylog 2>&1 & fy=$!; echo FF=$fy; wait $fy; echo DECODE=$?; wc -c /tmp/mt61m.{ts,y}; tail -12 /tmp/mt61m.ylog
+/usr/bin/ffmpeg -hide_banner -nostdin -v warning -i /home/tang/Video_weapon_skin_shuishan.mp4 -vf scale=96:54,format=gray -vsync 0 -f rawvideo /tmp/mt61m.y </dev/null >/tmp/mt61m.ylog 2>&1 & fy=$!; echo FF=$fy; wait $fy; echo DECODE=$?; wc -c /tmp/mt61m.y; tail -8 /tmp/mt61m.ylog
+# .229 PID 1683779 与 .174 PID 4085369 各执行一次
+python3 - <<'PY'
+import os,glob,subprocess,math,time,array
+print('compare',os.getpid())
+f=open('/tmp/mt61m.y','rb')
+frames=[]
+while a:=f.read(96*54):
+ assert len(a)==96*54
+ frames.append(a)
+for p in sorted(glob.glob('/tmp/mt61m-*.png')):
+ ff=subprocess.Popen(['ffmpeg','-hide_banner','-nostdin','-v','error','-i',p,'-vf','scale=96:54,format=gray','-f','rawvideo','-'],stdout=subprocess.PIPE)
+ b=ff.communicate()[0]
+ assert len(b)==96*54 and ff.returncode==0
+ scores=[sum((x-y)**2 for x,y in zip(a,b))/len(a) for a in frames]
+ i=scores.index(min(scores))
+ print(p,ff.pid,i+1,round(math.sqrt(scores[i]),2),round(10*math.log10(255**2/scores[i]),2))
+PY
+# .174 PID 4088466
+/usr/bin/ffmpeg -nostdin -v error -i /home/tang/Video_weapon_skin_shuishan.mp4 -vf 'select=eq(n\,170),scale=384:216' -frames:v 1 -f image2pipe -vcodec mjpeg -q:v 4 - >/tmp/mt61m-171.jpg 2>/tmp/mt61m-171.err & fimg=$!;echo FF=$fimg;wait $fimg;echo EXIT=$?;wc -c /tmp/mt61m-171.jpg;echo BEGIN; base64 -w 64 /tmp/mt61m-171.jpg;echo BYE
+```
+
+按文件名顺序，PNG 解码进程 .229 为 1683780、1684238、1684353、1684433、1684917、1684966、1685427，.174 为 4085370、4085435、4085493、4085836、4086026、4086077、4086141。原片 SHA256 为 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316。
+
+</details>
