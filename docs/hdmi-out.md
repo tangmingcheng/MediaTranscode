@@ -4254,3 +4254,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 保留现有调度线程和代次仲裁锁。一次停止只保留当前代的一份关闭决定，锁内裁定主动 EOF 与源离开，锁外等背压。首个媒体单元是否已发布由调度线程确认，已开始的事务必须完整交付。控制线程的 Running 通知不作交付凭据。
 - 源先离开时必须等发送器确认有序屏障和全体清理，应答前被强制撤销则显式失败。主动结束先获准时保留该代提交权，不再开启新源关闭或清除已排队的 EOF。不增加线程、媒体队列、外部参数或软件像素路径。
 - 270b808d 在停止前复查原始工作线程错误。a467b695 对仍可周期发送的报文边不续期，生产者退出后计剩余有限报文，并限制单次轮询睡眠。共同作用于 RKMPP 与 Windows，按指示当前只在 RKMPP 编译。
+
+### 2026-12-28 RKMPP D28 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 60 项主动停止复查
+
+使用 391aea3d 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd28-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd28- --scene-path=$CAPTURE_DIR rtp://@:62020
+mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=$HDMI_AUDIO $SOURCE
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input $CAPTURE --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 原构建目录使用 8 核完成两轮重编。独立审查发现了依赖外部运行通知、源退代与主动停止交错、首次激活和准备锁反序等问题，修正后两位审查者对 b68fd484 至 391aea3d 的单源调度数据报收尾改动均判通过。依据为 [GStreamer 串行事件](https://gstreamer.freedesktop.org/documentation/additional/design/events.html)、[FFmpeg 复用收尾](https://ffmpeg.org/doxygen/trunk/group__lavf__encoding.html)和 [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.3.7)。未覆盖将来若开放音频 CopyPacket 时的通道与代次锁顺序，也不代表整个功能或 PR 通过。
+- 三次独立播放水扇原片均自然结束，间隔约 8 s、122 s，画面返回桌面后 HDMI 采集持续。SIGINT 后调度输出排空 250 ms，封装 completed，最终 caller_stop、退出 0。178572 个媒体报生成、提交、实抓一致，另 47 个 RTCP 复合报含一次 BYE。内核丢报、RTP 断序、TS CC 断点、缺参考、超大帧、过期、越期和积压撤销均 0。2292 个 PCR，最大出站间隔 92422 µs。视频 11455 帧、AAC 8947 帧，PTS 步长 1500、1920。离线解码 11455 帧，未见 D25b 的尾帧损坏。VLC 见三段水扇和间隔桌面，首次缓冲后 5 次迟显，最大 82 ms。关闭时仍有缩略图窗口错误。
+- 采集 11506 帧，序号断点 0，4 槽峰租 1。编码 DRM PRIME 11470、软件帧 0。两显示边各入 11493，未接屏端取 10033、丢 1460，接屏端接受 5732、丢 5761。无测时缺失或无效，接收至节点均值 24.414 ms，至平台接受均值 57.602 ms，P50/P95/P99 上界 57.672/60.555/61.342 ms，峰 554.091 ms。已复核桌面接管。仍缺实际出光和热插拔证据，不计通过。
+- 647 点 RSS 3216→32092 KiB，单核均值 81.94%、峰 145.05%，图峰 117425675 B、135 对象，285504 次预留全部释放，workerErrors=0。191 点漂移原相位 −10346 至 10346 ns、滤波 −7512 至 617 ns、末 −33 ns，伸缩 0–3 ppm，未进入恢复。
