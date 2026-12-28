@@ -74,6 +74,8 @@ public:
     std::shared_ptr<MediaNodeWakeup> findNodeWakeup(MediaNodeId nodeId) const noexcept;
     std::shared_ptr<MediaGraphWorkerExitToken> nodeExitToken(MediaNodeId nodeId) const noexcept;
     void interruptNodeWakeups() noexcept;
+    // One lifecycle observer per compiled execution, independent of worker input waits.
+    MediaNodeWakeup& completionWakeup() noexcept { return *m_completionWakeup; }
     void shutdownAvSyncGroups() noexcept;
     ::media::Status registerAvSyncGroup(
         MediaAvSyncGroupKey key,
@@ -101,6 +103,7 @@ public:
 private:
     ::media::Status buildChannels(const MediaGraph& graph);
     ::media::Status buildExecutionOrder(const MediaGraph& graph);
+    ::media::Status prepareWorkers(const MediaGraph& graph);
 
 private:
     const MediaGraph* m_graph = nullptr;
@@ -110,6 +113,7 @@ private:
     MediaChannelRegistry m_channels;
     std::vector<MediaNodeId> m_executionOrder;
     MediaFixedCapacityStorage<MediaWorkerExecutionPlan> m_workerExecutionPlans;
+    std::unique_ptr<MediaNodeWakeup> m_completionWakeup;
     std::optional<std::map<uint32_t, std::shared_ptr<MediaNodeWakeup>>> m_nodeWakeups;
     std::optional<std::map<uint32_t, std::shared_ptr<MediaGraphWorkerExitToken>>> m_nodeExitTokens;
     MediaAvSyncGroupRegistry m_avSyncGroups;

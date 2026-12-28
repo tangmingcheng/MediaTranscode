@@ -7,7 +7,6 @@
 #include "internal/graph/sync/MediaAvAggregateCoordination.h"
 
 #include <optional>
-#include <thread>
 
 namespace media::ffmpeg::graph {
 ::media::Status drainScheduledOutput(MediaGraphRuntime& runtime,
@@ -39,7 +38,11 @@ namespace media::ffmpeg::graph {
     trace("requested");
     std::optional<std::uint64_t> lastProgress;
     auto lastProgressAt = std::chrono::steady_clock::now();
+    auto& completion = runtime.context().completionWakeup();
     for (;;) {
+        // Snapshot before inspecting any predicate. A completion concurrent with
+        // the scan must wake this iteration, but never renew the silence budget.
+        const auto observed = completion.sequence();
         if (const auto failure = runtime.threadedExecutor().primaryFailure())
             return ::media::Status::failure(failure->error);
         if (scheduled) {
@@ -97,10 +100,12 @@ namespace media::ffmpeg::graph {
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "Output drain made no media progress within its planned silence bound"));
         const auto remaining = silence - elapsed;
-        if (pollInterval <= std::chrono::duration_cast<std::chrono::milliseconds>(remaining))
-            std::this_thread::sleep_for(pollInterval);
-        else
-            std::this_thread::sleep_for(remaining);
+        const auto bound = pollInterval <= std::chrono::duration_cast<std::chrono::milliseconds>(remaining)
+            ? std::chrono::duration_cast<std::chrono::nanoseconds>(pollInterval) : remaining;
+        auto wake = completion.wait(observed, MediaNodeDeadlineWakePolicy::InputOrDeadline, bound, nullptr);
+        if (!wake) return ::media::Status::failure(wake.error());
+        if (wake.value() == MediaNodeWakeup::WaitOutcome::Interrupted)
+            return ::media::Status::failure(::media::ErrorInfo::cancelled("Output drain wait interrupted"));
     }
 }
 } // namespace media::ffmpeg::graph

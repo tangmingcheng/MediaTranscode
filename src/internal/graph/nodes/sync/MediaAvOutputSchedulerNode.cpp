@@ -282,6 +282,7 @@ MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() 
             using Stage = MediaAvScheduledDrainStage;
             if (closing.stage == Stage::SourceRetired) {
                 m_drain.store(DrainState::SourceRetired, std::memory_order_release);
+                context.completionWakeup().notify();
                 return processWaiting();
             }
             if (closing.stage != Stage::SourceFence) {
@@ -290,6 +291,7 @@ MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() 
                 refreshGenerationSession();
                 if (!m_generationData->mediaPublished && !m_generationData->pendingCommit) {
                     m_drain.store(DrainState::BeforePublication, std::memory_order_release);
+                    context.completionWakeup().notify();
                     return processWaiting();
                 }
                 if (closing.stage != Stage::OrderedEof || !m_generationData->activation ||

@@ -133,6 +133,7 @@ void MediaContinuousAudioAggregateNode::abort(MediaGraphExecutionContext& contex
             closeOutputChannels(context);
             if (auto status = m_dependencies.coordination->publishOutputClosed(MediaStreamKind::Audio); !status)
                 return processProgress(status);
+            context.completionWakeup().notify();
         }
         return processWaiting(); // Keep servicing source purge on this owner.
     }

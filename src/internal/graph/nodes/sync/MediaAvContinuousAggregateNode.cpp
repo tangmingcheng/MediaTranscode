@@ -736,6 +736,7 @@ void MediaAvContinuousAggregateNode::logSummary(const char* reason) noexcept
             closeOutputChannels(context);
             if (auto status = m_dependencies.coordination->publishOutputClosed(MediaStreamKind::Video); !status)
                 return processProgress(status);
+            context.completionWakeup().notify();
         }
         return processWaiting(); // Keep servicing source purge on this owner.
     }
