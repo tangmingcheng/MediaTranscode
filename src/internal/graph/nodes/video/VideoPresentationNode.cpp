@@ -81,7 +81,7 @@ Result<bool> VideoPresentationNode::acceptGeneration(std::uint64_t generation) c
     if (!authority) return Result<bool>::failure(authority.error());
     const auto& transition = authority.value().reacquisition();
     const auto preparation = m_preparation->snapshot();
-    const auto epoch = m_group->epochTransitionSnapshot();
+    const auto& epoch = authority.value().epoch();
     if (transition.phase == MediaAvReacquisitionPhase::Inactive && !transition.transition &&
         !epoch.poisoned && !epoch.activation && !epoch.outputPermitted &&
         epoch.readiness == MediaAvGenerationReadiness::Acquiring && !epoch.completedTransitionSequence) {
