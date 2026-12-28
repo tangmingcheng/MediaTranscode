@@ -16,6 +16,6 @@
 
 ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之后应用；它补齐同事务只读drop/fps事实，已双审并在隔离prefix增量构建，实际open值与运行验收仍待完成。不能单独应用到原始FFmpeg基线。
 
-在 cadence-readback 之后应用 ffmpeg-super-frame-retry.patch。私有选项 super_frame_retry_bits 以 bit 表示 CBR 或 VBR 超帧重编码目标，零表示关闭。启用时保留解析后的实际请求模式，FFmpeg 在配置编码器和配置输入帧后分别核对 MPP 返回的模式、I/P 阈值、重试次数、切片及丢帧配置。沿用 [MPP 的有限次重编码](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/rc/rc_model_v2.c#L1246-L1289)，不启用丢帧。达到重试或量化上限后仍可能超出目标，发送侧继续校验实际字节和期限。
+在 cadence-readback 之后应用 ffmpeg-super-frame-retry.patch。私有选项 super_frame_retry_bits 以 bit 表示 CBR 或 VBR 超帧重编码目标，零表示关闭。启用时保留解析后的实际请求模式，FFmpeg 在配置编码器和配置输入帧后分别核对 MPP 返回的模式、I/P 阈值、重试次数、切片及丢帧配置。该补丁只证明配置。RK3588 的 [双任务非阻塞路径](https://github.com/rockchip-linux/mpp/blob/develop/mpp/codec/mpp_enc_impl.c#L3274-L3339) 没有调用普通线程的重试检查。D18 已复现 HEVC CBR 读回允许重试、实际检查为零。不可据此开启 CBR 重试或替换默认库。发送侧仍须校验实际字节和期限。
 
 在 ffmpeg-super-frame-retry.patch 后应用 ffmpeg-encoder-extradata-length.patch。首次应用时（仅 VBR 重试）92aec19 依赖树 rkmppenc.c 原始 SHA256 为 9b0adae19ebddadb15892d886c6d081c79ca1c4889a7a1916cebcf409d9a64b9。H.264/HEVC 全局头按 MPP 有效包长声明，分配和清零仍保留 FFmpeg 要求的额外填充。仅限 RKMPP 依赖。
