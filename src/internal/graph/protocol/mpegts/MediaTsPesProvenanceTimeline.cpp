@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <limits>
-#include <vector>
+#include <array>
 
 namespace media::ffmpeg::graph {
 namespace {
 
 constexpr std::uint64_t PacketBytes = 188;
+constexpr std::array<std::uint8_t, 3> PesStartCode{0, 0, 1};
+constexpr auto LengthOffset = PesStartCode.size() + 1; // stream_id
+constexpr auto PrefixSize = LengthOffset + sizeof(std::uint16_t);
 
 ::media::Status invalid(const char* message)
 {
@@ -138,58 +141,55 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
                              MediaTsPesProvenanceValidity::Invalid});
 }
 
-::media::Status MediaTsPesProvenanceTimeline::onPacketPrefix(
-    const MediaTsPacketPrefixView& packet, std::int64_t receivedAtNs)
+bool MediaTsPesProvenanceTimeline::Range::incomplete() const noexcept
 {
-    auto aligned = validateObservedOffset(packet.byteOffset);
-    if (!aligned) return aligned;
-    if (m_lastPacketOffset && packet.byteOffset <= *m_lastPacketOffset) {
-        return invalid("PES provenance packet offsets must increase strictly");
-    }
-    if (!m_trackedPids.contains(packet.pid)) {
-        m_lastPacketOffset = packet.byteOffset;
-        return ::media::Status::success();
-    }
-
-    auto* current = openRange(packet.pid);
-    if (!packet.payloadUnitStart) {
-        auto status = current ? ::media::Status::success()
-                              : invalidate(packet.byteOffset, packet.pid);
-        if (status) m_lastPacketOffset = packet.byteOffset;
-        return status;
-    }
-    if (!packet.pesStart) {
-        auto status = invalidate(packet.byteOffset, packet.pid);
-        if (status) m_lastPacketOffset = packet.byteOffset;
-        return status;
-    }
-    auto status = appendRange(Range{.startByteOffset = packet.byteOffset,
-                                    .endByteOffset = std::nullopt,
-                                    .pid = packet.pid,
-                                    .stateEvidenceByteOffset = packet.byteOffset,
-                                    .originByteOffset = packet.byteOffset,
-                                    .validity = MediaTsPesProvenanceValidity::Valid,
-                                    .originReceivedAtNs = receivedAtNs});
-    if (status) m_lastPacketOffset = packet.byteOffset;
-    return status;
+    return prefixBytes < PrefixSize || remaining != 0;
 }
 
-::media::Status MediaTsPesProvenanceTimeline::onPacket(const MediaTsPacketView& packet)
+MediaTsPesProvenanceAnchor MediaTsPesProvenanceTimeline::Range::anchor() const noexcept
 {
-    if (!m_lastPacketOffset || *m_lastPacketOffset != packet.byteOffset)
-        return invalid("PES payload accounting requires the matching packet prefix");
-    if (packet.payloadSpan.empty() || !m_trackedPids.contains(packet.pid))
-        return ::media::Status::success();
-    auto* range = openRange(packet.pid);
-    if (!range || range->validity != MediaTsPesProvenanceValidity::Valid)
+    if (incomplete())
+        return {pid, startByteOffset, stateEvidenceByteOffset, std::nullopt,
+                MediaTsPesProvenanceValidity::Invalid, std::nullopt};
+    return {pid, startByteOffset, stateEvidenceByteOffset, originByteOffset, validity, originReceivedAtNs};
+}
+
+::media::Status MediaTsPesProvenanceTimeline::onPacket(
+    const MediaTsPacketView& packet, std::int64_t receivedAtNs)
+{
+    if (auto aligned = validateObservedOffset(packet.byteOffset); !aligned) return aligned;
+    if (m_lastPacketOffset && packet.byteOffset <= *m_lastPacketOffset)
+        return invalid("PES provenance packet offsets must increase strictly");
+    m_lastPacketOffset = packet.byteOffset;
+    if (!m_trackedPids.contains(packet.pid) || packet.payloadSpan.empty())
         return ::media::Status::success();
 
-    // PES_packet_length counts bytes after the six-byte prefix. Its two
-    // octets may span TS packets. Zero does not establish an end position.
-    constexpr std::uint8_t LengthOffset = 4;
-    constexpr std::uint8_t PrefixSize = LengthOffset + sizeof(std::uint16_t);
+    auto* range = openRange(packet.pid);
+    if (packet.payloadUnitStart) {
+        // Even a continuous counter cannot prove the previous PES was whole.
+        // A zero length is open-ended and the next start normally closes it.
+        if (range && range->validity == MediaTsPesProvenanceValidity::Valid && range->incomplete())
+            range->invalidateAt(packet.byteOffset);
+        auto appended = appendRange(Range{.startByteOffset = packet.byteOffset,
+                                          .endByteOffset = std::nullopt,
+                                          .pid = packet.pid,
+                                          .stateEvidenceByteOffset = packet.byteOffset,
+                                          .originByteOffset = packet.byteOffset,
+                                          .validity = MediaTsPesProvenanceValidity::Valid,
+                                          .originReceivedAtNs = receivedAtNs});
+        if (!appended) return appended;
+        range = openRange(packet.pid);
+    }
+    if (!range) return invalidate(packet.byteOffset, packet.pid);
+    if (range->validity != MediaTsPesProvenanceValidity::Valid) return ::media::Status::success();
+
+    // Both the start code and PES_packet_length can cross TS packet boundaries.
     auto payload = packet.payloadSpan;
     while (range->prefixBytes < PrefixSize && !payload.empty()) {
+        if (range->prefixBytes < PesStartCode.size() && payload.front() != PesStartCode[range->prefixBytes]) {
+            range->invalidateAt(packet.byteOffset);
+            return ::media::Status::success();
+        }
         if (range->prefixBytes >= LengthOffset)
             range->remaining = static_cast<std::uint16_t>((range->remaining << 8) | payload.front());
         ++range->prefixBytes;
@@ -220,7 +220,7 @@ MediaTsPesProvenanceTimeline::Range* MediaTsPesProvenanceTimeline::openRange(
         return invalid("PES provenance continuity event regresses packet position");
     }
     auto* current = openRange(event.pid);
-    if (!current) return invalidate(event.byteOffset, event.pid);
+    if (!current) return ::media::Status::success();
     // A local loss must not overwrite an earlier program clock boundary.
     if (current->validity == MediaTsPesProvenanceValidity::Valid)
         current->invalidateAt(event.byteOffset);
@@ -313,9 +313,7 @@ void MediaTsPesProvenanceTimeline::invalidateSelectedRangesAt(std::uint64_t byte
         return ::media::Result<MediaTsPesProvenanceAnchor>::failure(
             ::media::ErrorInfo::notInitialized("PES provenance range is unavailable"));
     }
-    const MediaTsPesProvenanceAnchor anchor{
-        pid, it->startByteOffset, it->stateEvidenceByteOffset,
-        it->originByteOffset, it->validity, it->originReceivedAtNs};
+    const auto anchor = it->anchor();
     if (!m_queryHighWatermark || packetPosition > *m_queryHighWatermark) {
         m_queryHighWatermark = packetPosition;
         evictSafeRanges();
@@ -344,9 +342,7 @@ MediaTsPesProvenanceTimeline::stateForAnchor(
                 "PES provenance anchor record is unavailable"));
     }
     return ::media::Result<MediaTsPesProvenanceAnchor>::success(
-        MediaTsPesProvenanceAnchor{
-            range->pid, range->startByteOffset, range->stateEvidenceByteOffset,
-            range->originByteOffset, range->validity, range->originReceivedAtNs});
+        range->anchor());
 }
 
 void MediaTsPesProvenanceTimeline::evictSafeRanges() const

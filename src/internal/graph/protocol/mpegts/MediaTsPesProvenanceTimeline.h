@@ -38,9 +38,7 @@ public:
     ::media::Status configureSelectedPids(
         std::span<const std::uint16_t> pids,
         MediaTsUnexpectedElementaryPidPolicy unexpectedPidPolicy);
-    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet,
-                                   std::int64_t receivedAtNs);
-    ::media::Status onPacket(const MediaTsPacketView& packet);
+    ::media::Status onPacket(const MediaTsPacketView& packet, std::int64_t receivedAtNs);
     ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event);
     ::media::Status onSourceClockBoundary(std::uint64_t byteOffset);
     ::media::Status replaySourceClockBoundaries(
@@ -63,6 +61,8 @@ private:
         std::uint8_t prefixBytes{};
         std::optional<std::int64_t> originReceivedAtNs = std::nullopt;
 
+        bool incomplete() const noexcept;
+        MediaTsPesProvenanceAnchor anchor() const noexcept;
         void invalidateAt(std::uint64_t offset) noexcept
         {
             stateEvidenceByteOffset = offset;

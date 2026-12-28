@@ -31,13 +31,6 @@ struct MediaTsPacketEvidenceView final {
     std::optional<uint64_t> pcr27Mhz;
 };
 
-struct MediaTsPacketPrefixView final {
-    uint64_t byteOffset = 0;
-    uint16_t pid = 0;
-    bool payloadUnitStart = false;
-    bool pesStart = false;
-};
-
 enum class MediaTsContinuityEventReason {
     CounterLoss,
     DiscontinuityIndicator
@@ -66,7 +59,8 @@ class MediaTsIncrementalPacketSink {
 public:
     virtual ~MediaTsIncrementalPacketSink() = default;
     virtual ::media::Status onPacketEvidence(const MediaTsPacketEvidenceView& packet) = 0;
-    virtual ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet) = 0;
+    // The complete packet is observable before a following sync byte arrives.
+    virtual ::media::Status onPacketPayload(const MediaTsPacketView& packet) = 0;
 };
 
 class MediaTsPacketParser final {
@@ -90,13 +84,16 @@ private:
         MediaTsPacketEvidenceView view;
         bool hasPayload = false;
         std::size_t payloadOffset = 0;
-        bool prefixPublished = false;
+        bool payloadPublished = false;
+
+        MediaTsPacketView packetView(std::span<const uint8_t> packet) const noexcept;
     };
 
     MediaTsPacketParser(MediaTsPacketSink& sink,
                         MediaTsIncrementalPacketSink* incrementalSink);
     ::media::Status publishIncrementalEvidence(std::span<const uint8_t> packet,
                                                uint64_t byteOffset);
+    ::media::Status publishCompletePayload(std::span<const uint8_t> packet);
     ::media::Status parsePacket(std::span<const uint8_t> packet, uint64_t byteOffset);
 
     MediaTsPacketSink& m_sink;

@@ -79,9 +79,8 @@ public:
         if (m_pendingContinuityEvent) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS full packet arrived before its provenance prefix"));
+                    "MPEG-TS framing confirmed before payload accounting"));
         }
-        if (auto counted = m_pesProvenance->onPacket(packet); !counted) return counted;
         auto assembled = m_assembler->onPacket(packet);
         if (!assembled) return assembled;
         if (!m_inventoryDirty) return ::media::Status::success();
@@ -110,6 +109,7 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS continuity event was not merged with its packet evidence"));
         }
+        m_packetReceivedAtNs = m_chunkReceivedAtNs;
         if (!packet.pcr27Mhz && !m_pendingContinuityEvent) {
             return ::media::Status::success();
         }
@@ -126,16 +126,16 @@ public:
         return m_timeline.append(std::move(checkpoint));
     }
 
-    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet) override
+    ::media::Status onPacketPayload(const MediaTsPacketView& packet) override
     {
         std::lock_guard lock(m_mutex);
         if (m_pendingContinuityEvent &&
             m_pendingContinuityEvent->byteOffset != packet.byteOffset) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS continuity event was not merged with its packet prefix"));
+                    "MPEG-TS continuity event was not merged with its packet payload"));
         }
-        auto provenance = m_pesProvenance->onPacketPrefix(packet, m_chunkReceivedAtNs);
+        auto provenance = m_pesProvenance->onPacket(packet, m_packetReceivedAtNs);
         if (provenance) m_pendingContinuityEvent.reset();
         return provenance;
     }
@@ -236,7 +236,7 @@ public:
             MediaTsRuntimeBindingCodec::unexpectedElementaryPidPolicy(binding));
         if (!selected) return selected;
         // A split packet can already have a continuity checkpoint while the
-        // parser still needs the PES start code before publishing its prefix.
+        // parser still needs the rest of the transport packet.
         const bool pendingPcr = m_pendingContinuityEvent && m_pendingContinuityEvent->pid == pcrPid;
         auto& offsets = historicalBoundaries.value();
         if (pendingPcr) {
@@ -291,6 +291,7 @@ private:
     bool m_inventoryDirty = false;
     mutable std::recursive_mutex m_mutex;
     std::int64_t m_chunkReceivedAtNs = 0;
+    std::int64_t m_packetReceivedAtNs = 0;
     std::uint64_t m_nextOffset = 0;
     std::uint64_t m_generation = 0;
     std::size_t m_packetStride;
