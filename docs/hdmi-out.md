@@ -3609,3 +3609,7 @@ PY
 ```
 
 按本机 libdrm 2.4.101 的头文件读取 card0，PID 1787572。后四个平面各自的 SHARE_ID 重复两次，均是同一编号 34，同一平面内值相同，依次为 0/2/4/6。type 编号 8、zpos 编号 139/153/167/181 各只出现一次。按 [DRM 属性的对象和值](https://docs.kernel.org/gpu/drm-kms.html) 核对同一个对象内的属性名、编号、当前值，三者全部一致才合为一条，编号或值冲突仍拒绝。未对厂商属性名作特判。
+
+### 2026-12-28 RKMPP 双口只读枚举复核
+
+a8c787dc 从本地分支同步 DrmObjectProperties.cpp 并核验至 .229 /home/tang/MediaTranscode，沿用 mtenv on、ffenv on、/home/tang/ffmpeg-rkmpp-92aec19-pps。为复测重复属性，PID 1791930 重编 out/build/rk-release 内 media_transcode_hdmi_devices 和 media_transcode_realtime_video_cli，退出 0。复用上一节设备枚举命令，1792437 退出 0，保留 MPP client 12 driver is not ready。A-1/A-2 断开，各自候选 CRTC 68/88 空闲。54/74/94/114 均 type=1，zpos 0/1/2/3，支持 NV12，134/148/162/176 均 type=0，zpos 4/6/8/10，未列 NV12。LightDM 保持 active，未执行显示提交。
