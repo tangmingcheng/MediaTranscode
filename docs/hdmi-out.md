@@ -3674,3 +3674,48 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd4.ts -map 0:v:0 -an -f
 ```
 
 .229 版本 3d4db92f，CLI 1890045 在绑定前报 Unsupported: Shared display requires a video-only source，退出 1。尚未到媒体探测，未启动发流、接收和抓包。ps 首样未留存，未建立 CPU/RSS 趋势，无 A/V 漂移。无该 PID 或 61884 占用，未创建临时文件。请求仅让网络分支编码音频，现有控制器将整个输入错误地限制成纯视频。
+
+### 2026-12-28 RKMPP 单源音视频网络转码并联多口视频
+
+依据 [GStreamer tee](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html) 和 [queue](https://gstreamer.freedesktop.org/documentation/coreelements/queue.html)，每个显示线程独立消费单槽丢旧帧边。网络分支沿用原同步和背压。包源从独立 RGA 源帧池分流，采集源在唯一的启动释放消费者完成无转换转发后分流。按 [FFmpeg 硬件帧池](https://ffmpeg.org/doxygen/trunk/structAVHWFramesContext.html) 的分配归属，编码器帧池只计相应支路的持有。回读解码、网络和显示边的数量、端口及策略。
+参照 [ffplay 序号](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c#L1713) 与 [GStreamer 清退顺序](https://gstreamer.freedesktop.org/documentation/additional/design/events.html)，每口复用单请求清退通道并在显示线程确认，检查最低代际和同步组授权。驱动调用不占用组锁。generation_drops 计拒显帧，generation_purges 计已确认清退。拔线后驱动仍可能延迟释放有界资源，显示线程阻塞也受既有确认超时约束。两名独立审查者对 ac1dfd5c 的代际及帧池缺口判为 FAIL，修复后对 7d8c4092..d873e91f 均给出源码 PASS。仅含 HDMI 视频，网络音频保持独立。
+两次均用 codex/hdmi-out 本地变更文件逐一校验，源码 /home/tang/MediaTranscode，mtenv on、ffenv on，基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps，复用 out/build/rk-release，产物为其中的 media_transcode_realtime_video_cli。首次接入音视频源 ac1dfd5c，PID 1931678，177/177，退出 0。加入显示代际清退、预算和拓扑校验 d873e91f，PID 1976483，105/105，退出 0。Windows 未编译。
+
+### 2026-12-28 RKMPP D6 TS/UDP H.264 + AAC → 双 HDMI 离线 + TS/UDP HEVC 2560×1440p60 CBR 12000 kb/s、AAC 48 kHz 双声道 CBR 192 kb/s
+
+d873e91f，.174 按本轮指定水扇原片单次发送，.229 两口 disconnected，LightDM active，Windows 只接收。实际命令如下。
+
+```sh
+D:/VideoLAN/VLC/vlc.exe --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=D:/Code/MyCode/MediaTranscode/out/acceptance/mtd6-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd6- --scene-path=D:/Code/MyCode/MediaTranscode/out/acceptance udp://@:62020
+/usr/sbin/tcpdump -i eth0 -s 0 -w /tmp/mtd6.pcap 'udp and dst host 192.168.96.122 and dst port 62020' </dev/null 2>/tmp/mtd6.cap & tp=$!; echo CAP=$tp; sleep .3; head -2 /tmp/mtd6.cap; date -u +%s.%N
+date +%T.%N; /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type mpegts-udp --input udp://192.168.130.229:61884 --mpegts-max-pcr-gap-ms 100 --output-layout mpegts --output-transport udp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --progress-timeout-ms 12000 --output udp://192.168.96.122:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2 </dev/null >/tmp/mtd6.cli 2>&1 & cp=$!; (while ps -p $cp -o pid=,pcpu=,rss=;do grep "Display mode:" /sys/kernel/debug/dri/0/summary >>/tmp/mtd6.mode; sleep .25;done) >/tmp/mtd6.stats & mon=$!; echo CLI=$cp MON=$mon; sleep 1; ss -lunp | grep :61884; grep libavcodec /proc/$cp/maps|head -1; tail -3 /tmp/mtd6.cli|cut -c1-178
+for i in 1; do if [ "$i" = 2 ]; then sleep 20; fi; date +%T.%N; /usr/bin/ffmpeg -hide_banner -nostdin -re -i /home/tang/Video_weapon_skin_shuishan.mp4 -map 0:v:0 -map 0:a:0 -r 60 -c:v copy -c:a copy -bsf:v h264_mp4toannexb -f mpegts 'udp://192.168.130.229:61884?pkt_size=1316' </dev/null >/tmp/mtd6.$i 2>&1 & sp=$!; echo FF=$sp; wait $sp; echo RC=$?; date +%T.%N; tail -c 340 /tmp/mtd6.$i; done
+if [ "$(readlink /proc/$cp/exe)" = /home/tang/MediaTranscode/out/build/rk-release/media_transcode_realtime_video_cli ]; then kill -INT $cp; fi; wait $cp; echo EXIT=$?; if [ "$(readlink /proc/$tp/exe)" = /usr/sbin/tcpdump ]; then kill -INT $tp; wait $tp; echo CAP=$?; fi; wait $mon; ps -p $cp,$mon,$tp -o pid,comm; tail -3 /tmp/mtd6.cap; systemctl is-active lightdm; fuser /dev/video11; echo fuser=$?
+$p=Get-Process -Id 2668; if ($p.ProcessName -eq 'vlc' -and (Get-CimInstance Win32_Process -Filter 'ProcessId=2668').CommandLine -like '*mtd6-vlc.log*') {$p.CloseMainWindow()}; Get-ChildItem out/acceptance/mtd6* -Name
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd6.ts -map 0:v:0 -map 0:a:0 -f null - </dev/null >/tmp/mtd6.decode 2>&1 & fy=$!;echo FF=$fy;wait $fy;echo DECODE=$?; wc -c /tmp/mtd6.ts /tmp/mtd6.decode; tr '\r' '\n' < /tmp/mtd6.decode |grep -v '^frame=' |head -12; tail -c 175 /tmp/mtd6.decode
+```
+
+- VLC 2668 先绑定 62020，.229 抓包 1991467、CLI 1991472、采样 1991473，确认 61884 和映射库 libavcodec.so.62.28.102 来自上述 pps 前缀。.174 FFmpeg 300631 退出 0，原码流 943 帧，视频 15561 KiB、音频 609 KiB。CLI 停源仍监听，约 20 秒后按 PID 收尾，caller_stop 退出 0，mux aborted，MpegTsDemuxNode 报 Cancelled: FFmpegNodeRuntime output channel closed。mpp_platform: client 12 driver is not ready! 和 cleaning misc group 仍有。
+- 851 包交硬解、851 帧解码、两级 RGA 和硬编各 851，软件帧 0。两个接口 fd 13/14，边 28、29 各丢最旧 3，分别跳过等待 848，均提交 0，generation_drops 和 generation_purges 均 0。未证明显示恢复或满源帧交付。
+- 148 次 ps，RSS 14928→62628 KiB。CLI 单核均/峰 40.43/228.57%，工作集 33366016→峰值 62390272 B，载荷峰值 12069090 B，19280 次预留均释放，workerErrors=0，stalledIntervals=3。14 个校正样本，原始相位 −8362 至 7936 ns，滤波 −36 至 5386 ns，首末 5386→621 ns，stretch −2 至 0 ppm。
+- 1513 AU，发送与提交均 18598，过期、迟发、缺参考、超限与 WouldBlock 全 0。抓包退出 0，捕获 18589，过滤器收到 18604、内核丢弃 0。提交与抓取相差 9 报、TS 有效载荷差 1692 B，不能据此判定零丢包。VLC 7 图，抽查 1、361、541、721 画面变化，901、1081 重复。迟显 77/60/44/27/10 ms，关闭另报 orphaned video window、SetThumbNailClip 0x800706F4，退出 0。
+- 解析 1995568，第二次 1996574 再按 mt61m 方法写 /tmp/mtd6.ts。源端口 51833，CC 连续，视频 849 PES 的 848 步均 1500，AAC 664 PES 的 663 步均 1920，同起点 261000。401 个 PCR 最大实到间隔 91719 µs，时钟步长最大 7500/90000 秒。离线 FFmpeg 1996592 退出 0，849 帧，除 MPP 上述告警外未报损坏。发流、解码及输出帧差待查，本轮仅证实离线双口并联网络 A/V 可以运行。
+
+D6 抓包分析复用 mt59m，路径改为 /tmp/mtd6.pcap，rtp=False、hevc=True，在 ports 初始化前增加 audio=[] 与 skew=[]，在筛选 pid!=257 前、输出 wire 前分别增加以下内容。skew 是同一抓包中音频与前一视频报的时间戳差，另从 CLI 取实际漂移。
+```python
+  if pid==258 and t[1]&64:
+   offset=5+t[4] if t[3]&32 else 4
+   assert t[offset:offset+3]==b'\0\0\1' and t[offset+7]&128
+   a1,c,d,e,g=t[offset+9:offset+14]
+   audio.append(((a1&14)<<29)+(c<<22)+((d&254)<<14)+(e<<7)+(g>>1))
+   if units:skew.append((audio[-1]-units[-1][0]+(1<<32))%(1<<33)-(1<<32))
+print('pids',list(last))
+print('AAC',len(audio),audio[:1],audio[-1:],collections.Counter((b-a)%(1<<33) for a,b in zip(audio,audio[1:])).most_common(8))
+print('video',len(units),[q[0] for q in units[:1]+units[-1:]])
+if skew:print('audio-minus-last-video',len(skew),min(skew),max(skew),skew[0],skew[-1])
+```
+```sh
+awk '/av_drift_trace generation=/{for(i=1;i<=NF;i++){split($i,v,"=");x[v[1]]=v[2]} k=x["generation"];n[k]++;if(n[k]==1){start[k]=x["source_master_ns"];first[k]=x["filtered_phase_ns"]}for(i=1;i<=3;i++){j=(i==1?"raw_phase_ns":(i==2?"filtered_phase_ns":"stretch_ppm")); y=x[j]+0;if(n[k]==1||y<lo[k,j])lo[k,j]=y;if(n[k]==1||y>hi[k,j])hi[k,j]=y}end[k]=x["source_master_ns"];last[k]=x["filtered_phase_ns"];rec[k]+=x["recovering"]}END{for(k in n)print "generation",k,"N",n[k],"master ns",start[k],end[k],"filtered ns",lo[k,"filtered_phase_ns"],hi[k,"filtered_phase_ns"],"first/last",first[k],last[k],"raw ns",lo[k,"raw_phase_ns"],hi[k,"raw_phase_ns"],"stretch ppm",lo[k,"stretch_ppm"],hi[k,"stretch_ppm"],"recovering",rec[k]}' /tmp/mtd6.cli
+awk 'NR==1{a=b=$3;r=$3} {if($3<a)a=$3;if($3>b)b=$3;if($2>p)p=$2} END{print "samples",NR,"rss first/min/max/last",r,a,b,$3,"cpu lifetime max/last",p,$2}' /tmp/mtd6.stats
+grep -iE 'video_decode.summary|video_filter.summary|audio_encode.summary|av_.*summary|unsupported|error|failed' /tmp/mtd6.cli |grep -vE 'errors=0|media.*progress +|workerErrors=0|failures=0' |tail -8|cut -c1-240
+```
