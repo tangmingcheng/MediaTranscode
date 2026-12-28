@@ -1,7 +1,6 @@
 #pragma once
 
-#include "DrmPlaneCommit.h"
-#include "internal/graph/model/MediaPresentationWait.h"
+#include "DrmScanoutPlanner.h"
 
 #include <memory>
 #include <mutex>
@@ -10,17 +9,12 @@
 namespace media::display {
 class DrmPortLease;
 
-struct DrmScanoutFailure {
-    ErrorInfo error;
-    ffmpeg::graph::MediaPresentationWait wait;
-};
-
 // Runtime reservation, distinct from the physical port lock held while unplugged.
 // The last active scanout releases the card master after all its FBs retire.
 class DrmScanoutLease final {
 public:
     static Result<std::unique_ptr<DrmScanoutLease>, DrmScanoutFailure> acquire(
-        const DrmPortLease& port, int width, int height, unsigned format);
+        DrmPortLease& port, int width, int height, unsigned format);
     DrmScanoutLease(const DrmScanoutLease&) = delete;
     DrmScanoutLease& operator=(const DrmScanoutLease&) = delete;
     ~DrmScanoutLease();

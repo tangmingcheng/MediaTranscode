@@ -15,11 +15,12 @@ Status DrmFramePresenter::Slot::retire()
 
 Status DrmFramePresenter::import(Slot& slot, const MediaBufferRef& buffer)
 {
+    const auto& placement = m_route->placement();
     const AVFrame* frame = buffer ? FFmpegFrameView::frame(buffer) : nullptr;
     if (!frame || !FFmpegFrameView::payloadCredit(buffer) ||
         frame->width <= 0 || frame->height <= 0 ||
-        static_cast<unsigned>(frame->width) != m_placement.sourceWidth ||
-        static_cast<unsigned>(frame->height) != m_placement.sourceHeight)
+        static_cast<unsigned>(frame->width) != placement.sourceWidth ||
+        static_cast<unsigned>(frame->height) != placement.sourceHeight)
         return Status::failure(ErrorInfo::invalidArgument("uncredited or incompatible KMS source frame"));
     if (const auto* readiness = FFmpegFrameView::readiness(buffer)) {
         if (auto ready = readiness->ensureCompleted(); !ready) return ready;
@@ -27,46 +28,34 @@ Status DrmFramePresenter::import(Slot& slot, const MediaBufferRef& buffer)
     // An AVFrame reference alone would let the graph reclaim the allocation
     // credit while the scanout engine is still reading the DMA buffer.
     slot.owner = buffer;
-    auto status = slot.framebuffer.importLinear(m_route.fd(), m_route.imports(), *frame, m_fourcc);
+    auto status = slot.framebuffer.importLinear(m_route->fd(), m_route->imports(), *frame, placement.format);
     if (!status && !slot.framebuffer.id()) slot.owner.reset();
     return status;
 }
 
-Status DrmFramePresenter::prepare(const MediaBufferRef& buffer)
+DrmCommitStatus DrmFramePresenter::present(const MediaBufferRef& buffer)
 {
-    if (m_active) return Status::failure(ErrorInfo::invalidArgument("KMS presenter already active"));
-    m_checked = false;
-    if (auto clean = m_first.retire(); !clean) return clean;
-    if (auto imported = import(m_first, buffer); !imported) return imported;
-    auto check = m_commit.check(m_first.framebuffer);
-    auto retired = m_first.retire();
-    if (!check) return check;
-    if (!retired) return retired;
-    m_checked = true;
-    return Status::success();
-}
-
-Status DrmFramePresenter::present(const MediaBufferRef& buffer)
-{
-    if (!m_checked) return Status::failure(ErrorInfo::notInitialized("KMS plane not checked"));
+    using Wait = ffmpeg::graph::MediaPresentationWait;
     auto* next = m_active == &m_first ? &m_second : &m_first;
-    if (auto clean = next->retire(); !clean) return clean;
-    if (auto imported = import(*next, buffer); !imported) return imported;
-    if (auto shown = m_commit.present(next->framebuffer); !shown) {
-        m_checked = false;
-        return shown;
-    }
+    if (auto clean = next->retire(); !clean)
+        return DrmCommitStatus::failure({clean.error(), Wait::None});
+    if (auto imported = import(*next, buffer); !imported)
+        return DrmCommitStatus::failure({imported.error(), Wait::None});
+    if (auto shown = m_commit.present(next->framebuffer, !m_active); !shown) return shown;
     // A successful blocking atomic commit has retired the previous scanout.
     auto* previous = m_active;
     m_active = next;
-    return previous ? previous->retire() : Status::success();
+    if (previous) {
+        if (auto clean = previous->retire(); !clean)
+            return DrmCommitStatus::failure({clean.error(), Wait::None});
+    }
+    return DrmCommitStatus::success();
 }
 
 Status DrmFramePresenter::stop()
 {
-    m_checked = false;
     if (m_active) {
-        if (auto detached = m_commit.detach(); !detached) return detached;
+        if (auto detached = m_commit.detach(m_active->framebuffer); !detached) return detached;
         m_active = nullptr;
     }
     auto first = m_first.retire();

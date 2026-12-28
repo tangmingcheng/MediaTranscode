@@ -295,6 +295,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             src/internal/display/drm/DrmObjectProperties.cpp
             src/internal/display/drm/DrmPrimeFramebuffer.cpp
             src/internal/display/drm/DrmPlaneCommit.cpp
+            src/internal/display/drm/DrmScanoutPlanner.cpp
             src/internal/display/drm/DrmScanoutLease.cpp
             src/internal/display/drm/DrmPortLease.cpp)
         target_compile_features(media_transcode_drm PUBLIC cxx_std_20)

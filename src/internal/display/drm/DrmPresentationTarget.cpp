@@ -11,44 +11,19 @@ using Target = ffmpeg::graph::VideoPresentationTarget;
 using Wait = ffmpeg::graph::MediaPresentationWait;
 using Planned = Result<std::unique_ptr<Target>>;
 
-class Scanout final {
-public:
-    Scanout(std::unique_ptr<DrmScanoutLease> route, unsigned format)
-        : m_route(std::move(route)), m_presenter(*m_route, format) {}
+using Route = Result<std::unique_ptr<DrmFramePresenter>, DrmScanoutFailure>;
 
-    Status submit(const ffmpeg::graph::MediaBufferRef& frame)
-    {
-        if (!m_ready) {
-            if (auto prepared = m_presenter.prepare(frame); !prepared) return prepared;
-            m_ready = true;
-        }
-        return m_presenter.present(frame);
-    }
-    Status clear()
-    {
-        m_ready = false;
-        return m_presenter.stop();
-    }
-private:
-    std::unique_ptr<DrmScanoutLease> m_route;
-    DrmFramePresenter m_presenter;
-    bool m_ready = false;
-};
-
-using Route = Result<std::unique_ptr<Scanout>, DrmScanoutFailure>;
-
-Route planScanout(const DrmPortLease& lease, int width, int height)
+Route planScanout(DrmPortLease& lease, int width, int height)
 {
-    constexpr auto format = DRM_FORMAT_NV12;
-    auto route = DrmScanoutLease::acquire(lease, width, height, format);
+    auto route = DrmScanoutLease::acquire(lease, width, height, DRM_FORMAT_NV12);
     if (!route) return Route::failure(route.error());
     if (!route.value()) return Route::success(nullptr);
-    return Route::success(std::make_unique<Scanout>(std::move(route).value(), format));
+    return Route::success(std::make_unique<DrmFramePresenter>(std::move(route).value()));
 }
 
 class DrmTarget final : public Target {
 public:
-    DrmTarget(std::unique_ptr<DrmPortLease> lease, std::unique_ptr<Scanout> scanout,
+    DrmTarget(std::unique_ptr<DrmPortLease> lease, std::unique_ptr<DrmFramePresenter> scanout,
               int width, int height)
         : m_lease(std::move(lease)), m_scanout(std::move(scanout)), m_width(width), m_height(height),
           m_wait(m_scanout ? Wait::None : Wait::Disconnected) {}
@@ -79,22 +54,35 @@ public:
                     return Status::success();
                 }
                 m_scanout = std::move(planned).value();
-                m_wait = m_scanout ? Wait::None : Wait::Disconnected;
+                if (!m_scanout) m_wait = Wait::Disconnected;
             }
         }
         if (!m_scanout) return Status::success();
-        auto status = m_scanout->submit(frame);
-        if (!status && status.error().code == ErrorCode::IoFailure) {
+        auto status = m_scanout->present(frame);
+        if (status) {
+            m_wait = Wait::None;
+            return Status::success();
+        }
+        const auto& failure = status.error();
+        if (failure.error.code == ErrorCode::IoFailure) {
             auto current = m_lease->snapshot();
             if (current && current.value().connection == DRM_MODE_DISCONNECTED) {
                 disconnect();
                 return Status::success();
             }
         }
-        return status;
+        // A newly attached display may fail the actual FB test despite matching
+        // the advertised plane format. Never switch another output to recover it.
+        if (m_wait != Wait::None && failure.wait != Wait::None && !m_scanout->active()) {
+            if (auto cleaned = clear(); !cleaned) return cleaned;
+            m_scanout.reset();
+            defer(failure.wait, failure.error);
+            return Status::success();
+        }
+        return Status::failure(failure.error);
     }
 
-    Status clear() override { return m_scanout ? m_scanout->clear() : Status::success(); }
+    Status clear() override { return m_scanout ? m_scanout->stop() : Status::success(); }
 
 private:
     void defer(Wait reason, const ErrorInfo& error)
@@ -119,7 +107,7 @@ private:
         m_wait = Wait::Disconnected;
     }
     std::unique_ptr<DrmPortLease> m_lease;
-    std::unique_ptr<Scanout> m_scanout;
+    std::unique_ptr<DrmFramePresenter> m_scanout;
     const int m_width;
     const int m_height;
     Wait m_wait;

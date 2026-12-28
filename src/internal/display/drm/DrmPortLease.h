@@ -17,12 +17,14 @@ public:
     DrmPortLease(const DrmPortLease&) = delete;
     DrmPortLease& operator=(const DrmPortLease&) = delete;
 
-    Result<DrmConnectorSnapshot> snapshot() const;
+    Result<DrmConnectorSnapshot> snapshot();
+    Status probeModes(int masterFd, unsigned connector);
     const std::string& portId() const noexcept { return m_port; }
 
 private:
     explicit DrmPortLease(std::string port) : m_port(std::move(port)) {}
     std::string m_port;
     int m_directory = -1;
+    bool m_probePending = true;
 };
 } // namespace media::display

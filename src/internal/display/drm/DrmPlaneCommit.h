@@ -1,33 +1,23 @@
 #pragma once
 
 #include "DrmPrimeFramebuffer.h"
+#include "DrmScanoutPlanner.h"
 
 namespace media::display {
 
-struct DrmPlanePlacement {
-    unsigned crtc;
-    unsigned plane;
-    unsigned sourceWidth;
-    unsigned sourceHeight;
-    unsigned x;
-    unsigned y;
-    unsigned width;
-    unsigned height;
-};
+using DrmCommitStatus = Result<void, DrmScanoutFailure>;
 
-// A single full-source layer on an already active CRTC. No mode changes.
-// Only the display worker may issue blocking commits. The previous frame
-// must remain pinned until present() or detach() succeeds.
+// Blocking commits retire the previous frame. Only the first frame of an
+// idle route may activate it, and only that route is disabled on detach.
 class DrmPlaneCommit final {
 public:
-    DrmPlaneCommit(int fd, DrmPlanePlacement placement)
+    DrmPlaneCommit(int fd, const DrmPlanePlacement& placement)
         : m_fd(fd), m_placement(placement) {}
-    Status check(const DrmPrimeFramebuffer& frame) const;
-    Status present(const DrmPrimeFramebuffer& frame) const;
-    Status detach() const;
+    DrmCommitStatus present(const DrmPrimeFramebuffer& frame, bool first) const;
+    Status detach(const DrmPrimeFramebuffer& frame) const;
 private:
-    Status submit(unsigned fb, unsigned flags) const;
+    DrmCommitStatus submit(unsigned fb, bool changeRoute) const;
     int m_fd;
-    DrmPlanePlacement m_placement;
+    const DrmPlanePlacement& m_placement;
 };
 } // namespace media::display

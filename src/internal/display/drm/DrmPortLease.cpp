@@ -63,7 +63,7 @@ Result<std::unique_ptr<DrmPortLease>> DrmPortLease::acquire(std::string_view por
     return Lease::success(std::move(lease));
 }
 
-Snapshot DrmPortLease::snapshot() const
+Snapshot DrmPortLease::snapshot()
 {
     auto current = lookup(m_port);
     if (!current) return current;
@@ -73,7 +73,20 @@ Snapshot DrmPortLease::snapshot() const
         return Snapshot::failure(ErrorInfo::ioFailure("stat DRM connector directory", errno));
     if (held.st_dev != now.st_dev || held.st_ino != now.st_ino)
         return Snapshot::failure(ErrorInfo::hardwareUnavailable("DRM connector identity changed"));
+    if (current.value().connection == DRM_MODE_DISCONNECTED) m_probePending = true;
     return current;
+}
+
+Status DrmPortLease::probeModes(int masterFd, unsigned connector)
+{
+    // GETCONNECTOR with a forced probe is expensive. Refresh the kernel mode
+    // list once per connection, then use current snapshots for resource retries.
+    if (!m_probePending) return Status::success();
+    std::unique_ptr<drmModeConnector, decltype(&drmModeFreeConnector)> current(
+        drmModeGetConnector(masterFd, connector), drmModeFreeConnector);
+    if (!current) return Status::failure(ErrorInfo::ioFailure("drmModeGetConnector", errno));
+    m_probePending = current->connection != DRM_MODE_CONNECTED;
+    return Status::success();
 }
 
 DrmPortLease::~DrmPortLease()

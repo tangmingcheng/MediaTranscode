@@ -1,66 +1,87 @@
 #include "DrmPlaneCommit.h"
 
-#include <xf86drmMode.h>
 #include <cerrno>
 #include <memory>
-#include <string_view>
 
 namespace media::display {
-Status DrmPlaneCommit::check(const DrmPrimeFramebuffer& frame) const
+namespace {
+using Wait = ffmpeg::graph::MediaPresentationWait;
+
+struct ModeBlob {
+    explicit ModeBlob(int fd) : fd(fd) {}
+    ModeBlob(const ModeBlob&) = delete;
+    ModeBlob& operator=(const ModeBlob&) = delete;
+    ~ModeBlob() { if (id) drmModeDestroyPropertyBlob(fd, id); }
+
+    int fd;
+    unsigned id{};
+};
+} // namespace
+
+DrmCommitStatus DrmPlaneCommit::present(const DrmPrimeFramebuffer& frame, bool first) const
 {
-    if (!frame.id()) return Status::failure(ErrorInfo::invalidArgument("missing KMS check framebuffer"));
-    return submit(frame.id(), DRM_MODE_ATOMIC_TEST_ONLY);
+    if (!frame.id())
+        return DrmCommitStatus::failure({ErrorInfo::invalidArgument("missing KMS presentation framebuffer"), Wait::None});
+    return submit(frame.id(), first);
 }
 
-Status DrmPlaneCommit::present(const DrmPrimeFramebuffer& frame) const
+Status DrmPlaneCommit::detach(const DrmPrimeFramebuffer& frame) const
 {
-    if (!frame.id()) return Status::failure(ErrorInfo::invalidArgument("missing KMS presentation framebuffer"));
-    return submit(frame.id(), 0);
+    std::unique_ptr<drmModePlane, decltype(&drmModeFreePlane)> current(
+        drmModeGetPlane(m_fd, m_placement.plane), drmModeFreePlane);
+    if (!current) return Status::failure(ErrorInfo::ioFailure("drmModeGetPlane on detach", errno));
+    // Do not disable a plane that was already detached or replaced by a modeset.
+    if (current->fb_id != frame.id() || current->crtc_id != m_placement.crtc) return Status::success();
+    auto result = submit(0, true);
+    return result ? Status::success() : Status::failure(result.error().error);
 }
 
-Status DrmPlaneCommit::detach() const
-{
-    return submit(0, 0);
-}
-
-Status DrmPlaneCommit::submit(unsigned fb, unsigned flags) const
+DrmCommitStatus DrmPlaneCommit::submit(unsigned fb, bool changeRoute) const
 {
     const auto& p = m_placement;
-    if (m_fd < 0 || !p.plane || !p.crtc || !p.sourceWidth || !p.sourceHeight ||
-        p.sourceWidth > UINT16_MAX || p.sourceHeight > UINT16_MAX || !p.width || !p.height)
-        return Status::failure(ErrorInfo::invalidArgument("invalid KMS plane placement"));
-    std::unique_ptr<drmModeObjectProperties, decltype(&drmModeFreeObjectProperties)> properties(
-        drmModeObjectGetProperties(m_fd, p.plane, DRM_MODE_OBJECT_PLANE), drmModeFreeObjectProperties);
-    if (!properties) return Status::failure(ErrorInfo::ioFailure("drmModeObjectGetProperties", errno));
     std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> request(
         drmModeAtomicAlloc(), drmModeAtomicFree);
-    if (!request) return Status::failure(ErrorInfo::allocationFailed("drmModeAtomicAlloc"));
+    if (!request)
+        return DrmCommitStatus::failure({ErrorInfo::allocationFailed("drmModeAtomicAlloc"), Wait::None});
 
-    struct Field { std::string_view name; uint64_t value; bool dimensions; };
-    const Field fields[] = {
-        {"FB_ID", fb, false}, {"CRTC_ID", fb ? p.crtc : 0, false},
-        {"SRC_X", 0, true}, {"SRC_Y", 0, true},
-        {"SRC_W", uint64_t(p.sourceWidth) << 16, true},
-        {"SRC_H", uint64_t(p.sourceHeight) << 16, true},
-        {"CRTC_X", p.x, true}, {"CRTC_Y", p.y, true},
-        {"CRTC_W", p.width, true}, {"CRTC_H", p.height, true}
+    int error = 0;
+    const auto add = [&](unsigned object, unsigned property, std::uint64_t value) {
+        if (error) return;
+        const int rc = drmModeAtomicAddProperty(request.get(), object, property, value);
+        if (rc < 0) error = -rc;
     };
-    unsigned matched = 0;
-    for (unsigned i = 0; i < properties->count_props; ++i) {
-        std::unique_ptr<drmModePropertyRes, decltype(&drmModeFreeProperty)> prop(
-            drmModeGetProperty(m_fd, properties->props[i]), drmModeFreeProperty);
-        if (!prop) return Status::failure(ErrorInfo::ioFailure("drmModeGetProperty", errno));
-        for (const auto& field : fields) {
-            if ((!fb && field.dimensions) || field.name != prop->name) continue;
-            const int rc = drmModeAtomicAddProperty(request.get(), p.plane, prop->prop_id, field.value);
-            if (rc < 0) return Status::failure(ErrorInfo::ioFailure("drmModeAtomicAddProperty", -rc));
-            ++matched;
-        }
+    ModeBlob blob(m_fd);
+    unsigned flags = 0;
+    if (changeRoute && p.activation) {
+        const auto& a = *p.activation;
+        if (fb && drmModeCreatePropertyBlob(m_fd, &a.mode, sizeof(a.mode), &blob.id) != 0)
+            return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeCreatePropertyBlob", errno), Wait::None});
+        add(a.connector, a.connectorCrtc, fb ? p.crtc : 0);
+        add(p.crtc, a.crtcMode, blob.id);
+        add(p.crtc, a.crtcActive, fb ? 1 : 0);
+        flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
     }
-    if (matched != (fb ? std::size(fields) : 2u))
-        return Status::failure(ErrorInfo::unsupported("incomplete KMS plane properties"));
-    if (drmModeAtomicCommit(m_fd, request.get(), flags, nullptr) != 0)
-        return Status::failure(ErrorInfo::ioFailure("drmModeAtomicCommit", errno));
-    return Status::success();
+    add(p.plane, p.framebuffer, fb);
+    add(p.plane, p.planeCrtc, fb ? p.crtc : 0);
+    if (fb) {
+        for (const auto& field : p.geometry) add(p.plane, field.property, field.value);
+    }
+    if (error)
+        return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicAddProperty", error), Wait::None});
+
+    // Test and apply the same real framebuffer, mode blob and property set.
+    if (changeRoute &&
+        drmModeAtomicCommit(m_fd, request.get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) != 0) {
+        const int code = errno;
+        const bool rejected = code == EINVAL || code == ERANGE || code == ENOSPC || code == EBUSY;
+        return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicCommit TEST_ONLY", code),
+            rejected ? Wait::Plane : Wait::None});
+    }
+    if (drmModeAtomicCommit(m_fd, request.get(), flags, nullptr) != 0) {
+        const int code = errno;
+        return DrmCommitStatus::failure({ErrorInfo::ioFailure("drmModeAtomicCommit", code),
+            code == EBUSY || code == ENOSPC ? Wait::Plane : Wait::None});
+    }
+    return DrmCommitStatus::success();
 }
 } // namespace media::display
