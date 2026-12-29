@@ -239,15 +239,17 @@ namespace {
         auto frame = ::media::ffmpeg::makeFrame();
         if (!codec || !frame) return EvidenceResult::failure(
             ::media::ErrorInfo::allocationFailed("RTP first-frame codec/frame allocation failed"));
-        bool interrupted = false;
+        enum class Prefix { Continuous, AwaitingKey, Invalidated };
+        auto continuity = Prefix::Continuous;
         struct ReceiveProgress { bool complete; bool producedFrame; };
-        const auto receive = [&]() -> ::media::Result<ReceiveProgress> {
+        const auto receive = [&](bool draining) -> ::media::Result<ReceiveProgress> {
             bool produced = false;
             if (auto status = (MediaPreparationControl{plan.deadline, plan.cancellation}.check("RTP first-frame preparation")); !status)
                 return ::media::Result<ReceiveProgress>::failure(status.error());
             for (;;) {
                 const int received = codec->receiveFrame(evidence.decoder.context.get(), frame.get());
-                if (received == AVERROR(EAGAIN)) return ::media::Result<ReceiveProgress>::success({false, produced});
+                if ((draining && received == AVERROR_EOF) || (!draining && received == AVERROR(EAGAIN)))
+                    return ::media::Result<ReceiveProgress>::success({false, produced});
                 if (received < 0) return ::media::Result<ReceiveProgress>::failure(
                     evidence.decoder.context.get_deleter().callbackOwner->error(received, "RTP probe avcodec_receive_frame"));
                 produced = true;
@@ -288,6 +290,40 @@ namespace {
             condition.wait_until(lock, plan.cancellation, until, [] { return false; });
             return (MediaPreparationControl{plan.deadline, plan.cancellation}.check("RTP first-frame preparation"));
         };
+        const auto pump = [&](const AVPacket* submittedPacket,
+                              const std::shared_ptr<const MediaVideoDecodeLineage>& lineage) -> ::media::Result<bool> {
+            using Result = ::media::Result<bool>;
+            // A null packet belongs only to a closed, isolated probe prefix.
+            // EAGAIN never transfers the packet or advances its accounting.
+            bool pending = true;
+            while (pending) {
+                if (auto status = (MediaPreparationControl{plan.deadline, plan.cancellation}.check(
+                        "RTP first-frame preparation")); !status) return Result::failure(status.error());
+                const int sent = codec->sendPacket(evidence.decoder.context.get(), submittedPacket);
+                if (sent < 0 && sent != AVERROR(EAGAIN)) return Result::failure(
+                    evidence.decoder.context.get_deleter().callbackOwner->error(sent, "RTP probe avcodec_send_packet"));
+                if (sent == 0) {
+                    pending = false;
+                    if (submittedPacket) {
+                        ++evidence.submittedAccessUnits;
+                        if (evidence.identityProbe) {
+                            auto recorded = evidence.identityProbe->submitted(*lineage);
+                            if (!recorded) return Result::failure(recorded.error());
+                        }
+                        evidence.decoderMayHavePendingOutput = true;
+                    } else {
+                        evidence.prefixDrainAccepted = true;
+                    }
+                }
+                auto output = receive(evidence.prefixDrainAccepted);
+                if (!output) return Result::failure(output.error());
+                if (output.value().complete) return Result::success(false);
+                if (pending && !output.value().producedFrame) {
+                    if (auto waited = waitReceiveCheck(); !waited) return Result::failure(waited.error());
+                }
+            }
+            return Result::success(true);
+        };
         const auto submit = [&](const AVPacket& packet, MediaRational timeBase,
                                 std::uint32_t rtpTimestamp,
                                 std::shared_ptr<const MediaVideoDecodeLineage> lineage) -> ::media::Result<bool> {
@@ -301,8 +337,8 @@ namespace {
             if (auto valid = MediaRtpVideoParameterSetValidator::validateBinding(
                     {packet.data, static_cast<std::size_t>(packet.size)}, plan.signaling.facts, false); !valid)
                 return Result::failure(valid.error());
-            const bool discard = interrupted && evidence.decoderMayHavePendingOutput;
-            if (!evidence.firstRandomAccessTimestamp || interrupted) {
+            const bool discard = continuity == Prefix::AwaitingKey && evidence.decoderMayHavePendingOutput;
+            if (!evidence.firstRandomAccessTimestamp || continuity == Prefix::AwaitingKey) {
                 if (!(packet.flags & AV_PKT_FLAG_KEY)) {
                     ++evidence.skippedBeforeRandomAccess;
                     return Result::success(true);
@@ -315,7 +351,7 @@ namespace {
                     evidence.decoderMayHavePendingOutput = false;
                 }
                 evidence.firstRandomAccessTimestamp = rtpTimestamp;
-                interrupted = false;
+                continuity = Prefix::Continuous;
             }
             ::media::ffmpeg::PacketPtr cloned;
             const AVPacket* submittedPacket = &packet;
@@ -325,32 +361,7 @@ namespace {
                 cloned = std::move(prepared).value();
                 submittedPacket = cloned.get();
             }
-            // The decoder borrows this reference; the source owner keeps its
-            // original AVPacket and preparation reservation for runtime.
-            bool pending = true;
-            while (pending) {
-                if (auto status = (MediaPreparationControl{plan.deadline, plan.cancellation}.check(
-                        "RTP first-frame preparation")); !status) return Result::failure(status.error());
-                const int sent = codec->sendPacket(evidence.decoder.context.get(), submittedPacket);
-                if (sent < 0 && sent != AVERROR(EAGAIN)) return Result::failure(
-                    evidence.decoder.context.get_deleter().callbackOwner->error(sent, "RTP probe avcodec_send_packet"));
-                if (sent == 0) {
-                    pending = false;
-                    ++evidence.submittedAccessUnits;
-                    if (evidence.identityProbe) {
-                        auto recorded = evidence.identityProbe->submitted(*lineage);
-                        if (!recorded) return Result::failure(recorded.error());
-                    }
-                    evidence.decoderMayHavePendingOutput = true;
-                }
-                auto output = receive();
-                if (!output) return Result::failure(output.error());
-                if (output.value().complete) return Result::success(false);
-                if (pending && !output.value().producedFrame) {
-                    if (auto waited = waitReceiveCheck(); !waited) return Result::failure(waited.error());
-                }
-            }
-            return Result::success(true);
+            return pump(submittedPacket, lineage);
         };
         auto decoded = [&]() -> ::media::Status {
             if (!lease) {
@@ -369,7 +380,7 @@ namespace {
                             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                                 "Continuous RTP probe recovery requires a complete random-access picture"));
                         ++evidence.discontinuities;
-                        interrupted = true;
+                        continuity = Prefix::AwaitingKey;
                     }
                     const auto timeBase = identityGoal ? source->lineage()->packetTimeBase : canonical->timeDescriptor().timeBase;
                     auto progress = submit(*packet, timeBase, static_cast<std::uint32_t>(packet->pts),
@@ -396,19 +407,19 @@ namespace {
                         ++evidence.discontinuities;
                         depacketizer.value()->discontinuity(event->gap->reason);
                         if (evidence.submittedAccessUnits && !reorder.isBoundedSequenceGap(*event->gap)) {
-                            interrupted = true;
+                            continuity = Prefix::Invalidated;
                             return Result::success(false);
                         }
                         // As in the live session, a bounded loss does not end
                         // the source epoch. A later key may be in this snapshot.
-                        interrupted = *plan.depacketizer.waitForKeyFrameAfterLoss;
+                        if (*plan.depacketizer.waitForKeyFrameAfterLoss) continuity = Prefix::AwaitingKey;
                         continue;
                     }
                     auto units = depacketizer.value()->push(*event->packet);
                     if (!units) return Result::failure(units.error());
                     if (units.value().hasVideoLoss()) {
                         ++evidence.discontinuities;
-                        interrupted = *plan.depacketizer.waitForKeyFrameAfterLoss;
+                        if (*plan.depacketizer.waitForKeyFrameAfterLoss) continuity = Prefix::AwaitingKey;
                     }
                     if (units.value().accessUnits.size() > storage.value().maximumAccessUnitsPerPush)
                         return Result::failure(::media::ErrorInfo::internalError("RTP probe AU count exceeds plan"));
@@ -423,19 +434,26 @@ namespace {
             });
         }();
         if (!decoded) return EvidenceResult::failure(decoded.error());
-        if (evidence.disposition == MediaRtpSourceFirstFrameDisposition::NeedMoreEvidence && !interrupted && evidence.submittedAccessUnits &&
-            plan.source.decoderReceiveInterval) {
-            // One planned receive-check opportunity, then explicit finite
-            // evidence exhaustion; no null packet, drain, or hidden reacquire.
-            if (auto waited = waitReceiveCheck(); !waited) return EvidenceResult::failure(waited.error());
-            auto output = receive();
-            if (!output) return EvidenceResult::failure(output.error());
+        if (evidence.disposition == MediaRtpSourceFirstFrameDisposition::NeedMoreEvidence &&
+            evidence.decoderMayHavePendingOutput) {
+            if (lease && continuity == Prefix::AwaitingKey) {
+                // Only an observed loss closes this raw random-access prefix.
+                // No dependent picture can follow it. The caller destroys
+                // this decoder before either a new probe or runtime replay.
+                auto finished = pump(nullptr, nullptr);
+                if (!finished) return EvidenceResult::failure(finished.error());
+            } else if (continuity == Prefix::Continuous && plan.source.decoderReceiveInterval) {
+                // Exhausting a snapshot alone is never an end-of-stream.
+                if (auto waited = waitReceiveCheck(); !waited) return EvidenceResult::failure(waited.error());
+                auto output = receive(false);
+                if (!output) return EvidenceResult::failure(output.error());
+            }
         }
         if (evidence.identityProbe && !evidence.identityProbe->complete())
             evidence.insufficiency = identityGoal->requirement == MediaSourceIdentityProbeRequirement::ReorderedFrames
                 ? "Snapshot lacks verified input PTS and decoded identity reorder witnesses"
                 : "Snapshot lacks a decoded frame with verified source identity";
-        else if (!evidence.firstFrame) evidence.insufficiency = interrupted
+        else if (!evidence.firstFrame) evidence.insufficiency = continuity != Prefix::Continuous
             ? "Snapshot lacks a complete random-access picture after video damage"
             : "Snapshot has no complete random-access prefix yielding a first frame";
         return EvidenceResult::success(std::move(evidence));

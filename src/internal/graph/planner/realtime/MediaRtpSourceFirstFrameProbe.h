@@ -85,6 +85,7 @@ struct MediaRtpSourceFirstFrameEvidence final {
     std::size_t skippedBeforeRandomAccess = 0;
     std::size_t submittedAccessUnits = 0;
     bool decoderMayHavePendingOutput = false;
+    bool prefixDrainAccepted = false;
     std::optional<std::uint32_t> firstRandomAccessTimestamp;
     std::string insufficiency;
 };

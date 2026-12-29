@@ -154,6 +154,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
                     " key_timestamp=" + (evidence.firstRandomAccessTimestamp
                         ? std::to_string(*evidence.firstRandomAccessTimestamp) : "none") +
                     " submitted_units=" + std::to_string(evidence.submittedAccessUnits) +
+                    " prefix_drain_accepted=" + std::to_string(evidence.prefixDrainAccepted) +
                     " first_frame=" + std::to_string(bool(evidence.firstFrame)) +
                     " detail=" + evidence.insufficiency);
             }
