@@ -478,8 +478,7 @@ MediaLockedPacketGateNode::packetGeneration(const MediaBufferRef& buffer) const
     }
     const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
     const bool sourceAccessUnit = m_streamKind == MediaStreamKind::Video &&
-        *m_syncGroup->plan().startup.videoReadiness ==
-            MediaVideoStartupReadiness::DecodedPresentationSpan;
+        mediaVideoStartupUsesSourceAccessUnit(*m_syncGroup->plan().startup.videoReadiness);
     if (sourceAccessUnit != (source != nullptr))
         return ::media::Result<std::uint64_t>::failure(invalidGateEvidence(
             "Locked packet gate media differs from its planned startup contract"));

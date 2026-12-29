@@ -8,6 +8,12 @@ namespace media::ffmpeg::graph {
 
 enum class MediaVideoStartupReadiness { IntervalCoverage, DecodedPresentationSpan, AccessUnitPresentationSpan };
 
+inline constexpr bool mediaVideoStartupUsesSourceAccessUnit(MediaVideoStartupReadiness readiness) noexcept
+{
+    return readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan ||
+           readiness == MediaVideoStartupReadiness::DecodedPresentationSpan;
+}
+
 inline constexpr std::optional<bool> mediaVideoStartupKeyFrameRequirement(
     MediaVideoStartupReadiness readiness) noexcept
 {
