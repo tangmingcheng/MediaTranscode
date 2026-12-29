@@ -143,6 +143,9 @@ MediaAvSyncResult<MediaAvStartupCoordinator> MediaAvStartupCoordinator::create(
          config.members != MediaTranscodeStreamSet::AudioVideo) ||
         (config.members == MediaTranscodeStreamSet::AudioVideo) != config.audio.has_value() ||
         !encodeMediaVideoStartupReadiness(config.videoReadiness) ||
+        (config.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) !=
+            config.accessUnitReach.has_value() ||
+        (config.accessUnitReach && (*config.accessUnitReach <= config.maximumGap || !config.audio)) ||
         (config.videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan) != (prepared != nullptr) ||
         (prepared && !prepared->resource) ||
         std::optional<bool>{config.requireVideoKeyFrame} !=
@@ -208,7 +211,9 @@ MediaAvStartupCoordinator::MediaAvStartupCoordinator(MediaAvStartupConfig config
     : m_allocation(allocation)
     , m_config(std::move(config))
     , m_state(m_config.sourceClockMode)
-    , m_video(makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation, m_config.maximumGap, std::move(videoIndex), allocation))
+    , m_video(makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation,
+          m_config.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+              ? *m_config.accessUnitReach : m_config.maximumGap, std::move(videoIndex), allocation))
     , m_audio(m_config.audio
           ? makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation, m_config.maximumGap, std::move(*audioIndex), allocation)
           : MediaLineageUniquePtr<MediaAvStartupStreamStore>(nullptr,

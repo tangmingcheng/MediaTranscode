@@ -97,6 +97,7 @@ struct MediaAvStartupConfig final {
     MediaRunningTime preroll;
     MediaRunningTime keyFrameWait;
     MediaRunningTime maximumGap;
+    std::optional<MediaRunningTime> accessUnitReach;
     MediaRunningTime outputLead;
     std::size_t videoCapacity;
     std::uint64_t videoByteCapacity;

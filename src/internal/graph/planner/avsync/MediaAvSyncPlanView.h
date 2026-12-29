@@ -37,12 +37,12 @@ struct MediaAvSyncStartupPolicyView final : MediaAvSyncStartupCapacity {
     MediaAvSyncStartupPolicyView(const MediaAvSyncStartupPolicy&&, const MediaAvSyncStartupCapacity&) = delete;
     bool operator==(const MediaAvSyncStartupPolicyView& other) const {
         return std::tie(videoReadiness, requireVideoKeyFrame, trimAudioToCommonStart, maximumWaitNs, prerollNs,
-            keyFrameWaitNs, maximumAudioTrimNs, maximumInitialSkewNs, maximumGapNs, outputLeadNs, videoCapacity,
+            keyFrameWaitNs, maximumAudioTrimNs, maximumInitialSkewNs, maximumGapNs, accessUnitReachNs, outputLeadNs, videoCapacity,
             audioCapacity, videoByteCapacity, audioByteCapacity, maximumVideoUnitBytes, maximumAudioUnitBytes,
             videoIdentity, audioIdentity, allowDegradedClock) ==
             std::tie(other.videoReadiness, other.requireVideoKeyFrame, other.trimAudioToCommonStart,
             other.maximumWaitNs, other.prerollNs, other.keyFrameWaitNs, other.maximumAudioTrimNs,
-            other.maximumInitialSkewNs, other.maximumGapNs, other.outputLeadNs, other.videoCapacity,
+            other.maximumInitialSkewNs, other.maximumGapNs, other.accessUnitReachNs, other.outputLeadNs, other.videoCapacity,
             other.audioCapacity, other.videoByteCapacity, other.audioByteCapacity, other.maximumVideoUnitBytes,
             other.maximumAudioUnitBytes, other.videoIdentity, other.audioIdentity, other.allowDegradedClock);
     }

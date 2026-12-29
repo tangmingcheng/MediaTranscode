@@ -364,6 +364,13 @@ MediaRealtimeAvSyncNodeConfigurator::configureStartupCoordinator(
         return setOption(
             graph, node, key, std::to_string(value.nanoseconds()));
     };
+    if ((*startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) !=
+        startup.accessUnitReachNs.has_value()) return ::media::Result<void>::failure(
+            ::media::ErrorInfo::invalidArgument("Startup AU reach differs from planned video readiness"));
+    if (startup.accessUnitReachNs) {
+        if (auto status = setTime("av_startup.access_unit_reach_ns", *startup.accessUnitReachNs); !status)
+            return status;
+    }
     if (auto status = setBool(
             "av_startup.require_video_key_frame",
             *startup.requireVideoKeyFrame); !status) return status;

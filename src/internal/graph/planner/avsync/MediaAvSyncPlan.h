@@ -53,6 +53,8 @@ struct MediaAvSyncStartupCapacity {
     std::optional<std::uint64_t> maximumVideoUnitBytes;
     std::optional<std::uint64_t> maximumAudioUnitBytes;
     std::optional<MediaRunningTime> maximumGapNs;
+    // Upper bound between adjacent complete AU points, including the allowed gap.
+    std::optional<MediaRunningTime> accessUnitReachNs;
     bool operator==(const MediaAvSyncStartupCapacity&) const = default;
 };
 struct MediaAvSyncStartupPolicy : MediaAvSyncStartupFixedPolicy, MediaAvSyncStartupCapacity {

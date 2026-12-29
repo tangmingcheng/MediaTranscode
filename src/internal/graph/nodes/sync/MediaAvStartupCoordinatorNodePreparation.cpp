@@ -127,6 +127,16 @@ prepareMediaAvStartupCoordinatorNode(const MediaNode& node, MediaLineageAllocati
     if (!readinessOption) return ::media::Result<MediaAvStartupCoordinatorNodePreparation>::failure(readinessOption.error());
     auto readiness = decodeMediaVideoStartupReadiness(readinessOption.value());
     if (!readiness) return ::media::Result<MediaAvStartupCoordinatorNodePreparation>::failure(readiness.error());
+    std::optional<MediaRunningTime> accessUnitReach;
+    if (readiness.value() == MediaVideoStartupReadiness::AccessUnitPresentationSpan) {
+        auto reach = requiredPositiveInt64NodeOption(options, "MediaAvStartupCoordinatorNode",
+                                                     "av_startup.access_unit_reach_ns");
+        if (!reach) return ::media::Result<MediaAvStartupCoordinatorNodePreparation>::failure(reach.error());
+        accessUnitReach = MediaRunningTime::fromNanoseconds(reach.value());
+    } else if (options->has("av_startup.access_unit_reach_ns")) {
+        return ::media::Result<MediaAvStartupCoordinatorNodePreparation>::failure(
+            ::media::ErrorInfo::invalidArgument("Only AU startup accepts an AU reach"));
+    }
     auto requireKey = requiredBoolNodeOption(options, "MediaAvStartupCoordinatorNode",
                                              "av_startup.require_video_key_frame");
     auto allowDegraded = requiredBoolNodeOption(options, "MediaAvStartupCoordinatorNode",
@@ -212,7 +222,7 @@ prepareMediaAvStartupCoordinatorNode(const MediaNode& node, MediaLineageAllocati
         MediaRunningTime::fromNanoseconds(wait.value()),
         MediaRunningTime::fromNanoseconds(preroll.value()),
         MediaRunningTime::fromNanoseconds(keyWait.value()),
-        MediaRunningTime::fromNanoseconds(gap.value()),
+        MediaRunningTime::fromNanoseconds(gap.value()), accessUnitReach,
         MediaRunningTime::fromNanoseconds(lead.value()),
         videoCapacity.value(),
         static_cast<std::uint64_t>(videoBytes.value()),
