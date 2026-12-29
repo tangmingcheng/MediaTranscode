@@ -406,7 +406,7 @@ namespace {
                     }
                     auto units = depacketizer.value()->push(*event->packet);
                     if (!units) return Result::failure(units.error());
-                    if (units.value().damage || units.value().abandonedTimestamp) {
+                    if (units.value().hasVideoLoss()) {
                         ++evidence.discontinuities;
                         interrupted = *plan.depacketizer.waitForKeyFrameAfterLoss;
                     }

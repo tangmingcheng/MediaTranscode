@@ -226,7 +226,7 @@ try {
         firstReceivedAtNs = (std::min)(firstReceivedAtNs, m_reservedAccessUnit->firstReceivedAtNs);
     const bool video = m_config.streamKind == MediaStreamKind::Video;
     if (video) {
-        if (media.value().damage || media.value().abandonedTimestamp) requireKeyframe();
+        if (media.value().hasVideoLoss()) requireKeyframe();
         observeVideoIntegrity(packet, media.value());
     }
     // Retire a damaged non-marker's lease immediately. The shared reorder
@@ -251,7 +251,7 @@ void MediaRtpInputProtocolSession::observeVideoIntegrity(
         ++m_videoAdmission.skippedLeadingPictures;
         ++m_videoAdmission.markersWithoutUnit;
     }
-    const bool damaged = result.damage || result.abandonedTimestamp;
+    const bool damaged = result.hasVideoLoss();
     if (result.damage) ++m_videoAdmission.damagedUnits;
     if (result.abandonedTimestamp) ++m_videoAdmission.abandonedUnits;
     const bool first = damaged && !m_damagedVideo;

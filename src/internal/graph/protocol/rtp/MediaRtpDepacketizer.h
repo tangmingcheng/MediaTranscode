@@ -43,6 +43,8 @@ struct MediaRtpDepacketizerResult final {
     std::optional<std::uint32_t> abandonedTimestamp;
     std::optional<MediaRtpVideoDamage> damage;
     bool skippedLeadingPicture = false;
+
+    bool hasVideoLoss() const noexcept { return damage || abandonedTimestamp; }
 };
 
 enum class MediaRtpAssemblyState { Empty, Incomplete };
