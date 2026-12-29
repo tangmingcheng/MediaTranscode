@@ -62,19 +62,32 @@ public:
         auto frame = m_pool->dequeue();
         const auto now = Clock::now();
         const auto period = std::chrono::microseconds(m_videoDuration);
-        if (!frame) {
-            // The receiver can stop delivering frames without raising POLLPRI.
-            // A missed period triggers a wire query, never a synthetic loss event.
-            if (frame.error().code == ErrorCode::WouldBlock && now >= m_nextSignalCheck) {
-                const auto gap = std::chrono::duration_cast<std::chrono::microseconds>(now - m_videoWaitStart);
-                ++m_videoWaitChecks;
-                auto status = m_receiver->verifySignal(RkHdmiVideoWait{
-                    m_previousSequence, gap.count(), m_videoDuration, m_videoWaitChecks});
-                if (!status) return Result<MediaCapturedVideo>::failure(status.error());
-                m_nextSignalCheck = now + period;
-            }
+        if (!frame && frame.error().code != ErrorCode::WouldBlock)
             return Result<MediaCapturedVideo>::failure(frame.error());
+        // A silent receiver may not raise POLLPRI. Confirm an inconclusive
+        // watchdog sample at the next frame or period, whichever comes first.
+        // A dequeued frame stays under its original lease until validation.
+        if (frame ? m_confirmTiming : now >= m_nextSignalCheck) {
+            const auto gap = std::chrono::duration_cast<std::chrono::microseconds>(now - m_videoWaitStart);
+            auto status = m_receiver->verifySignal(RkHdmiVideoWait{
+                m_previousSequence, gap.count(), m_videoDuration, ++m_videoWaitChecks, m_confirmTiming});
+            m_nextSignalCheck = Clock::now() + period;
+            if (!status) {
+                if (status.error().code == ErrorCode::WouldBlock) m_confirmTiming = true;
+                return Result<MediaCapturedVideo>::failure(status.error());
+            }
+            if (m_confirmTiming) {
+                auto events = m_receiver->checkSourceEvents();
+                if (!events) return Result<MediaCapturedVideo>::failure(events.error());
+                m_confirmTiming = false;
+                ++m_timingConfirmations;
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                    "hdmi_timing_confirmed video_wait_checks=" + std::to_string(m_videoWaitChecks) +
+                    " frame_ready=" + std::to_string(static_cast<bool>(frame)) +
+                    " elapsed_us=" + std::to_string(gap.count()));
+            }
         }
+        if (!frame) return Result<MediaCapturedVideo>::failure(frame.error());
         m_videoWaitStart = now;
         m_nextSignalCheck = now + period;
         // Audio can change without a video source event. Sample once per
@@ -134,6 +147,7 @@ public:
                 " peak_leased_slots=" + std::to_string(m_pool->peakLeasedSlots()) +
                 " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
                 " video_wait_checks=" + std::to_string(m_videoWaitChecks) +
+                " timing_confirmations=" + std::to_string(m_timingConfirmations) +
                 " last_sequence=" + std::to_string(*m_previousSequence) +
                 " first_pts_us=" + std::to_string(m_firstPts) + " last_pts_us=" + std::to_string(m_lastPts));
         if (stopped.returnError) {
@@ -178,6 +192,8 @@ private:
     Clock::time_point m_videoWaitStart{};
     Clock::time_point m_nextSignalCheck{};
     std::uint64_t m_videoWaitChecks{};
+    bool m_confirmTiming{};
+    std::uint64_t m_timingConfirmations{};
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
     const RkHdmiCaptureSession* m_receiver{};
 };

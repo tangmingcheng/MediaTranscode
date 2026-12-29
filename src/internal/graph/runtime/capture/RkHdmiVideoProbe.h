@@ -21,6 +21,7 @@ struct RkHdmiVideoWait {
     std::int64_t elapsedUs;
     std::int64_t periodUs;
     std::uint64_t checks;
+    bool confirming;
 };
 struct RkHdmiAudioLoss { std::uint32_t videoSequence; };
 struct RkHdmiSourceChange { std::uint32_t eventSequence; std::uint32_t changes; };

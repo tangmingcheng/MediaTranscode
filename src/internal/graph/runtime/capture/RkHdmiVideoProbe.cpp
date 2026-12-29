@@ -34,7 +34,8 @@ void logTimingFailure(const RkHdmiProbeTrigger& trigger, int power, int nativeCo
                 (wait->lastSequence ? std::to_string(*wait->lastSequence) : "none") +
                 " elapsed_us=" + std::to_string(wait->elapsedUs) +
                 " frame_period_us=" + std::to_string(wait->periodUs) +
-                " video_wait_checks=" + std::to_string(wait->checks);
+                " video_wait_checks=" + std::to_string(wait->checks) +
+                " confirming=" + std::to_string(wait->confirming);
         } else if (const auto* audio = std::get_if<RkHdmiAudioLoss>(&trigger)) {
             detail += " trigger=audio_loss video_sequence=" + std::to_string(audio->videoSequence);
         } else if (const auto* event = std::get_if<RkHdmiSourceChange>(&trigger)) {
@@ -79,6 +80,11 @@ Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor, const RkHd
     if (!status) {
         const auto& error = status.error();
         logTimingFailure(trigger, power.value, error.nativeCode);
+        // rk_hdmirx can reject a single sample in hdmirx_check_timing_valid.
+        // Only a watchdog sample on an established stream may await confirmation.
+        const auto* wait = std::get_if<RkHdmiVideoWait>(&trigger);
+        if (error.nativeCode == EINVAL && wait && wait->lastSequence && !wait->confirming)
+            return Probe::failure(ErrorInfo::make(ErrorCode::WouldBlock, error.message, error.nativeCode));
         if (error.nativeCode == ENOLINK) {
             return Probe::failure(ErrorInfo::make(ErrorCode::HardwareUnavailable,
                 "HDMI VIDIOC_QUERY_DV_TIMINGS: no input signal", error.nativeCode));
