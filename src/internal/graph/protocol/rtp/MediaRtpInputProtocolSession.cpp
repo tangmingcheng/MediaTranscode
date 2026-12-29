@@ -275,13 +275,16 @@ void MediaRtpInputProtocolSession::observeVideoIntegrity(
             detail += " missing_marker_timestamp=" + std::to_string(*result.abandonedTimestamp);
         if (result.damage) {
             detail += " reason=\"" + std::string(result.damage->reason) + "\"";
-            if (const auto offset = result.damage->payloadOffset) {
-                detail += " payload_offset=" + std::to_string(*offset);
-                // Only the protocol header at the proven defect, never the media payload.
-                if (*offset < packet.payload.size())
-                    detail += " octet0=" + std::to_string(packet.payload[*offset]);
-                if (*offset < packet.payload.size() && packet.payload.size() - *offset > 1)
-                    detail += " octet1=" + std::to_string(packet.payload[*offset + 1]);
+            if (const auto header = result.damage->header) {
+                detail += " payload_offset=" + std::to_string(header->offset);
+                // The parser knows the field width. A one-byte FU header can
+                // be immediately followed by media, even on a damaged packet.
+                if (header->offset < packet.payload.size()) {
+                    const auto count = std::min(header->octets, packet.payload.size() - header->offset);
+                    for (std::size_t i = 0; i < count; ++i)
+                        detail += " octet" + std::to_string(i) + "=" +
+                            std::to_string(packet.payload[header->offset + i]);
+                }
             }
         }
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,

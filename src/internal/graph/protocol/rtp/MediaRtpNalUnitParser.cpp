@@ -20,7 +20,7 @@ using Batch = ::media::Result<MediaRtpNalUnitBatch>;
 
 template<class Parser>
 Batch damaged(Parser& parser, const MediaRtpPacket& packet,
-              std::string_view reason, std::size_t offset)
+              std::string_view reason, MediaRtpVideoDamage::Header header)
 {
     // No part of a corrupt aggregation or interrupted FU can escape, even
     // when earlier entries in the same datagram looked like parameter sets.
@@ -28,7 +28,7 @@ Batch damaged(Parser& parser, const MediaRtpPacket& packet,
     MediaRtpNalUnitBatch batch;
     batch.timestamp = packet.timestamp;
     batch.marker = packet.marker;
-    batch.damage = MediaRtpVideoDamage{reason, offset};
+    batch.damage = MediaRtpVideoDamage{reason, header};
     return Batch::success(std::move(batch));
 }
 
@@ -76,10 +76,10 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
         return Batch::failure(::media::ErrorInfo::invalidArgument("H264 RTP packet has invalid payload identity or empty payload"));
     }
     if (packet.payload.empty()) {
-        return damaged(*this, packet, "H264 RTP packet has invalid payload identity or empty payload", 0);
+        return damaged(*this, packet, "H264 RTP packet has invalid payload identity or empty payload", {0, 1});
     }
     if ((packet.payload[0] & 0x80) != 0) {
-        return damaged(*this, packet, "H264 RTP NAL forbidden_zero_bit is set", 0);
+        return damaged(*this, packet, "H264 RTP NAL forbidden_zero_bit is set", {0, 1});
     }
 
     MediaRtpNalUnitBatch result;
@@ -88,32 +88,32 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
     const std::uint8_t type = packet.payload[0] & 0x1f;
     if (type >= 1 && type <= 23) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "H264 single NAL interrupted FU-A", 0);
+            return damaged(*this, packet, "H264 single NAL interrupted FU-A", {0, 1});
         }
         result.nalUnits.push_back(MediaRtpNalUnit::borrowed(packet.payload));
         return Batch::success(std::move(result));
     }
     if (type == 24) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "H264 STAP-A interrupted FU-A", 0);
+            return damaged(*this, packet, "H264 STAP-A interrupted FU-A", {0, 1});
         }
         if (packet.payload.size() == 1) {
-            return damaged(*this, packet, "H264 STAP-A contains no NAL units", 0);
+            return damaged(*this, packet, "H264 STAP-A contains no NAL units", {0, 1});
         }
         std::size_t offset = 1;
         while (offset < packet.payload.size()) {
             if (packet.payload.size() - offset < 2) {
-                return damaged(*this, packet, "H264 STAP-A truncated NAL length", offset);
+                return damaged(*this, packet, "H264 STAP-A truncated NAL length", {offset, 2});
             }
             const std::size_t length =
                 (static_cast<std::size_t>(packet.payload[offset]) << 8) |
                 packet.payload[offset + 1];
             offset += 2;
             if (length == 0 || length > packet.payload.size() - offset) {
-                return damaged(*this, packet, "H264 STAP-A invalid NAL length", offset - 2);
+                return damaged(*this, packet, "H264 STAP-A invalid NAL length", {offset - 2, 2});
             }
             if (!validH264NalHeader(packet.payload[offset])) {
-                return damaged(*this, packet, "H264 STAP-A contains invalid NAL header", offset);
+                return damaged(*this, packet, "H264 STAP-A contains invalid NAL header", {offset, 1});
             }
             result.nalUnits.push_back(MediaRtpNalUnit::borrowed(
                 std::span<const std::uint8_t>(packet.payload).subspan(offset, length)));
@@ -129,31 +129,31 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
     // RFC 6184 section 5.8 permits empty fragment data and requires the
     // receiver to ignore R. Both FU headers and a valid chain are mandatory.
     if (packet.payload.size() < 2) {
-        return damaged(*this, packet, "H264 FU-A is truncated", 0);
+        return damaged(*this, packet, "H264 FU-A is truncated", {0, 1});
     }
     const std::uint8_t header = packet.payload[1];
     const bool start = (header & 0x80) != 0;
     const bool end = (header & 0x40) != 0;
     const std::uint8_t fragmentedType = header & 0x1f;
     if ((start && end) || fragmentedType == 0 || fragmentedType > 23) {
-        return damaged(*this, packet, "H264 FU-A flags are invalid", 1);
+        return damaged(*this, packet, "H264 FU-A flags are invalid", {1, 1});
     }
     const std::uint8_t nalHeader = static_cast<std::uint8_t>(
         (packet.payload[0] & 0xe0) | fragmentedType);
     if (start) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "H264 FU-A duplicate start", 1);
+            return damaged(*this, packet, "H264 FU-A duplicate start", {1, 1});
         }
         m_fragmentHeader = nalHeader;
         m_fragmentTimestamp = packet.timestamp;
         m_fragment.clear();
         m_fragment.push_back(nalHeader);
     } else if (!m_fragmentHeader) {
-        return damaged(*this, packet, "H264 FU-A continuation without start", 1);
+        return damaged(*this, packet, "H264 FU-A continuation without start", {1, 1});
     }
     if (!m_fragmentTimestamp || *m_fragmentTimestamp != packet.timestamp ||
         *m_fragmentHeader != nalHeader) {
-        return damaged(*this, packet, "H264 FU-A continuation changed timestamp, NRI, or NAL type", 0);
+        return damaged(*this, packet, "H264 FU-A continuation changed timestamp, NRI, or NAL type", {0, 1});
     }
     if (m_fragment.size() > maximumNalUnitBytes ||
         packet.payload.size() - 2 > maximumNalUnitBytes - m_fragment.size()) {
@@ -163,7 +163,7 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
     m_fragment.insert(m_fragment.end(), packet.payload.begin() + 2,
                       packet.payload.end());
     if (packet.marker && !end) {
-        return damaged(*this, packet, "H264 marker closed an incomplete FU-A", 1);
+        return damaged(*this, packet, "H264 marker closed an incomplete FU-A", {1, 1});
     }
     if (end) {
         result.nalUnits.push_back(MediaRtpNalUnit::owned(std::move(m_fragment)));
@@ -198,10 +198,10 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
         return Batch::failure(::media::ErrorInfo::invalidArgument("HEVC RTP payload identity is invalid or truncated"));
     }
     if (packet.payload.size() < 2) {
-        return damaged(*this, packet, "HEVC RTP payload identity is invalid or truncated", 0);
+        return damaged(*this, packet, "HEVC RTP payload identity is invalid or truncated", {0, 2});
     }
     if (!validHevcNalHeader(packet.payload.data())) {
-        return damaged(*this, packet, "HEVC RTP payload NAL header is invalid", 0);
+        return damaged(*this, packet, "HEVC RTP payload NAL header is invalid", {0, 2});
     }
 
     MediaRtpNalUnitBatch result;
@@ -211,35 +211,35 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
         (packet.payload[0] >> 1) & 0x3f);
     if (type <= 47) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "HEVC single NAL interrupted FU", 0);
+            return damaged(*this, packet, "HEVC single NAL interrupted FU", {0, 2});
         }
         result.nalUnits.push_back(MediaRtpNalUnit::borrowed(packet.payload));
         return Batch::success(std::move(result));
     }
     if (type == 48) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "HEVC AP interrupted FU", 0);
+            return damaged(*this, packet, "HEVC AP interrupted FU", {0, 2});
         }
         if (packet.payload.size() == 2) {
-            return damaged(*this, packet, "HEVC AP contains no NAL units", 0);
+            return damaged(*this, packet, "HEVC AP contains no NAL units", {0, 2});
         }
         std::size_t offset = 2;
         while (offset < packet.payload.size()) {
             if (packet.payload.size() - offset < 2) {
-                return damaged(*this, packet, "HEVC AP truncated NAL length", offset);
+                return damaged(*this, packet, "HEVC AP truncated NAL length", {offset, 2});
             }
             const std::size_t length =
                 (static_cast<std::size_t>(packet.payload[offset]) << 8) |
                 packet.payload[offset + 1];
             offset += 2;
             if (length < 2 || length > packet.payload.size() - offset) {
-                return damaged(*this, packet, "HEVC AP invalid NAL length", offset - 2);
+                return damaged(*this, packet, "HEVC AP invalid NAL length", {offset - 2, 2});
             }
             const auto* data = packet.payload.data() + offset;
             const std::uint8_t aggregatedType = static_cast<std::uint8_t>(
                 (data[0] >> 1) & 0x3f);
             if (!validHevcNalHeader(data) || aggregatedType > 47) {
-                return damaged(*this, packet, "HEVC AP contains invalid NAL header", offset);
+                return damaged(*this, packet, "HEVC AP contains invalid NAL header", {offset, 2});
             }
             result.nalUnits.push_back(MediaRtpNalUnit::borrowed(
                 std::span<const std::uint8_t>(packet.payload).subspan(offset, length)));
@@ -253,14 +253,14 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
                 "HEVC RTP PACI or unsupported packetization mode"));
     }
     if (packet.payload.size() < 4) {
-        return damaged(*this, packet, "HEVC FU is truncated", 0);
+        return damaged(*this, packet, "HEVC FU is truncated", {0, 2});
     }
     const std::uint8_t fuHeader = packet.payload[2];
     const bool start = (fuHeader & 0x80) != 0;
     const bool end = (fuHeader & 0x40) != 0;
     const std::uint8_t fragmentedType = fuHeader & 0x3f;
     if ((start && end) || fragmentedType > 47) {
-        return damaged(*this, packet, "HEVC FU flags are invalid", 2);
+        return damaged(*this, packet, "HEVC FU flags are invalid", {2, 1});
     }
     const std::uint8_t reconstructedFirst = static_cast<std::uint8_t>(
         (packet.payload[0] & 0x81) | (fragmentedType << 1));
@@ -269,7 +269,7 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
         packet.payload[1]);
     if (start) {
         if (m_fragmentHeader) {
-            return damaged(*this, packet, "HEVC FU duplicate start", 2);
+            return damaged(*this, packet, "HEVC FU duplicate start", {2, 1});
         }
         m_fragmentHeader = reconstructedHeader;
         m_fragmentTimestamp = packet.timestamp;
@@ -277,11 +277,11 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
         m_fragment.push_back(reconstructedFirst);
         m_fragment.push_back(packet.payload[1]);
     } else if (!m_fragmentHeader) {
-        return damaged(*this, packet, "HEVC FU continuation without start", 2);
+        return damaged(*this, packet, "HEVC FU continuation without start", {2, 1});
     }
     if (!m_fragmentTimestamp || *m_fragmentTimestamp != packet.timestamp ||
         *m_fragmentHeader != reconstructedHeader) {
-        return damaged(*this, packet, "HEVC FU continuation changed timestamp or NAL identity", 0);
+        return damaged(*this, packet, "HEVC FU continuation changed timestamp or NAL identity", {0, 2});
     }
     if (m_fragment.size() > maximumNalUnitBytes ||
         packet.payload.size() - 3 > maximumNalUnitBytes - m_fragment.size()) {
@@ -291,7 +291,7 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
     m_fragment.insert(m_fragment.end(), packet.payload.begin() + 3,
                       packet.payload.end());
     if (packet.marker && !end) {
-        return damaged(*this, packet, "HEVC marker closed an incomplete FU", 2);
+        return damaged(*this, packet, "HEVC marker closed an incomplete FU", {2, 1});
     }
     if (end) {
         result.nalUnits.push_back(MediaRtpNalUnit::owned(std::move(m_fragment)));
