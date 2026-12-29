@@ -359,16 +359,17 @@ MediaBufferRef CodecResolverNode::timestampSource() const
     if (!snapshot) return ::media::Status::failure(snapshot.error());
     auto readback = MediaVideoEncoderReadback::capture(*encoderContext);
     if (!readback) return ::media::Status::failure(readback.error());
+    // The encoder builder validated the planned lineage transport. Publish
+    // the completion evidence from this opened context only to its consumer.
+    auto buffer = FFmpegBufferFactory::wrapCodecContext(std::move(encoderBuild.context),
+        options && options->has("video.lineage.encoder_copy_opaque")
+            ? readback.value().completion : std::nullopt);
+    if (!buffer) return ::media::Status::failure(buffer.error());
     {
         std::lock_guard lock(m_snapshotMutex);
         m_encoderReadback = std::move(readback).value();
         m_encoderParametersSnapshot = std::move(snapshot).value();
     }
-    auto buffer = FFmpegBufferFactory::wrapCodecContext(std::move(encoderBuild.context), std::nullopt);
-    if (!buffer) {
-        return ::media::Status::failure(buffer.error());
-    }
-
     m_preparedEncoder = std::move(buffer).value();
     return ::media::Status::success();
 }
