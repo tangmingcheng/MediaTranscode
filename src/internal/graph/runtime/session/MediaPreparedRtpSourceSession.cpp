@@ -575,7 +575,8 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
                         if (auto status = MediaRtpVideoParameterSetValidator::validateBinding(
                                 {unit.packet->data, static_cast<std::size_t>(unit.packet->size)}, *m_plan.videoSignaling, false); !status) return status;
                     }
-                    if (!s.protocol->admitAccessUnit((unit.packet->flags & AV_PKT_FLAG_KEY) != 0).accepted) continue;
+                    const auto admission = s.protocol->admitAccessUnit((unit.packet->flags & AV_PKT_FLAG_KEY) != 0);
+                    if (!admission.accepted) continue;
                     const auto& retention = s.plan.depacketizer.streamKind == MediaStreamKind::Video
                         ? m_plan.admission.video : *m_plan.admission.audio;
                     if (!m_frozen && s.admittedUnits >= retention.maximumUnits) {
@@ -597,6 +598,8 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
                         std::nullopt, std::nullopt, MediaRtpPacketProvenance{packet->ssrc,
                             s.protocol->generation(), s.nextSequence++, completion.value().firstReceivedAtNs});
                     if (!buffer) return ::media::Status::failure(buffer.error());
+                    if (admission.recoveredKeyframe)
+                        buffer.value()->addFlags(MediaBufferFlag::RandomAccessRecovery);
                     if (auto status = buffer.value()->attachPreparationPayloadStorage(std::move(s.pending[i])); !status) return status;
                     buffer.value()->setTimeDescriptor(MediaTimeDescriptor{unit.timeBase});
                     MediaFormatDescriptor format;

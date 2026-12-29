@@ -174,6 +174,7 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
                 (inputKey ? "1" : "0") + " output=" +
                 (wrapped.value()->isKeyFrame() ? "1" : "0"));
     }
+    wrapped.value()->addFlags(source->flags() & MediaBufferFlag::RandomAccessRecovery);
     wrapped.value()->setFormatDescriptor(format);
     wrapped.value()->setTimeDescriptor(time);
     wrapped.value()->setHardwareDescriptor(hardware);

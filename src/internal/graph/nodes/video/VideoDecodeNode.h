@@ -43,6 +43,9 @@ public:
     AVBufferRef* pendingSubmissionLineage = nullptr;
     std::deque<AVBufferRef*> submissionOrderLineage;
 
+    bool submittedSinceReset = false;
+    bool awaitingRecoveryFrame = false;
+    void releaseSubmittedPictures() noexcept;
     void bindCodec(MediaBufferRef owner, AVCodecContext* context) noexcept;
     void resetCodecBinding() noexcept;
     void resetForLifecycle() noexcept;

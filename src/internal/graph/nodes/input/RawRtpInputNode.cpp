@@ -879,6 +879,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 MediaRtpPacketProvenance{packet.ssrc, m_protocol->generation(),
                                          nextIngressSequence(), completion.value().firstReceivedAtNs});
             if (!buffer) return ::media::Status::failure(buffer.error());
+            if (admission.recoveredKeyframe)
+                buffer.value()->addFlags(MediaBufferFlag::RandomAccessRecovery);
             if (auto status = m_pendingPayloadReservations[index]
                     .shrinkToActual(actualBytes); !status) {
                 return status;

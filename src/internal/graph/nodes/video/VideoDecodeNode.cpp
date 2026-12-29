@@ -58,13 +58,20 @@ void VideoDecodeLineageState::clearOwnedLineage(
     clearLineageStorage();
 }
 
-void VideoDecodeLineageState::clearLineageStorage() noexcept
+void VideoDecodeLineageState::releaseSubmittedPictures() noexcept
 {
-    av_buffer_unref(&pendingSubmissionLineage);
     for (AVBufferRef* opaque : submissionOrderLineage) {
         av_buffer_unref(&opaque);
     }
     submissionOrderLineage.clear();
+    submittedSinceReset = false;
+    awaitingRecoveryFrame = false;
+}
+
+void VideoDecodeLineageState::clearLineageStorage() noexcept
+{
+    av_buffer_unref(&pendingSubmissionLineage);
+    releaseSubmittedPictures();
     terminals.reset();
     eofEmitted = false;
     receivePending = false;
@@ -310,7 +317,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         return continueFlush(context);
     }
 
-    const AVPacket* packet = FFmpegPacketView::packet(buffer);
+    const auto* packetBuffer = FFmpegPacketView::packetBuffer(buffer);
+    const AVPacket* packet = packetBuffer ? packetBuffer->packet() : nullptr;
     if (!packet) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument("VideoDecodeNode expected packet buffer"));
@@ -380,6 +388,22 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         }
     }
 
+    if (hasFlag(packetBuffer->flags(), MediaBufferFlag::RandomAccessRecovery)) {
+        if (!(packet->flags & AV_PKT_FLAG_KEY))
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video decoder recovery requires a complete random-access picture")));
+        if (m_lineageState->submittedSinceReset) {
+            // The packet has passed the generation gate and has not yet been
+            // submitted. A send retry must not repeat this discard. Keep the
+            // running clock, generation and decoded sequence intact.
+            m_codecApi->flushBuffers(codecContext());
+            m_lineageState->releaseSubmittedPictures();
+            m_lineageState->awaitingRecoveryFrame = true;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "video_decode.recovery stage=discard_references pts=" + std::to_string(packet->pts));
+        }
+    }
+
     m_lineageState->pendingObservation = mediaSourceVideoObservationFacts(buffer);
     if (m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::Input, *m_lineageState->pendingObservation);
@@ -437,6 +461,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (sendRet == AVERROR(EAGAIN) && m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::WouldBlock, *m_lineageState->pendingObservation);
     if (sendRet == 0) {
+        m_lineageState->submittedSinceReset = true;
         ++m_acceptedPackets;
         m_lastAcceptedPts = m_lineageState->pendingPacket->pts;
         if (m_lineageState->pendingObservation)
@@ -505,6 +530,11 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         auto facts = MediaVideoFrameContractValidator::validate(
             *frame, *m_outputContract, "VideoDecodeNode decode output");
         if (!facts) return ::media::Result<bool>::failure(facts.error());
+        if (m_lineageState->awaitingRecoveryFrame) {
+            m_lineageState->awaitingRecoveryFrame = false;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "video_decode.recovery stage=first_frame pts=" + std::to_string(frame->pts));
+        }
         m_lastReceivedPts = frame->pts;
         m_drmPrimeFrames += facts.value().drmPrime ? 1U : 0U;
         m_softwareFrames += facts.value().software ? 1U : 0U;
