@@ -93,12 +93,18 @@ struct MediaAvSyncAudioServoPolicy {
     friend bool operator==(const MediaAvSyncAudioServoPolicy&, const MediaAvSyncAudioServoPolicy&) = default;
 };
 
+enum class MediaVideoGapPolicy : std::uint8_t {
+    WaitForProgress = 1,
+    SealGridAtAudioRelease = 2
+};
+
 struct MediaAvSyncVideoPolicy {
     std::optional<MediaRunningTime> earlyHoldThresholdNs;
     std::optional<MediaRunningTime> lateDisplayThresholdNs;
     std::optional<MediaRunningTime> dropThresholdNs;
     std::optional<bool> allowRecoveryRepeat;
     std::optional<int> maximumConsecutiveRecoveryActions;
+    std::optional<MediaVideoGapPolicy> gapPolicy;
 };
 
 struct MediaAvSyncRecoveryPolicy {

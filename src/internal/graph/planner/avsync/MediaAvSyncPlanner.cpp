@@ -225,6 +225,10 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     MediaAvSynchronizationPolicyPlanner::apply(plan);
     plan.sourceLifecycle = MediaAvSourceLifecyclePlan{lifecycleMode};
     plan.startup = std::move(startup);
+    if (!sourceContribution) {
+        plan.video.gapPolicy = plan.startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            ? MediaVideoGapPolicy::SealGridAtAudioRelease : MediaVideoGapPolicy::WaitForProgress;
+    }
     plan.startup.trimAudioToCommonStart =
         audioBranchMode == MediaBranchMode::TranscodeFrame;
     plan.recovery.suspectThresholdNs = runningTime(100 * Millisecond);
