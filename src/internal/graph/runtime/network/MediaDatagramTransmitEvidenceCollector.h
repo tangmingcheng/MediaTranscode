@@ -66,7 +66,8 @@ public:
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t firstIndex) noexcept;
     ::media::Status drainAvailable(MediaRunningTime now) noexcept;
-    ::media::Status settleOnClose(MediaRunningTime now) noexcept;
+    ::media::Status settleGeneration(MediaRunningTime now) noexcept;
+    ::media::Status beginNextGeneration() noexcept;
 
     MediaDatagramTransmitEvidenceTelemetry telemetry() const noexcept;
 
@@ -107,7 +108,8 @@ private:
     void eraseEntry(std::uint64_t evidenceId) noexcept;
     void incrementCounter(std::uint64_t& counter) noexcept;
 
-    std::uint64_t m_generation;
+    // Native events identify the opening of the socket, not an input restart.
+    std::uint64_t m_socketGeneration;
     std::uint64_t m_maximumTrackedDatagrams;
     std::optional<MediaDatagramTransmitEvidencePlan> m_plan;
     std::optional<MediaDatagramTransmitKernelSchedulePlan> m_kernelSchedule;

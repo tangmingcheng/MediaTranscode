@@ -11,7 +11,7 @@ MediaDatagramTransmitEvidenceCollector::MediaDatagramTransmitEvidenceCollector(
     std::uint64_t maximumTrackedDatagrams,
     std::optional<MediaDatagramTransmitEvidencePlan> plan,
     std::optional<MediaDatagramTransmitKernelSchedulePlan> kernelSchedule) noexcept
-    : m_generation(generation),
+    : m_socketGeneration(generation),
       m_maximumTrackedDatagrams(maximumTrackedDatagrams),
       m_plan(std::move(plan)),
       m_kernelSchedule(std::move(kernelSchedule))
@@ -418,7 +418,20 @@ MediaDatagramTransmitEvidenceTelemetry MediaDatagramTransmitEvidenceCollector::t
     return snapshot;
 }
 
-::media::Status MediaDatagramTransmitEvidenceCollector::settleOnClose(
+::media::Status MediaDatagramTransmitEvidenceCollector::beginNextGeneration() noexcept
+{
+    if (m_terminalFailure) return ::media::Status::failure(*m_terminalFailure);
+    if (!m_entries.empty() || m_kernelSchedule)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Datagram evidence transition requires settled userspace submissions"));
+    // The service ledger restarts its sequence, but the port and its timestamp
+    // ID space remain live. A late event cannot attach to a new reservation.
+    m_lastEvidenceId.reset();
+    m_telemetry = {};
+    return ::media::Status::success();
+}
+
+::media::Status MediaDatagramTransmitEvidenceCollector::settleGeneration(
     MediaRunningTime now) noexcept
 {
     auto drained = drainAvailable(now);
@@ -447,7 +460,7 @@ MediaDatagramTransmitEvidenceTelemetry MediaDatagramTransmitEvidenceCollector::t
     const MediaDatagramTransmitPlatformEvent& event,
     MediaRunningTime now) noexcept
 {
-    if (event.generation != m_generation) {
+    if (event.generation != m_socketGeneration) {
         incrementCounter(m_telemetry.crossGeneration);
         return coverageFailure("cross-generation transmit platform event");
     }

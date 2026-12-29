@@ -240,22 +240,9 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         MediaDatagramTransmitExecutionMode::UserspaceNonblocking,
         "common userspace nonblocking Datagram pacing baseline",
         std::nullopt};
-    auto shaping = plan.shaping.clone();
-    if (!shaping) return ::media::Status::failure(shaping.error());
-    if (auto valid = MediaDatagramTransmitSession::validateActivation(
-            shaping.value(), bindings, execution); !valid) {
-        return valid;
-    }
     if (!m_queuedWireBatches.empty() || m_pendingBatch) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "scheduled datagram sender cannot rebind with queued wire work"));
-    }
-    if (m_session) {
-        auto now = m_clock->now();
-        if (!now) return ::media::Status::failure(now.error());
-        auto closed = m_session->close(now.value());
-        if (!closed) return closed;
-        m_session.reset();
     }
     const auto& scope = m_scopeArbiter->contract();
     const auto& plannedScope = plan.shaping.serviceScope();
@@ -269,10 +256,17 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         if (!joined) return ::media::Status::failure(joined.error());
         m_scopeMember = std::move(joined).value();
     }
-    auto session = MediaDatagramTransmitSession::create(
-        shaping.value(), std::move(bindings), std::move(execution),
-        *m_portFactory);
-    if (!session) return ::media::Status::failure(session.error());
+    if (m_session) {
+        if (auto resumed = m_session->resume(plan.shaping, bindings, execution); !resumed) return resumed;
+    } else {
+        if (auto valid = MediaDatagramTransmitSession::validateActivation(
+                plan.shaping, bindings, execution); !valid) return valid;
+        auto session = MediaDatagramTransmitSession::create(
+            plan.shaping, std::move(bindings), std::move(execution), *m_portFactory);
+        if (!session) return ::media::Status::failure(session.error());
+        m_session = std::move(session).value();
+    }
+    m_diagnosticsEmitted = false;
     MediaDatagramPacingContract pacingContract{
         plan.shaping.sessionKey(), plan.shaping.serviceScope().scopeId,
         plan.shaping.generation(),
@@ -288,7 +282,6 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         if (!pacing) return ::media::Status::failure(pacing.error());
         m_pacingController = std::move(pacing).value();
     }
-    m_session = std::move(session).value();
     m_serviceLedger = planBuffer.globalSequence();
     m_generation = plan.shaping.generation();
     m_recoveryState = RecoveryState::Healthy;
@@ -1314,17 +1307,17 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
 ::media::Status MediaScheduledDatagramSenderNode::applyGenerationPurge(
     MediaGraphExecutionContext& context, const MediaAvGenerationPurge& purge)
 {
-    const bool supersedesUnpublished = !m_session && m_completedPurge &&
+    const bool supersedesUnpublished = (!m_session || m_session->suspended()) && m_completedPurge &&
         m_completedPurge->nextGeneration == purge.oldGeneration &&
         m_completedPurge->transitionSequence < purge.transitionSequence;
     if (m_generation && *m_generation != purge.oldGeneration && !supersedesUnpublished)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "sender purge differs from bound generation"));
-    if (m_session) {
+    if (m_session && !m_session->suspended()) {
         auto now = m_clock->now();
         if (!now) return ::media::Status::failure(now.error());
-        auto closed = m_session->close(now.value());
-        if (!closed) return closed;
+        auto suspended = m_session->suspend(now.value());
+        if (!suspended) return suspended;
     }
     if (m_serviceLedger) {
         auto cancelled = m_serviceLedger->authorizeGenerationPurge(purge);
@@ -1385,12 +1378,11 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument("sender queued batch is outside exact purge authorization"));
     }
     emitDiagnostics("generation_purged");
-    m_diagnosticsEmitted = false;
     m_batchObservation = {};
     m_completedBatchObservation = {};
     m_scopeMember.reset();
     m_serviceLedger.reset();
-    m_session.reset();
+    // The output retains its sockets while waiting for a new activation.
     m_pendingBatch.reset();
     m_queuedWireBatches.clear();
     m_queuedWireDatagrams = 0;
@@ -1447,7 +1439,7 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
             if (!bound) return failTerminal(bound.error());
         }
     }
-    if (!m_session) {
+    if (!m_session || m_session->suspended()) {
         const auto* channel = context.findInputChannel(nodeId(), "plan");
         if (channel && channel->drained()) {
             return failTerminal(::media::ErrorInfo::notInitialized(

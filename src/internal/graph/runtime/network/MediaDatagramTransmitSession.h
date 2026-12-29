@@ -66,6 +66,11 @@ public:
     ::media::Status abort(
         ::media::ErrorInfo cause,
         MediaRunningTime now) noexcept;
+    ::media::Status suspend(MediaRunningTime now) noexcept;
+    ::media::Status resume(const MediaDatagramShapingPlan& plan,
+        const std::vector<MediaDatagramTransmitEndpointBinding>& bindings,
+        const MediaDatagramTransmitExecutionPlan& execution);
+    bool suspended() const noexcept { return m_suspended; }
     ::media::Status close(MediaRunningTime now) noexcept;
 
     MediaDatagramTransmitEvidenceTelemetry evidenceTelemetry() const noexcept;
@@ -91,6 +96,7 @@ private:
     struct EndpointState final {
         std::uint64_t maximumDatagramBytes;
         std::uint64_t wireOverheadBytes;
+        MediaUdpDatagramEndpoint local;
         std::unique_ptr<MediaDatagramTransmitPort> port;
         MediaDatagramTransmitPortCapabilities capabilities;
     };
@@ -103,9 +109,8 @@ private:
         bool requiresWritableWait;
     };
 
-    MediaDatagramTransmitSession(std::string sessionKey,
-                                 std::string serviceScopeId,
-                                 std::uint64_t generation) noexcept;
+    MediaDatagramTransmitSession(MediaDatagramShapingPlanEncoding contract,
+                                 MediaDatagramTransmitExecutionMode mode) noexcept;
     MediaDatagramTransmitSubmitResult submitPending(
         MediaRunningTime now) noexcept;
     void clearPending() noexcept;
@@ -116,9 +121,9 @@ private:
         MediaDatagramTransmitError error) noexcept;
     void closePorts() noexcept;
 
-    std::string m_sessionKey;
-    std::string m_serviceScopeId;
-    std::uint64_t m_generation;
+    MediaDatagramShapingPlanEncoding m_contract;
+    MediaDatagramTransmitExecutionMode m_mode;
+    bool m_suspended = false;
     std::uint64_t m_burstWireBytes = 0;
     std::uint64_t m_maximumBatchDatagrams = 0;
     std::uint64_t m_maximumBatchBytes = 0;
