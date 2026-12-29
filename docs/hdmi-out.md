@@ -5106,3 +5106,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 准入及 DRM PRIME 均为 943，软件帧 0。A-1 等待，A-2 提交 456 次，平均 108.046 ms、P95 上界 163.578 ms、峰值 584.121 ms。三次编码器能力读回均为 authorized=1、submission_order，但没有 encoder_completion_first_au 或 av_scheduler_video_progress_release。检查发现单源解析节点捕获了打开后的能力，却在封装上下文时传入空合同。不能据此宣布进度已生效。
 - 双轨首 PTS 3000，943 个视频帧及 735 个音频 PES，步长 1500 与 1920，最大实际间隔分别 23.552 与 35.847 ms。TS/RTP 18942 包、RTCP 5，RTP 及 TS 连续计数均连续，PCR 最大间隔 89.022 ms，发送超期和发布前过期均 0，离线解码退出 0。漂移 15 点，原始 −9070 至 9638 ns，滤波 −686 至 2410 ns，伸缩 −2 至 0 ppm。VLC 7 张图抽查画面有变化，有音频迟播、5 次迟显 15–82 ms 和缩略图错误，quit 退出 0。
 - 首代清退 7 项确认后等待。两路 RawRtpInputNode 在调用侧停止时 Cancelled，caller_stop 退出 0，保留 client 12 和 cleaning misc group 提示。单核均值/峰值 52.56%/212.50%，RSS 138 样本 2460→35448 KiB，图载荷峰 15656214 字节，21474 次预约释放平衡，压力失败 0。workerErrors=0，stalledIntervals=3，边 37/38 丢弃 90/487。桌面恢复 4K30。
+
+## 2026-12-29 D58 启动期受损前缀的首帧证据
+
+- 第 2 帧损坏前，有一个完整的随机访问 AU；后继 CRA 在 5000000 字节之外。只对原始数据报快照的首帧目标，将已由有界缺包或明确 AU 损坏终止、等待下一个随机访问点的完整前缀视为结束。普通快照截断、无首个完整随机访问点、跨成员或无界跳变、连续身份验证均不获得排空权限。遇到后续完整关键帧仍优先从该处恢复。
+- [GstVideoDecoder](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-base/gst-libs/gst/video/gstvideodecoder.c) 在段结束时交付延迟画面，普通 GAP 可等待有序帧。此处可结束的仅是独立探测解码器已消费且再无合法后继的片段。按 [FFmpeg 解码协议](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html) 送入一次成功的空包，保留 EAGAIN 重试的所有权。取到首帧就按原有像素格式、硬件、损坏和画幅合同校验。EOF 无图仍缺证据。保留准备截止时间、取消、硬件错误与原始字节硬上限。
+- .229 的 D67 解码器具备中断回调，核对了 EOS 发送、等待输出和格式改变路径。复用现有探测线程与解码预算，不增加接收、缓存或运行图路径。前缀探测结束后销毁探测解码器，按原有合同重新打开未消费的运行实例，回放时仍隔离损坏并等待完整随机访问点。不得将首帧探测成功计作实际显示或恢复。
+- 复测 D58 的原规格和同一故障位置，记录首帧证据、坏包、首个恢复关键帧、显示提交、内存和退出方式。另测无可用随机访问前缀，不能产生虚假首帧。
