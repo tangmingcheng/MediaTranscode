@@ -152,9 +152,9 @@ bool VideoDecodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
         m_receiveInterval = std::chrono::nanoseconds(interval.value());
     }
     if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit &&
-        !sourceReferenceResource())
+        !sourceLineageResource())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Source decoder lineage requires its exact prepared allocation owner"));
+            "Source decoder lineage requires its planned allocation owner"));
     return FFmpegCodecNodeRuntime::start(context);
 }
 ::media::Status VideoDecodeNode::stop(MediaGraphExecutionContext& context)
@@ -530,7 +530,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         auto facts = MediaVideoFrameContractValidator::validate(
             *frame, *m_outputContract, "VideoDecodeNode decode output");
         if (!facts) return ::media::Result<bool>::failure(facts.error());
-        if (m_lineageState->awaitingRecoveryFrame) {
+        const bool firstAfterRecovery = m_lineageState->awaitingRecoveryFrame;
+        if (firstAfterRecovery) {
             m_lineageState->awaitingRecoveryFrame = false;
             mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
                 "video_decode.recovery stage=first_frame pts=" + std::to_string(frame->pts));
@@ -621,8 +622,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             if (m_lineageState->nextDecodedSequence == std::numeric_limits<std::uint64_t>::max())
                 return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
                     "Decoded source sample sequence exhausted"));
-            auto source = MediaVideoDecodeBuffer::create(*sourceReferenceResource(), output, std::move(sourceLineage),
-                m_lineageState->nextDecodedSequence++);
+            auto source = MediaVideoDecodeBuffer::create(*sourceLineageResource(), output, std::move(sourceLineage),
+                m_lineageState->nextDecodedSequence++, firstAfterRecovery);
             if (!source) return ::media::Result<bool>::failure(source.error());
             output = std::move(source).value();
         }

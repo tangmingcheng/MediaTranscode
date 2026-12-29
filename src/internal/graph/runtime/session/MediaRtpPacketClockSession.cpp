@@ -186,7 +186,7 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
     wrapped.value()->setTimeDescriptor(time);
     wrapped.value()->setHardwareDescriptor(hardware);
     if (lineage)
-        return MediaVideoDecodeBuffer::create(*m_allocation.resource(), std::move(wrapped).value(), std::move(lineage), std::nullopt);
+        return MediaVideoDecodeBuffer::create(*m_allocation.resource(), std::move(wrapped).value(), std::move(lineage), std::nullopt, false);
     return wrapped;
 }
 

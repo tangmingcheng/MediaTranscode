@@ -13,6 +13,7 @@ struct MediaVideoDisplayLineage final {
     MediaTimeValue decodedPresentation;
     MediaRational decodedTimeBase;
     MediaRunningTime presentation;
+    bool firstAfterRecovery;
 };
 
 } // namespace media::ffmpeg::graph

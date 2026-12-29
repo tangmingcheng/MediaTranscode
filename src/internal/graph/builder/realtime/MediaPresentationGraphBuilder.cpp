@@ -123,13 +123,13 @@ Result<MediaPresentationGraph> MediaPresentationGraphBuilder::build(
     auto decoder = std::move(created).value();
     if (auto status = resolver->bindPreparedDecoder(std::move(source.decoder)); !status)
         return Built::failure(status.error());
-    if (auto status = decoder->bindSourceReferenceResource(references.value()); !status)
+    if (auto status = decoder->bindSourceReferenceAllocation(MediaPreparedLineageAllocation{references.value()}); !status)
         return Built::failure(status.error());
     result.sourceNodes.push_back(std::move(resolver));
     result.sourceNodes.push_back(std::move(decoder));
     if (source.video.filterActive) {
         auto filter = std::make_unique<VideoFilterNode>(nodes.frame.node);
-        if (auto status = filter->bindSourceReferenceResource(references.value()); !status)
+        if (auto status = filter->bindSourceReferenceAllocation(MediaPreparedLineageAllocation{references.value()}); !status)
             return Built::failure(status.error());
         result.sourceNodes.push_back(std::move(filter));
     }

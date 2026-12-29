@@ -262,8 +262,16 @@ namespace media::ffmpeg::graph {
                     return ::media::Status::failure(::media::ErrorInfo::notInitialized(
                         "Source frame processor has no prepared allocation owner"));
                 if (owner->rtpSource) {
-                    if (auto status = consumer->bindSourceReferenceResource(
-                            owner->rtpSource->videoReferenceResource()); !status) return status;
+                    if (auto status = consumer->bindSourceReferenceAllocation(
+                            MediaPreparedLineageAllocation{owner->rtpSource->videoReferenceResource()}); !status)
+                        return status;
+                } else if (group->plan().startup.videoReadiness ==
+                           MediaVideoStartupReadiness::AccessUnitPresentationSpan) {
+                    if (group->plan().domainRole != MediaAvSyncDomainRole::SharedSourceOutput)
+                        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                            "Coded AU display identity requires a shared source/output domain"));
+                    if (auto status = consumer->bindSourceReferenceAllocation(MediaRuntimeLineageAllocation{}); !status)
+                        return status;
                 }
             }
         }
