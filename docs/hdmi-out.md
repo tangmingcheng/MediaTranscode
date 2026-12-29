@@ -4910,3 +4910,21 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - V4L2 采集 2702 帧、序号 0–2701 连续，4 槽峰值借用 1。内核仅见随后停止采集，复查 power_present=1、1080p60 148500000 Hz。实机为 5.10.110-g1cf46ce40714-dirty 内置 rk_hdmirx。仅有头文件，[Rockchip 5.10 同类实现](https://github.com/rockchip-linux/kernel/blob/develop-5.10/drivers/media/platform/rockchip/hdmirx/rk_hdmirx.c#L982-L1057) 的检测时序校验可返回 EINVAL，不能断言现场瞬时原因。保留 [V4L2 事件与无信号、失锁语义](https://docs.kernel.org/userspace-api/media/v4l/vidioc-query-dv-timings.html)。
 - A-2 提交与计时 1336/1336，均值 56.018 ms，P50/95/99 上界 59.507/62.391/63.177 ms，首 3 次内最大 543.119 ms。边 22/23 丢弃 275/1365。单核均值/峰值 85.63%/128.50%，RSS 154 点 5220→31720 KiB，载荷峰值 111024683 字节，70172 次预约释放平衡、压力失败 0。漂移 46 点，原相位 12330–33022 ns，滤波 13322–23119 ns、末 22325 ns，伸缩 0–3 ppm，未重获。
 - 提交与抓包 48204 报，最大间隔 52935 µs，内核丢弃、TS 连续性错误、超大、缺参考、过期、迟交均 0。视频 2666、AAC 2081，PTS 步长 1500、1920，PCR 534 次最大间隔 87043 µs。残段离线解码 2666 帧退出 0。VLC 22 图抽查两段动作及间隔桌面，启动音频迟到 109193 µs，迟显 5 次 12–79 ms，EOF 后另报 94324141 µs 的缓冲迟到丢弃，quit 退出 0。保留 client 12 未就绪及 cleaning misc group，主控和桌面 4K30 恢复。本轮失败，不切换默认库。
+
+### 2026-12-29 RKMPP D66 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/UDP H.264 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 58 项等帧时序复核原规格复测
+
+使用 1f5da684 和 D52 的 MPP 候选配套库，默认路径保留 D25。独立电脑在已登录桌面全屏播放 4 次原片，相邻两次间隔 8 秒，桌面持续输出。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63066 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd66-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd66- --scene-path=$CAPTURE_DIR udp://@:62020
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://$RECEIVER:62020 --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2)
+runuser -u $USER_NAME -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u $USER_NAME) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback $SOURCE
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 2026-12-29 在板机 /home/tang/MediaTranscode 按功能分支 1f5da684 同步核验 4 个源码文件，为 D63 单次等帧时序查询失败增加复核。基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr，复用 out/build/rk-release，8 核 PID 3920038，6/6 退出 0，同目录 media_transcode_realtime_video_cli SHA-256 f5eba1af2d36a597bf721ecc7189485d792cb765876b2db05cdee3c5cf262267，无 RPATH/RUNPATH。两名独立静态审查通过。仅本轮进程加载 D52 候选。
+- 4 次完整播放均退出 0，保留源端 VDPAU 库缺失提示。VLC 86 张场景图抽查四段水扇动作和源端桌面。实载 FFmpeg/MPP 指纹符合 D52，H.264 超大帧读回 rc=1、mode=2、I/P=412504、retries=1、cbr_worker=1。
+- 251.869 秒采集 15112 帧，序号 0–15111 连续，4 槽峰值借用 1，等帧查询 4 次，timing_confirmations=0。原规格跑完但没有触发 EINVAL 复核，尚无该分支的实机恢复证据。A-1 等待，A-2 接受/计时 7492/7492，平均 49.798 ms，P50/95/99 上界 49.545/52.691/63.177 ms，最大 544.453 ms，边 22/23 丢弃 937/7620。
+- 单核平均/峰值 81.00%/134.78%，RSS 849 点 3320→31492 KiB，图载荷峰值 111052432 字节，378241 次预约释放平衡，压力失败 0。漂移 250 点，原相位 −10346 至 10346 ns，滤波 −7512 至 619 ns、末 −490 ns，伸缩 0–3 ppm，未重获。
+- 停止时边 19/20/21 余 6/7/7，编码输入 DRM PRIME 15091、软件 0。TS 视频 15076、AAC 11777，PTS 步长 1500、1920，PCR 3016 次，最大间隔 96966 µs。提交与出口抓包 238423 报，抓包内核丢弃、TS 连续性错误、超大、缺参考、过期、迟交均 0。离线解码 15076 帧退出 0，保留 client 12 未就绪提示。
+- VLC 启动音频迟到 109082 µs、画面迟显 5 次 10–77 ms，EOF 后另报 18471179 µs 迟到丢弃、5 次迟显最高 18594 ms 和缩略图错误，quit 退出 0。源端持续输出桌面，主动停止后已调度发送排空 16 ms，workerErrors=0、stalledIntervals=0、caller_stop 退出 0。桌面主控及 4K30 已恢复。未验证末帧全部送达或现场拔插。
