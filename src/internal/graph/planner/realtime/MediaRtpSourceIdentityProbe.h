@@ -47,7 +47,8 @@ public:
         std::shared_ptr<MediaPreparationStorageBudget> rootBudget,
         MediaSourceIdentityProbeRequirement requirement);
     ::media::Result<::media::ffmpeg::PacketPtr> prepare(
-        const AVPacket& packet, std::shared_ptr<const MediaVideoDecodeLineage> lineage);
+        const AVPacket& packet, std::shared_ptr<const MediaVideoDecodeLineage> lineage,
+        bool afterDecoderDiscard);
     ::media::Status submitted(const MediaVideoDecodeLineage& lineage);
     ::media::Status received(AVFrame& frame, const AVCodecContext& decoder);
     bool complete() const noexcept;

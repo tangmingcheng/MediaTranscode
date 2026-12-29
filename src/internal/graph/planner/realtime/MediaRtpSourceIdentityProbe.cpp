@@ -48,7 +48,8 @@ try {
 }
 
 ::media::Result<::media::ffmpeg::PacketPtr> MediaRtpSourceIdentityProbe::prepare(
-    const AVPacket& packet, std::shared_ptr<const MediaVideoDecodeLineage> lineage)
+    const AVPacket& packet, std::shared_ptr<const MediaVideoDecodeLineage> lineage,
+    bool afterDecoderDiscard)
 {
     using R = ::media::Result<::media::ffmpeg::PacketPtr>;
     if (!lineage || lineage->identity.sourceIdentity != m_source || lineage->generation != m_generation ||
@@ -57,6 +58,16 @@ try {
         packet.pts != lineage->packetPresentation || m_evidence.submitted >= m_storage.registry.capacity ||
         (m_previousInput && lineage->identity.sourceSequence.value() <= m_previousInput->sourceSequence))
         return R::failure(::media::ErrorInfo::invalidArgument("Identity probe AU violates source presentation contract"));
+    if (afterDecoderDiscard) {
+        if (auto released = m_registry.finishGeneration(m_generation); !released)
+            return R::failure(released.error());
+        // Reordering witnesses cannot straddle a discarded decoder prefix.
+        // The submission limit still covers the entire preparation attempt.
+        m_previousInput.reset();
+        const auto submitted = m_evidence.submitted;
+        m_evidence = {};
+        m_evidence.submitted = submitted;
+    }
     auto token = m_registry.submit(std::move(lineage));
     if (!token) return R::failure(token.error());
     ::media::ffmpeg::PacketPtr clone(av_packet_clone(&packet));

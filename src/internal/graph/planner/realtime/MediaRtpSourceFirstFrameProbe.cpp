@@ -297,18 +297,26 @@ namespace {
             if (auto valid = MediaRtpVideoParameterSetValidator::validateBinding(
                     {packet.data, static_cast<std::size_t>(packet.size)}, plan.signaling.facts, false); !valid)
                 return Result::failure(valid.error());
+            const bool discard = interrupted && evidence.decoderMayHavePendingOutput;
             if (!evidence.firstRandomAccessTimestamp || interrupted) {
                 if (!(packet.flags & AV_PKT_FLAG_KEY)) {
                     ++evidence.skippedBeforeRandomAccess;
                     return Result::success(true);
                 }
-                if (!evidence.firstRandomAccessTimestamp) evidence.firstRandomAccessTimestamp = rtpTimestamp;
+                if (discard) {
+                    // Only a frame from the new random-access interval can
+                    // prove decoder readiness after an interrupted prefix.
+                    evidence.firstFrame.reset();
+                    codec->flushBuffers(evidence.decoder.context.get());
+                    evidence.decoderMayHavePendingOutput = false;
+                }
+                evidence.firstRandomAccessTimestamp = rtpTimestamp;
                 interrupted = false;
             }
             ::media::ffmpeg::PacketPtr cloned;
             const AVPacket* submittedPacket = &packet;
             if (evidence.identityProbe) {
-                auto prepared = evidence.identityProbe->prepare(packet, lineage);
+                auto prepared = evidence.identityProbe->prepare(packet, lineage, discard);
                 if (!prepared) return Result::failure(prepared.error());
                 cloned = std::move(prepared).value();
                 submittedPacket = cloned.get();
@@ -343,7 +351,8 @@ namespace {
         auto decoded = [&]() -> ::media::Status {
             if (!lease) {
                 for (const auto& buffer : packets) {
-                    const auto* packet = FFmpegPacketView::packet(buffer);
+                    const auto* packetBuffer = FFmpegPacketView::packetBuffer(buffer);
+                    const auto* packet = packetBuffer ? packetBuffer->packet() : nullptr;
                     const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
                     const auto* canonical = dynamic_cast<const FFmpegPacketBuffer*>(buffer.get());
                     if (!packet || packet->pts < 0 ||
@@ -351,6 +360,13 @@ namespace {
                                       : (!canonical || canonical->streamKind() != MediaStreamKind::Video || !canonical->sourceTiming())))
                         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                             "Continuous RTP probe input differs from its planned timing product"));
+                    if (hasFlag(packetBuffer->flags(), MediaBufferFlag::RandomAccessRecovery)) {
+                        if (!(packet->flags & AV_PKT_FLAG_KEY))
+                            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                                "Continuous RTP probe recovery requires a complete random-access picture"));
+                        ++evidence.discontinuities;
+                        interrupted = true;
+                    }
                     const auto timeBase = identityGoal ? source->lineage()->packetTimeBase : canonical->timeDescriptor().timeBase;
                     auto progress = submit(*packet, timeBase, static_cast<std::uint32_t>(packet->pts),
                         identityGoal ? source->lineage() : nullptr);
