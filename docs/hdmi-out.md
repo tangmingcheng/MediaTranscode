@@ -4962,3 +4962,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 单核平均/峰值 88.40%/138.07%，RSS 386 点 12044→32568 KiB，图载荷峰值 111027218 字节，171955 次预约释放平衡，压力失败 0。漂移 114 点，原相位 −9921 至 10063 ns，滤波 −7511 至 617 ns、末 −304 ns，伸缩 0–3 ppm，未重获。
 - 停止时边 19/20/21 余 6/7/7，编码输入 DRM PRIME 6822、软件 0。TS 视频 6807、AAC 5317，PTS 步长 1500、1920，PCR 1362 次，最大间隔 94076 µs。提交数据 124143、控制 28，出口数据抓包 124143。抓包内核丢弃、RTP 序号异常、TS 连续性错误、超大、过期、迟交均 0。离线解码 6807 帧退出 0，保留 client 12 未就绪。
 - VLC 启动音频迟到 109393 µs、画面迟显 8 次 8–77 ms，quit 退出 0。桌面信号持续，14:20:06.343 请求排空、.355 已调度发送排空、.357 CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed。发生于主动停止收尾，workerErrors=0、stalledIntervals=0、caller_stop 退出 0。桌面主控及 4K30 恢复。未验证末帧全部送达或现场拔插。
+
+### 2026-12-29 RKMPP D67 更新配套依赖并核对编译路径
+
+- D52、D56、D57、D59–D62、D64–D66 在真实 CLI 多次启动编码器。D62、D66、D64、D65 分别覆盖 HDMI IN 1080p60 + AAC → HDMI OUT 4K30 与 HEVC/H.264 CBR 12000 kb/s、AAC CBR 192 kb/s 的 TS/UDP 与 TS/RTP 同发。启动均成功，接收侧留有迟显告警。D63 仍计为采集失败。D48 未保留 pthread_create 返回码，不能证明原失败必然由竞争引起。未替代物理拔插验收。
+- 14:24:28 在板机按授权将 ffenv 默认前缀改为 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46`。FFmpeg `92aec19-mt-pps-cbr-0bba7904` 的 libavcodec.so.62.28.102 SHA-256 为 `7a6557328a9f1c790b5f97b6da795afeddc6e46caa5933d3873e69f0e312c1f1`。MPP `560734e83-mt-async-reencode-thread-a8865b46` 的 librockchip_mpp.so.1 为 `09cbfd9b86899c34e71cf083b222121282e04014caf46a6bb6e2a7f6624d52b8`。
+- 原候选有 7 个 FFmpeg .pc 的 libdir、includedir 或静态链接参数指向父目录。改成使用自身 prefix 后 9 个 pkg-config 模块逐个核验，二进制未变。更新 VERSION 和 258 项 SHA256SUMS，全量复验通过，清单 SHA-256 为 `006282f63ae46ec26931aa88d19aa811a72882b84b1a103822e8301595502aec`。
+- 新登录环境执行 ffenv on 后 ffmpeg、pkg-config 和 CLI 动态链接均解析到新版。原 /home/tang/MediaTranscode/out/build/rk-release 刷新依赖查询，缓存与 Ninja 均无旧前缀引用。后续实流仍须核验进程映射。D25 旧目录保持不变，原配置为 `/etc/profile.d/ffenv.sh.before-92aec19-pps-cbr-thread-a8865b46`。回退需恢复该配置并重新加载 ffenv，刷新同一构建目录的 FFmpeg 依赖缓存。
