@@ -4,7 +4,7 @@
 
 namespace media::ffmpeg::graph {
 
-std::uint64_t MediaVideoPacketLineage::generation() const noexcept
+std::uint64_t MediaVideoIngressLineage::generation() const noexcept
 {
     return std::visit([](const auto& source) -> std::uint64_t {
         if constexpr (std::same_as<std::decay_t<decltype(source)>, std::uint64_t>)
@@ -17,13 +17,13 @@ std::uint64_t MediaVideoPacketLineage::generation() const noexcept
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage)
 {
     return std::visit([](const auto& value) -> ::media::Status {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoPacketLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
             if (!value.valid())
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                    "Invalid video packet ingress evidence"));
-            if (auto* canonical = std::get_if<MediaVideoPacketLineage::Canonical>(&value.origin))
+                    "Invalid video ingress evidence"));
+            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&value.origin))
                 return validateMediaCanonicalLineage(**canonical);
-            if (auto* source = std::get_if<MediaVideoPacketLineage::Source>(&value.origin))
+            if (auto* source = std::get_if<MediaVideoIngressLineage::Source>(&value.origin))
                 return validateMediaCodecLineage(MediaCodecLineage{*source});
             return ::media::Status::success();
         } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
@@ -82,7 +82,7 @@ std::uint64_t MediaVideoPacketLineage::generation() const noexcept
 std::uint64_t mediaCodecLineageGeneration(const MediaCodecLineage& lineage) noexcept
 {
     return std::visit([](const auto& value) -> std::uint64_t {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoPacketLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
             return value.generation();
         } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
             return value.canonical ? value.canonical->generation : 0;

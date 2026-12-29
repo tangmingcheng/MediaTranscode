@@ -39,9 +39,9 @@ const AVPacket* FFmpegPacketView::muxPacket(const MediaBufferRef& buffer) noexce
 }
 
 namespace {
-::media::Result<MediaVideoPacketLineage> rawVideoPacketLineage(const MediaRtpPacketProvenance& raw)
+::media::Result<MediaVideoIngressLineage> rawVideoPacketLineage(const MediaRtpPacketProvenance& raw)
 {
-    using Result = ::media::Result<MediaVideoPacketLineage>;
+    using Result = ::media::Result<MediaVideoIngressLineage>;
     // RTCP starts at generation zero. Codec tokens reserve zero for an
     // invalid identity. Translate only this local, unsynchronized observation.
     if (raw.ingressGeneration == (std::numeric_limits<std::uint64_t>::max)())
@@ -51,11 +51,11 @@ namespace {
 }
 } // namespace
 
-::media::Result<MediaVideoPacketLineage>
+::media::Result<MediaVideoIngressLineage>
 FFmpegPacketView::videoPacketLineage(
     const MediaBufferRef& buffer, MediaVideoDecodeLineageProduct product)
 {
-    using Result = ::media::Result<MediaVideoPacketLineage>;
+    using Result = ::media::Result<MediaVideoIngressLineage>;
     const auto* packet = packetBuffer(buffer);
     if (!packet || packet->streamKind() != MediaStreamKind::Video ||
         packet->sourceTiming().has_value() == packet->rtpProvenance().has_value()) {

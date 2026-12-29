@@ -347,7 +347,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
                 ::media::ErrorInfo::notInitialized("Decoder registry requires a planned lineage product"));
         auto packetLineage = FFmpegPacketView::videoPacketLineage(buffer, *m_lineageProduct);
         if (!packetLineage) return ::media::Result<MediaNodeProcessResult>::failure(packetLineage.error());
-        if (const auto* source = std::get_if<MediaVideoPacketLineage::Source>(&packetLineage.value().origin)) {
+        if (const auto* source = std::get_if<MediaVideoIngressLineage::Source>(&packetLineage.value().origin)) {
             const auto& time = (*source)->packetTimeBase;
             if (!codecContext() || codecContext()->pkt_timebase.num <= 0 ||
                 codecContext()->pkt_timebase.den <= 0 || time.num <= 0 || time.den <= 0 ||
@@ -534,7 +534,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
                 outputLineage.reset(m_lineageState->submissionOrderLineage.front());
                 m_lineageState->submissionOrderLineage.pop_front();
             }
-            auto resolved = m_lineageRegistry->resolveOutput<MediaVideoPacketLineage>(
+            auto resolved = m_lineageRegistry->resolveOutput<MediaVideoIngressLineage>(
                 outputLineage.get(), nullptr);
             if (!resolved) {
                 m_sourceVideoObservation.unresolved();
@@ -544,9 +544,9 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             auto& packet = *resolved.value();
             // Submission order cannot identify an access unit after discard or reorder.
             if (m_copyOpaqueLineage) receivedAtNs = packet.receivedAtNs;
-            if (auto* canonical = std::get_if<MediaVideoPacketLineage::Canonical>(&packet.origin))
+            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&packet.origin))
                 lineage = std::move(*canonical);
-            if (auto* source = std::get_if<MediaVideoPacketLineage::Source>(&packet.origin))
+            if (auto* source = std::get_if<MediaVideoIngressLineage::Source>(&packet.origin))
                 sourceLineage = std::move(*source);
         }
         auto decodedTimeBase = resolveMediaDecodedVideoTimeBase(codecContext(), *frame,

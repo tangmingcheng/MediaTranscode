@@ -516,7 +516,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
         if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint)
             pendingLineage = MediaCodecLineage{FFmpegFrameView::displayLineage(buffer)};
         else
-            pendingLineage = MediaCodecLineage{FFmpegFrameView::canonicalLineage(buffer)};
+            pendingLineage = MediaVideoIngressLineage{
+                FFmpegFrameView::canonicalLineage(buffer), FFmpegFrameView::videoIngressNs(buffer)};
         if (auto status = validateMediaCodecLineage(*pendingLineage); !status) return status;
         auto disposition = m_lineageState->classifyObservation(
             mediaCodecLineageGeneration(*pendingLineage));
@@ -784,6 +785,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
     m_rgaFrames += m_filterImplementation == MediaVideoFilterImplementation::Rga
         ? 1U : 0U;
     m_softwareFrames += outputFacts.value().software ? 1U : 0U;
+    auto receivedAtNs = m_lineageState->singleInputIngressNs;
     std::shared_ptr<const MediaCanonicalLineage> lineage;
     std::shared_ptr<const MediaVideoDisplayLineage> display;
     if (m_lineageRegistry) {
@@ -792,9 +794,17 @@ void VideoFilterNode::resetRuntimeState() noexcept
             if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Status::failure(resolved.error()); }
             if (resolved.value()) display = std::move(*resolved.value());
         } else {
-            auto resolved = m_lineageRegistry->resolveOutput<MediaCanonicalLineage>(frame->opaque_ref, nullptr);
+            // A delayed output carries its own input token, independent of the current submission.
+            auto resolved = m_lineageRegistry->resolveOutput<MediaVideoIngressLineage>(frame->opaque_ref, nullptr);
             if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Status::failure(resolved.error()); }
-            if (resolved.value()) lineage = std::move(*resolved.value());
+            if (resolved.value()) {
+                auto& input = *resolved.value();
+                auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&input.origin);
+                if (!canonical) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Canonical video filter requires a canonical input token"));
+                lineage = std::move(*canonical);
+                receivedAtNs = input.receivedAtNs;
+            }
         }
         av_buffer_unref(&frame->opaque_ref);
         if (!lineage && !display) { m_sourceVideoObservation.unresolved(); return ::media::Status::success(); }
@@ -813,7 +823,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
     }
     failure.value().release(); // publish owns the moved frame and failure scope.
     auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(),
-        m_lineageState->pendingInputAllocations, m_lineageState->singleInputIngressNs);
+        m_lineageState->pendingInputAllocations, receivedAtNs);
     if (!buffer) {
         return ::media::Status::failure(buffer.error());
     }

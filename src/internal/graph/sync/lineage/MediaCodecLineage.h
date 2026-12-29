@@ -12,9 +12,9 @@
 
 namespace media::ffmpeg::graph {
 
-// Keep arrival evidence on the decoder token, separate from playback timing.
+// Keep arrival evidence on decoder and canonical filter tokens, separate from playback timing.
 // Only the ingress-only plan carries a local generation instead of a timeline.
-struct MediaVideoPacketLineage final {
+struct MediaVideoIngressLineage final {
     using Canonical = std::shared_ptr<const MediaCanonicalLineage>;
     using Source = std::shared_ptr<const MediaVideoDecodeLineage>;
     std::variant<std::uint64_t, Canonical, Source> origin;
@@ -30,17 +30,17 @@ using MediaCodecLineage = std::variant<
     std::shared_ptr<const MediaVideoDecodeLineage>,
     std::shared_ptr<const MediaVideoDisplayLineage>,
     MediaVideoEncodeLineage,
-    MediaVideoPacketLineage>;
+    MediaVideoIngressLineage>;
 
 template<class T>
 concept MediaCodecLineageProduct = std::same_as<T, MediaCanonicalLineage> ||
     std::same_as<T, MediaVideoDecodeLineage> ||
     std::same_as<T, MediaVideoDisplayLineage> ||
-    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoPacketLineage>;
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>;
 
 template<MediaCodecLineageProduct T>
 using MediaCodecLineageValue = std::conditional_t<
-    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoPacketLineage>,
+    std::same_as<T, MediaVideoEncodeLineage> || std::same_as<T, MediaVideoIngressLineage>,
     T, std::shared_ptr<const T>>;
 
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage);
@@ -57,7 +57,7 @@ template<MediaCodecLineageProduct T>
                 "Codec lineage does not match the consumer's planned product"));
     }
     const bool present = [&] {
-        if constexpr (std::same_as<T, MediaVideoPacketLineage>)
+        if constexpr (std::same_as<T, MediaVideoIngressLineage>)
             return selected->valid();
         else if constexpr (std::same_as<T, MediaVideoEncodeLineage>)
             return static_cast<bool>(selected->canonical);

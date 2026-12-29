@@ -8,7 +8,7 @@
 namespace media::ffmpeg::graph {
 
 struct MediaCanonicalLineage;
-struct MediaVideoPacketLineage;
+struct MediaVideoIngressLineage;
 
 class FFmpegPacketView final {
 public:
@@ -17,7 +17,7 @@ public:
     static const AVPacket* packet(const MediaBufferRef& buffer) noexcept;
     static const AVPacket* muxPacket(const MediaBufferRef& buffer) noexcept;
     static bool isPacket(const MediaBufferRef& buffer) noexcept;
-    static ::media::Result<MediaVideoPacketLineage> videoPacketLineage(
+    static ::media::Result<MediaVideoIngressLineage> videoPacketLineage(
         const MediaBufferRef& buffer, MediaVideoDecodeLineageProduct product);
     static std::shared_ptr<const MediaCanonicalLineage> canonicalLineage(
         const MediaBufferRef& buffer) noexcept;
