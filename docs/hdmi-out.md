@@ -5297,3 +5297,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - [FFmpeg RTP 重排](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/rtpdec.c#L843-L855) 和 [RTSP 等待](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/rtsp.c#L2376-L2385) 分别以队列和时限结束等待。[GStreamer rtpjitterbuffer](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpjitterbuffer.html) 在等待范围内重排，超过边界后报告丢失。协议未规定本机容量。套接字打开后，信令、节拍、独立显示首帧按与运行期一致的真实接收描述符容量规划包数，延迟取原启动等待合同。禁止把全部探测字节按最短 RTP 头折算的理论包数当作活动窗口。不提前使用尚未封存的最终时延，不扩大预算，也不绕过完整首帧和最终乱序校验。
 - [GstBaseSink](https://gstreamer.freedesktop.org/documentation/base/gstbasesink.html#max-lateness) 及 [FFplay](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c#L1742-L1749) 在提交显示前按播放进度丢弃过期帧。共享 HDMI 在帧率变换前分流，没有下一帧或完整时长，不能照搬时钟或推断结束时刻。仅在 planner 已授权缺口封存且同代已证实音频推进时，用同域显示点及现有丢帧阈值判定，按物理口另计丢弃与最大落后量。不得用本机到达时间替代显示时间，不跨代、不拦控制事件。
 - 复用接收、准备、同步与显示工作线程和原有批处理。每输入一条在途 AU，原有负载信用、窗口、队列、超时、背压不变。只在现有短锁下复制边界，释放后再调用平台。每口固定统计，无额外像素复制或外部参数。Windows 与 Linux 共用策略，套接字与提交实现由现有平台适配器承担。先在 RKMPP 原规格复核损坏、短乱序、无后续关键帧、无损和重新入流。Windows 仍需同规格验证。
+
+### 2026-12-29 RKMPP 损坏边界与显示提交复测版本
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 16:40:53 173a8107，核验 18 个变更文件，PID 321974。复核 D83/84 分包隔离、D80 启动窗口、D78 迟帧拦截。构建成功，实时 CLI SHA-256 为 54f4d59ed98aa98fbde4b352689c6d918841acd13eada20f48d02b0cff520fa1。
+- 266/266，未发现 RPATH 或 RUNPATH。15 条弃用告警涉及 AudioCodecResolverNode 和 FFmpegCodecPixelFormatCapability 读取的 FFmpeg 能力字段。两名独立审查者均对 dc86d890..173a8107 的源码给出静态 PASS。显示拦截以提交前读到的进度为准，已进入驱动的帧无法撤回。
