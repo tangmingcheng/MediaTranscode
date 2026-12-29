@@ -657,9 +657,10 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
 
     if (control && audioPlan && MediaDecoderOpaqueRetentionAdapter::supportsDecoder(
-            videoPlan.selected.decoder.ffmpegName, videoPlan.selected.decoder.hwaccelName) &&
-        videoPlan.selected.decoderLineagePropagation ==
-            MediaVideoLineagePropagation::CodecCopyOpaque) {
+            videoPlan.selected.decoder.ffmpegName, videoPlan.selected.decoder.hwaccelName)) {
+        // Bind synchronized pictures to their access units even at fixed cadence.
+        // The opened decoder must prove its retention bound before graph construction.
+        videoPlan.selected.decoderLineagePropagation = MediaVideoLineagePropagation::CodecCopyOpaque;
         auto& decoder = videoPlan.selected.decoder;
         std::unique_ptr<FFmpegFormatContextBuffer> rawDescriptor;
         if (rawInput) {

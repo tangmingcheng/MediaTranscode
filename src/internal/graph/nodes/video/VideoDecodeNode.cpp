@@ -542,7 +542,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             }
             if (!resolved.value()) { m_sourceVideoObservation.unresolved(); continue; }
             auto& packet = *resolved.value();
-            receivedAtNs = packet.receivedAtNs;
+            // Submission order cannot identify an access unit after discard or reorder.
+            if (m_copyOpaqueLineage) receivedAtNs = packet.receivedAtNs;
             if (auto* canonical = std::get_if<MediaVideoPacketLineage::Canonical>(&packet.origin))
                 lineage = std::move(*canonical);
             if (auto* source = std::get_if<MediaVideoPacketLineage::Source>(&packet.origin))
