@@ -190,7 +190,7 @@ namespace media::ffmpeg::graph {
                             return ::media::Status::failure(::media::ErrorInfo::notInitialized(
                                 "Video preparation has no prepared source allocation owner"));
                         preparationAllocation.emplace(MediaPreparedLineageAllocation{source.rtpSource->videoReferenceResource()});
-                    } else if (preparationGroup->plan().startup.videoReadiness == MediaVideoStartupReadiness::IntervalCoverage) {
+                    } else if (mediaVideoStartupUsesFrameRate(preparationGroup->plan().startup.videoReadiness)) {
                         preparationAllocation.emplace(MediaRuntimeLineageAllocation{});
                     } else {
                         return ::media::Status::failure(::media::ErrorInfo::notInitialized(

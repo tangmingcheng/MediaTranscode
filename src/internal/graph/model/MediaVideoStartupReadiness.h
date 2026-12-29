@@ -8,6 +8,14 @@ namespace media::ffmpeg::graph {
 
 enum class MediaVideoStartupReadiness { IntervalCoverage, DecodedPresentationSpan, AccessUnitPresentationSpan };
 
+// Both packet startup products feed the same post-release frame-rate stage.
+inline constexpr bool mediaVideoStartupUsesFrameRate(
+    std::optional<MediaVideoStartupReadiness> readiness) noexcept
+{
+    return readiness == MediaVideoStartupReadiness::IntervalCoverage ||
+           readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+}
+
 inline constexpr bool mediaVideoStartupUsesSourceAccessUnit(MediaVideoStartupReadiness readiness) noexcept
 {
     return readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan ||

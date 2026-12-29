@@ -258,8 +258,8 @@ const GroupOptionContract* findContract(
     if (!outputDomain && !binding.plan.startup.videoReadiness)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Source domain requires explicit video startup readiness"));
-    const bool canonicalSource = !outputDomain && binding.plan.startup.videoReadiness ==
-        MediaVideoStartupReadiness::IntervalCoverage;
+    const bool frameRateStage = !outputDomain &&
+        mediaVideoStartupUsesFrameRate(binding.plan.startup.videoReadiness);
     const std::size_t sourceCount = outputDomain ? 0u : 1u;
     const std::size_t decoderCount = binding.plan.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
         ? 0u : sourceCount;
@@ -293,8 +293,8 @@ const GroupOptionContract* findContract(
         {MediaNodeKind::SourceClockStateFanout, sourceCount,
          "source-clock state fanout"},
         {MediaNodeKind::LockedPacketGate, (hasAudio ? 2u : 1u) * sourceCount, "locked packet gate"},
-        {MediaNodeKind::CanonicalInput, ((hasAudio ? 1u : 0u) + (canonicalSource ? 1u : 0u)) * sourceCount, "canonical input"},
-        {MediaNodeKind::DecodedVideoStartup, !outputDomain && !canonicalSource ? sourceCount : 0u, "decoded video startup"},
+        {MediaNodeKind::CanonicalInput, ((hasAudio ? 1u : 0u) + (frameRateStage ? 1u : 0u)) * sourceCount, "canonical input"},
+        {MediaNodeKind::DecodedVideoStartup, !outputDomain && !frameRateStage ? sourceCount : 0u, "decoded video startup"},
         {MediaNodeKind::AvStartupCoordinator, sourceCount, "startup coordinator"},
         {MediaNodeKind::AvStartupClock, sourceCount, "startup clock"},
         {MediaNodeKind::PlaybackEpochBinder, sourceCount, "playback epoch binder"},
@@ -311,7 +311,7 @@ const GroupOptionContract* findContract(
         {MediaNodeKind::VideoDecode, decoderCount, "video decoder"},
         {MediaNodeKind::HardwareTransfer, sourceCount, "hardware transfer"},
         {MediaNodeKind::VideoPreparation, sourceCount, "video preparation publication"},
-        {MediaNodeKind::VideoFrameRate, canonicalSource ? sourceCount : 0u, "video frame-rate controller"},
+        {MediaNodeKind::VideoFrameRate, frameRateStage ? sourceCount : 0u, "video frame-rate controller"},
         {MediaNodeKind::VideoFilter, (filterActive ? sourceCount : 0u) + (display ? decoderCount : 0u),
          "planner-selected video filter"},
         {MediaNodeKind::VideoPresentation, display ? display->portCount : 0u, "video presentation"},

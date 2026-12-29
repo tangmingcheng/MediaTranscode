@@ -34,7 +34,7 @@ template<class Visitor> void visitProcessingChildren(
     if (hasInputDecoder) visit("video_decode");
     visit("video_preparation");
     visit("hardware_transfer");
-    if (videoReadiness == MediaVideoStartupReadiness::IntervalCoverage)
+    if (mediaVideoStartupUsesFrameRate(videoReadiness))
         visit("video_frame_rate");
     else if (videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan)
         visit("decoded_video_startup");
@@ -158,14 +158,14 @@ MediaAvGenerationTransitionPlan MediaAvGenerationTransitionPlanner::plan(
     const MediaRealtimeAvProtocolOutput& output,
     MediaAvSyncSourceClockMode sourceClockMode,
     MediaBranchMode audioBranchMode,
-    const MediaPipelinePlan& video, std::size_t presentationCount,
+    const MediaPipelinePlan& video, MediaVideoStartupReadiness readiness, std::size_t presentationCount,
     MediaRunningTime acknowledgementTimeout)
 {
     const VideoStages stages{video.sharedSource && video.sharedSource->copy.has_value(),
         video.filterActive, presentationCount};
     MediaAvGenerationTransitionPlan transition{
         processingParticipants(sourceClockMode, audioBranchMode, stages,
-            MediaVideoStartupReadiness::IntervalCoverage, ProcessingDomain::SharedSourceOutput, false), acknowledgementTimeout};
+            readiness, ProcessingDomain::SharedSourceOutput, false), acknowledgementTimeout};
     transition.participants.push_back({
         MediaAvGenerationParticipant::Scheduler,
         {"scheduler_generation_state"}});

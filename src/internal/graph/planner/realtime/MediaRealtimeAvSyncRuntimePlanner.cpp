@@ -118,11 +118,14 @@ MediaRealtimeAvSyncRuntimePlanner::plan(
     // Reacquisition publishes the coordinator epoch directly. Bind the same full
     // activation lead used when the initial prepared video is reanchored.
     synchronization.startup.outputLeadNs = outputPlan.activationOutputLead;
+    if (!mediaVideoStartupUsesFrameRate(synchronization.startup.videoReadiness))
+        return ::media::Result<MediaRealtimeAvSyncRuntimePlan>::failure(
+            ::media::ErrorInfo::invalidArgument("Shared A/V requires post-release video timing"));
     auto transition = MediaAvGenerationTransitionPlanner::plan(
         outputPlan.protocolOutput,
         *synchronization.sourceClockMode,
         audio.branchMode,
-        outer.videoPlan, outer.presentationCount,
+        outer.videoPlan, *synchronization.startup.videoReadiness, outer.presentationCount,
         *facts.value().timing.acknowledgementTimeout);
     auto reservationStorage = MediaOutputReservationStoragePlanner::plan(MediaRuntimeLineageAllocation{});
     if (!reservationStorage) return ::media::Result<MediaRealtimeAvSyncRuntimePlan>::failure(reservationStorage.error());

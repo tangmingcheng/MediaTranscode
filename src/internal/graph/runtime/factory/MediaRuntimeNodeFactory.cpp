@@ -946,8 +946,8 @@ try {
     const bool prepared = std::holds_alternative<MediaPreparedLineageAllocation>(allocation);
     if (prepared != (product == MediaVideoFrameLineageProduct::SourceDisplayPoint) ||
         !MediaLineageAllocator<MediaBufferRef>{allocation}.resource() ||
-        group->plan().startup.videoReadiness != (prepared ? MediaVideoStartupReadiness::DecodedPresentationSpan
-            : MediaVideoStartupReadiness::IntervalCoverage))
+        (prepared ? group->plan().startup.videoReadiness != MediaVideoStartupReadiness::DecodedPresentationSpan
+                  : !mediaVideoStartupUsesFrameRate(group->plan().startup.videoReadiness)))
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Video preparation allocation domain differs from its source readiness"));
     if (auto valid = MediaOutputReservationStoragePlanner::validate(preparation->reservationStorage(), allocation); !valid)

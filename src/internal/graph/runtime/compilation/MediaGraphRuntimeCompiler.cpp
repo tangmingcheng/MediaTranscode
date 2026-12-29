@@ -228,7 +228,7 @@ private:
                 activation, exactGroup);
             if (!dependencies) return ::media::Status::failure(dependencies.error());
             std::optional<MediaLineageAllocationScope> preparationAllocation;
-            if (domain.plan.startup.videoReadiness == MediaVideoStartupReadiness::IntervalCoverage) {
+            if (mediaVideoStartupUsesFrameRate(domain.plan.startup.videoReadiness)) {
                 preparationAllocation.emplace(MediaRuntimeLineageAllocation{});
             } else if (domain.plan.startup.videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan) {
                 if (!source || !source->preparedRtpSource || !source->preparedRtpSource->videoReferenceResource())

@@ -213,11 +213,13 @@ namespace media::ffmpeg::graph {
     }
     if (runtime.videoFilterActive != outer.videoPlan.filterActive)
         return invalid("video filter execution");
+    if (!mediaVideoStartupUsesFrameRate(runtime.synchronization.startup.videoReadiness))
+        return invalid("shared A/V video readiness");
     const auto expected = MediaAvGenerationTransitionPlanner::plan(
         runtime.protocolOutput,
         *runtime.synchronization.sourceClockMode,
         runtime.audioPipeline.branchMode,
-        outer.videoPlan, outer.presentationCount,
+        outer.videoPlan, *runtime.synchronization.startup.videoReadiness, outer.presentationCount,
         runtime.transition.acknowledgementTimeout);
     if (runtime.transition.participants.size() !=
         expected.participants.size()) {
