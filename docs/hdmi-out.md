@@ -4456,3 +4456,22 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 两代同一 RTP 源端口、同一 RTCP 源端口和同一 SSRC。输出 35930 RTP + 10 RTCP，与提交一致。两侧抓包内核丢包均 0，RTP 无断序或时间戳回退，两段间空档 7.169 s。四个 TS PID 均标记不连续，段间 PCR 间隔 7169.892 ms，段内未见大于 100 ms，离线解码 1845 帧、退出 0。VLC 两段均取得不同场景帧，但有迟帧、清缓冲和丢帧警告。板机时间戳来源为 0，未取得内核发送时间戳覆盖。
 - HDMI-A-1 等待中跳过 1742 帧。HDMI-A-2 接受和计时均 894 次，平均 86.810 ms，P95 上界 99.090 ms，最大 2043.973 ms。解码、两条 RGA、编码各 1856 帧，软件帧 0。两代各 15 个同步样本，滤波漂移 15.552～25.652 和 −0.835～5.669 μs。CPU 单核平均 16.41%、峰值 245.16%，748 次采样 RSS 4904 至 36932 KiB，图内存峰值 156151918 字节，回收后 0。边 37/38 分别丢弃 114/962，保留 MPP client 12 未就绪告警。
 - 两次清退后进入等待，确认源退出再中断本轮 CLI，caller_stop 退出 0，两个输入记录 Cancelled，workerErrors=0。VLC 无主窗口，按本轮 PID 清理。桌面定时恢复先于 CLI 退出，复核仅登录界面后重新启动显示管理器，确认 Xorg 取得主控且为 4K30。未做物理拔插及现场目视，本轮仅作诊断。
+
+### 2026-12-29 RKMPP D37 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 6 项同套接字跨代发送时间戳复测
+
+使用 13a07885 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd37-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd37- --scene-path=$CAPTURE_DIR rtp://@:62020
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61886?rtcpport=61887&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 2026-12-29 10:26，分支 13a07885 同步 6 个文件并核验散列。在原工程 out/build/rk-release 用 D25 前缀 8 核编译完成 14/14。实时 CLI SHA-256 为 5d2e7fea6a65e51bf35aca160df4b05d1fd9d6eb733d4bbd57e117b0096355ff，实际加载 D25 两库，未见 RPATH/RUNPATH。仅在 RKMPP 编译。
+- [Linux 5.10 时间戳接口](https://docs.kernel.org/5.10/networking/timestamping.html)支持按报文申请。板机旧编译门禁把枚举误作宏。内核回环五包全申请返回 0～4，仅申请第 1、3、5 包返回 0、1、2。发送线程独占原套接字和控制存储，编号按请求的已提交前缀推进，错误队列按计划容量读取。内核可能在分配 skb 前取号，整批阻塞且首包取号时保留 Report/Fail 语义，禁止猜测编号。见 [内核发送代码](https://github.com/torvalds/linux/blob/v5.10/net/ipv4/ip_output.c#L934-L936)。
+- 按 [Winsock 时间戳规范](https://learn.microsoft.com/en-us/windows/win32/winsock/winsock-timestamping)保留已提交未取回 ID，复用现有表并占用原预算，取回后释放。Linux 迟到旧代事件单列。两位独立审查者对 0bde884c..13a07885 均给出静态 PASS。长期缺失回执可能增加轮询代价，内核编号失去依据后同一套接字不再采新证据。此次未触发上述情形，Windows 运行仍待验。
+- 原片独立发两遍相隔 8 s，各 943 帧、退出 0。四个输入 SSRC 首份 SR 均为零计数，末次计数均匹配。输入 31018 包，输出 35930 RTP + 10 RTCP，两侧零内核丢包。RTP/RTCP 各自源端口未变，SSRC 与序号连续。两代规划采样各 4397，均追踪并收到 4397，未丢失、迟到、错配或重复。各代媒体提交 18254 和 17676，另各 5 个控制包，提交未过截止时间。采样覆盖仅限规划窗口。
+- 两次音轨排空仍晚于 BYE 约 2003 和 2004 ms，未发布过期 AU 为 9 和 8。PCR 跨段 7206.416 ms，段内有一次 100.125 ms，PCR 数值步长 7500。四个 PID 均有不连续标志。离线解码 1845 帧退出 0。VLC 两段场景帧有变化，仍报 PSI PID 0、256 期待 10 收到 0、迟显最高约 7538 ms 及缩略图告警。不能由换代源端口保持推定播放无间断。
+- HDMI-A-1 等待跳过 1724 帧。HDMI-A-2 提交计时 896/896，平均 86.306 ms、P95 上界 99.090 ms、最大 2043.388 ms，尾帧峰值仍在。解码、两条 RGA 和编码各 1856 帧，软件帧 0。每代 15 个同步样本，滤波漂移 15.552～25.652 和 −0.835～5.669 μs。单核平均 48.00%、峰值 232.26%，262 次采样 RSS 从 13448 至 36680 KiB，图峰值 156203075 字节、最终归零。边 37/38 丢弃 132/960，保留 client 12 未就绪告警。等待时长不同，不能与 D36 直接比较 CPU 均值。
+- 清退两次并进入等源后通知 CLI 停止，两个输入 Cancelled，workerErrors=0，caller_stop 退出 0。VLC 退出 0，桌面主控及 4K30 已恢复。未拔插、未现场目视，诊断记录。
