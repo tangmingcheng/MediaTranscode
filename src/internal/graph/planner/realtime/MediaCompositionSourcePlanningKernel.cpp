@@ -212,9 +212,11 @@ try {
     }
     const auto members = fixed.runtime.synchronization.members;
     const bool hasAudio = members == MediaTranscodeStreamSet::AudioVideo;
-    auto startup = std::visit([&](const auto& facts) {
-        return MediaAvSyncStartupPolicyPlanner::plan(fixed.sourceRequest, facts.get(), fixed.runtime.activationOutputLead);
-    }, capacity);
+    auto startup = cadence
+        ? MediaAvSyncStartupPolicyPlanner::plan(fixed.sourceRequest, ledgerReference->get(),
+            fixed.runtime.activationOutputLead, std::nullopt)
+        : MediaAvSyncStartupPolicyPlanner::plan(fixed.sourceRequest, *sourceCapacity,
+            fixed.runtime.activationOutputLead);
     if (!startup) return Result::failure(startup.error());
     if (hasAudio != (fixed.audioRetention != nullptr) ||
         (hasAudio && (!fixed.audioRetention->valid() ||
