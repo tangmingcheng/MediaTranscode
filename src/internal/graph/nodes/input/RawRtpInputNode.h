@@ -75,7 +75,9 @@ private:
         std::optional<MediaRtpUdpChannel> observedChannel);
     std::optional<MediaRtpClosedClockMember> closedClockMember() const;
     ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
-    ::media::Result<bool> retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry);
+    enum class IngressDisposition { Process, Retained, Retry };
+    ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
     std::int64_t m_plannedReorderDelayNs = 0;
     void resetState() noexcept;
     void logIngressBatchTelemetry() const;
@@ -94,6 +96,7 @@ private:
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSharedSsrc;
     bool m_awaitingSharedSuccessor = false;
+    std::optional<MediaPreparedRawRtpReplayDatagram> m_pendingReplay;
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
     std::size_t m_runtimeIngressBatchIndex = 0;
     bool m_runtimeBatchMediaRetired = false;

@@ -109,7 +109,8 @@ public:
     ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs(
         std::optional<MediaRtpUdpChannel> channel) const;
     ::media::Status discardReplayMedia();
-    ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
+    ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
         int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs, bool reorderPending);
@@ -156,8 +157,14 @@ private:
     std::jthread m_secondaryCaptureThread;
     std::mutex m_deliveryMutex;
     std::array<std::optional<MediaRtpIngressBatch>, 2> m_readyBatches;
-    // Reuse the drained bootstrap queue backing for later source generations.
-    std::optional<std::uint64_t> m_retainingAfterGeneration;
+    // The fixed ring holds a readable prefix and a suffix reserved for the
+    // next generation. Only the latter is hidden from current drain progress.
+    struct RetainedSuffix {
+        std::uint64_t closingGeneration;
+        std::size_t count;
+    };
+    std::optional<RetainedSuffix> m_retainedSuffix;
+    std::size_t replaySizeLocked() const noexcept;
     bool m_replayingSuccessor = false;
     bool m_drainNotification = false;
     std::int64_t captureExclusiveBeforeNsLocked() const noexcept;

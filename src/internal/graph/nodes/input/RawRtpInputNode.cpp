@@ -148,6 +148,8 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
             }
             m_packets.clear();
             m_preparedPendingPacket.reset();
+            if (m_pendingReplay && m_pendingReplay->storage->datagram.channel == MediaRtpUdpChannel::Rtp)
+                m_pendingReplay.reset();
             m_generationEnded = false;
             std::optional<std::uint64_t> continuousCutoff;
             if (m_preparedSource) {
@@ -289,8 +291,11 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     const auto now = std::chrono::steady_clock::now();
     const std::int64_t nowNs = mediaSteadyClockNowNs();
-    if (auto status = advanceRtpTimers(context, nowNs, std::nullopt); !status) {
-        return processProgress(status);
+    // An unconsumed replay owner is already outside the ring. Do not
+    // advance idle time or seal past it while a preceding event is pending.
+    if (!m_pendingReplay) {
+        auto status = advanceRtpTimers(context, nowNs, std::nullopt);
+        if (!status) return processProgress(status);
     }
     if (!m_events.empty()) {
         auto event = std::move(m_events.front());
@@ -309,7 +314,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return processProgress(emitOutput(context, "packet", packet));
     }
 
-    if (sharedRtpDrainEnabled()) {
+    if (!m_pendingReplay && sharedRtpDrainEnabled()) {
         auto sealed = sealSharedRtpInput(context);
         if (!sealed) return processProgress(::media::Status::failure(sealed.error()));
         if (sealed.value()) return processWaiting();
@@ -323,8 +328,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 "raw RTP receiver is unavailable"));
     std::int64_t observedAtNs = 0;
     MediaPreparedRtpDatagramOwner preparedStorage;
-    if (m_preparedReceiver &&
-        m_preparedReceiver->preparedReplayDrained()) {
+    if (m_preparedReceiver && !m_pendingReplay && m_preparedReceiver->preparedReplayDrained()) {
         if (!m_runtimeIngressBatch) {
             const auto cutoff = closedClockMember();
             auto receivedBatch = m_preparedReceiver->receiveRuntimeBatch(
@@ -357,25 +361,11 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             while (m_runtimeIngressBatchIndex < entries.size() &&
                    m_events.empty() && m_packets.empty()) {
                 const auto& entry = entries[m_runtimeIngressBatchIndex];
-                if (sharedRtpDrainEnabled()) {
-                    auto status = advanceRtpTimers(context, entry.observedAtNanoseconds, entry.channel);
-                    if (!status) return processProgress(status);
-                    if (!m_events.empty()) break;
-                    if (m_protocol->hasPending()) {
-                        if (auto drained = drainPendingRtpItems(context); !drained) return processProgress(drained);
-                        continue; // Resolve every preceding gap before consuming this entry.
-                    }
-                }
-                auto successor = retainClosingSuccessor(entry);
-                if (!successor) {
-                    if (successor.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
-                    return processProgress(::media::Status::failure(successor.error()));
-                }
-                if (successor.value()) {
-                    ++m_runtimeIngressBatchIndex;
-                    continue;
-                }
+                auto route = prepareIngress(context, entry, nullptr);
+                if (!route) return processProgress(::media::Status::failure(route.error()));
+                if (route.value() == IngressDisposition::Retry) break;
                 ++m_runtimeIngressBatchIndex;
+                if (route.value() == IngressDisposition::Retained) continue;
                 if (m_runtimeBatchMediaRetired && entry.channel == MediaRtpUdpChannel::Rtp)
                     continue;
                 const auto bytes = std::span<const std::uint8_t>(
@@ -408,13 +398,22 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             return processProgress();
         }
     } else if (m_preparedReceiver) {
-        auto prepared = m_preparedReceiver->receive(receiveTimeoutMs);
-        if (prepared) {
-            observedAtNs = prepared.value().observedAtNs;
-            preparedStorage = std::move(prepared).value().storage;
-        } else {
-            datagram = ::media::Result<MediaRtpUdpDatagram>::failure(
-                prepared.error());
+        if (!m_pendingReplay) {
+            auto prepared = m_preparedReceiver->receive(receiveTimeoutMs);
+            if (prepared) m_pendingReplay.emplace(std::move(prepared).value());
+            else datagram = ::media::Result<MediaRtpUdpDatagram>::failure(prepared.error());
+        }
+        if (m_pendingReplay) {
+            const auto& item = *m_pendingReplay->storage;
+            const MediaRtpIngressBatchEntry entry{item.datagram.channel,
+                std::as_bytes(item.datagram.bytes.view()), item.observedAtNs};
+            auto route = prepareIngress(context, entry, &*m_pendingReplay);
+            if (!route) return processProgress(::media::Status::failure(route.error()));
+            if (route.value() == IngressDisposition::Retry) return processProgress();
+            observedAtNs = m_pendingReplay->observedAtNs;
+            preparedStorage = std::move(m_pendingReplay->storage);
+            m_pendingReplay.reset();
+            if (route.value() == IngressDisposition::Retained) return processProgress();
         }
     } else {
         datagram = m_transport.receive(receiveTimeoutMs);
@@ -1106,6 +1105,7 @@ void RawRtpInputNode::resetState() noexcept
     m_streamSnapshot.reset();
     m_packets.clear();
     m_events.clear();
+    m_pendingReplay.reset();
     m_preparedReceiver.reset();
     m_preparedPendingPacket.reset();
     m_generationEnded = false;

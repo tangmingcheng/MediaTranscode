@@ -50,16 +50,25 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         m_syncGroup->plan().projectMpegTsOutput.has_value();
 }
 
-::media::Result<bool> RawRtpInputNode::retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry)
+::media::Result<RawRtpInputNode::IngressDisposition> RawRtpInputNode::prepareIngress(
+    MediaGraphExecutionContext& context, const MediaRtpIngressBatchEntry& entry,
+    const MediaPreparedRawRtpReplayDatagram* replay)
 {
-    using Result = ::media::Result<bool>;
-    if (!sharedRtpDrainEnabled()) return Result::success(false);
+    using Result = ::media::Result<IngressDisposition>;
+    if (!sharedRtpDrainEnabled()) return Result::success(IngressDisposition::Process);
+    // Only reorder scheduling uses the replay epoch. Membership and the
+    // close deadline always refer to the datagram's original observation.
+    const auto throughNs = replay ? replay->observedAtNs : entry.observedAtNanoseconds;
+    if (auto status = advanceRtpTimers(context, throughNs, entry.channel); !status)
+        return Result::failure(status.error());
+    if (!m_events.empty() || m_protocol->hasPending())
+        return Result::success(IngressDisposition::Retry);
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "RTP successor retention requires its bounded capture receiver"));
     auto authority = m_syncGroup->reserveGenerationArbitration();
     if (!authority) return Result::failure(authority.error());
     const auto drain = m_syncGroup->sourceDrainSnapshot();
-    if (!drain) return Result::success(false);
+    if (!drain) return Result::success(IngressDisposition::Process);
     auto disposition = classifyMediaAvGenerationEvidence(authority.value().reacquisition(),
         authority.value().epoch(), drain->request.playbackGeneration);
     if (!disposition) return Result::failure(disposition.error());
@@ -85,21 +94,24 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         if (!packet) return Result::failure(packet.error());
         // Contract violations belong to the existing protocol discontinuity
         // path, before any successor ownership or cutoff decision.
-        if (packet.value().payloadType != m_config.payloadType) return Result::success(false);
+        if (packet.value().payloadType != m_config.payloadType) return Result::success(IngressDisposition::Process);
         if (auto selected = selectSender(packet.value().ssrc); !selected) return Result::failure(selected.error());
         retain = retain || packet.value().ssrc != member.ssrc;
     } else if (entry.channel == MediaRtpUdpChannel::Rtcp) {
         if (!retain) {
-        auto observation = m_protocol->prepareRtcp(bytes, entry.observedAtNanoseconds,
-            (std::min)(mediaSteadyClockNowNs(), member.closeDeadlineNs), MediaRtpByeHandling::PreserveMemberForDrain);
-        if (!observation) return Result::failure(observation.error());
-        if (observation.value().tracker.rejection || observation.value().tracker.invalidated || observation.value().retireAssembly)
-            return Result::success(false); // The original path owns rejection and strong transitions.
+            auto observation = m_protocol->prepareRtcp(bytes, entry.observedAtNanoseconds,
+                (std::min)(mediaSteadyClockNowNs(), member.closeDeadlineNs), MediaRtpByeHandling::PreserveMemberForDrain);
+            if (!observation) return Result::failure(observation.error());
+            if (observation.value().tracker.rejection || observation.value().tracker.invalidated || observation.value().retireAssembly)
+                return Result::success(IngressDisposition::Process); // The original path owns rejection and strong transitions.
         }
         const auto& config = m_protocol->clockConfig();
         auto compound = MediaRtcpCompoundParser::parse(bytes, {config.compositionMode, config.tracker.requireCname});
         if (!compound) return Result::failure(compound.error());
-        const auto memberId = [&](std::uint32_t ssrc) { if (ssrc == member.ssrc && entry.observedAtNanoseconds < member.closeDeadlineNs) processCurrent = true; else retain = true; };
+        const auto memberId = [&](std::uint32_t ssrc) {
+            if (ssrc == member.ssrc && entry.observedAtNanoseconds < member.closeDeadlineNs) processCurrent = true;
+            else retain = true;
+        };
         for (const auto packet : compound.value()) {
             if (packet.senderReport) {
                 if (auto selected = selectSender(packet.senderReport->ssrc); !selected) return Result::failure(selected.error());
@@ -110,13 +122,13 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
             for (const auto source : packet.byeSources) memberId(source.ssrc);
         }
     }
-    if (!retain) return Result::success(false);
-    auto retained = m_preparedReceiver->retainSuccessorDatagram(drain->request.playbackGeneration, entry);
+    if (!retain) return Result::success(IngressDisposition::Process);
+    auto retained = m_preparedReceiver->retainSuccessorDatagram(drain->request.playbackGeneration, entry, replay);
     if (!retained) return Result::failure(retained.error());
     m_closingSuccessorSsrc = successor;
     // A compound containing both members is retained whole and still processed
     // by the original selected-member tracker, including its BYE semantics.
-    return Result::success(!processCurrent);
+    return Result::success(processCurrent ? IngressDisposition::Process : IngressDisposition::Retained);
 }
 
 std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() const

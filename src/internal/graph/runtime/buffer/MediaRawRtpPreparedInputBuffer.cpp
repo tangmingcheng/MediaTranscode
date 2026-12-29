@@ -14,6 +14,7 @@
 #include <chrono>
 #include <limits>
 #include <new>
+#include <ranges>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -380,24 +381,40 @@ MediaRawRtpPreparedInputBuffer::beginReplay()
         std::move(info));
 }
 
+std::size_t MediaRawRtpPreparedInputBuffer::replaySizeLocked() const noexcept
+{
+    return m_prepared->datagrams.size() - (m_retainedSuffix ? m_retainedSuffix->count : 0);
+}
+
 ::media::Status MediaRawRtpPreparedInputBuffer::retainSuccessorDatagram(
-    std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry)
+    std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry,
+    const MediaPreparedRawRtpReplayDatagram* replay)
 {
     std::scoped_lock lock(m_mutex);
     if (m_captureError) return ::media::Status::failure(*m_captureError);
     if (!m_prepared || !m_replayActive || !m_runtimeIngress || m_stopped || m_continuousSource ||
-        !closingGeneration || entry.bytes.empty() || entry.observedAtNanoseconds <= 0 || m_replayingSuccessor ||
-        (m_retainingAfterGeneration ? *m_retainingAfterGeneration != closingGeneration :
-            !m_prepared->datagrams.empty()))
+        !closingGeneration || entry.bytes.empty() || entry.observedAtNanoseconds <= 0 ||
+        (m_retainedSuffix && m_retainedSuffix->closingGeneration != closingGeneration) ||
+        (!replay && replaySizeLocked()))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid RTP successor retention state"));
     auto& queue = m_prepared->datagrams;
     if (queue.size() == queue.capacity())
         return ::media::Status::failure(::media::ErrorInfo::allocationFailed("RTP successor datagram slots exhausted"));
-    auto copied = copyRuntimeEntryLocked(entry);
-    if (!copied) return ::media::Status::failure(copied.error());
-    queue.push_back(std::move(copied).value());
+    if (replay) {
+        const auto& owner = replay->storage;
+        if (!owner || owner->observedAtNs != entry.observedAtNanoseconds ||
+            owner->datagram.channel != entry.channel || owner->datagram.bytes.size() != entry.bytes.size() ||
+            owner->datagram.bytes.data() != reinterpret_cast<const std::uint8_t*>(entry.bytes.data()))
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP replay entry changed during retention"));
+        queue.push_back(owner);
+    } else {
+        auto copied = copyRuntimeEntryLocked(entry);
+        if (!copied) return ::media::Status::failure(copied.error());
+        queue.push_back(std::move(copied).value());
+    }
     m_bufferedBytes += entry.bytes.size();
-    m_retainingAfterGeneration = closingGeneration;
+    if (!m_retainedSuffix) m_retainedSuffix = RetainedSuffix{closingGeneration, 0};
+    ++m_retainedSuffix->count;
     return ::media::Status::success();
 }
 
@@ -424,16 +441,19 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
 ::media::Status MediaRawRtpPreparedInputBuffer::releaseSuccessorDatagrams(std::uint64_t retiredGeneration)
 {
     std::scoped_lock lock(m_mutex);
-    if (!m_retainingAfterGeneration) return ::media::Status::success();
-    if (*m_retainingAfterGeneration != retiredGeneration || !m_prepared || m_prepared->datagrams.empty())
+    if (!m_retainedSuffix) return ::media::Status::success();
+    if (m_retainedSuffix->closingGeneration != retiredGeneration || !m_prepared ||
+        m_retainedSuffix->count > m_prepared->datagrams.size())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP successor release differs from closing generation"));
-    // Retention starts with an empty ring and never pops before release.
-    auto entries = m_prepared->datagrams.view();
-    std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-        if (left->observedAtNs != right->observedAtNs) return left->observedAtNs < right->observedAtNs;
-        return left->ordinal < right->ordinal;
+    // Retention can begin before the replay prefix is exhausted. The ring
+    // may wrap, so sort its logical slots in place without a linear copy.
+    auto& queue = m_prepared->datagrams;
+    auto entries = std::views::iota(std::size_t{0}, queue.size()) |
+        std::views::transform([&queue](std::size_t i) -> auto& { return queue[i]; });
+    std::ranges::sort(entries, {}, [](const auto& packet) {
+        return std::pair{packet->observedAtNs, packet->ordinal};
     });
-    m_retainingAfterGeneration.reset();
+    m_retainedSuffix.reset();
     m_replayingSuccessor = true;
     return ::media::Status::success();
 }
@@ -445,14 +465,16 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "RTP replay purge requires an active runtime owner and completed capture"));
     // Preserve ordered RTCP facts; only media preceding this owner boundary retires.
-    if (m_retainingAfterGeneration) return ::media::Status::success();
+    const auto readable = replaySizeLocked();
+    if (!readable) return ::media::Status::success();
     auto& datagrams = m_prepared->datagrams;
+    std::size_t index = 0;
     datagrams.eraseIf([&](const auto& entry) {
-        if (entry->datagram.channel != MediaRtpUdpChannel::Rtp) return false;
+        if (index++ >= readable || entry->datagram.channel != MediaRtpUdpChannel::Rtp) return false;
         m_bufferedBytes -= entry->datagram.bytes.size();
         return true;
     });
-    if (datagrams.empty()) m_replayingSuccessor = false;
+    if (!replaySizeLocked()) m_replayingSuccessor = false;
     return ::media::Status::success();
 }
 
@@ -477,7 +499,7 @@ MediaRawRtpPreparedInputBuffer::receive(int timeoutMs)
                 ::media::ErrorInfo::cancelled(
                     "raw RTP prepared replay was stopped"));
         }
-        if (m_retainingAfterGeneration || m_prepared->datagrams.empty()) {
+        if (!replaySizeLocked()) {
             if (!m_preparedQueueConsumed) {
                 m_preparedQueueConsumed = true;
                 mediaGraphDiagnosticLog(
@@ -546,7 +568,7 @@ MediaRawRtpPreparedInputBuffer::receive(int timeoutMs)
             m_bufferedBytes -= datagram->datagram.bytes.size();
             const auto observedAt = replayObservationNs(*m_replayEpoch, m_replayingSuccessor,
                 datagram->datagram.channel, datagram->observedAtNs);
-            if (m_prepared->datagrams.empty()) m_replayingSuccessor = false;
+            if (!replaySizeLocked()) m_replayingSuccessor = false;
             return ::media::Result<MediaPreparedRawRtpReplayDatagram>::success(
                 {std::move(datagram), observedAt});
         }
@@ -836,7 +858,7 @@ catch (const std::bad_alloc&) {
 bool MediaRawRtpPreparedInputBuffer::preparedReplayDrained() const noexcept
 {
     std::scoped_lock lock(m_mutex);
-    return m_prepared && m_replayActive && (m_retainingAfterGeneration || m_prepared->datagrams.empty());
+    return m_prepared && m_replayActive && !replaySizeLocked();
 }
 
 ::media::Result<std::optional<std::int64_t>>
@@ -849,7 +871,7 @@ MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs(
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP capture stopped"));
     if (!m_prepared || !m_replayActive || !m_runtimeIngress || !m_rtcpIngress || m_continuousSource)
         return Result::failure(::media::ErrorInfo::notInitialized("RTP capture boundary requires standalone runtime ingress"));
-    const bool replay = !m_retainingAfterGeneration && !m_prepared->datagrams.empty();
+    const bool replay = replaySizeLocked() != 0;
     if (!channel) {
         if (replay) return Result::success(std::nullopt);
         return Result::success(captureExclusiveBeforeNsLocked());
@@ -892,7 +914,7 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     using Result = ::media::Result<MediaRtpIngressBatch>;
     std::unique_lock lock(m_mutex);
     if (timeoutMilliseconds <= 0 || !m_prepared || !m_replayActive || m_stopped ||
-        !m_runtimeIngress || !m_rtcpIngress || (!m_retainingAfterGeneration && !m_prepared->datagrams.empty()))
+        !m_runtimeIngress || !m_rtcpIngress || replaySizeLocked())
         return Result::failure(::media::ErrorInfo::notInitialized(
             "raw RTP runtime batch receive requires consumed prepared replay and configured ingress"));
     const auto rtcpReady = [&] {
