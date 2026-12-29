@@ -37,6 +37,13 @@ void MediaPresentationLatency::observe(std::optional<std::int64_t> receivedAtNs,
     m_sample.toPlatform.record(*receipt.acceptedAtNs - *receivedAtNs);
 }
 
+void MediaPresentationLatency::observeSealedDrop(std::int64_t lagNs)
+{
+    std::lock_guard lock(m_mutex);
+    ++m_sample.sealedDrops;
+    m_sample.maximumSealedLagNs = (std::max)(m_sample.maximumSealedLagNs, lagNs);
+}
+
 void MediaPresentationLatency::report(std::string_view port, std::string_view stage) const noexcept
 try {
     const auto data = [&] {
@@ -63,6 +70,8 @@ try {
             << " p99_upper_ns=" << latency.percentileUpperNs<99>()
             << " max_ns=" << latency.maxNs();
     }
+    out << " sealed_drops=" << data.sealedDrops;
+    if (data.sealedDrops) out << " max_sealed_lag_ns=" << data.maximumSealedLagNs;
     mediaGraphDiagnosticLog(true, MediaGraphDiagnosticPhase::RuntimeNode, out.str());
 } catch (...) {
     // Diagnostic failures must not mask a platform failure or interrupt teardown.

@@ -47,6 +47,7 @@ protected:
 
 private:
     Result<bool> acceptGeneration(std::uint64_t generation) const;
+    Result<bool> discardExpiredFrame(const MediaBufferRef& buffer, std::uint64_t generation);
     Status flushTarget();
 
     const std::string m_portId;

@@ -88,6 +88,16 @@ void MediaAvSyncGroupRuntime::observeRtpVideoLoss(
     return Result::success(true);
 }
 
+std::optional<MediaRunningTime> MediaAvSyncGroupRuntime::sealedVideoThrough(
+    std::uint64_t generation) noexcept
+{
+    if (m_plan.video.gapPolicy != MediaVideoGapPolicy::SealGridAtAudioRelease)
+        return std::nullopt;
+    std::lock_guard lock(m_sharedRtpMutex);
+    if (!m_videoGrid || m_videoGrid->generation != generation) return std::nullopt;
+    return m_videoGrid->sealedThrough;
+}
+
 std::uint64_t MediaAvSyncGroupRuntime::skippedVideoGridPoints() noexcept
 {
     std::lock_guard lock(m_sharedRtpMutex);

@@ -4,6 +4,7 @@
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
+#include "internal/graph/sync/lineage/MediaVideoDisplayLineage.h"
 #include "internal/graph/sync/startup/MediaAvStartupVideoPreparationState.h"
 
 namespace media::ffmpeg::graph {
@@ -95,6 +96,26 @@ Result<bool> VideoPresentationNode::acceptGeneration(std::uint64_t generation) c
         disposition.value() == MediaAvGenerationEvidenceDisposition::Target);
 }
 
+Result<bool> VideoPresentationNode::discardExpiredFrame(
+    const MediaBufferRef& buffer, std::uint64_t generation)
+{
+    // The display branches before CFR. Only an already sealed point on
+    // this playback timeline proves progress past a delayed decoder output.
+    const auto sealed = m_group->sealedVideoThrough(generation);
+    if (!sealed) return Result<bool>::success(false);
+    const auto display = FFmpegFrameView::displayLineage(buffer);
+    const auto& threshold = m_group->plan().video.dropThresholdNs;
+    if (!display || !display->accessUnit || display->accessUnit->generation != generation || !threshold)
+        return Result<bool>::failure(ErrorInfo::invalidArgument(
+            "Sealed video presentation requires same-generation display timing and drop threshold"));
+    if (display->presentation >= *sealed) return Result<bool>::success(false);
+    auto lag = sealed->checkedSubtract(display->presentation);
+    if (!lag) return Result<bool>::failure(lag.error());
+    if (lag.value() < *threshold) return Result<bool>::success(false);
+    if (m_observing) m_latency.observeSealedDrop(lag.value().nanoseconds());
+    return Result<bool>::success(true);
+}
+
 Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecutionContext& context)
 {
     using Step = Result<MediaNodeProcessResult>;
@@ -128,6 +149,11 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
         if (!accepted.value() || m_purge->pending()) {
             if (!generationEnd.value()) ++m_generationDrops;
             return processProgress();
+        }
+        if (!generationEnd.value()) {
+            auto discarded = discardExpiredFrame(buffer, *generation);
+            if (!discarded) return Step::failure(discarded.error());
+            if (discarded.value()) return processProgress();
         }
     }
     if (generationEnd.value()) return processProgress(flushTarget());

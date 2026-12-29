@@ -15,6 +15,7 @@ public:
     void reset();
     void observe(std::optional<std::int64_t> receivedAtNs, std::int64_t atSinkNs,
                  const MediaPresentationReceipt& receipt);
+    void observeSealedDrop(std::int64_t lagNs);
     void report(std::string_view port, std::string_view stage) const noexcept;
 
 private:
@@ -23,6 +24,8 @@ private:
         std::uint64_t received{};
         std::uint64_t accepted{};
         std::uint64_t invalidTime{};
+        std::uint64_t sealedDrops{};
+        std::int64_t maximumSealedLagNs{};
         double meanToSinkNs{};
         std::int64_t maxToSinkNs{};
         MediaLatencyHistogram toPlatform;

@@ -57,6 +57,7 @@ public:
         MediaSourceAccessUnitSequence sourceSequence);
     ::media::Result<bool> sealVideoGridThrough(std::uint64_t generation,
         const MediaOutputAccessUnitIdentity& committed, MediaRunningTime audioDispatch);
+    std::optional<MediaRunningTime> sealedVideoThrough(std::uint64_t generation) noexcept;
     std::uint64_t skippedVideoGridPoints() noexcept;
     ::media::Result<bool> beginSharedRtpDeparture(MediaStreamKind kind, const MediaRtpSenderDeparture& departure);
     ::media::Status beginSourceDrain(MediaAvSourceDrainRequest request);
