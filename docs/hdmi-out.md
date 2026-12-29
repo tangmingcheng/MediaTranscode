@@ -5015,3 +5015,20 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - B 帧 PTS 开头相对值 0、7500、4500、1500、3000、6000。准入、DRM PRIME 解码及共享 RGA 滤镜输入输出均为 943，软件帧 0。首帧 PTS 3402473638，CFR 首区间起点相同，时长 1500/90000 秒。HDMI-A-1 等待，A-2 提交并计时 456 次，均值 109.653 ms，P95 上界 162.529 ms，峰 611.262 ms。
 - 网络视频 943 帧、AAC 735 个 PES，首 PTS 均 3000，全部步长分别为 1500 和 1920。TS/RTP 18942 报、RTCP 5，序号及 TS 连续计数无缺口，PCR 最大实际间隔 87.845 ms，发送超期 0，完整离线音视频解码退出 0。漂移 15 点，原始 −9070 至 9638 ns、滤波 −686 至 2410 ns，伸缩 −2 至 0 ppm，恢复标志 0。VLC 7 图抽查有变化，迟显 5 次 10–77 ms、上采样 108059、缩略图错误，quit 返回 0。
 - 第 1 代停源清退 7 项确认后等待，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 49.22%/196.86%，RSS 143 点 3576→36576 KiB，图载荷高水位 15567308 字节，21513 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 61/487，保留 client 12 未就绪及 cleaning misc group。桌面恢复 4K30。仅证明正常双轨链路，尚未验证损坏、物理拔插或内容级同步。
+
+### 2026-12-29 RKMPP D70 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，单个坏包恢复，同轮出现非预期启动缺口及 80 个音频单元过期
+
+使用 1bf141ee 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384–62387 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63070 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd70-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd70- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200' -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62386?rtcpport=62387&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 第 360 帧中间 FU 的 620100 改为 620000，序号 10383、SSRC 3717145314、时间戳 560556528。943 帧，视频 19591 包、音频 676 包、RTCP 各 5。转发和两端抓包四路摘要一致，内核抓包及 4 个套接字 drops=0，FFmpeg 和转发退出 0。
+- 另有启动异常，15:08:18.261 重排窗口报 first_missing=3113 resumed=3114 pending=65 window=64。板机入口第 271 包确为 3113，夹在 3112 与 3114 间，UDP 校验正确，入口全程无序号缺口。尚不能确定在抓包至重排的哪一步丢失。首解码推迟至第 247 帧 CRA，PTS 560396028。
+- 15:08:23.713 保留原错 HEVC RTP payload NAL header is invalid。25.996 收到第 497 帧 CRA，25.997 清旧参考，26.107 恢复首张图像，PTS 均为 560771028。损坏 1、压制 3 包、跳过 RASL 共 8、恢复 1，硬解接受 552、输出 DRM PRIME 550，软件帧 0。A-1 等待，A-2 从 39 到 261 次提交，均值 107.831 ms，P95 上界 167.772 ms，峰 678.046 ms。
+- 同一代继续运行，但音频未连续。节点 35 于 26.127 才处理目标 6229218802 ns 的音频，实际 7884873626 ns。发布前过期 80 个 AU。网络视频 550 帧，步长 1500，另一次 216000 tick，实际 2399879 µs。AAC 459 个 PES，步长 1920，另一次 155520 tick，实际 1814644 µs。TS/RTP 10912 报、RTCP 4，序号及 TS 连续计数无缺口，PCR 最大实际间隔 84.423 ms，发送超期 0，离线音视频解码退出 0。漂移 11 点，原始 −7512 至 11055 ns、滤波 1046–2779 ns，伸缩 0 ppm。VLC 5 图抽查有变化，迟显 10 次 12–1418 ms、音频缓冲迟到丢弃及缩略图错误，quit 返回 0。
+- 第 1 代停源清退 7 项确认后等待，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 36.47%/169.31%，RSS 139 点 13488→37040 KiB，图载荷高水位 15519727 字节，14795 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 55/289。桌面恢复 4K30。本轮证明未退出及关键帧恢复，启动和音频隔离待修，未通过完整验收。
