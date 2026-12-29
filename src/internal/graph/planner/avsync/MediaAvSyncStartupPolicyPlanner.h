@@ -19,7 +19,7 @@ public:
     static ::media::Result<MediaAvSyncStartupPolicy> plan(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaRealtimeGraphResourceLedgerPlan& ledger,
-        MediaRunningTime outputLead);
+        MediaRunningTime outputLead, std::optional<MediaRunningTime> accessUnitPeriod);
     static ::media::Result<MediaAvSyncStartupPolicy> finalizePrepared(
         MediaAvSyncStartupPolicy prepared,
         const MediaRealtimeGraphResourceLedgerPlan& ledger,

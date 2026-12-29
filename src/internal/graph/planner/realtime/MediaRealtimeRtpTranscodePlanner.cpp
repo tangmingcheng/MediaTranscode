@@ -703,6 +703,29 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             *videoParameters.frameRate.numerator,
             *videoParameters.frameRate.denominator};
     }
+    std::optional<MediaRunningTime> accessUnitPeriod;
+    if (audioPlan && MediaRealtimeRequestClassifier::rawRtpInput(options)) {
+        using Result = ::media::Result<MediaRealtimeRtpTranscodePlan>;
+        if (videoPlan.branchMode != MediaBranchMode::TranscodeFrame ||
+            videoPlan.selected.decoderLineagePropagation != MediaVideoLineagePropagation::CodecCopyOpaque ||
+            !videoPlan.selected.decoder.preparedOpaqueRetention)
+            return Result::failure(ErrorInfo::unsupported(
+                "Synchronized RTP video needs exact decoder AU identity and verified retention"));
+        if (!videoParameters.frameRate.complete() || outputFrameRate.num <= 0 || outputFrameRate.den <= 0 ||
+            sourceFrameRate.num <= 0 || sourceFrameRate.den <= 0)
+            return Result::failure(ErrorInfo::notInitialized(
+                "RTP presentation requires planned source and target cadence"));
+        // A reachable point is at most one source period plus the existing gap
+        // allowance away. Never assign this spacing to a packet as its duration.
+        constexpr std::int64_t SecondNs = 1'000'000'000;
+        const auto periodNs = (SecondNs * sourceFrameRate.den + sourceFrameRate.num - 1) / sourceFrameRate.num;
+        accessUnitPeriod = MediaRunningTime::fromNanoseconds(periodNs);
+    }
+    if (videoPlan.branchMode == MediaBranchMode::TranscodeFrame && (!audioPlan || accessUnitPeriod)) {
+        auto gap = singleFrameIntervalLimit(sourceFrameRate);
+        if (!gap) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(gap.error());
+        videoPlan.maximumFrameDuplicationGap = gap.value();
+    }
     auto emission = MediaPreparedEmissionResolver::resolve(
         videoPlan, outputFrameRate, audioPlan ? &*audioPlan : nullptr);
     auto videoSurfaces = preparedVideoSurfaceFacts(
@@ -1091,7 +1114,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         auto avSync = MediaAvSyncPlanner::plan(
             options, selectedAudioVideoProgram, outputSynchronization.value(),
             demuxFacts ? &*demuxFacts : nullptr, captureClock,
-            *plan.resourceLedger,
+            *plan.resourceLedger, accessUnitPeriod,
             plannedAudio.branchMode,
             plannedAudio.resolvedOutput->sampleRate());
         if (!avSync) {
@@ -1173,9 +1196,6 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             }
         }
         if (plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame) {
-            auto gap = singleFrameIntervalLimit(sourceFrameRate);
-            if (!gap) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(gap.error());
-            plan.videoPlan.maximumFrameDuplicationGap = gap.value();
             if (!publish) {
                 plan.videoPlan.encodedOutputFanout = MediaVideoOutputFanoutPlan{
                     MediaVideoNoOutputPolicy::Consume, MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};

@@ -225,6 +225,12 @@ bool validByteCapacity(const std::optional<std::size_t>& units,
         : !startup.maximumAudioTrimNs && !startup.audioCapacity &&
           !startup.maximumAudioUnitBytes && !startup.audioByteCapacity &&
           !startup.audioIdentity && startup.trimAudioToCommonStart == false;
+    const bool coded = startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (coded != startup.accessUnitReachNs.has_value() ||
+        (coded && (!hasAudio || plan.domainRole != MediaAvSyncDomainRole::SharedSourceOutput ||
+                   plan.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports ||
+                   !positive(startup.maximumGapNs) || *startup.accessUnitReachNs <= *startup.maximumGapNs)))
+        return invalid("RTP startup access unit reach");
     if (!startup.videoReadiness || !encodeMediaVideoStartupReadiness(*startup.videoReadiness) ||
         !startup.requireVideoKeyFrame ||
         startup.requireVideoKeyFrame != mediaVideoStartupKeyFrameRequirement(*startup.videoReadiness) ||
