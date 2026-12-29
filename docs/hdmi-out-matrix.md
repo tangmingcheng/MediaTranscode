@@ -1,6 +1,6 @@
 # HDMI OUT 基础矩阵
 
-每项均含 HDMI 显示。117 项中 104 项须逐条物理拔插。独立画面规格及外测另计。
+每项均含 HDMI 显示。117 项中 104 项须逐条物理拔插。独立画面规格及外测另计。 “已拔插”仅标记已现场观察到拔插后恢复运动画面。画面质量、网络连续性与版本复测结论见结果列。
 
 |序号|平台|输入|输入编码|并行网络输出|输出编码|拔插|结果|
 |---|---|---|---|---|---|---|---|
@@ -26,20 +26,20 @@
 |20|RKMPP|RTSP|H.264|RTP|H.264|已拔插|现场拔插恢复，双端 UDP 载荷一致，VLC 截断 12770 B，迟显待查|
 |21|RKMPP|RTSP|H.264|RTP|HEVC|待验|提交 377，VLC 4 图有变化，迟显 2 次各 12 ms，待目视拔插|
 |22|RKMPP|RTSP|H.264|TS/UDP|H.264|已拔插|原测迟显最大 81 ms；首轮 404，等发布后重试现场恢复，提交 344，等待窗口抓到 2359 包|
-|23|RKMPP|RTSP|H.264|TS/UDP|HEVC|待验|原测 buffer deadlock prevented；短片结束后才拔线，加长片复测 1551→1557 现场拔插恢复，网络持续，单次 PTS 间隔 2827 待查|
-|24|RKMPP|RTSP|H.264|TS/RTP|H.264|待验|提交 379，复测 467→472 现场拔插恢复，113 秒缺 2 个 RTP 包待查|
-|25|RKMPP|RTSP|H.264|TS/RTP|HEVC|待验|复测 896→897 现场拔插恢复，双端 150335 包序号一致，迟显最大 77 ms|
-|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|待验|复测 2999→3002 现场拔插恢复，转发时间戳连续，VLC 截断 18892 B|
-|27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|待验|复测 730→732 现场拔插恢复，转发时间戳连续，VLC 截断 18229 B|
+|23|RKMPP|RTSP|H.264|TS/UDP|HEVC|已拔插|原测 buffer deadlock prevented；短片结束后才拔线，加长片复测 1551→1557 现场拔插恢复，网络持续，单次 PTS 间隔 2827 待查|
+|24|RKMPP|RTSP|H.264|TS/RTP|H.264|已拔插|提交 379，复测 467→472 现场拔插恢复，113 秒缺 2 个 RTP 包待查|
+|25|RKMPP|RTSP|H.264|TS/RTP|HEVC|已拔插|复测 896→897 现场拔插恢复，双端 150335 包序号一致，迟显最大 77 ms|
+|26|RKMPP|RTSP|H.264|RTSP Publish|H.264|已拔插|复测 2999→3002 现场拔插恢复，转发时间戳连续，VLC 截断 18892 B|
+|27|RKMPP|RTSP|H.264|RTSP Publish|HEVC|已拔插|复测 730→732 现场拔插恢复，转发时间戳连续，VLC 截断 18229 B|
 |28|RKMPP|RTSP|HEVC|仅显示|—|—|现场全屏运动正常，复测提交 337，DRM PRIME 解码 693|
 |29|RKMPP|RTSP|HEVC|RTP|H.264|已拔插|现场恢复，等待期间编码包弹出 267 → 945，VLC 同轮超时，另轮 4 图变化，待同轮复核|
-|30|RKMPP|RTSP|HEVC|RTP|HEVC|待验|复测 994→1002 现场恢复，RTP 序号连续，时间戳两处偏差，VLC 截断 8041 B、迟显 273 ms（前轮 606 ms）|
-|31|RKMPP|RTSP|HEVC|TS/UDP|H.264|待验|复测 1565→1568 现场恢复，7283 个视频 PES 时间戳连续，首轮计数差 1 未复现，VLC 迟显 77 ms|
-|32|RKMPP|RTSP|HEVC|TS/UDP|HEVC|待验|复测 963→968 现场恢复，7283 个视频 PES 时间戳连续，VLC 迟显 87 ms|
-|33|RKMPP|RTSP|HEVC|TS/RTP|H.264|待验|复测 1278→1285 现场恢复，7033 个视频 PES 时间戳连续，编码包计数差 1 复现，VLC 迟显 78 ms|
-|34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|待验|复测 609→612 现场恢复，发送端过期未发 3 包，RTP 缺 4956–4958，VLC 迟显 78 ms。25028527 拔插 369→370 恢复，未复现过期，VLC 纹理错误待查|
-|35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|待验|1288→1293 现场恢复，转发时间戳连续，VLC 截断 53277 B（前轮 26716 B）|
-|36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|待验|1353→1357 现场恢复，CLI 无 PPS 错误，MPP 四条 CRA 参考项提示，VLC 截断 32619 B（前轮 4576 B）|
+|30|RKMPP|RTSP|HEVC|RTP|HEVC|已拔插|复测 994→1002 现场恢复，RTP 序号连续，时间戳两处偏差，VLC 截断 8041 B、迟显 273 ms（前轮 606 ms）|
+|31|RKMPP|RTSP|HEVC|TS/UDP|H.264|已拔插|复测 1565→1568 现场恢复，7283 个视频 PES 时间戳连续，首轮计数差 1 未复现，VLC 迟显 77 ms|
+|32|RKMPP|RTSP|HEVC|TS/UDP|HEVC|已拔插|复测 963→968 现场恢复，7283 个视频 PES 时间戳连续，VLC 迟显 87 ms|
+|33|RKMPP|RTSP|HEVC|TS/RTP|H.264|已拔插|复测 1278→1285 现场恢复，7033 个视频 PES 时间戳连续，编码包计数差 1 复现，VLC 迟显 78 ms|
+|34|RKMPP|RTSP|HEVC|TS/RTP|HEVC|已拔插|复测 609→612 现场恢复，发送端过期未发 3 包，RTP 缺 4956–4958，VLC 迟显 78 ms。25028527 拔插 369→370 恢复，未复现过期，VLC 纹理错误待查|
+|35|RKMPP|RTSP|HEVC|RTSP Publish|H.264|已拔插|1288→1293 现场恢复，转发时间戳连续，VLC 截断 53277 B（前轮 26716 B）|
+|36|RKMPP|RTSP|HEVC|RTSP Publish|HEVC|已拔插|1353→1357 现场恢复，CLI 无 PPS 错误，MPP 四条 CRA 参考项提示，VLC 截断 32619 B（前轮 4576 B）|
 |37|RKMPP|TS/UDP|H.264|仅显示|—|—|断流复测 453→4222，起播前 30、旧段隔离 2、静默尾包 2，解码 8453 与显示及队列计数相符，待目视|
 |38|RKMPP|TS/UDP|H.264|RTP|H.264|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
 |39|RKMPP|TS/UDP|H.264|RTP|HEVC|待验|HDMI 427→896，VLC 有运动，待目视拔插及迟显核查|
