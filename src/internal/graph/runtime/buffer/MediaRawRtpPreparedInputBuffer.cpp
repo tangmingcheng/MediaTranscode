@@ -14,7 +14,6 @@
 #include <chrono>
 #include <limits>
 #include <new>
-#include <ranges>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -438,10 +437,7 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP successor release differs from closing generation"));
     // Retention can begin before the replay prefix is exhausted. The ring
     // may wrap, so sort its logical slots in place without a linear copy.
-    auto& queue = m_prepared->datagrams;
-    auto entries = std::views::iota(std::size_t{0}, queue.size()) |
-        std::views::transform([&queue](std::size_t i) -> auto& { return queue[i]; });
-    std::ranges::sort(entries, {}, [](const auto& packet) {
+    std::ranges::sort(m_prepared->datagrams, {}, [](const auto& packet) {
         return std::pair{packet->observedAtNs, packet->ordinal};
     });
     m_retainedSuffix.reset();
