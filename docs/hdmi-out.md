@@ -4797,3 +4797,16 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 13:32:32.107 记录 H264 RTP NAL forbidden_zero_bit is set，损坏 1、抑制 7，仅记录 octet0=252。13:32:32.131 第 361 帧 IDR 末包 7461 完成，清旧参考与 13:32:32.169 恢复首帧 PTS 均为 3635138288。准入硬解各 942，原帧率规划输出 943，RGA、解码与编码软件帧 0。A-1 等待跳过 874，A-2 从 149 到 450 次提交，计时无缺测，平均 85.105 ms，P95 上界 101.712 ms，峰值 802.612 ms。
 - 视频 943 帧、AAC 736 个 PES，PTS 首值均 0，全部间隔分别 1500 和 1920 tick，离线音视频解码退出 0。TS/RTP 18296 报、RTCP 5，序号及连续计数无缺口，最大 PCR 实际间隔 97.399 ms，发送超期 0。内部漂移 15 点，原始 11763–30471 ns、滤波 20087–30187 ns，伸缩 −2 至 0 ppm，恢复标志 0。VLC 7 图抽查有运动，迟显 5 次 12–79 ms，上采样 107873、缩略图错误，quit 退出 0。
 - 源停完成第 1 代清退，7 项确认，caller_stop 退出 0。单核均值/峰值 51.60%/226.09%，RSS 133 点 3492→36964 KiB，高水位 156170429 字节，23375 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 68/492，保留 client 12 未就绪、cleaning misc group。桌面恢复 4K30。以上为双轨回归，未验证内容级音画同步或物理插拔。
+
+### 2026-12-29 RKMPP D58 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，原 5000000 字节启动限制对照
+
+使用 7ab72082 与 D52 隔离库，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- D53 原规格重测，在第 2 帧丢弃中间 FU 序号 688，SSRC 191357142，时间戳 2502047243。943 帧、943 个 marker、视频 19590 包、RTCP 5。转发和两侧抓包摘要相同，唯一序号缺口与注入一致，内核抓包无丢弃，FFmpeg 和转发退出 0。
+- 仍在第 206 帧触发 AllocationFailed: raw RTP probe exceeded total byte capacity: observed_bytes=4999699 capacity=5000000。第 247 帧 CRA 前已输入 6248145 字节，全流 22950883 字节。首个后续随机访问点在显式观察上限以外，不修改上限、重置累计计数或伪造解码成功。仅 D55 证明有足够证据时探测可恢复，D56 证明同一 5000000 上限下正常起播后坏包可恢复。
+- 预检退出 1，未建图或提交 HDMI，无音频样本。RSS 35 点 13728→25276 KiB，进程累计单核峰值 11.0%，保留 client 12 未就绪。桌面恢复 4K30。此启动条件仍失败。
