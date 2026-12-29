@@ -4644,3 +4644,17 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
 - D46 同源单视频诊断，仅去掉音轨。转发未改包，FFmpeg 943 帧退出 0，视频 19591、RTCP 5，转发与两侧抓包的两项 SHA-256 一致，抓包内核和套接字丢弃 0。943 个 marker，序号连续，外层 F/TID 无误。第 1 帧 IDR，第 247/497/747 帧 CRA，12 个 RASL。A/V 漂移不适用。
 - 943 个 AU 准入，硬解首帧 PTS 470015240，接受 943、输出 941、排空请求 0。显示 RGA 941。边 10 送 941，边 11 送 903，帧率节点首入 470073740，较硬解首帧晚 39 个帧周期。网络 RGA、编码、TS 与离线解码各 902，退出 0，保留 client 12 未就绪和运行时 MPP cleaning misc group。软件帧 0。媒体 18147 报、RTCP 11，序号、CC 连续，PTS 步长 1500，PCR 最长 92.139 ms，发送证据 4391，超期 0。不能将 902 帧等同输入完整交付。
 - A-1 等待跳过 822，A-2 提交 459，计时样本 0。VLC 8 图抽查有运动，5 次迟显 15–82 ms 和缩略图错误，quit 退出 0。单核均值/峰值 30.78%/88.40%，RSS 151 点 13416→31568 KiB，图载荷峰值 15283168 字节，18312 次预约释放平衡，边 16/17 丢弃 119/482。12:21:05.970 等源后调用停止，RawRtpInputNode Cancelled，workerErrors=0，caller_stop 退出 0，桌面恢复 4K30。单视频未经过 D46 的双轨正差校验，未覆盖现场拔插。
+
+### 2026-12-29 RKMPP D48 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，单包诊断因编码线程启动失败中止
+
+使用 227350d1 与 D25 配套库。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63048 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd48-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd48- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- D47 同源和视频配置，第 360 帧序号 9647、SSRC 462537526、RTP TS 1705686042 的 FU 中段仅改 62 01 00 c4 为 62 00 00 c4。发流 943 帧、转发退出 0，19591+5 报，两端与转发摘要一致，抓包内核丢弃 0。CLI 在注入前即退出 1，未验证坏包处理。
+- 12:23:50.020 预检失败链为 mpp_enc_start_async failed to start asynchronous encoder worker → Failed to init MPP context: -1 → HardwareUnavailable: avcodec_open2(encoder h264_rkmpp) failed: Generic error in an external library。MPP 560734e83 配套实现启动后无锁读工作状态，要求等于 RUNNING。osal/mpp_thread.c:294 等待时写 WAITING，mpp/codec/mpp_enc_impl.c:3665 起允许工作线程先进入等待。存在启动成功被误判的竞争窗口，缺本次 pthread_create 返回值，无法认定唯一根因。
+- 外部单核累计峰值/末值 3.0%/0.5%，RSS 24 点 5132→14880 KiB，无音频、无可用内部遥测，HDMI 和网络均未发布，VLC 无图 quit 退出 0。桌面恢复 4K30。
