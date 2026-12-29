@@ -5113,3 +5113,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - [GstVideoDecoder](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-base/gst-libs/gst/video/gstvideodecoder.c) 在段结束时交付延迟画面，普通 GAP 可等待有序帧。此处可结束的仅是独立探测解码器已消费且再无合法后继的片段。按 [FFmpeg 解码协议](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html) 送入一次成功的空包，保留 EAGAIN 重试的所有权。取到首帧就按原有像素格式、硬件、损坏和画幅合同校验。EOF 无图仍缺证据。保留准备截止时间、取消、硬件错误与原始字节硬上限。
 - .229 的 D67 解码器具备中断回调，核对了 EOS 发送、等待输出和格式改变路径。复用现有探测线程与解码预算，不增加接收、缓存或运行图路径。前缀探测结束后销毁探测解码器，按原有合同重新打开未消费的运行实例，回放时仍隔离损坏并等待完整随机访问点。不得将首帧探测成功计作实际显示或恢复。
 - 复测 D58 的原规格和同一故障位置，记录首帧证据、坏包、首个恢复关键帧、显示提交、内存和退出方式。另测无可用随机访问前缀，不能产生虚假首帧。
+
+### 2026-12-29 RKMPP D74 有序完成证据分步构建
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 15:36:08 1d4873fb，核验 4 个变更文件，PID 75512。D73 发现编码器能力未交付，补传真实合同并核对共享组损坏策略的规划与验证。构建成功，实时 CLI SHA-256 为 82e0393994dab923efbe404dd73c6aeec1cd0828c098c4d71632f5b1893fdeb7。
+- 完成 268 步。15 条警告均来自原音频 codec 和像素格式能力读取的 FFmpeg 弃用字段，无 RPATH/RUNPATH。两名审查者独立静态通过 53cf78cc..07083b09 的源代码，覆盖帧令牌、编码完成、同一时钟代次和锁内序号核对；本次构建仅到 1d4873fb，损坏封存尚未运行。
