@@ -29,3 +29,5 @@ ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之
 3. 对照 `mpp_init_async_reencode_v2` 的 MPP 导出与 libavcodec 弱引用。在启用 CBR 重试的实际编码器上检查 `effective_cbr_reencode` 及模式、帧大小优先级、门限、重试次数、切片和丢帧读回。缺失配套能力时拒绝该配置。
 
 仅明确要求异步 CBR 重试的 AVC/HEVC 使用单硬件任务，当前图像完成硬件反馈及最终结算后再推进参考帧。超过或等于门限时按 [oneVPL 的 GetNewQP](https://github.com/intel/vpl-gpu-rt/blob/739358b5724c7190440e3658caeec38d1baf11eb/_studio/enctools/src/mfx_enctools_brc.cpp#L388-L419) 选择重试量化值。一次重试仍可能超过目标，必须保留发送侧实际字节和期限校验。D22、D23 仅复测过双输出离线等待时的网络连续性，接屏与物理拔插仍需验收。
+
+在 D25 的 560734e83-mt-async-reencode-0bba7904 源树上应用 `mpp-encoder-thread-result.patch`（LF SHA256 `759fd1ddd6c43286ab86b06ad723f6d09971b1fa2ae50268283f27d1023b41a4`）。D48 观察到 H.264 编码器启动失败，旧实现未记录创建返回值，无法排除真实系统错误。[POSIX 线程调度](https://man7.org/linux/man-pages/man3/pthread_create.3.html)允许工作线程先进入等待。与 [FFmpeg 工作线程](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/slicethread.c#L175) 相同，直接检查创建结果，编码器保留原生错误码，失败仍沿 mpp_init → mpp_clear 回收。内部 osal 启动函数改返 int，须重编整套 MPP。沿用原线程、锁、任务数、帧所有权及背压，不轮询或重试，不改变码率合同。只用于隔离版本验证，保留 D25 供回退。
