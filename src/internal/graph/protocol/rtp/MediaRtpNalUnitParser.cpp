@@ -1,5 +1,6 @@
 #include "internal/graph/protocol/rtp/MediaRtpNalUnitParser.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -14,6 +15,11 @@ bool validH264NalHeader(std::uint8_t header) noexcept
 bool validHevcNalHeader(const std::uint8_t* data) noexcept
 {
     return (data[0] & 0x80) == 0 && (data[1] & 0x07) != 0;
+}
+
+auto hevcLayerAndTid(const std::uint8_t* data) noexcept
+{
+    return std::pair{((data[0] & 1) << 5) | (data[1] >> 3), data[1] & 7};
 }
 
 using Batch = ::media::Result<MediaRtpNalUnitBatch>;
@@ -223,6 +229,10 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
         if (packet.payload.size() == 2) {
             return damaged(*this, packet, "HEVC AP contains no NAL units", {0, 2});
         }
+        // RFC 7798 section 4.4.2 requires independent minima, not the
+        // lexicographically smallest combined header in the aggregation.
+        const auto outer = hevcLayerAndTid(packet.payload.data());
+        auto minima = outer;
         std::size_t offset = 2;
         while (offset < packet.payload.size()) {
             if (packet.payload.size() - offset < 2) {
@@ -241,10 +251,21 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
             if (!validHevcNalHeader(data) || aggregatedType > 47) {
                 return damaged(*this, packet, "HEVC AP contains invalid NAL header", {offset, 2});
             }
+            const auto identity = hevcLayerAndTid(data);
+            if (result.nalUnits.empty()) {
+                minima = identity;
+            } else {
+                minima.first = std::min(minima.first, identity.first);
+                minima.second = std::min(minima.second, identity.second);
+            }
             result.nalUnits.push_back(MediaRtpNalUnit::borrowed(
                 std::span<const std::uint8_t>(packet.payload).subspan(offset, length)));
             offset += length;
         }
+        if (result.nalUnits.size() < 2)
+            return damaged(*this, packet, "HEVC AP requires at least two NAL units", {0, 2});
+        if (outer != minima)
+            return damaged(*this, packet, "HEVC AP has inconsistent LayerId or TID", {0, 2});
         return Batch::success(std::move(result));
     }
     if (type != 49) {
