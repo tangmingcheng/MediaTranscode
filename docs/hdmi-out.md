@@ -4969,3 +4969,12 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 14:24:28 在板机按授权将 ffenv 默认前缀改为 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46`。FFmpeg `92aec19-mt-pps-cbr-0bba7904` 的 libavcodec.so.62.28.102 SHA-256 为 `7a6557328a9f1c790b5f97b6da795afeddc6e46caa5933d3873e69f0e312c1f1`。MPP `560734e83-mt-async-reencode-thread-a8865b46` 的 librockchip_mpp.so.1 为 `09cbfd9b86899c34e71cf083b222121282e04014caf46a6bb6e2a7f6624d52b8`。
 - 原候选有 7 个 FFmpeg .pc 的 libdir、includedir 或静态链接参数指向父目录。改成使用自身 prefix 后 9 个 pkg-config 模块逐个核验，二进制未变。更新 VERSION 和 258 项 SHA256SUMS，全量复验通过，清单 SHA-256 为 `006282f63ae46ec26931aa88d19aa811a72882b84b1a103822e8301595502aec`。
 - 新登录环境执行 ffenv on 后 ffmpeg、pkg-config 和 CLI 动态链接均解析到新版。原 /home/tang/MediaTranscode/out/build/rk-release 刷新依赖查询，缓存与 Ninja 均无旧前缀引用。后续实流仍须核验进程映射。D25 旧目录保持不变，原配置为 `/etc/profile.d/ffenv.sh.before-92aec19-pps-cbr-thread-a8865b46`。回退需恢复该配置并重新加载 ffenv，刷新同一构建目录的 FFmpeg 依赖缓存。
+
+### 2026-12-29 RKMPP D46 双轨启动与时钟校准构建记录
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 14:49:28 27828300，核验 10 个变更文件，PID 4096694。补入资源投影、网格校验与跨 SR 边界修复，本次增量编译无警告，实时 CLI 无 RPATH 或 RUNPATH。构建成功，实时 CLI SHA-256 为 c2b4eab2d0b4c3ec327a95384d5b2721d832ab800c63e5eb9bdb8bbe56d44211。
+- 14:28:58 aa94112a，核验 52 个变更文件，PID 4028501。切换 D67 默认证据后重配，合成源仍以三参数调用账本版启动策略，MediaCompositionSourcePlanningKernel.cpp 第 216 行编译失败。构建中断，未使用旧二进制验收。
+- 14:38:19 de4aec9f，核验 16 个变更文件，PID 4057274。按原容量域区分合成源和压缩包启动路径，接入显示网格，保留 FFmpeg 弃用警告。构建成功，实时 CLI SHA-256 为 084ee6aed81da698f0a0124c2e0113569eeeedc6dfb6bfa98a970f204be450a7。
+- 两次独立审查均指出 05f97564 对同一网格边界可能重复应用不同 SR 斜率。采用 [GStreamer videorate](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-base/gst/videorate/gstvideorate.c#L763-L798) 与 [FFmpeg fps](https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/vf_fps.c#L252-L305) 的连续输出边界原则。同代复用已确定的相邻边界，新终点跟随实际标定，跳过缺口后重新投影，代际切换清空。两人均已静态复审通过 1f5da684..27828300 的源码。真实验收另记。
