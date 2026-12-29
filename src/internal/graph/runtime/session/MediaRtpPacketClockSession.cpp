@@ -127,6 +127,11 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
         if (!source->rtpProvenance()->ingressSequence || !timing.value().presentationNs)
             return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::invalidArgument(
                 "RTP source presentation requires AU provenance and mapped PTS"));
+        const bool recovery = hasFlag(source->flags(), MediaBufferFlag::RandomAccessRecovery);
+        const bool rasl = source->rtpProvenance()->rasl;
+        if ((recovery && !source->isKeyFrame()) || (rasl && source->isKeyFrame()))
+            return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::invalidArgument(
+                "RTP video recovery or leading picture contradicts its random-access evidence"));
         timing.value().decodeNs.reset();
         timing.value().durationNs.reset();
         try {
@@ -139,7 +144,9 @@ MediaRtpPacketClockSession::classifyPacket(const MediaBufferRef& buffer) const
                 timing.value().generation, static_cast<std::int64_t>(extendedTimestamp), time.timeBase,
                 {calibration.extendedRtpAnchor, calibration.continuousSourceAnchor,
                  calibration.rateNumeratorNs, calibration.rateDenominatorTicks,
-                 m_lockedSnapshot->locked->commonSourceEpoch}});
+                 m_lockedSnapshot->locked->commonSourceEpoch},
+                recovery ? MediaVideoAccessUnitPoint::Recovery :
+                    rasl ? MediaVideoAccessUnitPoint::Rasl : MediaVideoAccessUnitPoint::Regular});
         } catch (const std::bad_alloc&) {
             return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::allocationFailed(
                 "RTP source AU identity allocation failed"));

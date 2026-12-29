@@ -877,7 +877,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
                 std::move(unit.packet), m_config.streamKind, std::nullopt, std::nullopt,
                 MediaRtpPacketProvenance{packet.ssrc, m_protocol->generation(),
-                                         nextIngressSequence(), completion.value().firstReceivedAtNs});
+                                         nextIngressSequence(), completion.value().firstReceivedAtNs, unit.rasl});
             if (!buffer) return ::media::Status::failure(buffer.error());
             if (admission.recoveredKeyframe)
                 buffer.value()->addFlags(MediaBufferFlag::RandomAccessRecovery);

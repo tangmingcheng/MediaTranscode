@@ -31,6 +31,7 @@ struct MediaRtpAccessUnit final {
     ::media::ffmpeg::PacketPtr packet;
     uint32_t rtpTimestamp = 0;
     MediaRational timeBase;
+    bool rasl = false;
 };
 
 struct MediaRtpDepacketizerResult final {

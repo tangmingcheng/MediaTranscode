@@ -29,10 +29,10 @@ MediaRtpVideoPicture MediaHevcRtpPicture::finish() noexcept
     }
     // RFC 7798 section 1.1.2. An IRAP at random access cannot supply
     // references from before the boundary. RADL pictures remain decodable.
-    if (m_access == Access::SkipRasl) {
-        if (type == 8 || type == 9) return MediaRtpVideoPicture::DiscardLeading;
-        if (type != 6 && type != 7) m_access = Access::Continuous;
-    }
+    if (type == 8 || type == 9)
+        return m_access == Access::SkipRasl
+            ? MediaRtpVideoPicture::DiscardLeading : MediaRtpVideoPicture::Rasl;
+    if (m_access == Access::SkipRasl && type != 6 && type != 7) m_access = Access::Continuous;
     return MediaRtpVideoPicture::Dependent;
 }
 

@@ -7,7 +7,7 @@
 
 namespace media::ffmpeg::graph {
 
-enum class MediaRtpVideoPicture { Dependent, RandomAccess, DiscardLeading };
+enum class MediaRtpVideoPicture { Dependent, RandomAccess, DiscardLeading, Rasl };
 
 // Both non-interleaved video packetizations have a single in-flight AU. The
 // codec traits own just the slice syntax and random-access picture rules.
@@ -70,6 +70,7 @@ public:
                                       m_clockRate, 0, picture == MediaRtpVideoPicture::RandomAccess);
         m_accessUnit.clear();
         if (!unit) return reject(unit.error());
+        unit.value().rasl = picture == MediaRtpVideoPicture::Rasl;
         result.accessUnits.push_back(std::move(unit).value());
         return Result::success(std::move(result));
     }
