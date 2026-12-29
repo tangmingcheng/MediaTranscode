@@ -79,7 +79,10 @@ namespace media::ffmpeg::graph {
         &assembly.video.timing);
     const bool timingMatchesSource = runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
         ? std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing)
-        : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
+        : runtime.synchronization.startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            ? runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::RtpSenderReports &&
+              std::holds_alternative<MediaRtpAccessUnitAssemblyTiming>(assembly.video.timing)
+            : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
     if (!timingMatchesSource || !assembly.audio || assembly.generationPolicy !=
             MediaInitialGenerationPolicy::FirstLockedOnlyFailOnChange ||
         assembly.initialGeneration != MediaFirstLockedSourceGeneration ||

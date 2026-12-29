@@ -2,6 +2,7 @@
 #include "internal/graph/model/MediaAvSyncCaptureClockPlan.h"
 
 #include "internal/graph/model/MediaGraphTypes.h"
+#include "internal/graph/model/MediaVideoStartupReadiness.h"
 #include "internal/graph/protocol/rtp/MediaRtpClockGroupPolicy.h"
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
 #include "internal/graph/time/MediaRunningTime.h"
@@ -116,12 +117,28 @@ struct MediaDecodedVideoAssemblyTiming final {
     friend bool operator==(const MediaDecodedVideoAssemblyTiming&,
                            const MediaDecodedVideoAssemblyTiming&) = default;
 };
+struct MediaRtpAccessUnitAssemblyTiming final {
+    int clockRate;
+    bool operator==(const MediaRtpAccessUnitAssemblyTiming&) const = default;
+};
 struct MediaCaptureVideoAssemblyTiming final {
     bool operator==(const MediaCaptureVideoAssemblyTiming&) const = default;
 };
 using MediaVideoInputAssemblyTiming = std::variant<
     MediaCaptureVideoAssemblyTiming,
-    MediaCanonicalVideoAssemblyTiming, MediaDecodedVideoAssemblyTiming>;
+    MediaCanonicalVideoAssemblyTiming, MediaDecodedVideoAssemblyTiming, MediaRtpAccessUnitAssemblyTiming>;
+
+inline std::optional<MediaVideoStartupReadiness> mediaRtpAssemblyReadiness(
+    const MediaVideoInputAssemblyTiming& timing) noexcept
+{
+    if (std::holds_alternative<MediaRtpAccessUnitAssemblyTiming>(timing))
+        return MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (std::holds_alternative<MediaDecodedVideoAssemblyTiming>(timing))
+        return MediaVideoStartupReadiness::DecodedPresentationSpan;
+    if (std::holds_alternative<MediaCanonicalVideoAssemblyTiming>(timing))
+        return MediaVideoStartupReadiness::IntervalCoverage;
+    return std::nullopt;
+}
 
 // Fixed declarations have no acquiring quantities and cannot become runtime
 // assemblies until the planner binds actual capacity facts.

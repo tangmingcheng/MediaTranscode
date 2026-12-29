@@ -25,10 +25,8 @@ namespace {
 {
     const auto* canonicalVideo = std::get_if<MediaCanonicalVideoAssemblyTiming>(
         &assembly.video.timing);
-    const bool decoded = std::holds_alternative<MediaDecodedVideoAssemblyTiming>(assembly.video.timing);
-    if (decoded ? synchronization.startup.videoReadiness != MediaVideoStartupReadiness::DecodedPresentationSpan ||
-                      synchronization.domainRole != MediaAvSyncDomainRole::SourceContribution
-                : !canonicalVideo || synchronization.startup.videoReadiness != MediaVideoStartupReadiness::IntervalCoverage)
+    const auto readiness = mediaRtpAssemblyReadiness(assembly.video.timing);
+    if (!readiness || readiness != synchronization.startup.videoReadiness)
         return invalidInput("RTP video assembly and startup readiness");
 
     const bool hasAudio = synchronization.members == MediaTranscodeStreamSet::AudioVideo;
@@ -40,7 +38,7 @@ namespace {
         request.inputLayout != RealtimeInputStreamLayout::SeparateStreams ||
         !synchronization.rtpInput || !synchronization.startup.allowDegradedClock ||
         !std::holds_alternative<MediaRtpInputClockAssemblyPlan>(assembly.inputClock) ||
-        (!decoded && (!std::holds_alternative<MediaRtpTimestampDeltaDurationPlan>(canonicalVideo->duration) ||
+        (canonicalVideo && (!std::holds_alternative<MediaRtpTimestampDeltaDurationPlan>(canonicalVideo->duration) ||
                       canonicalVideo->decodeOrder != MediaDecodeOrderMode::ReorderedRequiresDecodeTime)) ||
         (hasAudio && !std::holds_alternative<MediaPlannedAudioSamplesDurationPlan>(assembly.audio->duration)))
         return invalidInput("RTP clock assembly and source members");
@@ -90,6 +88,9 @@ namespace {
         facts.inputVideoIdentity != synchronization.startup.videoIdentity ||
         (request.videoCodecName != "h264" && request.videoCodecName != "hevc"))
         return invalidInput("RTP video clock, identity and planning facts");
+    if (const auto* coded = std::get_if<MediaRtpAccessUnitAssemblyTiming>(&assembly.video.timing);
+        coded && coded->clockRate != *facts.inputVideoClockRate)
+        return invalidInput("RTP source AU clock rate");
     if (canonicalVideo) {
         const auto& duration = std::get<MediaRtpTimestampDeltaDurationPlan>(canonicalVideo->duration);
         if (duration.clockRate != *facts.inputVideoClockRate ||
@@ -307,11 +308,14 @@ namespace {
             (assembly.audio && assembly.audio->acquiringCapacity != *capacity->audioAcquiringCapacity))
             return invalidInput("source acquiring capacity differs from pure facts");
     }
-    if (synchronization.startup.videoReadiness != MediaVideoStartupReadiness::IntervalCoverage &&
-        (synchronization.startup.videoReadiness != MediaVideoStartupReadiness::DecodedPresentationSpan ||
-         synchronization.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports ||
-         synchronization.domainRole != MediaAvSyncDomainRole::SourceContribution))
-        return invalidInput("decoded startup is limited to RTP source contribution assembly");
+    const bool coded = synchronization.startup.videoReadiness ==
+        MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if ((!decoded && !coded && synchronization.startup.videoReadiness != MediaVideoStartupReadiness::IntervalCoverage) ||
+        ((decoded || coded) && synchronization.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports) ||
+        (decoded && synchronization.domainRole != MediaAvSyncDomainRole::SourceContribution) ||
+        (coded && (synchronization.domainRole != MediaAvSyncDomainRole::SharedSourceOutput ||
+                   synchronization.members != MediaTranscodeStreamSet::AudioVideo)))
+        return invalidInput("RTP startup readiness differs from its source domain");
     if (!synchronization.sourceClockMode) {
         return invalidInput("source clock mode");
     }
