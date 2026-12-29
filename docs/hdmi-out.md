@@ -4978,3 +4978,17 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 14:28:58 aa94112a，核验 52 个变更文件，PID 4028501。切换 D67 默认证据后重配，合成源仍以三参数调用账本版启动策略，MediaCompositionSourcePlanningKernel.cpp 第 216 行编译失败。构建中断，未使用旧二进制验收。
 - 14:38:19 de4aec9f，核验 16 个变更文件，PID 4057274。按原容量域区分合成源和压缩包启动路径，接入显示网格，保留 FFmpeg 弃用警告。构建成功，实时 CLI SHA-256 为 084ee6aed81da698f0a0124c2e0113569eeeedc6dfb6bfa98a970f204be450a7。
 - 两次独立审查均指出 05f97564 对同一网格边界可能重复应用不同 SR 斜率。采用 [GStreamer videorate](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-base/gst/videorate/gstvideorate.c#L763-L798) 与 [FFmpeg fps](https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/vf_fps.c#L252-L305) 的连续输出边界原则。同代复用已确定的相邻边界，新终点跟随实际标定，跳过缺口后重新投影，代际切换清空。两人均已静态复审通过 1f5da684..27828300 的源码。真实验收另记。
+
+### 2026-12-29 RKMPP D68 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，D46 对照通过解码后在分流前失败
+
+使用 27828300 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384–62387 各减 500 发往板机，模式 clean。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63068 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd68-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd68- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200' -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62386?rtcpport=62387&pkt_size=1200'
+```
+
+- 进程映射中 libavcodec.so.62.28.102 和 librockchip_mpp.so.1 路径、SHA-256 均与 D67 一致，未覆盖环境。保留 MPP client 12 driver is not ready 提示。原样转发 943 帧、943 个标记，视频 RTP 19591、音频 676、两路 RTCP 各 5，转发与两端 4 组摘要逐项一致，无改包及抓包内核丢弃。起始相对 PTS 0、7500、4500、1500、3000、6000。
+- 输入准入 36、损坏 0。节点 19 首帧 1479972361，DRM PRIME 2560×1440，源显示点 32333333 ns。14:52:18.089 边 31 已送达一帧，节点 25 VideoFilterNode 报 InvalidArgument: Invalid video ingress evidence，边 32、37、38 未送达。解码器交付真实显示点，共享拷贝规划却固定为完整区间，令牌校验正确拒绝空身份。
+- HDMI 提交 0，出口 0 包，VLC 无图退出 0，无可供离线解码的数据和漂移样本。CLI 退出 1，workerErrors=1。运行时 CPU 采样为 0 次，ps 31 点单核峰值 3.0%，RSS 14888→34280 KiB。图载荷峰值 10505114 字节，74 次预约释放平衡。桌面已恢复 4K30。
