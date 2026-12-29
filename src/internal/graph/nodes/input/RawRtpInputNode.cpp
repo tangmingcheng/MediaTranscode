@@ -297,7 +297,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         m_events.pop_front();
         return processProgress(emitOutput(context, event.first, event.second));
     }
-    if (auto status = m_protocol->expire(now); !status) return processProgress(status);
+    if (auto status = expireRtpReorder(now); !status) return processProgress(status);
     if (auto status = drainPendingRtpItems(context); !status) return processProgress(status);
     if (!m_events.empty()) {
         auto event = std::move(m_events.front());
@@ -413,26 +413,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (datagram) observedAtNs = mediaSteadyClockNowNs();
     }
     if (!datagram && !preparedStorage) {
-        if (datagram.error().code == ::media::ErrorCode::WouldBlock) {
-            if (auto clockStatus = queueClockTransition(
-                    context, mediaSteadyClockNowNs()); !clockStatus) {
-                return processProgress(clockStatus);
-            }
-            if (auto status = m_protocol->expire(std::chrono::steady_clock::now()); !status)
-                return processProgress(status);
-            if (auto status = drainPendingRtpItems(context); !status) return processProgress(status);
-            if (!m_events.empty()) {
-                auto event = std::move(m_events.front());
-                m_events.pop_front();
-                return processProgress(emitOutput(context, event.first, event.second));
-            }
-            if (!m_packets.empty()) {
-                MediaBufferRef packet = std::move(m_packets.front());
-                m_packets.pop_front();
-                return processProgress(emitOutput(context, "packet", packet));
-            }
-            return processProgress();
-        }
+        // A receiver wakeup is not proof that the reorder window is empty.
+        // Re-enter the same ordered clock/expiry path as every other tick.
+        if (datagram.error().code == ::media::ErrorCode::WouldBlock) return processProgress();
         return processProgress(::media::Status::failure(datagram.error()));
     }
     const auto& receivedDatagram = preparedStorage ? preparedStorage->datagram : datagram.value();

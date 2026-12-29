@@ -129,6 +129,26 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     return MediaRtpClosedClockMember{member.ingressGeneration, member.ssrc, member.closeDeadlineNs};
 }
 
+::media::Status RawRtpInputNode::expireRtpReorder(std::chrono::steady_clock::time_point now)
+{
+    if (sharedRtpDrainEnabled()) {
+        auto deadline = m_protocol->nextReorderDeadlineNs();
+        if (!deadline || now.time_since_epoch() < std::chrono::nanoseconds(*deadline))
+            return ::media::Status::success();
+
+        // The worker can resume after the gap's deadline with the missing
+        // packet already captured. Respect replay, staged and leased data.
+        // Successor observations cannot fill a gap in the closing member.
+        if (const auto closed = closedClockMember())
+            *deadline = (std::min)(*deadline, closed->captureCutoffNs);
+        auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
+        if (!watermark) return ::media::Status::failure(watermark.error());
+        if (!watermark.value() || *watermark.value() < *deadline)
+            return ::media::Status::success();
+    }
+    return m_protocol->expire(now);
+}
+
 ::media::Result<bool> RawRtpInputNode::sealSharedRtpInput(MediaGraphExecutionContext& context)
 {
     using Result = ::media::Result<bool>;

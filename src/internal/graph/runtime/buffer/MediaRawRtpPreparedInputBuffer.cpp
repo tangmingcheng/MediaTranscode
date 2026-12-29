@@ -893,7 +893,7 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP runtime receive was stopped"));
     // A BYE on the other socket can arrive before we enter the wait.
     // Consume the notification only under the same lock as the wait predicate.
-    if (std::exchange(m_drainNotification, false) && !closingCutoffNs)
+    if (std::exchange(m_drainNotification, false) && !closingCutoffNs && !m_readyBatches[0])
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP peer announced source drain"));
     if (!m_readyBatches[0] && !rtcpReady())
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP runtime receive timed out"));

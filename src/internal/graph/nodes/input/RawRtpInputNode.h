@@ -15,6 +15,7 @@
 #include "internal/graph/runtime/resource/MediaGraphPayloadReservation.h"
 #include "internal/graph/protocol/rtp/ingress/MediaRtpIngressBatch.h"
 
+#include <chrono>
 #include <deque>
 #include <cstdint>
 #include <memory>
@@ -71,6 +72,7 @@ private:
                                          std::int64_t observedAtNs);
     void discardUnassembledPackets() noexcept;
     bool sharedRtpDrainEnabled() const noexcept;
+    ::media::Status expireRtpReorder(std::chrono::steady_clock::time_point now);
     std::optional<MediaRtpClosedClockMember> closedClockMember() const;
     ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
     ::media::Result<bool> retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry);
