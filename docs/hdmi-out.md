@@ -4875,3 +4875,22 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 单核均值/峰值 87.03%/146.24%，RSS 385 点 3332→31556 KiB，图载荷峰值 111025397 字节，174016 次预约释放平衡，压力失败 0。漂移 114 点，原相位 −9921 至 10063 ns，滤波 −7512 至 617 ns、末 −305 ns，伸缩 0–3 ppm，未重获。
 - 停止时边 19/20/21 余 5/7/7，编码输入 DRM PRIME 6838、软件 0。TS 视频 6823、AAC 5329，PTS 步长 1500、1920，PCR 1366 次，最大间隔 91743 µs。提交与抓包 113469 报，最大间隔 51893 µs，抓包内核丢弃、TS 连续性错误、超大、缺参考、过期、迟交均 0。离线解码 6823 帧退出 0，保留 client 12 未就绪。
 - VLC 启动音频迟到 110175 µs、画面迟显 5 次 10–77 ms，EOF 后另报 18323791 µs 迟到丢弃、5 次迟显最高 18503 ms 和缩略图错误，quit 退出 0。信号源桌面仍输出，调用停止后已调度发送排空 14 ms，workerErrors=0、stalledIntervals=0、caller_stop 退出 0，桌面主控及 4K30 恢复。未验证末帧全部送达或现场拔插。
+
+## 2026-12-29 D46 单源同步转码的 RTP 显示时间与恢复设计
+
+[受控对照 D46、D49、D56–D61](hdmi-out.md) 中，损坏 FU 可导致旧版退出。另一个独立失败发生在未损坏的 HEVC 加 AAC 双轨源，相邻视频 PTS 从 7500 回到 4500。前者在访问单元层隔离。后者需要独立的压缩包预滚和解码后显示时间契约。当前为设计，未完成验收。
+
+### 依据与边界
+
+- [RFC 3550 §5.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-5.1) 与 [FFmpeg rtpdec](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/rtpdec.c#L617-L630) 允许传输顺序与采样顺序不同。保留序号、解码提交顺序与 SR 投影，源 DTS、时长未知时保持未知。
+- [GStreamer queue](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gstreamer/plugins/elements/gstqueue.c#L610-L644) 允许用已知时间点度量队列，时长需有事实。[WebRTC FrameBuffer](https://webrtc.googlesource.com/src/+/refs/heads/main/api/video/frame_buffer.cc) 仅向解码器交付满足连续性条件的时域单元。这里没有 WebRTC 依赖描述符，依赖现有 RTP 重排、完整图像校验、关键帧门和恢复标记，仅证明完整 AU 时间跨度。解码是否出图由实际解码器证明。
+- RKMPP 当前由 MppFrame 借出解码表面。500 ms 的启动预滚若搬到解码后，60 fps 就需要额外保留约 30 张图像，尚无池容量证明。共享单源双轨保留有界压缩预滚。合成源继续按已准备的独立图像使用 DecodedPresentationSpan。
+- [RFC 7798 §1.1.2](https://www.rfc-editor.org/rfc/rfc7798.html#section-1.1.2) 要求区分随机进入时的 RASL 和可解码 RADL。[FFmpeg fps](https://github.com/FFmpeg/FFmpeg/blob/master/libavfilter/vf_fps.c#L252-L305) 的输出区间由目标帧率确定。
+
+### 计划
+
+1. 仅在共享单源、独立 RTP 音视频、视频重编码、目标帧率和源节奏已规划并具备解码器精确身份返回能力时选择 AccessUnitPresentationSpan。准备时用实际打开的解码器核验保留合同。缺少事实拒绝建图。包复制、采集、音频裁剪及合成源沿用各自契约，无新对外参数。
+2. 解包器传递随机访问与 RASL 标记。时钟绑定使用 SourcePresentation，代际门与启动封装校验来源、序号、代际、PTS、KEY 和恢复标记。候选 key 仅使用本代、本次损坏恢复后的到达后缀。索引按呈现时间检查可达性，使用源节奏向上取整得到的相邻点间距上限和既有空洞限额。仅以实际收到的完整视频点延伸预滚，恢复 key 隔断旧候选。选定的起始 IRAP 后关联的 RASL 不参与预滚、起点或解码，随被裁前缀一并归还。保留 RADL 及后续连续 IRAP 的正常依赖。最终发布仍按 FIFO。
+3. 解码与硬件传递保留 AU 和真实显示身份。COPY_OPAQUE 按真实回传匹配，禁止按提交顺序猜测。恢复首帧将边界带到帧率节点，清除旧历史并跳过缺口。首张显示帧建立该代网格，恢复保留原网格，换代清空。即使输入输出同频，显示点也必须经帧率节点转为输出区间。相邻网格点作差，每个输出位置有独立序号，保留所选 AU、显示序号与源 PTS。终止不延展尾帧。
+4. 沿用节点线程、调度、既有负载预约、批量释放和反压。启动数量与字节硬界不变，耗尽原样报错。索引复用现有到达及呈现顺序结构。计入 AU、令牌、显示身份、输出贡献与历史帧的共存数量。保持单个解码器和帧率历史槽，禁止像素回读或额外缓存整段启动图像。
+5. RKMPP 全核构建后，复测 D46 原片、原参数与损坏对照、无后继关键帧、H.264 双轨和停源再入。分别记录入口摘要、关键帧、首个实际解码 PTS、提交和出网时间、完整解码、VLC 画面、漂移、内存和终止。Windows 共用实现，依用户要求当前不在 Windows 编译。同规格跨平台验收仍待完成。
