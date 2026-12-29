@@ -88,8 +88,8 @@ private:
     struct EndpointState final {
         MediaDatagramTransmitPort* port;
         MediaDatagramTransmitPortCapabilities capabilities;
-        std::uint32_t nextKernelCorrelationId = 0;
-        bool kernelCorrelationIdsExhausted = false;
+        // The socket outlives an input generation. One past UINT32_MAX means exhausted.
+        std::uint64_t nextCorrelationId = 0;
         std::unordered_map<std::uint32_t, std::uint64_t> byPlatformId;
         std::unordered_map<std::uint32_t, std::uint64_t> byLaunchTimeLowBits;
     };

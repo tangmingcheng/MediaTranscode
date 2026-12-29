@@ -128,7 +128,7 @@ MediaDatagramTransmitEvidenceCollector::create(
                     "kernel transmit-time capability differs from its typed plan"));
             }
             EndpointState state{
-                endpoint.port, endpoint.capabilities, 0, false, {}, {}};
+                endpoint.port, endpoint.capabilities, 0, {}, {}};
             state.byPlatformId.reserve(
                 static_cast<std::size_t>(maximumTrackedDatagrams));
             state.byLaunchTimeLowBits.reserve(
@@ -197,9 +197,7 @@ MediaDatagramTransmitEvidenceCollector::create(
 
     std::size_t processed = 0;
     try {
-        auto nextKernelId = endpoint->second.nextKernelCorrelationId;
-        auto kernelIdsExhausted =
-            endpoint->second.kernelCorrelationIdsExhausted;
+        auto nextId = endpoint->second.nextCorrelationId;
         for (std::size_t index = 0; index < evidenceIds.size(); ++index) {
             const bool observationRequested = m_plan &&
                 evidenceIds[index] >= m_plan->firstEvidenceId &&
@@ -216,27 +214,11 @@ MediaDatagramTransmitEvidenceCollector::create(
                      MediaDatagramTransmitCorrelationMode::KernelSequentialUint32);
             std::optional<std::uint32_t> platformId;
             if (requestTimestamp) {
-                if (endpoint->second.capabilities.correlationMode ==
-                    MediaDatagramTransmitCorrelationMode::CallerSelectedUint32) {
-                    if (evidenceIds[index] >
-                        (std::numeric_limits<std::uint32_t>::max)()) {
-                        throw ::media::ErrorInfo::invalidArgument(
-                            "caller-selected timestamp id exceeds uint32 run budget");
-                    }
-                    platformId = static_cast<std::uint32_t>(evidenceIds[index]);
-                } else {
-                    if (kernelIdsExhausted) {
-                        throw ::media::ErrorInfo::invalidArgument(
-                            "kernel timestamp id run budget is exhausted");
-                    }
-                    platformId = nextKernelId;
-                    if (nextKernelId ==
-                        (std::numeric_limits<std::uint32_t>::max)()) {
-                        kernelIdsExhausted = true;
-                    } else {
-                        ++nextKernelId;
-                    }
+                if (nextId > (std::numeric_limits<std::uint32_t>::max)()) {
+                    throw ::media::ErrorInfo::invalidArgument(
+                        "socket timestamp correlation id range is exhausted");
                 }
+                platformId = static_cast<std::uint32_t>(nextId++);
                 if (endpoint->second.byPlatformId.contains(*platformId)) {
                     throw ::media::ErrorInfo::invalidArgument(
                         "platform timestamp id conflicts with outstanding work");
@@ -306,14 +288,11 @@ void MediaDatagramTransmitEvidenceCollector::markSubmittedPrefix(std::uint64_t e
     if (submittedPrefix > reservations.size()) return;
     auto& endpoint = m_endpoints.at(endpointId);
     for (std::uint64_t index = 0; index < submittedPrefix; ++index) {
-        // Kernel-generated timestamp IDs belong to accepted sends. A prepared
-        // job can expire after EAGAIN without consuming any kernel ID.
-        if (reservations[index].platformCorrelationId &&
-            endpoint.capabilities.correlationMode == MediaDatagramTransmitCorrelationMode::KernelSequentialUint32) {
-            const auto id = *reservations[index].platformCorrelationId;
-            endpoint.kernelCorrelationIdsExhausted = id == (std::numeric_limits<std::uint32_t>::max)();
-            if (!endpoint.kernelCorrelationIdsExhausted) endpoint.nextKernelCorrelationId = id + 1;
-        }
+        // Linux assigns IDs on accepted sends. Winsock uses our explicit IDs.
+        // Neither may be reused by a later generation on this socket. EAGAIN
+        // and abandoned reservations do not consume a number.
+        if (const auto id = reservations[index].platformCorrelationId)
+            endpoint.nextCorrelationId = static_cast<std::uint64_t>(*id) + 1;
         if (reservations[index].observationRequested) {
             incrementCounter(m_telemetry.submitted);
         }
