@@ -5136,3 +5136,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 首个完整编码 AU 由 realtime.av 输出序号 1、提交顺序 1 证明，提交与返回 PTS/DTS 均为 1367572，规范调度时刻 33333333 ns。无缺头单独授权记录，尚未覆盖损坏期间音频单独推进。943 个视频 AU 全部硬解，软件帧 0。A-1 等待，A-2 提交 456 次，平均 101.737 ms、P95 上界 165.675 ms、峰值 590.838 ms。
 - TS/RTP 18942 报、RTCP 5，RTP 与 TS 连续，视频 943 和 AAC 735，首 PTS 均 3000，分别固定步长 1500 与 1920，实际最大间隔 32.555 和 41.801 ms。PCR 最大间隔 99.359 ms，发布前过期和发送超期均 0。离线解码退出 0。漂移 15 点，原始 −9070 至 9638 ns，滤波 −686 至 2410 ns，伸缩 −2 至 0 ppm。VLC 7 张抽查可见动作变化，迟显 5 次 18–85 ms，quit 退出 0。
 - 停源后第一代清退 7 项确认，等待新源。调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 55.13%/205.24%，RSS 129 点 2368→35684 KiB，图载荷峰 15573729 字节，21184 次预约和释放平衡，无压力失败。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 59/487。保留 client 12 未就绪及 cleaning misc group。桌面恢复 4K30。
+
+### 2026-12-29 RKMPP D75 双轨损坏恢复与直显探测构建
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 15:49:16 dc86d890，核验 16 个变更文件，PID 129801。合入损坏期间的有序音频释放和启动前缀首帧取证，准备同规格复测 D71、D58。构建成功，实时 CLI SHA-256 为 d8b3b4d61d67a08fe57a4fb9bf9f1e9ce797cd6b6538c09a7ebb2cbe083481c3。
+- 完成 261 步，确认包含 MediaAvSchedulerEncodedProgress、MediaAvSyncGroupVideoGap 和 MediaRtpSourceFirstFrameProbe。12 条警告均为现有 FFmpeg 音频格式和采样率字段弃用。无 RPATH/RUNPATH。07083b09..dc86d890 的前缀排空、资源所有权与重开边界已获两位独立审查者静态通过。
