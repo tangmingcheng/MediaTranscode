@@ -4724,3 +4724,16 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
 - 帧率节点依次见 818301009、818304009、818514009，前两帧来自损坏前的解码提交。网络边 19 从 12:58:44.494 起 6 次满 7/7，触发 6 次帧内刷新，TS/RTP 747 帧、15048 报，RTCP 11，序号、CC 连续，PTS 737 次步长 1500，另有 9 个非标准间隔，最大 199966 tick。PCR 最大实时间隔 92.417 ms，发送证据 4391、超期 0。离线解码 747 帧退出 0。VLC 7 图抽查恢复前后变化，迟显 10–1426 ms、缩略图错误，quit 退出 0。未据此认定队列满载由 MPP 导致。
 - 源停等待后 caller_stop 返回 0，停机节点 1 Cancelled，workerErrors=0。单核均值/峰值 25.67%/88.89%，RSS 158 点首/峰/末 13408/31540/31540 KiB，图载荷峰值 15271770 字节，15903 次预约归还平衡、压力失败 0。边 16/17 丢弃 84/409，stalledIntervals=4，单视频无 A/V 漂移。保留 client 12 未就绪及 cleaning misc group，桌面恢复 4K30。单次启动成功不能证明随机故障消失，保留旧库。
 - 下一步按 [FFmpeg 解码引用释放](https://ffmpeg.org/doxygen/trunk/group__lavc__misc.html)、[ffplay 解码序列切换](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c#L651) 处理恢复边界。沿用 planner 的丢失后关键帧门禁，标记第一个完整恢复 AU。现有解码工作线程在代际核验后、首次提交前一次性释放旧参考和提交顺序引用，保留已交付画面、代际、时钟和序列。RKMPP 实际回调在 rkmppdec.c:1447 执行 reset，失败仅由后端记录，须查原日志和恢复首帧。共享节点不加缓存、线程、外部参数或整图清退。
+
+### 2026-12-29 RKMPP D53 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，首帧后缺片与准备字节硬界
+
+使用 14c15cfc 与 D52 隔离库，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 13:02:08 因 D52 的解码残帧，板机 /home/tang/MediaTranscode 使用 codex/hdmi-out 14c15cfc 校验 6 个源文件，在 out/build/rk-release、基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr 下全 8 核构建 391 项成功，同目录实时 CLI SHA-256 0a049001ac60f19bb5f013f218a4c9e4a73ea2cdb41dafe5a43ca408c4759e74，无 RPATH/RUNPATH，仍有 FFmpeg sample_fmts 弃用警告。进程实际两库摘要与 D52 相符。此版未包含 a6b765e6 的首帧修复。两位复审者对 eee3cafb..a6b765e6 静态 PASS，均另指出已有的首帧探测遇到序列缺口时提前结束问题。
+- 只移除第 2 帧中间 FU 序号 550，SSRC 3721151479，时间戳 2608894877。943 帧、943 个 marker、19590 个视频包和 5 个 RTCP，两端与转发按端口摘要均一致，抓包内核丢弃 0，唯一缺口与注入一致，FFmpeg 和转发均退出 0。
+- CLI 在第 206 帧触及原 5000000 字节观察上限，自行退出 1，原错 AllocationFailed: raw RTP probe exceeded total byte capacity: observed_bytes=4999699 capacity=5000000。第 247 帧 CRA 之前实收 6248145 字节，全流 22950883 字节。尚未拿到下个随机访问点，不能仅据此判定反复探测。监视 39 点，进程累计单核占用最高 10.0%，RSS 784→24680 KiB。无生产图、显示提交或音频漂移样本。桌面恢复 3840×2160p30，结果失败。
