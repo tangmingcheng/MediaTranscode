@@ -4423,3 +4423,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 7f885ef7 从支持逐帧令牌的已打开解码器读回持有量，禁止按提交顺序发布接收时间。ee940d20 让同步 Canonical 滤镜按输出令牌恢复对应输入时刻，避免延迟出帧误配。依据 [FFmpeg 收发契约](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html) 和 [AVFrame 引用语义](https://ffmpeg.org/doxygen/8.0/structAVFrame.html)。
 - 09:53:26 从 codex/hdmi-out 的 ee940d20 同步至 /home/tang/MediaTranscode，7 个文件同步前后均核验哈希。沿用 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr，原 out/build/rk-release 全 8 核重编 50/50 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 8de0e1d352f34cace86a5d3dc265b904a71a3abe461bb4ec62586c6f4b84201c。
 - 两名独立审查者对 e2eb09df..ee940d20 静态复审均为 PASS。D34 仍为失败记录。待实测双代 RTP、带 B 帧的 TS 和热插拔。水扇原片无 B 帧，不能单独证明重排正确。Windows 共享逻辑待验。
+
+### 2026-12-29 RKMPP D35 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 6 项双轨同步计时修复复测
+
+使用 ee940d20 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd35-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd35- --scene-path=$CAPTURE_DIR rtp://@:62020
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61886?rtcpport=61887&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 两段独立发流各 943 帧，间隔 8 秒，09:59:40.461 第二代完整关键帧就绪。两代清退完成，末段等待输入，主动停止得到 source_retired、caller_stop、退出 0。停机时解码和两个收包节点报告 Cancelled，workerErrors=0。解码、两级 RGA、编码各 1856 帧 DRM PRIME，软件 0。两显示边丢弃 85、963。桌面已恢复，未目视或拔插。
+- 接屏受理 450+443，893 次全有样本（D34 为 0/896）。未接屏口 1771 次尝试均有到达时间，平台接受 0。两口无无效时间。接屏首收至节点平均 53.523 ms，至平台平均 86.615 ms，P50/P95/P99 上界 77.595/98.566/251.658 ms。首 6 次峰值 856.457 ms，449→450、892→893 时峰值升至 2027.749、2037.046 ms，与停源清退重叠。09:59:33.784 开始排空音频，33.792 有迟交和迟入复用日志，33.869 清退确认，33.948 统计已更新。不能凭轮询时间判定实际提交在清退之后。
+- 单核 CPU 均值/峰值 57.18%/245.83%，225 点 RSS 4224→39052 KiB。图峰 156142997 B，44702 次预留全部释放。两代漂移各 15 点，原相位 9495 至 28203、−8079 至 8219 ns，滤波 17819 至 27919、−835 至 5669 ns，末 17959、−51 ns，伸缩 −2 至 0 ppm，无恢复。两代复用 aborted，发布前过期 9、8，最大欠时 1133338204、1466666665 ns。超大、缺参考、发送过期和迟交 0。
+- 实抓媒体报 18253+17676，RTCP 5+5，提交相符。SSRC 不变，序号连续，媒体和控制源端口均改变，保留 [RFC 3550 §8.2](https://www.rfc-editor.org/rfc/rfc3550.html#section-8.2) 的环路误判风险。四 PID 均有不连续标记，未标记 CC 跳变 0。视频 PES 938 带 SPS、PPS、IDR，跨代间隔 8484292 µs，PTS 跨度 8482878 µs。PCR 跨代 7252953 µs，代内 101715、101567、101036 µs 三次超过 100 ms，对应 PCR、RTP 均进 7500 刻度。视频 1845、AAC 1443，代内步长 1500、1920，离线解码 1845 帧退出 0。VLC 抽查两段运动，有初段迟显、缓冲清空、换代 PSI 告警及最长 7497 ms 迟显。本轮确认双轨计时覆盖，未证明重排和停源尾帧时限，不计整项通过。
