@@ -17,6 +17,10 @@
 
 namespace media::ffmpeg::graph {
 
+class MediaNodeWakeup;
+struct MediaCanonicalLineage;
+struct MediaOutputAccessUnitIdentity;
+class MediaSourceAccessUnitSequence;
 struct MediaRtpSenderDeparture;
 struct MediaRtpClockGroupSnapshot;
 struct MediaAvReacquisitionCoordinatorTestAccess;
@@ -47,6 +51,13 @@ public:
     ::media::Status bindSharedRtpIngress(MediaStreamKind kind, std::int64_t reorderNs,
         const std::shared_ptr<MediaRtpDrainWakeup>& wakeup);
     ::media::Status observeSharedRtpClock(const MediaRtpClockGroupSnapshot& snapshot);
+    ::media::Status bindVideoGapScheduler(const std::shared_ptr<MediaNodeWakeup>& wakeup);
+    void observeRtpVideoLoss(std::uint64_t ingressGeneration, std::uint64_t firstAfterLoss) noexcept;
+    ::media::Result<bool> admitVideoGridPoint(const MediaCanonicalLineage& point,
+        MediaSourceAccessUnitSequence sourceSequence);
+    ::media::Result<bool> sealVideoGridThrough(std::uint64_t generation,
+        const MediaOutputAccessUnitIdentity& committed, MediaRunningTime audioDispatch);
+    std::uint64_t skippedVideoGridPoints() noexcept;
     ::media::Result<bool> beginSharedRtpDeparture(MediaStreamKind kind, const MediaRtpSenderDeparture& departure);
     ::media::Status beginSourceDrain(MediaAvSourceDrainRequest request);
     ::media::Status sealSourceDrainInput(std::uint64_t generation, MediaStreamKind stream,
@@ -124,6 +135,22 @@ private:
     std::optional<SharedRtpIngress> m_videoIngress, m_audioIngress;
     std::optional<SharedRtpClock> m_sharedRtpClock;
     bool m_sharedRtpClockLocked = false;
+    // Source owner, display grid producer and output scheduler arbitrate only
+    // scalar facts under m_sharedRtpMutex, never frames or channel transfers.
+    struct VideoLoss {
+        std::uint64_t ingressGeneration;
+        std::uint64_t firstAfterLoss;
+        std::optional<std::uint64_t> playbackGeneration;
+    };
+    struct VideoGrid {
+        std::uint64_t generation;
+        std::uint64_t lastIssued;
+        std::optional<MediaRunningTime> sealedThrough;
+    };
+    std::optional<VideoLoss> m_videoLoss;
+    std::optional<VideoGrid> m_videoGrid;
+    std::weak_ptr<MediaNodeWakeup> m_videoGapScheduler;
+    std::uint64_t m_skippedGridPoints = 0;
     mutable std::mutex m_epochMutex;
     std::shared_ptr<MediaAvReacquisitionCoordinator>
         m_reacquisitionCoordinator;

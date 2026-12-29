@@ -785,6 +785,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             }
         }
         if (m_protocol->recoverVideoPacketLoss(discontinuity)) {
+            if (m_syncGroup && *m_config.waitForKeyFrameAfterLoss)
+                m_syncGroup->observeRtpVideoLoss(m_protocol->generation(), m_nextIngressSequence);
             m_pendingPayloadReservations.clear();
             m_protocol->consumeFront();
             continue;
@@ -848,6 +850,10 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         m_protocol->releasePayloadState();
         return ::media::Status::failure(completion.error());
     }
+    // Capture the frontier before admitting a possible random-access AU
+    // carried by the very packet that exposed the previous missing marker.
+    if (completion.value().media.hasVideoLoss() && m_syncGroup && *m_config.waitForKeyFrameAfterLoss)
+        m_syncGroup->observeRtpVideoLoss(m_protocol->generation(), m_nextIngressSequence);
     auto& accessUnits = completion.value().media.accessUnits;
     if (!accessUnits.empty()) {
         for (std::size_t index = 0; index < accessUnits.size(); ++index) {

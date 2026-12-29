@@ -280,7 +280,9 @@ namespace media::ffmpeg::graph {
                 if (source.input->rtpClock && node.id == source.input->rtpClock->clockGroup) {
                     auto group = context.findAvSyncGroup(source.groupKey);
                     if (group && group->plan().domainRole == MediaAvSyncDomainRole::SharedSourceOutput &&
-                        group->plan().members == MediaTranscodeStreamSet::AudioVideo && group->plan().projectMpegTsOutput) {
+                        group->plan().members == MediaTranscodeStreamSet::AudioVideo &&
+                        (group->plan().projectMpegTsOutput ||
+                         group->plan().video.gapPolicy == MediaVideoGapPolicy::SealGridAtAudioRelease)) {
                         auto* clock = dynamic_cast<MediaRtpClockGroupNode*>(runtimeNode.value().get());
                         if (!clock) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                             "Shared RTP clock registration requires the planned clock node"));

@@ -6,6 +6,7 @@
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+#include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 #include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageDerivation.h"
 
@@ -131,6 +132,12 @@ bool VideoFrameRateNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) co
 {
     auto guard = m_state->lock();
     resetRuntimeState();
+    if (const auto& grid = m_state->displayGrid()) {
+        m_gridGroup = context.findAvSyncGroup(MediaAvSyncGroupKey(grid->outputIdentity));
+        if (!m_gridGroup || m_gridGroup->plan().video.gapPolicy != MediaVideoGapPolicy::SealGridAtAudioRelease)
+            return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "Video display grid lacks its planned synchronization group"));
+    }
     return FFmpegNodeRuntime::start(context);
 }
 
@@ -151,6 +158,7 @@ void VideoFrameRateNode::abort(MediaGraphExecutionContext& context) noexcept
 
 void VideoFrameRateNode::resetRuntimeState() noexcept
 {
+    m_gridGroup.reset();
     m_state->resetLifecycle();
     m_firstInputDiagnosticEmitted = false;
     m_firstOutputDiagnosticEmitted = false;
@@ -446,7 +454,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                 std::to_string(state.lastInputPts));
         }
     }
-    int64_t queued = 0;
+    const auto pendingBefore = state.pendingFrames.size();
     while (true) {
         auto target = targetPtsForIndex(state.nextOutputIndex);
         if (!target) return ::media::Status::failure(target.error());
@@ -469,7 +477,6 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                     "VideoFrameRateNode output index overflow"));
         }
         ++state.nextOutputIndex;
-        ++queued;
     }
 
     auto rememberStatus = rememberLastInputFrame(buffer);
@@ -483,7 +490,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         std::ostringstream out;
         out << "send_frame seq=" << decision.sequence
             << " input_pts=" << currentPts
-            << " queued=" << queued
+            << " queued=" << (state.pendingFrames.size() - pendingBefore)
             << " next_index=" << state.nextOutputIndex;
         frameRateLog(MediaGraphDiagnosticLevel::Flow, out.str());
     }
@@ -604,6 +611,9 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
             // deriveMediaVideoLineage checks this boundary against every
             // successor, including the first grid point after a recovery.
             state.previousEnd = MediaVideoGridBoundary{*next, end.value()};
+            auto admitted = m_gridGroup->admitVideoGridPoint(interval, display->accessUnit->identity.sourceSequence);
+            if (!admitted) return ::media::Status::failure(admitted.error());
+            if (!admitted.value()) return ::media::Status::success();
             progress = MediaVideoPresentationProgress{end.value()};
         }
         auto canonical = MediaCanonicalVideoFrameBuffer::create(

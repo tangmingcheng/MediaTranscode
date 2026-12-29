@@ -18,6 +18,7 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+class MediaAvSyncGroupRuntime;
 
 class VideoFrameRateNode final : public FFmpegNodeRuntime {
 public:
@@ -59,6 +60,7 @@ private:
 
 private:
     std::shared_ptr<MediaVideoFrameRateState> m_state;
+    std::shared_ptr<MediaAvSyncGroupRuntime> m_gridGroup;
     bool m_exposesGenerationPurgeTarget = false;
     bool m_firstInputDiagnosticEmitted = false;
     bool m_firstOutputDiagnosticEmitted = false;
