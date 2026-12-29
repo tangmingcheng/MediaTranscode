@@ -268,7 +268,12 @@ MediaHevcRtpNalUnitParser::MediaHevcRtpNalUnitParser(
             return damaged(*this, packet, "HEVC AP has inconsistent LayerId or TID", {0, 2});
         return Batch::success(std::move(result));
     }
-    if (type != 49) {
+    // RFC 7798 defines PACI (50). The remaining payload structures
+    // are undefined and cannot be delivered as decoder NAL units.
+    if (type > 50) {
+        return damaged(*this, packet, "HEVC RTP payload structure type is undefined", {0, 2});
+    }
+    if (type == 50) {
         return Batch::failure(
             ::media::ErrorInfo::unsupported(
                 "HEVC RTP PACI or unsupported packetization mode"));
