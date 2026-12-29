@@ -1,4 +1,5 @@
 #include "internal/graph/nodes/input/RawRtpInputNode.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 #include "internal/graph/runtime/context/MediaGraphExecutionContext.h"
@@ -6,6 +7,7 @@
 #include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <algorithm>
+#include <string>
 
 namespace media::ffmpeg::graph {
 ::media::Result<MediaOutputCommitReservation> RawRtpInputNode::reserveOutputCommit(
@@ -141,13 +143,10 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "Shared RTP drain requires its bounded capture receiver"));
     if (m_runtimeIngressBatch) return Result::success(false);
-    bool crossed = false;
-    {
-        auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
-        if (!watermark) return Result::failure(watermark.error());
-        crossed = watermark.value() && *watermark.value() >= closed->captureCutoffNs;
-    }
-    if (!crossed) return Result::success(false);
+    auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
+    if (!watermark) return Result::failure(watermark.error());
+    if (!watermark.value() || *watermark.value() < closed->captureCutoffNs)
+        return Result::success(false);
     const auto tail = m_protocol->drainSnapshot();
     if (tail.reorderedPackets || tail.pendingItems || !m_packets.empty() || !m_events.empty())
         return Result::success(false);
@@ -174,6 +173,19 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!sealed) return Result::failure(sealed.error());
     m_sealedSharedMember = member;
     m_generationEnded = true;
+    }
+    if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+        const auto sealedAtNs = mediaSteadyClockNowNs();
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+            MediaGraphDiagnosticPhase::RuntimeNode,
+            "rtp_source_drain stage=input_sealed generation=" +
+            std::to_string(originalDrain->request.playbackGeneration) +
+            " stream=" + mediaGraphDiagnosticStreamKindName(m_config.streamKind) +
+            " read_timeout_ms=" + std::to_string(m_cancellableReadTimeoutMs) +
+            " reorder_ns=" + std::to_string(originalMember.closeDeadlineNs - originalMember.observedAtNs) +
+            " watermark_after_cutoff_ns=" + std::to_string(*watermark.value() - closed->captureCutoffNs) +
+            " sealed_after_cutoff_ns=" + std::to_string(sealedAtNs - closed->captureCutoffNs) +
+            " accepted_frontier=" + std::to_string(m_nextIngressSequence - 1));
     }
     auto emitted = emitOutput(context, "packet", marker);
     if (!emitted) return Result::failure(emitted.error());
