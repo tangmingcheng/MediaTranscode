@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaNodeReferenceRetentionPlanner.h"
+#include "internal/graph/planner/realtime/MediaVideoDisplayGridStoragePlanner.h"
 #include "internal/graph/planner/realtime/MediaFinalGraphResourceLedgerCompiler.h"
 #include "internal/graph/planner/realtime/MediaProtocolGenerationStoragePlanner.h"
 
@@ -428,6 +429,8 @@ compileLedger(
                 "service member shared ownership allocator/control-block bookkeeping bytes");
         }
 
+        std::vector<MediaVideoRegistryResidence> videoRegistries;
+        std::vector<std::pair<MediaNodeId, MediaVideoDisplayGridPlan>> displayGrids;
         for (const auto& node : graph.nodes()) {
             if (!selected(node.id)) continue;
             if (node.kind == MediaNodeKind::AudioEncode && node.options.has("audio.lineage.encoder_metadata_bytes")) {
@@ -452,6 +455,7 @@ compileLedger(
             auto capacity = prepareMediaVideoLineageStageCapacity(node, identity);
             if (!capacity) return Result::failure(capacity.error());
             if (!capacity.value()) continue; // Runtime factory creates no registry in this case.
+            videoRegistries.push_back({node.id, *capacity.value()});
             auto storage = MediaCodecLineageRegistry::runtimeStorage(*capacity.value());
             if (!storage) return Result::failure(storage.error());
             if (auto reserved = reserveFixedStorage("lineage-registry:" + std::to_string(node.id.value),
@@ -662,6 +666,19 @@ compileLedger(
                 acquiringCapacity, descriptorCapacity, filterRetainedInputs});
             if (!nodeRetention) return Result::failure(nodeRetention.error());
             auto retainedRefs = nodeRetention.value();
+            if (node.kind == MediaNodeKind::VideoFrameRate) {
+                auto grid = prepareMediaVideoDisplayGrid(node);
+                if (!grid) return Result::failure(grid.error());
+                if (grid.value()) {
+                    auto retained = Arithmetic::add(retainedRefs, grid.value()->maximumPendingFrames,
+                        "display grid pending frame wrappers");
+                    if (!retained) return Result::failure(retained.error());
+                    retained = Arithmetic::add(retained.value(), 1, "display grid previous frame reference");
+                    if (!retained) return Result::failure(retained.error());
+                    retainedRefs = retained.value();
+                    displayGrids.emplace_back(node.id, std::move(*grid.value()));
+                }
+            }
             if (node.kind == MediaNodeKind::CaptureInput) {
                 auto slots = optionUnsigned(node, "capture.buffer_count");
                 if (!slots) return Result::failure(slots.error());
@@ -777,6 +794,17 @@ compileLedger(
                     : "conservative-final-node-port-retention" +
                         (filterInputRetentionAuthority.empty() ? std::string{}
                             : "+source-filter-input-cache:" + filterInputRetentionAuthority), {}, {}, node.id, std::nullopt, MediaFinalGraphReferenceKind::Node});
+        }
+        for (const auto& [id, grid] : displayGrids) {
+            auto metadata = MediaVideoDisplayGridStoragePlanner::plan(graph, id, grid,
+                {ledger.entries, ledger.startupEventMedia, ledger.startupNodeMedia}, videoRegistries);
+            if (!metadata) return Result::failure(metadata.error());
+            if (auto status = reserveFixedStorage("display-grid:" + std::to_string(id.value),
+                    metadata.value(), grid.maximumPendingFrames,
+                    "reachable AU, decoder display, frame history, output intervals and contribution storage"); !status)
+                return Result::failure(status.error());
+            ledger.entries.back().referenceKind = MediaFinalGraphReferenceKind::RetainingGroup;
+            ledger.entries.back().retentionNodes = {id};
         }
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed(
