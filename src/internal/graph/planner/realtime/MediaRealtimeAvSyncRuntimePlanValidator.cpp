@@ -46,6 +46,10 @@ namespace media::ffmpeg::graph {
         MediaVideoStartupReadiness::AccessUnitPresentationSpan;
     if (coded != outer.videoPlan.displayGrid.has_value())
         return invalid("RTP AU readiness and display grid");
+    if (outer.videoPlan.sharedSource && outer.videoPlan.sharedSource->copy &&
+        outer.videoPlan.sharedSource->copy->frameProduct !=
+            (coded ? MediaVideoFrameLineageProduct::SourceDisplayPoint : MediaVideoFrameLineageProduct::CanonicalInterval))
+        return invalid("Source copy must preserve the planned decoder frame product");
     if (coded) {
         const auto& rate = outer.videoParameters.frameRate;
         if (outer.videoPlan.selected.decoderLineagePropagation != MediaVideoLineagePropagation::CodecCopyOpaque ||

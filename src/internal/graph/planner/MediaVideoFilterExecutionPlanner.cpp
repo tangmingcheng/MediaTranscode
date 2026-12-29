@@ -29,9 +29,9 @@ namespace media::ffmpeg::graph {
 
 ::media::Result<MediaVideoFilterExecutionPlan> MediaVideoFilterExecutionPlanner::sourceCopy(
     MediaRational sourceFrameRate, MediaRational sourceSampleAspectRatio,
-    MediaVideoFilterIsolationEvidence evidence)
+    MediaVideoFilterIsolationEvidence evidence, MediaVideoFrameLineageProduct frameProduct)
 {
-    MediaVideoFilterExecutionPlan plan{MediaVideoFilterTimingAuthority::SourceFrame, MediaVideoFrameLineageProduct::CanonicalInterval,
+    MediaVideoFilterExecutionPlan plan{MediaVideoFilterTimingAuthority::SourceFrame, frameProduct,
         MediaVideoFilterAspectPolicy::PreserveSourceAspect,
         std::move(evidence), sourceFrameRate, sourceSampleAspectRatio};
     if (!plan.valid()) return ::media::Result<MediaVideoFilterExecutionPlan>::failure(

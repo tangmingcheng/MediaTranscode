@@ -60,9 +60,9 @@ try
     if (time.num <= 0 || time.den <= 0 ||
         (packet && (packet->packet()->pts != lineage->packetPresentation ||
             time.num != lineage->packetTimeBase.num || time.den != lineage->packetTimeBase.den)) ||
-        (frame && frame->frame()->pts == AV_NOPTS_VALUE)) {
+        (frame && (frame->frame()->pts == AV_NOPTS_VALUE || !frame->videoIngressNs()))) {
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Video decode buffer requires authoritative packet or decoded frame timing"));
+            "Video decode buffer requires authoritative packet or decoded frame timing and ingress"));
     }
     std::shared_ptr<const MediaVideoDisplayLineage> display;
     if (frame) {
@@ -71,7 +71,7 @@ try
         display = std::allocate_shared<MediaVideoDisplayLineage>(
             std::pmr::polymorphic_allocator<MediaVideoDisplayLineage>{&allocation},
             MediaVideoDisplayLineage{lineage, *decodedSequence, frame->frame()->pts,
-                time, projected.value(), firstAfterRecovery});
+                time, projected.value(), *frame->videoIngressNs(), firstAfterRecovery});
     }
     return Result::success(std::allocate_shared<MediaVideoDecodeBuffer>(
         std::pmr::polymorphic_allocator<MediaVideoDecodeBuffer>{&allocation}, ConstructionKey{},

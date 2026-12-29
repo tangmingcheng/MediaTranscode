@@ -112,7 +112,7 @@ Result<MediaPresentationSurface> MediaPresentationVideoPlanner::verifySurface(Me
     if (!plan.filterExecution)
         return Format::failure(ErrorInfo::notInitialized("Missing verified display filter execution"));
     auto copy = MediaVideoFilterExecutionPlanner::sourceCopy(stream.frameRate,
-        stream.sampleAspectRatio, plan.filterExecution->output);
+        stream.sampleAspectRatio, plan.filterExecution->output, MediaVideoFrameLineageProduct::CanonicalInterval);
     if (!copy) return Format::failure(copy.error());
     if (!plan.filterExecution->inputConsumption)
         return Format::failure(ErrorInfo::notInitialized("Missing display filter consumption evidence"));

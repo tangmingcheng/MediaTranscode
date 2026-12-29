@@ -45,9 +45,9 @@ std::uint64_t MediaVideoIngressLineage::generation() const noexcept
             if constexpr (std::is_same_v<Product, const MediaCanonicalLineage>) {
                 return validateMediaCanonicalLineage(*value);
             } else if constexpr (std::is_same_v<Product, const MediaVideoDisplayLineage>) {
-                if (!value->accessUnit || value->decodedSequence == 0)
+                if (!value->accessUnit || value->decodedSequence == 0 || value->receivedAtNs <= 0)
                     return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                        "Video display lineage requires AU identity and decoded sequence"));
+                        "Video display lineage requires AU identity, decoded sequence and ingress"));
                 if (auto status = validateMediaCodecLineage(MediaCodecLineage{value->accessUnit}); !status)
                     return status;
                 auto projected = projectMediaDecodedVideoPresentation(*value->accessUnit,

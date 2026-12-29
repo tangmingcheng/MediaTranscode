@@ -899,7 +899,9 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     const bool dynamicVideo = options.parameters.execution.streamSet == MediaTranscodeStreamSet::VideoOnly && !publish;
     if (plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame &&
         (dynamicVideo || !options.hdmiPortIds.empty())) {
-        auto shared = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource);
+        auto shared = MediaVideoSharedSourcePlanner::plan(plan.videoPlan.selected, plan.preparedVideoSource,
+            accessUnitPeriod ? MediaVideoFrameLineageProduct::SourceDisplayPoint
+                             : MediaVideoFrameLineageProduct::CanonicalInterval);
         if (!shared) return PlanResult::failure(shared.error());
         plan.videoPlan.sharedSource = std::move(shared).value();
     }

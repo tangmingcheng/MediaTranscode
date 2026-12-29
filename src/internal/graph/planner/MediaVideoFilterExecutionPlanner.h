@@ -10,6 +10,6 @@ public:
     static ::media::Result<MediaVideoFilterExecutionPlan> forNegotiatedOutput(std::string filterDescription, MediaVideoFrameLineageProduct frameProduct);
     static ::media::Result<MediaVideoFilterExecutionPlan> sourceCopy(
         MediaRational sourceFrameRate, MediaRational sourceSampleAspectRatio,
-        MediaVideoFilterIsolationEvidence evidence);
+        MediaVideoFilterIsolationEvidence evidence, MediaVideoFrameLineageProduct frameProduct);
 };
 } // namespace media::ffmpeg::graph

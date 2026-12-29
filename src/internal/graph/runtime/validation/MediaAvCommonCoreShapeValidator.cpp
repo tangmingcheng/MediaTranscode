@@ -225,7 +225,11 @@ const GroupOptionContract* findContract(
             return invalid("Packet preview requires a source isolation filter");
         auto isolation = MediaVideoFilterExecutionPlanCodec::decode(source->options);
         if (!isolation) return ::media::Status::failure(isolation.error());
-        if (isolation.value().timing != MediaVideoFilterTimingAuthority::SourceFrame ||
+        const auto requiredProduct = binding.plan.startup.videoReadiness ==
+            MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            ? MediaVideoFrameLineageProduct::SourceDisplayPoint : MediaVideoFrameLineageProduct::CanonicalInterval;
+        if (isolation.value().frameProduct != requiredProduct ||
+            isolation.value().timing != MediaVideoFilterTimingAuthority::SourceFrame ||
             isolation.value().output.allocation != MediaVideoFilterAllocation::IndependentOutputPool ||
             isolation.value().output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)
             return invalid("Packet preview requires completed independent source frames");

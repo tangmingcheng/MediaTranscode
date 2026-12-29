@@ -191,7 +191,9 @@ bool VideoFilterNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
             "VideoFilterNode display points require a planned lineage registry"));
     m_executionPlan = std::move(execution).value();
     if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint &&
-        !sourceReferenceResource())
+        (!sourceLineageResource() ||
+         (m_executionPlan->timing == MediaVideoFilterTimingAuthority::PreparedEncoderMetadata &&
+          !sourceReferenceResource())))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Display filter requires its exact source allocation owner"));
     auto input = MediaVideoFrameContractValidator::contractFromOptions(
@@ -454,7 +456,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
     request.options = nodeOptions(context);
     request.firstFrame = firstFrame;
     request.inputTimeBase = toAVRational(inputTimeBase);
-    if (!displayPoints) request.inputFrameRate = inputFrameRate;
+    if (!displayPoints || m_executionPlan->timing == MediaVideoFilterTimingAuthority::SourceFrame)
+        request.inputFrameRate = inputFrameRate;
     request.sampleAspectRatio = pixelAspect;
 
     filterLog(MediaGraphDiagnosticLevel::State,
@@ -818,6 +821,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
                 display->presentation < *m_lineageState->lastDisplayPresentation))
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "VideoFilterNode spatial filter changed display timing or order"));
+        // The selected picture may have been reordered by the decoder.
+        receivedAtNs = display->receivedAtNs;
         m_lineageState->lastDisplaySequence = display->decodedSequence;
         m_lineageState->lastDisplayPresentation = display->presentation;
     }
@@ -862,7 +867,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
         output = std::move(canonical).value();
     } else if (display) {
         auto source = MediaVideoDecodeBuffer::withDisplayLineage(
-            *sourceReferenceResource(), output, std::move(display));
+            *sourceLineageResource(), output, std::move(display));
         if (!source) return ::media::Status::failure(source.error());
         output = std::move(source).value();
     }

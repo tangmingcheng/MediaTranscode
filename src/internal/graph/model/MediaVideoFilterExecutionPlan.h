@@ -53,8 +53,13 @@ struct MediaVideoFilterExecutionPlan final {
         if (inputConsumption && *inputConsumption != MediaVideoFilterInputConsumption::ImmediateSingleOutput) return false;
         if (frameProduct != MediaVideoFrameLineageProduct::CanonicalInterval &&
             frameProduct != MediaVideoFrameLineageProduct::SourceDisplayPoint) return false;
-        if (frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint &&
-            timing != MediaVideoFilterTimingAuthority::PreparedEncoderMetadata) return false;
+        // Isolating a synchronized decoded picture precedes interval construction.
+        // This stage must return an independent surface and the exact picture
+        // token, not associate an output with the most recent input slot.
+        if (timing == MediaVideoFilterTimingAuthority::SourceFrame &&
+            frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint &&
+            (inputConsumption || output.allocation != MediaVideoFilterAllocation::IndependentOutputPool ||
+             output.completion != MediaVideoFilterCompletion::SynchronousOnReturn)) return false;
         if (output.filterDescription.empty() || aspect != MediaVideoFilterAspectPolicy::PreserveSourceAspect) return false;
         if (timing != MediaVideoFilterTimingAuthority::PreparedEncoderMetadata &&
             (timing != MediaVideoFilterTimingAuthority::SourceFrame ||
