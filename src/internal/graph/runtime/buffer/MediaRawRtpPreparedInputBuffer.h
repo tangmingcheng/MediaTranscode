@@ -106,7 +106,8 @@ public:
         const MediaRtpIngressPlan& plan) const;
     bool preparedReplayDrained() const noexcept;
     void notifyRtpDrain() noexcept override;
-    ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs() const;
+    ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs(
+        std::optional<MediaRtpUdpChannel> channel) const;
     ::media::Status discardReplayMedia();
     ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);

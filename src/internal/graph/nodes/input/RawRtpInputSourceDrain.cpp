@@ -7,6 +7,7 @@
 #include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <algorithm>
+#include <chrono>
 #include <string>
 
 namespace media::ffmpeg::graph {
@@ -129,22 +130,50 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     return MediaRtpClosedClockMember{member.ingressGeneration, member.ssrc, member.closeDeadlineNs};
 }
 
-::media::Status RawRtpInputNode::expireRtpReorder(std::chrono::steady_clock::time_point now)
+::media::Status RawRtpInputNode::advanceRtpTimers(MediaGraphExecutionContext& context,
+    std::int64_t throughNs, std::optional<MediaRtpUdpChannel> observedChannel)
 {
-    if (sharedRtpDrainEnabled()) {
-        auto deadline = m_protocol->nextReorderDeadlineNs();
-        if (!deadline || now.time_since_epoch() < std::chrono::nanoseconds(*deadline))
-            return ::media::Status::success();
+    const auto now = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(throughNs));
+    if (!sharedRtpDrainEnabled()) {
+        auto status = queueClockTransition(context, throughNs);
+        if (!status || !m_events.empty()) return status;
+        return m_protocol->expire(now);
+    }
 
-        // The worker can resume after the gap's deadline with the missing
-        // packet already captured. Respect replay, staged and leased data.
-        // Successor observations cannot fill a gap in the closing member.
+    // Idle expiry must not overtake observations still in replay, staging or
+    // a lease. On delivery the entry itself is the next channel observation.
+    // Clock evidence is valid at equality, a reorder gap expires at equality.
+    if (!observedChannel || *observedChannel == MediaRtpUdpChannel::Rtcp) {
+        const auto deadline = m_protocol->nextClockDeadlineNs();
+        if (deadline && throughNs > *deadline) {
+            auto evaluationNs = throughNs;
+            if (!observedChannel) {
+                auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(MediaRtpUdpChannel::Rtcp);
+                if (!boundary) return ::media::Status::failure(boundary.error());
+                if (!boundary.value()) return ::media::Status::failure(::media::ErrorInfo::internalError(
+                    "RTCP capture boundary is missing"));
+                evaluationNs = (std::min)(evaluationNs, *boundary.value());
+            }
+            if (evaluationNs > *deadline) {
+                auto status = queueClockTransition(context, evaluationNs);
+                if (!status || !m_events.empty()) return status;
+            }
+        }
+    }
+    if (observedChannel && *observedChannel != MediaRtpUdpChannel::Rtp)
+        return ::media::Status::success();
+    auto deadline = m_protocol->nextReorderDeadlineNs();
+    if (!deadline || throughNs < *deadline) return ::media::Status::success();
+    if (!observedChannel) {
+        // A successor cannot fill a gap in the closing member. Its time
+        // must not hold the prior member's reorder clock at the cutoff.
         if (const auto closed = closedClockMember())
             *deadline = (std::min)(*deadline, closed->captureCutoffNs);
-        auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
-        if (!watermark) return ::media::Status::failure(watermark.error());
-        if (!watermark.value() || *watermark.value() < *deadline)
-            return ::media::Status::success();
+        auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(MediaRtpUdpChannel::Rtp);
+        if (!boundary) return ::media::Status::failure(boundary.error());
+        if (!boundary.value()) return ::media::Status::failure(::media::ErrorInfo::internalError(
+            "RTP capture boundary is missing"));
+        if (*boundary.value() < *deadline) return ::media::Status::success();
     }
     return m_protocol->expire(now);
 }
@@ -163,7 +192,7 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "Shared RTP drain requires its bounded capture receiver"));
     if (m_runtimeIngressBatch) return Result::success(false);
-    auto watermark = m_preparedReceiver->captureExclusiveBeforeNs();
+    auto watermark = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
     if (!watermark) return Result::failure(watermark.error());
     if (!watermark.value() || *watermark.value() < closed->captureCutoffNs)
         return Result::success(false);

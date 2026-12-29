@@ -830,7 +830,8 @@ bool MediaRawRtpPreparedInputBuffer::preparedReplayDrained() const noexcept
 }
 
 ::media::Result<std::optional<std::int64_t>>
-MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs() const
+MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs(
+    std::optional<MediaRtpUdpChannel> channel) const
 {
     using Result = ::media::Result<std::optional<std::int64_t>>;
     std::scoped_lock lock(m_mutex);
@@ -838,8 +839,22 @@ MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs() const
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP capture stopped"));
     if (!m_prepared || !m_replayActive || !m_runtimeIngress || !m_rtcpIngress || m_continuousSource)
         return Result::failure(::media::ErrorInfo::notInitialized("RTP capture boundary requires standalone runtime ingress"));
-    if (!m_retainingAfterGeneration && !m_prepared->datagrams.empty()) return Result::success(std::nullopt);
-    return Result::success(captureExclusiveBeforeNsLocked());
+    const bool replay = !m_retainingAfterGeneration && !m_prepared->datagrams.empty();
+    if (!channel) {
+        if (replay) return Result::success(std::nullopt);
+        return Result::success(captureExclusiveBeforeNsLocked());
+    }
+    auto boundary = channelBoundaryNsLocked(*channel == MediaRtpUdpChannel::Rtp ? 0 : 1);
+    if (replay) {
+        // Bootstrap is presented at one epoch. Successor replay is sorted
+        // and merged with live batches in observation order by receive().
+        if (!m_replayEpoch) return Result::failure(::media::ErrorInfo::notInitialized(
+            "RTP capture boundary requires the replay epoch"));
+        const auto front = m_replayingSuccessor ? m_prepared->datagrams.front()->observedAtNs
+                                              : m_replayEpoch->runtimeOriginNs;
+        boundary = (std::min)(boundary, front);
+    }
+    return Result::success(boundary);
 }
 
 std::int64_t MediaRawRtpPreparedInputBuffer::channelBoundaryNsLocked(std::size_t index) const noexcept
@@ -893,7 +908,7 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP runtime receive was stopped"));
     // A BYE on the other socket can arrive before we enter the wait.
     // Consume the notification only under the same lock as the wait predicate.
-    if (std::exchange(m_drainNotification, false) && !closingCutoffNs && !m_readyBatches[0])
+    if (std::exchange(m_drainNotification, false) && !closingCutoffNs)
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP peer announced source drain"));
     if (!m_readyBatches[0] && !rtcpReady())
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP runtime receive timed out"));

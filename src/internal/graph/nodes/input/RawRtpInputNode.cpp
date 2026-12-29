@@ -289,7 +289,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     const auto now = std::chrono::steady_clock::now();
     const std::int64_t nowNs = mediaSteadyClockNowNs();
-    if (auto status = queueClockTransition(context, nowNs); !status) {
+    if (auto status = advanceRtpTimers(context, nowNs, std::nullopt); !status) {
         return processProgress(status);
     }
     if (!m_events.empty()) {
@@ -297,7 +297,6 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         m_events.pop_front();
         return processProgress(emitOutput(context, event.first, event.second));
     }
-    if (auto status = expireRtpReorder(now); !status) return processProgress(status);
     if (auto status = drainPendingRtpItems(context); !status) return processProgress(status);
     if (!m_events.empty()) {
         auto event = std::move(m_events.front());
@@ -358,6 +357,15 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             while (m_runtimeIngressBatchIndex < entries.size() &&
                    m_events.empty() && m_packets.empty()) {
                 const auto& entry = entries[m_runtimeIngressBatchIndex];
+                if (sharedRtpDrainEnabled()) {
+                    auto status = advanceRtpTimers(context, entry.observedAtNanoseconds, entry.channel);
+                    if (!status) return processProgress(status);
+                    if (!m_events.empty()) break;
+                    if (m_protocol->hasPending()) {
+                        if (auto drained = drainPendingRtpItems(context); !drained) return processProgress(drained);
+                        continue; // Resolve every preceding gap before consuming this entry.
+                    }
+                }
                 auto successor = retainClosingSuccessor(entry);
                 if (!successor) {
                     if (successor.error().code == ::media::ErrorCode::WouldBlock) return processWaiting();
