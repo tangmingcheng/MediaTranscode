@@ -4999,3 +4999,19 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 
 - 14:57:47 1bf141ee，核验 13 个变更文件，PID 4124888。针对 D68，将解码帧的来源、首次接收时刻与显示点保留至共享滤镜输出，182 项，12 条 AVCodec::pix_fmts 既有弃用告警，无 RPATH/RUNPATH。构建成功，实时 CLI SHA-256 为 b2506cc075e21f6bc6d75719a71d40cbc0618bcf5af58e17b06c9ef233abd3b5。
 - 根据 [FFmpeg AVFrame::opaque_ref](https://ffmpeg.org/doxygen/trunk/structAVFrame.html) 与 [RGA 复制帧属性](https://github.com/nyanmisaka/ffmpeg-rockchip/blob/master/libavfilter/rkrga_common.c)，按返回令牌关联原帧。两位独立审查者对 27828300..1bf141ee 源码静态复审均 PASS。板机滤镜是否传递该身份仍须实测。
+
+### 2026-12-29 RKMPP D69 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，双轨 B 帧正常对照完成输出
+
+使用 1bf141ee 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384–62387 各减 500 发往板机，模式 clean。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63069 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd69-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd69- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200' -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62386?rtcpport=62387&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- D68 原规格重测，不注入损坏。943 帧，视频 19591 包、音频 676 包，RTCP 各 5 包。转发与两端抓包四路摘要逐一相同，内核抓包无丢弃，4 个接收套接字 drops=0。FFmpeg、转发退出 0。实际加载的 avcodec 和 MPP 摘要均与 D67 一致。
+- B 帧 PTS 开头相对值 0、7500、4500、1500、3000、6000。准入、DRM PRIME 解码及共享 RGA 滤镜输入输出均为 943，软件帧 0。首帧 PTS 3402473638，CFR 首区间起点相同，时长 1500/90000 秒。HDMI-A-1 等待，A-2 提交并计时 456 次，均值 109.653 ms，P95 上界 162.529 ms，峰 611.262 ms。
+- 网络视频 943 帧、AAC 735 个 PES，首 PTS 均 3000，全部步长分别为 1500 和 1920。TS/RTP 18942 报、RTCP 5，序号及 TS 连续计数无缺口，PCR 最大实际间隔 87.845 ms，发送超期 0，完整离线音视频解码退出 0。漂移 15 点，原始 −9070 至 9638 ns、滤波 −686 至 2410 ns，伸缩 −2 至 0 ppm，恢复标志 0。VLC 7 图抽查有变化，迟显 5 次 10–77 ms、上采样 108059、缩略图错误，quit 返回 0。
+- 第 1 代停源清退 7 项确认后等待，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 49.22%/196.86%，RSS 143 点 3576→36576 KiB，图载荷高水位 15567308 字节，21513 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 61/487，保留 client 12 未就绪及 cleaning misc group。桌面恢复 4K30。仅证明正常双轨链路，尚未验证损坏、物理拔插或内容级同步。
