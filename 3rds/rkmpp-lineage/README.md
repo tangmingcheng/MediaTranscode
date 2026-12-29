@@ -22,7 +22,7 @@ ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之
 
 ## RK3588 的 H.264 和 HEVC 异步 CBR 重编码
 
-.229 从 2026-12-28 使用配套的 `FFmpeg 92aec19-mt-pps-cbr-0bba7904` 与 `MPP 560734e83-mt-async-reencode-0bba7904`。开发前缀为 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr`。以该目录的 VERSION、SHA256SUMS 和实际进程映射辨认版本，原始 ABI 号不变。源码及部署依据见 [D19–D23](../../docs/hdmi-out.md)。
+.229 于 2026-12-29 更新为 `FFmpeg 92aec19-mt-pps-cbr-0bba7904` 与 `MPP 560734e83-mt-async-reencode-thread-a8865b46`。`ffenv on` 使用 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46`。以 VERSION、SHA256SUMS、pkg-config 的编译路径及实际进程映射核对版本，原始 ABI 号不变。D25 父目录 `/home/tang/ffmpeg-rkmpp-92aec19-pps-cbr` 保留供回退，验证范围及配置备份见 [D67](../../docs/hdmi-out.md)。
 
 1. 在 .229 已有 MPP 560734e83 的工程依赖基线上，依次应用 `mpp-async-frame-reencode.patch`、`mpp-intra-reencode-qp.patch`。
 2. 在 92aec19 的 PPS 基线上应用 `ffmpeg-async-cbr-reencode.patch`。应用前 rkmppenc.c / .h 的 SHA256 分别为 `f857fd22fc3ee7587f7c2fee121d7bdefa20e2ded2caeb71bdc3ccb8a9ad9422`、`f7b9e6d7e0dde553db0604541e2a67bfc58632487bf10944710feb265ecfb792`。
@@ -30,4 +30,4 @@ ffmpeg-encoder-cadence-readback.patch须在split-readback与output-validation之
 
 仅明确要求异步 CBR 重试的 AVC/HEVC 使用单硬件任务，当前图像完成硬件反馈及最终结算后再推进参考帧。超过或等于门限时按 [oneVPL 的 GetNewQP](https://github.com/intel/vpl-gpu-rt/blob/739358b5724c7190440e3658caeec38d1baf11eb/_studio/enctools/src/mfx_enctools_brc.cpp#L388-L419) 选择重试量化值。一次重试仍可能超过目标，必须保留发送侧实际字节和期限校验。D22、D23 仅复测过双输出离线等待时的网络连续性，接屏与物理拔插仍需验收。
 
-在 D25 的 560734e83-mt-async-reencode-0bba7904 源树上应用 `mpp-encoder-thread-result.patch`（LF SHA256 `759fd1ddd6c43286ab86b06ad723f6d09971b1fa2ae50268283f27d1023b41a4`）。D48 观察到 H.264 编码器启动失败，旧实现未记录创建返回值，无法排除真实系统错误。[POSIX 线程调度](https://man7.org/linux/man-pages/man3/pthread_create.3.html)允许工作线程先进入等待。与 [FFmpeg 工作线程](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/slicethread.c#L175) 相同，直接检查创建结果，编码器保留原生错误码，失败仍沿 mpp_init → mpp_clear 回收。内部 osal 启动函数改返 int，须重编整套 MPP。沿用原线程、锁、任务数、帧所有权及背压，不轮询或重试，不改变码率合同。只用于隔离版本验证，保留 D25 供回退。
+在 D25 的 560734e83-mt-async-reencode-0bba7904 源树上应用 `mpp-encoder-thread-result.patch`（LF SHA256 `759fd1ddd6c43286ab86b06ad723f6d09971b1fa2ae50268283f27d1023b41a4`）。D48 观察到 H.264 编码器启动失败，旧实现未记录创建返回值，无法排除真实系统错误。[POSIX 线程调度](https://man7.org/linux/man-pages/man3/pthread_create.3.html)允许工作线程先进入等待。与 [FFmpeg 工作线程](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/slicethread.c#L175) 相同，直接检查创建结果，编码器保留原生错误码，失败仍沿 mpp_init → mpp_clear 回收。内部 osal 启动函数改返 int，须重编整套 MPP。沿用原线程、锁、任务数、帧所有权及背压，不轮询或重试，不改变码率合同。在 D52 的隔离版本通过原规格复测后，将配套库一起启用。编译用 .pc 的 libdir、includedir 和私有依赖也必须指向同一前缀。
