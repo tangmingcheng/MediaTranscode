@@ -280,6 +280,10 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::trySubmitNew(
             ::media::ErrorInfo::invalidArgument(
                 "Datagram transmit job exceeds planner batch or burst bound")));
     }
+    auto evidence = m_evidence->drainAvailable(now);
+    if (!evidence) {
+        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
+    }
     auto reservations = m_evidence->reserveBeforeSubmit(
         endpointId, m_evidenceIdsScratch, m_launchTimesScratch, now,
         m_pending->reservations);
@@ -330,6 +334,10 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::retryPending(
             ::media::ErrorInfo::invalidArgument(
                 "Datagram retry requires a successful writable wait")));
     }
+    auto evidence = m_evidence->drainAvailable(now);
+    if (!evidence) {
+        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
+    }
     return submitPending(now);
 }
 
@@ -365,10 +373,6 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
         return terminateSubmit(mediaDatagramTransmitError(
             ::media::ErrorInfo::ioFailure(
                 "Datagram submit exceeded its original deadline")));
-    }
-    auto evidence = m_evidence->drainAvailable(now);
-    if (!evidence) {
-        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
     }
     auto& endpoint = m_endpoints.at(m_pending->endpointId);
     auto submitted = endpoint.port->trySubmit(m_pending->portRequests);

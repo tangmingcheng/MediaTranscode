@@ -1260,6 +1260,8 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                        << " evidence_late=" << evidence.late
                        << " evidence_duplicate=" << evidence.duplicate
                        << " evidence_unmatched=" << evidence.unmatched
+                       << " evidence_retired_pending=" << evidence.retiredPending
+                       << " evidence_retired_drained=" << evidence.retiredDrained
                        << " evidence_coverage_complete="
                        << (evidence.transmitTimestampCoverageComplete ? 1 : 0)
                        << " aggregate_effective_socket_bytes="
