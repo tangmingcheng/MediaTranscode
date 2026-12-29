@@ -4674,3 +4674,20 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
 - 节点 1 RawRtpInputNode 仅准入 359 帧，12:26:59.940 报 InvalidArgument: HEVC RTP payload NAL header is invalid。12:27:00.183 节点 5/15 报 Cancelled: Input channel aborted，workerErrors=3，CLI 自行退出 1。A-1 等待跳过 334，A-2 提交 166，无计时样本。TS/RTP 视频 317 帧、6137 报，RTCP 1，序号和 CC 连续，PTS 步长 1500，发送证据 4391，超期 0，离线只解出故障前 317 帧，退出 0。VLC 5 图抽查有运动，迟显 16–83 ms、缩略图错误，quit 退出 0。保留 client 12 未就绪和 MPP cleaning misc group。
 - 单核均值/峰值 62.37%/77.01%，RSS 46 点首/峰/末 4252/32744/31976 KiB。图载荷峰值 15251514 字节，6104 次预约释放平衡，边 16/17 丢弃 22/190。单视频无 A/V 漂移，桌面恢复 4K30。已复现单包导致整链退出，缺现场原包，无法断定现场 F、TID 或上游原因。
 - 处理计划依据 [RFC 7798](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.3)、[RFC 6184](https://www.rfc-editor.org/rfc/rfc6184.html#section-5.8)、[GStreamer 的 AU 关键帧等待](https://gstreamer.freedesktop.org/documentation/rtp/rtph265depay.html#rtph265depay:wait-for-keyframe) 和 [WebRTC 的无效负载拒收](https://webrtc.googlesource.com/src/+/refs/heads/main/video/rtp_video_stream_receiver2.cc#1397)。在现有重排后单一持有线程按类型隔离损坏，整帧清退并归还预约，保留时钟、代际和后继包。等可独立解码的画面，跳过依赖旧图的 RASL；重复异常合并，保留原错、包身份和计数。准备探测和运行共用。平台收包、批处理、背压、时限、容量和配置校验不变，不新增线程、反馈会话或对外参数。
+
+### 2026-12-29 RKMPP D50 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，D49 单包损坏后恢复及旧帧残留
+
+使用 23e7ec5c 与 D25 配套库。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63050 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd50-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd50- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- 2026-12-29 12:41:26 从 codex/hdmi-out 23e7ec5c 按内容摘要同步至 /home/tang/MediaTranscode，复测 D49 单包损坏。基础库 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr，out/build/rk-release 全 8 核 176/176，保留 AVCodec::pix_fmts 弃用警告。该目录实时 CLI SHA256 d030cd9db43c72ba058109d8cab1f9796bb4dab18d5247a3a126942eae4b212d，无 RPATH/RUNPATH，实载两库与 D25 一致。两名独立审查者初审指出协议字段过读及单单元 AP 冒充完整帧，两项修正后均对 227350d1..23e7ec5c 静态 PASS。按 [RFC 7798 §4.4.2](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.2) 分别验证 AP 数量、LayerId 和 TID，诊断仅记录有边界的协议字段。
+- 同 D49，第 360 帧中间 FU，序号 9517、SSRC 3254808683、时间戳 1264162513、UDP 载荷 1200 字节，62 01 00 c4 → 62 00 00 c4。FFmpeg 正常发送 943 帧，转发退出 0。视频 19591、RTCP 5，转发与两端摘要一致，无序号断点，抓包内核丢弃与套接字丢弃均 0。
+- 12:48:39.041 记录原错 HEVC RTP payload NAL header is invalid，整帧损坏 1，抑制同帧尾包 2，未封闭 0，等关键帧跳过 136。12:48:41.320 准入第 497 帧 CRA（首片 12234、末包 12406、时间戳 1264377013），跳过 RASL 4，恢复 1，准入 802，硬解 800（未 drain），编码接收 761，无软件帧。A-1 等待跳过 728，A-2 在 167 停顿后 12:48:41.525 增至 172，最终提交 391，无计时样本。串流未退出，源停后进入 waiting_for_input，观察结束 caller_stop 返回 0，节点 1 停机 Cancelled，workerErrors=0。桌面已恢复 4K30。
+- TS/RTP 15202 报、RTCP 10，序号和 CC 连续，PCR 最大间隔 85.756 ms，发送证据 4391、超期 0。758 帧全部离线解码退出 0。VLC 7 图中抽查恢复前后画面变化，迟显 11–1423 ms、缩略图错误，quit 退出 0。第 319、320、321、354 帧 PTS 差分别为 199581、3000、16567、6000 tick，其余 753 次 1500。恢复后帧率节点先收 1264164013、1264167013 再到 CRA，前两帧属于损坏前解码缓存，12:48:42.040 下游请求帧内刷新。保留迟到、3 帧编码与发送差、MPP client 12 未就绪和 cleaning misc group，待查，不判完整验收。
+- 单核均值/峰值 28.58%/93.85%，RSS 143 点首/峰/末 5296/31380/31380 KiB，stalledIntervals=3，边 16/17 丢弃 72/409。图载荷峰值 15279220 字节，15823 次预约释放平衡，压力失败 0。单视频无 A/V 漂移。本项仅证明受控非法 TID 后恢复，未获得原现场包或本轮物理观察。
