@@ -36,7 +36,7 @@ Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const s
         const int error = errno;
         return Prepared::failure(ErrorInfo::ioFailure("HDMI VIDIOC_SUBSCRIBE_EVENT", error));
     }
-    auto video = probeRkHdmiVideoSignal(session->m_descriptor);
+    auto video = probeRkHdmiVideoSignal(session->m_descriptor, RkHdmiOpenProbe{});
     if (!video) return Prepared::failure(video.error());
     auto audio = probeRkHdmiAudioRate(session->m_descriptor);
     if (!audio) return Prepared::failure(audio.error());
@@ -53,9 +53,9 @@ Result<std::unique_ptr<RkHdmiCaptureSession>> RkHdmiCaptureSession::open(const s
     return Prepared::success(std::move(session));
 }
 
-Result<void> RkHdmiCaptureSession::verifySignal() const
+Result<void> RkHdmiCaptureSession::verifySignal(const RkHdmiProbeTrigger& trigger) const
 {
-    auto current = probeRkHdmiVideoSignal(m_descriptor);
+    auto current = probeRkHdmiVideoSignal(m_descriptor, trigger);
     if (!current) return Result<void>::failure(current.error());
     const auto& before = m_video.timings;
     const auto& after = current.value().timings;
@@ -94,7 +94,8 @@ Result<void> RkHdmiCaptureSession::checkSourceEvents() const
             return Result<void>::failure(ErrorInfo::ioFailure("HDMI VIDIOC_DQEVENT", error));
         }
         if (event.type == V4L2_EVENT_SOURCE_CHANGE) {
-            if (auto status = verifySignal(); !status) return status;
+            const RkHdmiSourceChange change{event.sequence, event.u.src_change.changes};
+            if (auto status = verifySignal(change); !status) return status;
             return Result<void>::failure(ErrorInfo::hardwareUnavailable(
                 "HDMI source changed; reopen capture with the newly detected timing"));
         }
