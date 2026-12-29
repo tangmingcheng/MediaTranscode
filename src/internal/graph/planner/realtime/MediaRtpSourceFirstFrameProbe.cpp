@@ -297,12 +297,13 @@ namespace {
             if (auto valid = MediaRtpVideoParameterSetValidator::validateBinding(
                     {packet.data, static_cast<std::size_t>(packet.size)}, plan.signaling.facts, false); !valid)
                 return Result::failure(valid.error());
-            if (!evidence.firstRandomAccessTimestamp) {
+            if (!evidence.firstRandomAccessTimestamp || interrupted) {
                 if (!(packet.flags & AV_PKT_FLAG_KEY)) {
                     ++evidence.skippedBeforeRandomAccess;
                     return Result::success(true);
                 }
-                evidence.firstRandomAccessTimestamp = rtpTimestamp;
+                if (!evidence.firstRandomAccessTimestamp) evidence.firstRandomAccessTimestamp = rtpTimestamp;
+                interrupted = false;
             }
             ::media::ffmpeg::PacketPtr cloned;
             const AVPacket* submittedPacket = &packet;
@@ -379,6 +380,10 @@ namespace {
                 for (const auto& packet : ordered.packets) {
                     auto units = depacketizer.value()->push(packet);
                     if (!units) return Result::failure(units.error());
+                    if (units.value().damage || units.value().abandonedTimestamp) {
+                        ++evidence.discontinuities;
+                        interrupted = *plan.depacketizer.waitForKeyFrameAfterLoss;
+                    }
                     if (units.value().accessUnits.size() > storage.value().maximumAccessUnitsPerPush)
                         return Result::failure(::media::ErrorInfo::internalError("RTP probe AU count exceeds plan"));
                     for (const auto& unit : units.value().accessUnits) {
@@ -405,7 +410,7 @@ namespace {
                 ? "Snapshot lacks verified input PTS and decoded identity reorder witnesses"
                 : "Snapshot lacks a decoded frame with verified source identity";
         else if (!evidence.firstFrame) evidence.insufficiency = interrupted
-            ? "Snapshot has a sequence gap after decoder submission; reset before replay"
+            ? "Snapshot lacks a complete random-access picture after video damage"
             : "Snapshot has no complete random-access prefix yielding a first frame";
         return EvidenceResult::success(std::move(evidence));
     } catch (const std::bad_alloc&) {

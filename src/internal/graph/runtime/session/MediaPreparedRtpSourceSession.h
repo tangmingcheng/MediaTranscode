@@ -143,6 +143,7 @@ public:
     ::media::Result<MediaRtpClockGroupSession> takeClockGroup(
         const MediaRtpClockGroupSessionConfig& expected);
     const MediaPreparedRtpSourceSessionPlan& plan() const noexcept { return m_plan; }
+    std::optional<MediaRtpVideoAdmission> videoAdmission() const;
     // Called only after successful seal; the product is immutable thereafter.
     const MediaPreparedRtpStorageAdmission* sealedAdmission() const noexcept
     { return m_plan.sealedAdmission ? &*m_plan.sealedAdmission : nullptr; }

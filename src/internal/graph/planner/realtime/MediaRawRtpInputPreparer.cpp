@@ -1,5 +1,6 @@
 #include "internal/graph/planner/realtime/MediaRawRtpInputPreparer.h"
 
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
 #include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
 #include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
@@ -262,6 +263,7 @@ namespace {
     std::optional<Clock::time_point> firstMatchingPacketAt;
     bool signalingComplete =
         plan.authoritativeVideoSignaling.has_value();
+    bool reportedDamage = false;
     const auto observeReordered = [&](MediaRtpReorderResult reordered)
         -> ::media::Status {
         for (const auto& discontinuity : reordered.discontinuities) {
@@ -286,6 +288,19 @@ namespace {
                 signalingComplete =
                     plan.authoritativeVideoSignaling.has_value();
                 videoIngressObservation->reset();
+            }
+            if (observation.value().sample != MediaRtpVideoSample::Continuous && frameRateObserver)
+                frameRateObserver->discontinuity();
+            if (observation.value().sample == MediaRtpVideoSample::Damaged) {
+                if (!reportedDamage && observation.value().damage) {
+                    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::PlannerInput,
+                        "rtp_video_integrity state=probe_discard ssrc=" + std::to_string(packet.ssrc) +
+                        " sequence=" + std::to_string(packet.sequenceNumber) +
+                        " timestamp=" + std::to_string(packet.timestamp) +
+                        " reason=\"" + std::string(observation.value().damage->reason) + "\"");
+                    reportedDamage = true;
+                }
+                continue;
             }
             signalingComplete =
                 plan.authoritativeVideoSignaling.has_value() ||

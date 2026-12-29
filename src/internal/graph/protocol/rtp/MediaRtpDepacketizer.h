@@ -4,6 +4,7 @@
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
 #include "internal/graph/protocol/rtp/MediaRtpAccessUnitContinuity.h"
+#include "internal/graph/protocol/rtp/MediaRtpVideoDamage.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "media_transcode/Result.h"
 #include "internal/graph/runtime/storage/MediaLineageVector.h"
@@ -36,6 +37,11 @@ struct MediaRtpDepacketizerResult final {
     explicit MediaRtpDepacketizerResult(MediaLineageAllocationScope allocation)
         : accessUnits(MediaLineageAllocator<MediaRtpAccessUnit>{std::move(allocation)}) {}
     MediaLineageVector<MediaRtpAccessUnit> accessUnits;
+    // A new packet can both prove loss of the prior marker and start a
+    // complete random-access picture. Never discard that second observation.
+    std::optional<std::uint32_t> abandonedTimestamp;
+    std::optional<MediaRtpVideoDamage> damage;
+    bool skippedLeadingPicture = false;
 };
 
 enum class MediaRtpAssemblyState { Empty, Incomplete };
@@ -46,10 +52,13 @@ public:
     virtual ::media::Result<MediaRtpDepacketizerResult> push(const MediaRtpPacket& packet) = 0;
     virtual void discontinuity(MediaRtpAssemblyReset cause) noexcept = 0;
     virtual MediaRtpAssemblyState assemblyState() const noexcept = 0;
+    bool suppressesTimestamp(std::uint32_t timestamp) const noexcept
+    { return m_continuity.suppresses(timestamp); }
 protected:
     explicit MediaRtpDepacketizer(MediaLineageAllocationScope allocation)
         : m_allocation(std::move(allocation)) {}
     const MediaLineageAllocationScope& allocation() const noexcept { return m_allocation; }
+    MediaRtpAccessUnitContinuity m_continuity;
 private:
     MediaLineageAllocationScope m_allocation;
 };

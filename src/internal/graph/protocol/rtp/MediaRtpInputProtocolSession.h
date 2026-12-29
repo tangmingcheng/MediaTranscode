@@ -19,6 +19,18 @@ struct MediaRtpInputDrainSnapshot final {
     MediaRtpAssemblyState assembly;
 };
 
+struct MediaRtpVideoAdmission final {
+    std::uint64_t clockWaitPackets = 0;
+    std::uint64_t markersWithoutUnit = 0;
+    std::uint64_t keyframeWaitUnits = 0;
+    std::uint64_t admittedUnits = 0;
+    std::uint64_t damagedUnits = 0;
+    std::uint64_t abandonedUnits = 0;
+    std::uint64_t suppressedPackets = 0;
+    std::uint64_t skippedLeadingPictures = 0;
+    std::uint64_t recoveries = 0;
+};
+
 struct MediaRtpPacketAllocationAction final {
     bool drop;
     bool releaseExisting;
@@ -75,6 +87,7 @@ public:
     void releasePayloadState() noexcept;
     void resetAssembly(MediaRtpAssemblyReset cause) noexcept;
     void requireKeyframe() noexcept;
+    MediaRtpVideoAdmission videoAdmission() const noexcept { return m_videoAdmission; }
     // Prepare, output materialization and commit share the caller's source lock
     // (or sole Raw owner thread). Never retain this product across a wait;
     // tracker identity/revision rejects stale state, pending RTP is not copied.
@@ -101,6 +114,7 @@ private:
         MediaRtpInputClockSession clock, std::unique_ptr<MediaRtpDepacketizer> depacketizer,
         MediaLineageAllocationScope allocation);
     ::media::Status enqueueReordered(MediaRtpReorderResult reordered, std::uint64_t generationBefore);
+    void observeVideoIntegrity(const MediaRtpPacket& packet, const MediaRtpDepacketizerResult& result);
     MediaRtpDepacketizerConfig m_config;
     MediaPreparedRtpAccessUnitEnvelope m_envelope;
     MediaLineageUniquePtr<MediaRtpReorderBuffer> m_reorder;
@@ -114,6 +128,8 @@ private:
         std::int64_t firstReceivedAtNs;
     };
     std::optional<ReservedAccessUnit> m_reservedAccessUnit;
+    MediaRtpVideoAdmission m_videoAdmission;
+    bool m_damagedVideo = false;
     bool m_waitingForKeyFrame = false;
     bool m_waitingForClockEvidence = false;
 };

@@ -25,6 +25,9 @@ public:
             m_unprovenTimestamp = damaged->timestamp;
     }
 
+    bool suppresses(std::uint32_t timestamp) const noexcept
+    { return m_unprovenTimestamp == timestamp; }
+
     bool accept(std::uint32_t timestamp) noexcept
     {
         if (!m_waitingForBoundary) return true;

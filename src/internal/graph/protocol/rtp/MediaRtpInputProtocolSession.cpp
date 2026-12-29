@@ -1,7 +1,12 @@
 #include "internal/graph/protocol/rtp/MediaRtpInputProtocolSession.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/rtp/MediaRtpDepacketizerFactory.h"
 #include "internal/graph/protocol/rtp/depacketizer/MediaAacRtpDepacketizer.h"
 #include "internal/graph/utils/MediaAsciiStringUtils.h"
+
+extern "C" {
+#include <libavcodec/packet.h>
+}
 
 #include <algorithm>
 #include <new>
@@ -99,7 +104,19 @@ try {
 bool MediaRtpInputProtocolSession::hasPending() const noexcept { return !m_pending->empty(); }
 const MediaRtpInputProtocolSession::PendingItem& MediaRtpInputProtocolSession::pendingFront() const
 { return m_pending->front(); }
-void MediaRtpInputProtocolSession::consumeFront() { m_pending->pop_front(); }
+void MediaRtpInputProtocolSession::consumeFront()
+{
+    // Count once at ordered consumption, never on a preparation retry.
+    if (const auto* packet = std::get_if<MediaRtpPacket>(&m_pending->front());
+        packet && m_config.streamKind == MediaStreamKind::Video) {
+        if (m_waitingForClockEvidence) ++m_videoAdmission.clockWaitPackets;
+        else if (m_depacketizer->suppressesTimestamp(packet->timestamp)) {
+            ++m_videoAdmission.suppressedPackets;
+            if (packet->marker) ++m_videoAdmission.markersWithoutUnit;
+        }
+    }
+    m_pending->pop_front();
+}
 
 bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept
 {
@@ -119,6 +136,7 @@ bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDisconti
     MediaRtpDiscontinuityReason reason, MediaRtpPreparedClockObservation prepared)
 {
     if (auto status = m_clock.commitClockObservation(std::move(prepared)); !status) return status;
+    m_damagedVideo = false;
     m_depacketizer->discontinuity(reason);
     requireKeyframe();
     releasePayloadState();
@@ -129,8 +147,10 @@ bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDisconti
     const MediaRtpPacket& packet, std::size_t heldReservations) const
 try {
     using Result = ::media::Result<MediaRtpPacketPreparation>;
-    if (m_waitingForClockEvidence) return Result::success(MediaRtpPacketAllocationAction{true, false,
-        MediaLineageVector<std::uint64_t>{MediaLineageAllocator<std::uint64_t>{m_allocation}}});
+    if (m_waitingForClockEvidence || m_depacketizer->suppressesTimestamp(packet.timestamp)) {
+        return Result::success(MediaRtpPacketAllocationAction{true, false,
+            MediaLineageVector<std::uint64_t>{MediaLineageAllocator<std::uint64_t>{m_allocation}}});
+    }
     const auto codec = lowercaseAscii(m_config.codecName);
     MediaRtpPacketAllocationAction action{false,
         (codec == "h264" || codec == "hevc") && m_reservedAccessUnit &&
@@ -205,7 +225,15 @@ try {
     auto firstReceivedAtNs = *packet.receivedAtNs;
     if (m_reservedAccessUnit && m_reservedAccessUnit->timestamp == packet.timestamp)
         firstReceivedAtNs = (std::min)(firstReceivedAtNs, m_reservedAccessUnit->firstReceivedAtNs);
-    const bool release = count || packet.marker;
+    const bool video = m_config.streamKind == MediaStreamKind::Video;
+    if (video) {
+        if (media.value().damage || media.value().abandonedTimestamp) requireKeyframe();
+        observeVideoIntegrity(packet, media.value());
+    }
+    // Retire a damaged non-marker's lease immediately. The shared reorder
+    // queue may already hold the next complete random-access picture.
+    const bool release = count || packet.marker ||
+        (video && m_depacketizer->assemblyState() == MediaRtpAssemblyState::Empty);
     if (release)
         releasePayloadState();
     else
@@ -217,9 +245,68 @@ try {
         ::media::ErrorInfo::allocationFailed("RTP completion owner allocation failed"));
 }
 
+void MediaRtpInputProtocolSession::observeVideoIntegrity(
+    const MediaRtpPacket& packet, const MediaRtpDepacketizerResult& result)
+{
+    if (result.skippedLeadingPicture) {
+        ++m_videoAdmission.skippedLeadingPictures;
+        ++m_videoAdmission.markersWithoutUnit;
+    }
+    const bool damaged = result.damage || result.abandonedTimestamp;
+    if (result.damage) ++m_videoAdmission.damagedUnits;
+    if (result.abandonedTimestamp) ++m_videoAdmission.abandonedUnits;
+    const bool first = damaged && !m_damagedVideo;
+    m_damagedVideo = m_damagedVideo || damaged;
+    if (!m_damagedVideo || !mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+    const bool candidate = !result.accessUnits.empty() && result.accessUnits.front().packet &&
+                           (result.accessUnits.front().packet->flags & AV_PKT_FLAG_KEY);
+    if (!first && !candidate) return;
+    const auto context = " codec=" + m_config.codecName +
+        " generation=" + std::to_string(generation()) +
+        " ssrc=" + std::to_string(packet.ssrc) +
+        " pt=" + std::to_string(packet.payloadType) +
+        " sequence=" + std::to_string(packet.sequenceNumber) +
+        " timestamp=" + std::to_string(packet.timestamp) +
+        " marker=" + std::to_string(packet.marker) +
+        " payload_bytes=" + std::to_string(packet.payload.size());
+    if (first) {
+        std::string detail;
+        if (result.abandonedTimestamp)
+            detail += " missing_marker_timestamp=" + std::to_string(*result.abandonedTimestamp);
+        if (result.damage) {
+            detail += " reason=\"" + std::string(result.damage->reason) + "\"";
+            if (const auto offset = result.damage->payloadOffset) {
+                detail += " payload_offset=" + std::to_string(*offset);
+                // Only the protocol header at the proven defect, never the media payload.
+                if (*offset < packet.payload.size())
+                    detail += " octet0=" + std::to_string(packet.payload[*offset]);
+                if (*offset < packet.payload.size() && packet.payload.size() - *offset > 1)
+                    detail += " octet1=" + std::to_string(packet.payload[*offset + 1]);
+            }
+        }
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+            "rtp_video_integrity state=damaged" + context + detail);
+    }
+    if (candidate)
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+            "rtp_video_integrity state=random_access" + context +
+            " damaged_units=" + std::to_string(m_videoAdmission.damagedUnits) +
+            " abandoned_units=" + std::to_string(m_videoAdmission.abandonedUnits));
+}
+
 MediaRtpAccessUnitAdmission MediaRtpInputProtocolSession::admitAccessUnit(bool keyFrame) noexcept
 {
-    if (m_waitingForKeyFrame && !keyFrame) return {false, false};
+    if (m_waitingForKeyFrame && !keyFrame) {
+        ++m_videoAdmission.keyframeWaitUnits;
+        return {false, false};
+    }
+    if (m_config.streamKind == MediaStreamKind::Video) {
+        ++m_videoAdmission.admittedUnits;
+        if (m_damagedVideo && keyFrame) {
+            ++m_videoAdmission.recoveries;
+            m_damagedVideo = false;
+        }
+    }
     const bool recovered = m_waitingForKeyFrame;
     m_waitingForKeyFrame = false;
     return {true, recovered};
@@ -233,6 +320,7 @@ void MediaRtpInputProtocolSession::resetAssembly(MediaRtpAssemblyReset cause) no
 {
     m_reorder->reset();
     m_pending->clear();
+    m_damagedVideo = false;
     m_depacketizer->discontinuity(cause);
     releasePayloadState();
 }

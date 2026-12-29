@@ -815,6 +815,13 @@ MediaPreparedRtpStorageReservation MediaPreparedRtpSourceSession::preparationSto
     return ::media::Status::success();
 }
 
+std::optional<MediaRtpVideoAdmission> MediaPreparedRtpSourceSession::videoAdmission() const
+{
+    std::scoped_lock lock(m_mutex);
+    if (!m_video || !m_video->protocol) return std::nullopt;
+    return m_video->protocol->videoAdmission();
+}
+
 void MediaPreparedRtpSourceSession::deactivateControl(
     MediaStreamKind kind, const std::shared_ptr<MediaNodeWakeup>& wakeup) noexcept
 {

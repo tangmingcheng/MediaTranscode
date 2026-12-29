@@ -828,10 +828,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return failure;
     }
     const auto& allocation = std::get<MediaRtpPacketAllocationAction>(action.value());
-    if (allocation.drop) {
-        if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.clockWaitPackets;
-        return ::media::Status::success();
-    }
+    if (allocation.drop) return ::media::Status::success();
     if (allocation.releaseExisting) {
         m_pendingPayloadReservations.clear();
         m_protocol->releasePayloadState();
@@ -852,9 +849,6 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return ::media::Status::failure(completion.error());
     }
     auto& accessUnits = completion.value().media.accessUnits;
-    // A marker is a sender observation, not proof of a complete picture.
-    if (m_config.streamKind == MediaStreamKind::Video && packet.marker && accessUnits.empty())
-        ++m_videoAdmission.markersWithoutUnit;
     if (!accessUnits.empty()) {
         for (std::size_t index = 0; index < accessUnits.size(); ++index) {
             MediaRtpAccessUnit& unit = accessUnits[index];
@@ -863,11 +857,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             // GStreamer wait-for-keyframe semantics: after loss, admit only a
             // complete random-access AU before resuming dependent pictures.
             const auto admission = m_protocol->admitAccessUnit(depacketizedKey);
-            if (!admission.accepted) {
-                if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.keyframeWaitUnits;
-                continue;
-            }
-            if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.admittedUnits;
+            if (!admission.accepted) continue;
             if (admission.recoveredKeyframe) {
                 mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
                     MediaGraphDiagnosticPhase::RuntimeNode,
@@ -1116,7 +1106,6 @@ void RawRtpInputNode::resetState() noexcept
     m_runtimeIngressBatch.reset();
     m_runtimeIngressBatchIndex = 0;
     m_runtimeBatchMediaRetired = false;
-    m_videoAdmission = {};
     m_runtimeIngressBatches = 0;
     m_runtimeIngressDatagrams = 0;
     m_runtimeIngressBytes = 0;
@@ -1131,13 +1120,23 @@ void RawRtpInputNode::resetState() noexcept
 
 void RawRtpInputNode::logIngressBatchTelemetry() const
 {
-    if (m_config.streamKind == MediaStreamKind::Video && m_protocol) {
-        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
-            "rtp_video_admission node=" + std::to_string(nodeId().value) +
-            " clock_wait_packets=" + std::to_string(m_videoAdmission.clockWaitPackets) +
-            " markers_without_unit=" + std::to_string(m_videoAdmission.markersWithoutUnit) +
-            " keyframe_wait_units=" + std::to_string(m_videoAdmission.keyframeWaitUnits) +
-            " admitted_units=" + std::to_string(m_videoAdmission.admittedUnits));
+    if (m_config.streamKind == MediaStreamKind::Video) {
+        std::optional<MediaRtpVideoAdmission> admission;
+        if (m_preparedSource) admission = m_preparedSource->videoAdmission();
+        else if (m_protocol) admission = m_protocol->videoAdmission();
+        if (admission) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "rtp_video_admission node=" + std::to_string(nodeId().value) +
+                " clock_wait_packets=" + std::to_string(admission->clockWaitPackets) +
+                " markers_without_unit=" + std::to_string(admission->markersWithoutUnit) +
+                " keyframe_wait_units=" + std::to_string(admission->keyframeWaitUnits) +
+                " admitted_units=" + std::to_string(admission->admittedUnits) +
+                " damaged_units=" + std::to_string(admission->damagedUnits) +
+                " abandoned_units=" + std::to_string(admission->abandonedUnits) +
+                " suppressed_packets=" + std::to_string(admission->suppressedPackets) +
+                " skipped_rasl=" + std::to_string(admission->skippedLeadingPictures) +
+                " damage_recoveries=" + std::to_string(admission->recoveries));
+        }
     }
     if (m_runtimeIngressBatches == 0) return;
     mediaGraphDiagnosticLog(
