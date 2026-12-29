@@ -1,6 +1,8 @@
 #include "internal/graph/runtime/validation/MediaAvCommonCoreShapeValidator.h"
 
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
+#include "internal/graph/model/MediaVideoDecodeLineageProduct.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 #include "internal/graph/nodes/video/MediaVideoFilterExecutionPlanCodec.h"
 #include "internal/graph/runtime/validation/MediaGraphShapeQuery.h"
 #include "internal/graph/nodes/sync/MediaAvSyncSourceClockModeNodeOptionCodec.h"
@@ -242,6 +244,31 @@ const GroupOptionContract* findContract(
     }
     return ::media::Status::success();
 }
+
+::media::Status validateFrameRateInput(
+    const MediaAvSyncGraphShape& shape, const MediaAvDomainValidationView& binding)
+{
+    const auto grid = prepareMediaVideoDisplayGrid(*shape.nodes(MediaNodeKind::VideoFrameRate).front());
+    if (!grid) return ::media::Status::failure(grid.error());
+    const bool coded = binding.plan.startup.videoReadiness ==
+        MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (coded != grid.value().has_value())
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Frame-rate input differs from planned video startup readiness"));
+    if (!coded) return ::media::Status::success();
+    const auto decoders = shape.nodes(MediaNodeKind::VideoDecode);
+    if (!std::holds_alternative<MediaAvSharedSourceOutputDomainBinding>(binding.role) ||
+        !binding.plan.rtpInput || binding.plan.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports ||
+        grid.value()->outputIdentity != binding.groupKey.value() ||
+        grid.value()->inputClockRate != binding.plan.rtpInput->videoInput.clockRate ||
+        decoders.size() != 1 ||
+        decoders.front()->options.value("video.lineage.decoder_product") !=
+            mediaVideoDecodeLineageProductName(MediaVideoDecodeLineageProduct::SourceAccessUnit) ||
+        decoders.front()->options.value("video.lineage.decoder_copy_opaque") != "1")
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "RTP display grid requires its exact decoder, clock and output domain"));
+    return ::media::Status::success();
+}
 } // namespace
 
 ::media::Status MediaAvCommonCoreShapeValidator::validate(
@@ -328,6 +355,9 @@ const GroupOptionContract* findContract(
          "encoded audio canonicalizer"}},
         "A/V common core shape");
     if (!cardinality) return cardinality;
+    if (frameRateStage) {
+        if (auto status = validateFrameRateInput(shape, binding); !status) return status;
+    }
     if (auto group = validateGroupReferences(graph, binding);
         !group) {
         return group;

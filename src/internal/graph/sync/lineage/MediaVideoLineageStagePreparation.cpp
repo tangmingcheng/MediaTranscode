@@ -2,6 +2,7 @@
 
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/model/MediaTranscodeParameters.h"
+#include "internal/graph/planner/video/MediaVideoDisplayGridPlanner.h"
 #include <charconv>
 #include <new>
 #include <utility>
@@ -62,13 +63,27 @@ prepareMediaVideoDisplayGrid(const MediaNode& node)
     if (!identity) return Result::failure(identity.error());
     if (!clock) return Result::failure(clock.error());
     if (!pending) return Result::failure(pending.error());
-    if (!options->has("video.lineage.capacity") || options->value("video.framerate.bound_duplication_gap") != "1" ||
-        !requiredPositiveIntNodeOption(options, "VideoFrameRateNode", MediaTranscodeOptionKey::VideoFpsNum) ||
-        !requiredPositiveIntNodeOption(options, "VideoFrameRateNode", MediaTranscodeOptionKey::VideoFpsDen))
+    if (!options->has("video.lineage.capacity") || options->value("video.framerate.bound_duplication_gap") != "1")
         return Result::failure(::media::ErrorInfo::invalidArgument(
-            "Video display grid needs lineage, a duplication bound and an explicit target rate"));
-    return Result::success(MediaVideoDisplayGridPlan{identity.value(), clock.value(),
-        static_cast<std::size_t>(pending.value())});
+            "Video display grid needs lineage and a duplication bound"));
+    const auto positive = [&](const char* key) {
+        return requiredPositiveIntNodeOption(options, "VideoFrameRateNode", key);
+    };
+    const auto fpsNum = positive(MediaTranscodeOptionKey::VideoFpsNum);
+    const auto fpsDen = positive(MediaTranscodeOptionKey::VideoFpsDen);
+    const auto gapNum = positive("video.framerate.maximum_duplication_gap_num");
+    const auto gapDen = positive("video.framerate.maximum_duplication_gap_den");
+    if (!fpsNum) return Result::failure(fpsNum.error());
+    if (!fpsDen) return Result::failure(fpsDen.error());
+    if (!gapNum) return Result::failure(gapNum.error());
+    if (!gapDen) return Result::failure(gapDen.error());
+    auto grid = planMediaVideoDisplayGrid(identity.value(), clock.value(),
+        {gapNum.value(), gapDen.value()}, {fpsNum.value(), fpsDen.value()});
+    if (!grid) return Result::failure(grid.error());
+    if (grid.value().maximumPendingFrames != static_cast<std::size_t>(pending.value()))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Video display grid pending bound differs from the planned cadence"));
+    return Result::success(std::move(grid).value());
 }
 
 ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>
