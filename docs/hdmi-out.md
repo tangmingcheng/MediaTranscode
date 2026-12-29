@@ -4928,3 +4928,20 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 单核平均/峰值 81.00%/134.78%，RSS 849 点 3320→31492 KiB，图载荷峰值 111052432 字节，378241 次预约释放平衡，压力失败 0。漂移 250 点，原相位 −10346 至 10346 ns，滤波 −7512 至 619 ns、末 −490 ns，伸缩 0–3 ppm，未重获。
 - 停止时边 19/20/21 余 6/7/7，编码输入 DRM PRIME 15091、软件 0。TS 视频 15076、AAC 11777，PTS 步长 1500、1920，PCR 3016 次，最大间隔 96966 µs。提交与出口抓包 238423 报，抓包内核丢弃、TS 连续性错误、超大、缺参考、过期、迟交均 0。离线解码 15076 帧退出 0，保留 client 12 未就绪提示。
 - VLC 启动音频迟到 109082 µs、画面迟显 5 次 10–77 ms，EOF 后另报 18471179 µs 迟到丢弃、5 次迟显最高 18594 ms 和缩略图错误，quit 退出 0。源端持续输出桌面，主动停止后已调度发送排空 16 ms，workerErrors=0、stalledIntervals=0、caller_stop 退出 0。桌面主控及 4K30 已恢复。未验证末帧全部送达或现场拔插。
+
+### 2026-12-29 RKMPP D64 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/RTP HEVC 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 61 项原规格并行复测
+
+使用 1f5da684 和 D52 的 MPP 候选配套库，默认路径保留 D25。独立电脑在已登录桌面全屏播放 4 次原片，相邻两次间隔 8 秒，桌面持续输出。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63064 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd64-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd64- --scene-path=$CAPTURE_DIR rtp://@:62020
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2)
+runuser -u $USER_NAME -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u $USER_NAME) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback $SOURCE
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 实载指纹符合 D52，HEVC 超大帧读回 rc=1、mode=2、I/P=412504、retries=1、cbr_worker=1。四次播放均退出 0，保留源端 VDPAU 库缺失提示，VLC 40 张场景图抽查四段水扇和桌面。
+- 115.068 秒 6905 帧，序号 0–6904 连续，4 槽峰值借用 1，等帧查询 4 次，timing_confirmations=0，未触发 EINVAL 复核。A-1 等待，A-2 接受/计时 3437/3437，平均 53.640 ms，P50/95/99 上界 53.477/56.361/56.885 ms、最大 288.071 ms。边 22/23 丢弃 688/3466。
+- 单核平均/峰值 88.78%/148.15%，RSS 390 点 6280→34284 KiB，图载荷峰值 107934063 字节，175403 次预约释放平衡，压力失败 0。漂移 115 点，原相位 12330–33022 ns，滤波 13322–23295 ns、末 22823 ns，伸缩 0–3 ppm，未重获。
+- 停止时边 19/20/21 余 5/7/7，编码输入 DRM PRIME 6883、软件 0。TS 视频 6868、AAC 5364，PTS 步长 1500、1920，PCR 1375 次，最大间隔 92346 µs。提交数据 113396、控制 29，出口数据抓包 113396，最大间隔 53496 µs。抓包内核丢弃、RTP 序号异常、TS 连续性错误、超大、过期、迟交均 0。离线解码 6868 帧退出 0，保留 client 12 未就绪。
+- VLC 启动音频迟到 109840 µs、画面迟显 9 次 10–77 ms，quit 退出 0。桌面信号持续，14:13:37.425 请求排空、.448 已调度发送排空、.453 CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed。发生于主动停止收尾，workerErrors=0、stalledIntervals=0、caller_stop 退出 0。桌面主控及 4K30 恢复。未验证末帧全部送达或现场拔插。
