@@ -11,6 +11,7 @@
 namespace media::ffmpeg::graph {
 
 enum class MediaAvSchedulerCommitKind { Video, Audio, Terminal };
+enum class MediaAvAudioReleaseProof { None, EncodedVideo, SealedVideoGap };
 
 struct MediaAvSchedulerPendingCommit final {
     MediaAvSchedulerCommitKind kind;
@@ -18,7 +19,7 @@ struct MediaAvSchedulerPendingCommit final {
     std::optional<std::uint64_t> generation;
     std::optional<MediaRunningTime> scheduledAt;
     std::optional<MediaAvSchedulerVideoProgress> videoProgress;
-    bool usedVideoProgress = false;
+    MediaAvAudioReleaseProof audioRelease = MediaAvAudioReleaseProof::None;
 };
 
 } // namespace media::ffmpeg::graph

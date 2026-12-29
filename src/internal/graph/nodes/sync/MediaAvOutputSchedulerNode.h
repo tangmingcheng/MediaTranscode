@@ -138,8 +138,10 @@ private:
         const MediaAvReacquisitionSnapshot& reacquisition,
         const MediaAvEpochTransitionSnapshot& epoch);
     ::media::Result<std::optional<Input>> selectMediaHead() const;
-    ::media::Result<bool> audioPrecedesVideoProgress() const;
-    void observeVideoProgressRelease() noexcept;
+    ::media::Result<MediaAvAudioReleaseProof> authorizeAudioWithoutVideo(
+        const MediaPlaybackEpoch& epoch, MediaRunningTime canonical, MediaRunningTime dispatch) const;
+    void observeVideoProgressRelease(MediaAvAudioReleaseProof proof) noexcept;
+    void logVideoGapSummary() const noexcept;
     ::media::Result<std::optional<MediaAvSchedulerVideoProgress>> prepareVideoProgress(
         const MediaCanonicalAccessUnitBuffer& unit) const;
     ::media::Result<MediaNodeProcessResult> processSelected(
@@ -174,6 +176,7 @@ private:
     std::shared_ptr<MediaProtocolOutputGenerationState> m_generationState;
     std::shared_ptr<MediaProtocolOutputRuntimeAuthority> m_outputAuthority;
     MediaAudioStageObservation m_audioInputObservation;
+    std::uint64_t m_gapAudioCommits = 0;
     struct MissingWaitObservation {
         std::uint64_t generation;
         std::uint64_t sequence;

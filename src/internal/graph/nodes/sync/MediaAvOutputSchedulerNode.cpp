@@ -150,6 +150,8 @@ MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() 
             ::media::ErrorInfo::invalidArgument(
                 "A/V scheduler output requires one BlockProducer edge"));
     }
+    if (m_group->plan().video.gapPolicy == MediaVideoGapPolicy::SealGridAtAudioRelease)
+        return m_group->bindVideoGapScheduler(context.sharedNodeWakeup(nodeId()));
     return ::media::Status::success();
 }
 
@@ -732,11 +734,13 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
         if (!checked) return ::media::Result<std::optional<Input>>::failure(checked.error());
     }
     if ((!m_generationData->videoHead && !m_generationData->videoEnd) || (!m_generationData->audioHead && !m_generationData->audioEnd)) {
-        if (!m_generationData->videoHead && m_generationData->audioHead) {
-            auto permitted = audioPrecedesVideoProgress();
-            if (!permitted) return ::media::Result<std::optional<Input>>::failure(permitted.error());
-            if (permitted.value()) return ::media::Result<std::optional<Input>>::success(Input::Audio);
-        }
+        // Select only a candidate. A gap can be sealed no earlier than
+        // this AU's planned release, after rechecking concurrent production.
+        const auto& progress = m_generationData->videoProgress;
+        if (!m_generationData->videoHead && m_generationData->audioHead && progress &&
+            progress->generation == m_generationData->activation->generation &&
+            m_generationData->audioHead->generation() == progress->generation)
+            return ::media::Result<std::optional<Input>>::success(Input::Audio);
         return ::media::Result<std::optional<Input>>::success(std::nullopt);
     }
     if (!m_generationData->videoHead) return ::media::Result<std::optional<Input>>::success(
@@ -812,13 +816,22 @@ MediaAvOutputSchedulerNode::processSelected(
     if (now.value() < release.value())
         return ::media::Result<MediaNodeProcessResult>::success({MediaNodeProcessState::Waiting,
             m_outputAuthority->deadlineWait(release.value(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+    auto proof = MediaAvAudioReleaseProof::None;
+    if (input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEnd) {
+        auto permission = authorizeAudioWithoutVideo(epoch.value(), canonicalDispatch.value(), dispatch.value());
+        if (!permission) return ::media::Result<MediaNodeProcessResult>::failure(permission.error());
+        proof = permission.value();
+        if (proof == MediaAvAudioReleaseProof::None) {
+            logMissingMediaWait();
+            return processWaiting();
+        }
+    }
     auto output = MediaAvScheduledOutputBuilder::canonical(*unit,
         schedule.value().presentation, schedule.value().dispatch, schedule.value().emit);
     if (!output) return ::media::Result<MediaNodeProcessResult>::failure(output.error());
     return emitWithCommit(context, output.value(), MediaAvSchedulerPendingCommit{
         input == Input::Video ? MediaAvSchedulerCommitKind::Video : MediaAvSchedulerCommitKind::Audio,
-        false, std::nullopt, now.value(), std::move(progress).value(),
-        input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEnd});
+        false, std::nullopt, now.value(), std::move(progress).value(), proof});
 }
 
 ::media::Result<MediaNodeProcessResult>
@@ -1079,7 +1092,8 @@ MediaNodeProcessResult MediaAvOutputSchedulerNode::applyCommit(
         m_generationData->videoHead.reset();
         m_generationData->nextEqualTimeVideo = false;
     } else if (commit.kind == MediaAvSchedulerCommitKind::Audio) {
-        if (commit.usedVideoProgress) observeVideoProgressRelease();
+        if (commit.audioRelease != MediaAvAudioReleaseProof::None)
+            observeVideoProgressRelease(commit.audioRelease);
         m_generationData->audioHead.reset();
         m_generationData->nextEqualTimeVideo = true;
     } else {
@@ -1139,6 +1153,8 @@ void MediaAvOutputSchedulerNode::abort(
 
 ::media::Status MediaAvOutputSchedulerNode::resetState()
 {
+    logVideoGapSummary();
+    m_gapAudioCommits = 0;
     m_audioInputObservation = {};
     m_currentWait.reset();
     m_maximumWait.reset();

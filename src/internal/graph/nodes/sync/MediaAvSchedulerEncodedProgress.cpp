@@ -6,10 +6,15 @@
 #include <sstream>
 
 namespace media::ffmpeg::graph {
-void MediaAvOutputSchedulerNode::observeVideoProgressRelease() noexcept
+void MediaAvOutputSchedulerNode::observeVideoProgressRelease(MediaAvAudioReleaseProof proof) noexcept
 {
-    if (m_generationData->firstVideoProgressReleaseObserved) return;
-    m_generationData->firstVideoProgressReleaseObserved = true;
+    const bool gap = proof == MediaAvAudioReleaseProof::SealedVideoGap;
+    if (gap) {
+        if (++m_gapAudioCommits > 1) return;
+    } else {
+        if (m_generationData->firstVideoProgressReleaseObserved) return;
+        m_generationData->firstVideoProgressReleaseObserved = true;
+    }
     try {
         const auto& progress = m_generationData->videoProgress;
         const auto& audio = m_generationData->audioHead;
@@ -17,7 +22,8 @@ void MediaAvOutputSchedulerNode::observeVideoProgressRelease() noexcept
         const auto dispatch = audio->canonicalDispatchTime();
         if (!dispatch) return;
         std::ostringstream out;
-        out << "av_scheduler_video_progress_release node=" << nodeId().value
+        out << (gap ? "av_scheduler_video_gap_release" : "av_scheduler_video_progress_release")
+            << " node=" << nodeId().value
             << " generation=" << progress->generation
             << " audio_sequence=" << audio->canonical()->canonicalSequence().value()
             << " audio_canonical_dispatch_ns=" << dispatch.value().nanoseconds()
@@ -28,23 +34,38 @@ void MediaAvOutputSchedulerNode::observeVideoProgressRelease() noexcept
     } catch (...) {}
 }
 
-::media::Result<bool> MediaAvOutputSchedulerNode::audioPrecedesVideoProgress() const
+void MediaAvOutputSchedulerNode::logVideoGapSummary() const noexcept
 {
-    using Result = ::media::Result<bool>;
+    if (!m_group || m_group->plan().video.gapPolicy != MediaVideoGapPolicy::SealGridAtAudioRelease) return;
+    try {
+        std::ostringstream out;
+        out << "av_scheduler_video_gap_summary node=" << nodeId().value
+            << " gap_audio_commits=" << m_gapAudioCommits
+            << " skipped_grid_points=" << m_group->skippedVideoGridPoints();
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+            MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+    } catch (...) {}
+}
+
+::media::Result<MediaAvAudioReleaseProof> MediaAvOutputSchedulerNode::authorizeAudioWithoutVideo(
+    const MediaPlaybackEpoch& epoch, MediaRunningTime canonical, MediaRunningTime dispatch) const
+{
+    using Proof = MediaAvAudioReleaseProof;
+    using Result = ::media::Result<Proof>;
     const auto& progress = m_generationData->videoProgress;
-    const auto& audio = m_generationData->audioHead;
-    if (!progress || !audio || !m_generationData->activation ||
-        progress->generation != m_generationData->activation->generation ||
-        audio->generation() != progress->generation) return Result::success(false);
-    auto dispatch = audio->canonicalDispatchTime();
-    if (!dispatch) return Result::failure(dispatch.error());
-    const auto epoch = m_generationData->activation->playbackEpochFor(progress->generation);
-    if (!epoch) return Result::failure(epoch.error());
-    auto audioMaster = epoch.value().mapCanonicalToMaster(dispatch.value());
-    if (!audioMaster) return Result::failure(audioMaster.error());
-    auto boundMaster = epoch.value().mapCanonicalToMaster(progress->followingAccessUnitsLowerBound);
-    if (!boundMaster) return Result::failure(boundMaster.error());
-    return Result::success(audioMaster.value() < boundMaster.value());
+    if (!progress || progress->generation != epoch.generation)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Missing current video completion evidence"));
+    auto bound = epoch.mapCanonicalToMaster(progress->followingAccessUnitsLowerBound);
+    if (!bound) return Result::failure(bound.error());
+    if (dispatch < bound.value()) return Result::success(Proof::EncodedVideo);
+    if (m_group->plan().video.gapPolicy != MediaVideoGapPolicy::SealGridAtAudioRelease)
+        return Result::success(Proof::None);
+    const auto* committed = std::get_if<MediaOutputAccessUnitIdentity>(&progress->timeline);
+    if (!committed) return Result::failure(::media::ErrorInfo::invalidArgument(
+        "RTP display grid progress lacks an output identity"));
+    auto sealed = m_group->sealVideoGridThrough(progress->generation, *committed, canonical);
+    if (!sealed) return Result::failure(sealed.error());
+    return Result::success(sealed.value() ? Proof::SealedVideoGap : Proof::None);
 }
 
 ::media::Result<std::optional<MediaAvSchedulerVideoProgress>>
