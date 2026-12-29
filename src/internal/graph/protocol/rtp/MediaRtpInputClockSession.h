@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <variant>
 
 namespace media::ffmpeg::graph {
 
@@ -19,9 +20,12 @@ struct MediaRtpInputClockSessionConfig final {
 struct MediaRtpPreparedClockObservation final {
     MediaRtcpPreparedObservation tracker;
     MediaRtpClockObservationSchedule schedule;
-    bool evidencePublished;
+    bool memberRetired;
     std::optional<MediaRtpClockAgeTransition> age;
     bool retireAssembly;
+
+    bool publishesEvidence() const noexcept
+    { return std::holds_alternative<MediaRtcpClockEvidence>(tracker.output); }
 };
 
 // One serialized source owner orders media, continuity and RTCP observations. This

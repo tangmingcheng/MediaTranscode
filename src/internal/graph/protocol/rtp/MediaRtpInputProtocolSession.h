@@ -73,7 +73,7 @@ public:
     MediaRtpAccessUnitAdmission admitAccessUnit(bool keyFrame) noexcept;
     // Caller must clear its reservations whenever either reset is invoked.
     void releasePayloadState() noexcept;
-    void resetAssembly() noexcept;
+    void resetAssembly(MediaRtpAssemblyReset cause) noexcept;
     void requireKeyframe() noexcept;
     // Prepare, output materialization and commit share the caller's source lock
     // (or sole Raw owner thread). Never retain this product across a wait;

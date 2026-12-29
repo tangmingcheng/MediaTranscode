@@ -143,7 +143,7 @@ MediaOpusRtpDepacketizer::MediaOpusRtpDepacketizer(MediaRtpDepacketizerConfig co
     return ::media::Result<MediaRtpDepacketizerResult>::success(std::move(result));
 }
 
-void MediaOpusRtpDepacketizer::discontinuity(MediaRtpDiscontinuityReason) noexcept
+void MediaOpusRtpDepacketizer::discontinuity(MediaRtpAssemblyReset) noexcept
 {
 }
 

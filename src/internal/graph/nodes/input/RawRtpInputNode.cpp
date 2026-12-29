@@ -973,7 +973,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
 {
     auto rejection = std::move(prepared.tracker.rejection);
     const bool invalidated = prepared.tracker.invalidated || prepared.retireAssembly || discontinuity;
-    const bool selectedClock = std::holds_alternative<MediaRtcpClockEvidence>(prepared.tracker.output);
+    const bool selectedClock = prepared.publishesEvidence();
     std::optional<RtpEvidenceDiagnostic> diagnostic;
     if (const auto* evidence = std::get_if<MediaRtcpClockEvidence>(&prepared.tracker.output))
         diagnostic.emplace(evidence->generation, evidence->observedMediaSsrc, evidence->senderReportObservedAtNs);
@@ -1088,7 +1088,7 @@ void RawRtpInputNode::discardUnassembledPackets() noexcept
 {
     // Owner-thread source boundary: no old reordered fragment may acquire the
     // tracker generation observed after a BYE or expired clock evidence.
-    m_protocol->resetAssembly();
+    m_protocol->resetAssembly(MediaRtpDiscontinuityReason::SequenceGap);
     m_pendingPayloadReservations.clear();
 }
 

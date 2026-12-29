@@ -39,7 +39,7 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
             parsed.error());
     }
     if (parsed.value().discardedFragment) {
-        discardAssembly(packet.timestamp);
+        discontinuity(MediaRtpDamagedAccessUnit{packet.timestamp});
         return ::media::Result<MediaRtpDepacketizerResult>::success(MediaRtpDepacketizerResult{allocation()});
     }
     for (const auto& nal : parsed.value().nalUnits) {
@@ -49,7 +49,16 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
                 ::media::ErrorInfo::invalidArgument(
                     "H264 RTP parser produced an empty NAL unit"));
         }
-        m_keyFrame = m_keyFrame || (bytes[0] & 0x1f) == 5;
+        if (!m_keyFrame && (bytes[0] & 0x1f) == 5) {
+            // The first unsigned Exp-Golomb value in an IDR slice is
+            // first_mb_in_slice. A leading one proves macroblock zero.
+            if (m_verifyMemberStart && (bytes.size() < 2 || !(bytes[1] & 0x80))) {
+                discontinuity(MediaRtpDamagedAccessUnit{packet.timestamp});
+                return ::media::Result<MediaRtpDepacketizerResult>::success(
+                    MediaRtpDepacketizerResult{allocation()});
+            }
+            m_keyFrame = true;
+        }
         if (auto status = appendRtpAccessUnitNal(
                 m_accessUnit, bytes, m_maximumAccessUnitBytes); !status) {
             return ::media::Result<MediaRtpDepacketizerResult>::failure(status.error());
@@ -75,6 +84,7 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
     m_accessUnit.clear();
     m_timestamp.reset();
     m_keyFrame = false;
+    m_verifyMemberStart = false;
     if (!unit) {
         return ::media::Result<MediaRtpDepacketizerResult>::failure(
             unit.error());
@@ -85,15 +95,10 @@ MediaH264RtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
         std::move(result));
 }
 
-void MediaH264RtpDepacketizer::discontinuity(
-    MediaRtpDiscontinuityReason) noexcept
+void MediaH264RtpDepacketizer::discontinuity(MediaRtpAssemblyReset cause) noexcept
 {
-    discardAssembly(std::nullopt);
-}
-
-void MediaH264RtpDepacketizer::discardAssembly(std::optional<std::uint32_t> damagedTimestamp) noexcept
-{
-    m_continuity.markLost(damagedTimestamp);
+    m_continuity.reset(cause);
+    m_verifyMemberStart = std::holds_alternative<MediaRtpMemberStart>(cause);
     m_nalParser.discontinuity();
     m_accessUnit.clear();
     m_timestamp.reset();

@@ -13,7 +13,7 @@ public:
     MediaHevcRtpDepacketizer(MediaRtpDepacketizerConfig config,
                                std::size_t maximumAccessUnitBytes, MediaLineageAllocationScope allocation);
     ::media::Result<MediaRtpDepacketizerResult> push(const MediaRtpPacket& packet) override;
-    void discontinuity(MediaRtpDiscontinuityReason reason) noexcept override;
+    void discontinuity(MediaRtpAssemblyReset cause) noexcept override;
     MediaRtpAssemblyState assemblyState() const noexcept override
     {
         return !m_accessUnit.empty() || m_timestamp || m_nalParser.hasIncompleteFragment()
@@ -21,7 +21,6 @@ public:
     }
 
 private:
-    void discardAssembly(std::optional<std::uint32_t> damagedTimestamp) noexcept;
     ::media::Result<MediaRtpDepacketizerResult> pushValidated(const MediaRtpPacket& packet);
     ::media::Result<MediaRtpDepacketizerResult> finish(const MediaRtpPacket& packet);
     MediaRtpDepacketizerConfig m_config;

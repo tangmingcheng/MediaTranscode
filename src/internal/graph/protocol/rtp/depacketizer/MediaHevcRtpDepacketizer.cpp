@@ -47,7 +47,7 @@ MediaHevcRtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
             parsed.error());
     }
     if (parsed.value().discardedFragment) {
-        discardAssembly(packet.timestamp);
+        discontinuity(MediaRtpDamagedAccessUnit{packet.timestamp});
         return ::media::Result<MediaRtpDepacketizerResult>::success(MediaRtpDepacketizerResult{allocation()});
     }
     for (const auto& nal : parsed.value().nalUnits) {
@@ -67,7 +67,7 @@ MediaHevcRtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
                     ::media::ErrorInfo::invalidArgument("HEVC RTP slice has no segment header"));
             const bool first = (bytes[2] & 0x80) != 0;
             if (!m_firstSliceType && !first) {
-                discardAssembly(packet.timestamp);
+                discontinuity(MediaRtpDamagedAccessUnit{packet.timestamp});
                 return ::media::Result<MediaRtpDepacketizerResult>::success(
                     MediaRtpDepacketizerResult{allocation()});
             }
@@ -111,15 +111,9 @@ MediaHevcRtpDepacketizer::pushValidated(const MediaRtpPacket& packet)
         std::move(result));
 }
 
-void MediaHevcRtpDepacketizer::discontinuity(
-    MediaRtpDiscontinuityReason) noexcept
+void MediaHevcRtpDepacketizer::discontinuity(MediaRtpAssemblyReset cause) noexcept
 {
-    discardAssembly(std::nullopt);
-}
-
-void MediaHevcRtpDepacketizer::discardAssembly(std::optional<std::uint32_t> damagedTimestamp) noexcept
-{
-    m_continuity.markLost(damagedTimestamp);
+    m_continuity.reset(cause);
     m_nalParser.discontinuity();
     m_accessUnit.clear();
     m_timestamp.reset();

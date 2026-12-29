@@ -3,7 +3,7 @@
 #include "internal/graph/model/MediaStreamKind.h"
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
-#include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
+#include "internal/graph/protocol/rtp/MediaRtpAccessUnitContinuity.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "media_transcode/Result.h"
 #include "internal/graph/runtime/storage/MediaLineageVector.h"
@@ -44,7 +44,7 @@ class MediaRtpDepacketizer {
 public:
     virtual ~MediaRtpDepacketizer() = default;
     virtual ::media::Result<MediaRtpDepacketizerResult> push(const MediaRtpPacket& packet) = 0;
-    virtual void discontinuity(MediaRtpDiscontinuityReason reason) noexcept = 0;
+    virtual void discontinuity(MediaRtpAssemblyReset cause) noexcept = 0;
     virtual MediaRtpAssemblyState assemblyState() const noexcept = 0;
 protected:
     explicit MediaRtpDepacketizer(MediaLineageAllocationScope allocation)

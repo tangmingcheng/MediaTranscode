@@ -112,7 +112,7 @@ MediaAacRtpPacketPreparation MediaAacRtpDepacketizer::preparePacket(
     return ::media::Status::failure(rejection.error);
 }
 
-void MediaAacRtpDepacketizer::discontinuity(MediaRtpDiscontinuityReason) noexcept
+void MediaAacRtpDepacketizer::discontinuity(MediaRtpAssemblyReset) noexcept
 {
     m_fragmentedAccessUnit.reset();
 }

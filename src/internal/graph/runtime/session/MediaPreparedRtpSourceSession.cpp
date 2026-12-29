@@ -370,7 +370,7 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
 {
     auto rejection = std::move(prepared.tracker.rejection);
     const bool invalidated = prepared.tracker.invalidated || prepared.retireAssembly || discontinuity;
-    const bool selectedClock = std::holds_alternative<MediaRtcpClockEvidence>(prepared.tracker.output);
+    const bool selectedClock = prepared.publishesEvidence();
     MediaBufferRef output;
     if (discontinuity || !std::holds_alternative<std::monostate>(prepared.tracker.output)) {
         if (s.nextSequence == 0 || s.nextSequence == std::numeric_limits<std::uint64_t>::max())

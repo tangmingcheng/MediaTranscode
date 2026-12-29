@@ -229,11 +229,11 @@ void MediaRtpInputProtocolSession::releasePayloadState() noexcept
 { m_reservedAccessUnit.reset(); }
 void MediaRtpInputProtocolSession::requireKeyframe() noexcept
 { m_waitingForKeyFrame = *m_config.waitForKeyFrameAfterLoss; }
-void MediaRtpInputProtocolSession::resetAssembly() noexcept
+void MediaRtpInputProtocolSession::resetAssembly(MediaRtpAssemblyReset cause) noexcept
 {
     m_reorder->reset();
     m_pending->clear();
-    m_depacketizer->discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
+    m_depacketizer->discontinuity(cause);
     releasePayloadState();
 }
 
@@ -258,12 +258,17 @@ void MediaRtpInputProtocolSession::resetAssembly() noexcept
 ::media::Status MediaRtpInputProtocolSession::commitClockObservation(MediaRtpPreparedClockObservation&& prepared)
 {
     const bool invalidated = prepared.tracker.invalidated || prepared.retireAssembly;
-    const bool evidence = prepared.evidencePublished;
+    const bool evidence = prepared.publishesEvidence();
+    const bool newMember = prepared.memberRetired;
     if (auto status = m_clock.commitClockObservation(std::move(prepared)); !status) return status;
     if (invalidated) {
-        m_waitingForClockEvidence = true;
+        // Only an ordered retirement has fenced the old member. Assemble
+        // its successor like initial input. The bounded clock binder still
+        // requires matching SSRC, generation and calibration before release.
+        m_waitingForClockEvidence = !newMember;
         requireKeyframe();
-        resetAssembly();
+        resetAssembly(newMember ? MediaRtpAssemblyReset{MediaRtpMemberStart{}}
+                                : MediaRtpAssemblyReset{MediaRtpDiscontinuityReason::SequenceGap});
     } else if (evidence) m_waitingForClockEvidence = false;
     return ::media::Status::success();
 }
