@@ -40,6 +40,7 @@ void MediaVideoFrameRateState::resetTimelineLocked() noexcept
     m_data.nextOutputIndex = 0;
     m_data.lastInputPts = AV_NOPTS_VALUE;
     m_data.lastOutputPts = AV_NOPTS_VALUE;
+    m_data.previousEnd.reset();
 }
 
 void MediaVideoFrameRateState::resetLifecycle() noexcept

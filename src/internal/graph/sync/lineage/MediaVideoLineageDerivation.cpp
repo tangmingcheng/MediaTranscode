@@ -57,6 +57,7 @@ deriveMediaVideoLineage(
 deriveMediaVideoLineage(
     const MediaVideoDisplayLineage& display,
     std::int64_t outputPts, std::int64_t nextPts, MediaRational timeBase,
+    const std::optional<MediaVideoGridBoundary>& previousEnd,
     std::string_view outputIdentity, MediaOutputAccessUnitSequence sequence,
     MediaVideoCanvasRectangle rectangle)
 try
@@ -66,10 +67,16 @@ try
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "A display contribution requires an AU and increasing output grid ticks"));
     const auto& au = *display.accessUnit;
-    // Project both actual grid boundaries with the same SR calibration as
-    // the selected picture. The contribution itself remains a point.
-    auto begin = projectMediaDecodedVideoPresentation(au, outputPts, timeBase);
+    // Adjacent intervals share a single committed boundary even when the
+    // selected AUs carry different sender-report slopes after reordering.
+    // Only the first interval and explicit gaps start a fresh projection.
+    auto begin = previousEnd && outputPts == previousEnd->pts
+        ? ::media::Result<MediaRunningTime>::success(previousEnd->presentation)
+        : projectMediaDecodedVideoPresentation(au, outputPts, timeBase);
     if (!begin) return Result::failure(begin.error());
+    if (previousEnd && (outputPts < previousEnd->pts || begin.value() < previousEnd->presentation))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Video grid interval regressed across a source clock update"));
     auto end = projectMediaDecodedVideoPresentation(au, nextPts, timeBase);
     if (!end) return Result::failure(end.error());
     auto duration = end.value().checkedSubtract(begin.value());

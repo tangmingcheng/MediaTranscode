@@ -3,6 +3,7 @@
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/runtime/lifecycle/MediaInputTerminalTracker.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageState.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageDerivation.h"
 
 #include "internal/graph/model/MediaVideoDisplayGridPlan.h"
 #include <cstdint>
@@ -41,6 +42,7 @@ public:
         std::int64_t nextOutputIndex = 0;
         std::int64_t lastInputPts = AV_NOPTS_VALUE;
         std::int64_t lastOutputPts = AV_NOPTS_VALUE;
+        std::optional<MediaVideoGridBoundary> previousEnd;
         TaggedFrame lastInputFrame;
         std::deque<TaggedFrame> pendingFrames;
         std::uint64_t activeGeneration = 0;

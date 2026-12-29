@@ -578,12 +578,30 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     if (display || lineage) {
         auto derived = display
             ? deriveMediaVideoLineage(*display, outputPts, *next, timeDescriptor.timeBase,
-                grid->outputIdentity,
+                state.previousEnd, grid->outputIdentity,
                 MediaOutputAccessUnitSequence(static_cast<std::uint64_t>(state.nextOutputIndex) + 1),
                 {0, 0, sourceFrame->width, sourceFrame->height})
             : deriveMediaVideoLineage(*lineage, sourceFrame->pts, outputPts,
                 outputFrame->duration, timeDescriptor.timeBase);
         if (!derived) return ::media::Status::failure(derived.error());
+        if (display) {
+            const auto& interval = *derived.value();
+            auto end = interval.presentation.checkedAdd(interval.duration);
+            if (!end) return ::media::Status::failure(end.error());
+            auto sample = mediaGraphDiagnosticSample(MediaGraphDiagnosticLevel::Flow,
+                "video_framerate.display_interval");
+            if (sample.shouldLog) {
+                std::ostringstream out;
+                out << "display_interval generation=" << interval.generation
+                    << " index=" << state.nextOutputIndex
+                    << " sr_anchor=" << display->accessUnit->projection.tickAnchor
+                    << " start_ns=" << interval.presentation.nanoseconds()
+                    << " end_ns=" << end.value().nanoseconds();
+                if (state.previousEnd) out << " previous_end_ns=" << state.previousEnd->presentation.nanoseconds();
+                frameRateLog(MediaGraphDiagnosticLevel::Flow, out.str());
+            }
+            state.previousEnd = MediaVideoGridBoundary{*next, end.value()};
+        }
         auto canonical = MediaCanonicalVideoFrameBuffer::create(
             output, std::move(derived).value(), std::nullopt);
         if (!canonical) return ::media::Status::failure(canonical.error());
