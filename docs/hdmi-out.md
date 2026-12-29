@@ -5246,3 +5246,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 仅将第 2 帧中段 FU 的 62 01 01 改为 62 00 01，SSRC 2768743050、序列 3715、时间戳 391987000。943 帧、19591 报、RTCP 5，转发和两端摘要一致，序号连续，抓包和入口套接字无丢弃。FFmpeg 和转发退出 0，下一 CRA 之前已接收 6249345 字节。
 - 16:22:41.077 探测记录 HEVC RTP payload NAL header is invalid。41.159 首次快照 273 报、1 处不连续、跳过 6、仅提交时间戳 391979500 的完整 IDR，prefix_drain_accepted=1、first_frame=1。41.369 正式接收隔离坏包，损坏 1、抑制 2、等关键帧 244、跳过 RASL 4。45.129 完整第 247 帧 CRA 清理旧参考，45.245 恢复首帧 PTS 392354500。探测和运行分离，未扩大 5000000 字节上限。
 - 运行期准入 694、硬解及 RGA 各 692，软件帧 0，drain_requests=0。HDMI 提交 348 次，平台受理均值 115.643 ms、P95 上界 165.675 ms、峰值 350.270 ms。停源后等待新输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 10.15%/38.71%，RSS 147 点 3232→26584 KiB，图载荷峰 9670036 字节、8950 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=4，边 6 丢弃 344。无音频漂移，桌面恢复 4K30。
+
+### 2026-12-29 RKMPP D82 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，D82 首个 IDR 损坏且范围内无后续关键帧
+
+使用 dc86d890 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 preflight，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 第 1 帧中段 FU 从 62 01 14 改为 62 00 14，序列 2904、时间戳 1892739413、SSRC 4086339326。943 帧、视频 19591 报、RTCP 5，转发及两端摘要一致，无序号缺口，抓包内核丢弃 0，源和转发退出 0。
+- 16:25:01.592 记录 HEVC RTP payload NAL header is invalid。快照 271 报至第 200 次探测的 2776 报，已记录样本均无完整随机访问点，未提交任何 AU，未排空，未产出首帧。第 247 帧前实收 6249345 字节。触及容量保护时观测 4935137/5000000 字节，尚余 64863 字节，低于最大数据报 65507，保留内存 85775684/1015116486 字节。保留原错 AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。
+- CLI 自行退出 1，进程累计单核峰值 26.2%，RSS 32 点 13420→25648 KiB。无运行图、显示提交或漂移样本，未取得退出后套接字统计。桌面恢复 4K30。该负例证实未用损坏的首帧获得准入，不能记为启动成功。
