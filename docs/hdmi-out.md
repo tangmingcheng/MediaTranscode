@@ -4493,3 +4493,21 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 四个 PID 带不连续标志，PCR 跨段 7214.334 ms，段内没有超过 100 ms。离线解码 1846 帧退出 0，首个视频 PTS 为 2³³−90，随后为 1410，保留 DTS 乱序、末尾无 PTS、client 12 未就绪告警。VLC 两段共 17 张场景帧可见变化，无主窗口可关闭，核对进程后清退退出 −1，日志可能不完整。
 - HDMI-A-1 等待跳过 1746 帧。HDMI-A-2 提交计时 895/895，平均 86.053 ms、P95 上界 98.042 ms，最大 2038.477 ms。硬解和一条 RGA 各 1846，另一条 RGA 与编码各 1856，软件帧 0，计数不等。每代 15 个同步样本，滤波漂移 15.552～25.652、−0.835～5.669 μs。单核平均 43.53%、峰值 230.37%，283 次 RSS 从 13444 至 36856 KiB，图峰值 156221401 字节，最终归零。边 37/38 丢弃 100/951。
 - 两次清退进入等源后通知 CLI 停止，两个输入 Cancelled，workerErrors=0，caller_stop 退出 0。桌面主控及 4K30 已恢复。未拔插、未现场目视，诊断记录。
+
+### 2026-12-29 RKMPP D39 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 6 项空闲截止复测与输入缺包
+
+使用 5ba470ba 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63039 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd39-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd39- --scene-path=$CAPTURE_DIR rtp://@:62020
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61886?rtcpport=61887&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 2026-12-29 10:47 和 10:57，在原工程从当前功能分支同步 e73aff06 的 11 个文件，再同步 5ba470ba 的 5 个文件，均核对散列。为修复空闲接收和审查发现的竞态，用 D25 前缀在 out/build/rk-release 分别 8 核构建 331/331 和 155/155，保留 AVCodec::sample_fmts、pix_fmts 弃用警告。实时 CLI SHA-256 依次为 c43dc00606a4cd774d1d52ad49a9852c3ecce39e9d3a424639020ea0c0031e4d、c7b9c98e4ef03ac4588ba7a2ff8fe83b9bc494d38a8ad2f7d8b7c983a71f071a，本轮运行后者，实载 D25 两库，无 RPATH/RUNPATH。只在 RKMPP 编译。
+- 依 D38 的 [RFC 3550](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2.1) 和 [GStreamer](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpjitterbuffer.html) 排空依据，接收者打戳和空闲水位读取共用原租约锁，首个观测保护未发布批次。共享组只弱引用对端，单轨 BYE 登记后唤醒，不续期。无新线程或队列，原对象尺寸计费。重排到期看 RTP，时钟老化看 RTCP，封口检查两者。依据为用户态观测，不代表网卡到达时间。两位审查者曾发现补洞包及早到刷新与通知竞争、晚到包被接纳，修复后对 0b63d7e6..5ba470ba 均静态 PASS。Windows 仅审查。
+- 水扇原片分两次发出，间隔 8 s，各 943 帧、退出 0。第一段末 SR 计 14823 个视频包，板机入口仅 13978，首 5 秒有 89 处缺口、共缺 845 个包，CLI 的 89 次超窗口和缺包总数均一致。第二段 14823 个视频包及两段各 676 个音频包序号连续。视频预读 4185 加运行期 24616，恰等于入口 28801，四个输入套接字丢弃均为 0，不能据此区分发端和网络。输入抓包 30172，输出 29232，均无内核抓包丢失。
+- 音频、视频的重排窗口分别 41.804、30.397 ms，读超时仍为 2000 ms。相对各自截止时间，两段音频封口只晚 0.192/0.282 ms，视频晚 0.105/0.157 ms。两代未发布过期 AU 均为 0。首代从封口到清退仍约 9.7 s，不能把封口改善视作整体低延迟。
+- 输出 29224 RTP、8 RTCP。RTP 序号连续，每代时间戳实收 4397/4397，无提交超时。四个 PID 有不连续标志，PCR 跨段 3530.050 ms，未见段内超 100 ms。硬解、两条 RGA、编码及离线解码各 1526 帧，软件帧 0，离线解码退出 0，保留 client 12 未就绪。VLC 16 张场景帧可见变化，PID 0、256 期待 7 收到 0，音频迟到 112121 µs，画面迟显最高 2597 ms，另有读错误、缩略图告警。shutdown 未退出，quit 正常退出 0。
+- HDMI-A-1 等待跳过 1459 帧，A-2 计时 715/715，平均 5756.367 ms、P95 上界 8858.370 ms，最大 9616.323 ms。两代同步样本 10/15，滤波漂移 1.295～6.520、5.967～12.471 μs。单核均值 28.62%、峰值 359.36%，332 个 RSS 样本从 3064 到 61644 KiB，图峰值 165563150 字节、终值 0。边 37/38 丢弃 67/811。两次清退等源后通知 CLI 停止，两输入 Cancelled，workerErrors=0，caller_stop 退出 0。桌面主控及 4K30 已恢复。未拔插、未目视，需在输入无缺口时重测。
