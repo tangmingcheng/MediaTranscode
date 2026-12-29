@@ -4707,3 +4707,20 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 12:55:31.116 报 H264 RTP NAL forbidden_zero_bit is set，只记录 octet0=252。损坏帧 1，抑制同帧余包 7，12:55:31.145 在第 361 帧 IDR 末包 5790 恢复，未跨过其他完整图。准入与硬解 942，原帧率路径编码 943，RGA 及编码软件帧 0。A-1 等待跳过 874，A-2 恢复前最近样本 149，末次 450，全部计时，均值 81.48 ms、P95 上界 96.99 ms、峰值 814.87 ms。桌面恢复 4K30。
 - TS/RTP 18296、RTCP 5，序号、CC 连续，发送超期 0，PCR 最大实时间隔 85.182 ms。视频 943 帧 PTS 步长 1500，AAC 736 个 PES 步长 1920，离线音视频解码成功。内部漂移 15 点，原始 11763–30471 ns，滤波 20087–30187 ns，伸缩 −2 至 0 ppm，无恢复标志。VLC 7 张图抽查有运动，迟显 15–82 ms、上采样提示 107977 及缩略图错误，quit 退出 0。未验证内容同步和现场拔插。
 - 源停后完成第 1 代清退，7 项确认。观察结束 caller_stop 返回 0，workerErrors=0。单核均值/峰值 56.12%/240.41%，RSS 130 点首/峰/末 13532/37060/37060 KiB，图载荷峰值 156185504 字节，23116 次预约释放平衡，压力失败 0。stalledIntervals=3，边 37/38 丢弃 68/492，保留 client 12 未就绪和 MPP cleaning misc group。
+
+### 2026-12-29 RKMPP D52 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，隔离 MPP 启动与 HEVC 恢复对照
+
+使用 23e7ec5c 与隔离库 560734e83-mt-async-reencode-thread-a8865b46（FFmpeg 沿用 D25）。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63052 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd52-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd52- --scene-path=$CAPTURE_DIR rtp://@:62020
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- 2026-12-29 12:52:52 为 D48 编码工作线程启动故障，按 D25 实际 560734e83 工作树和 codex/hdmi-out a8865b46 的增量，在 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46 的 mpp-560734e/src、mpp-560734e/build 隔离 8 核重编整套 MPP。安装到同级 prefix 后核对，原 RKPLATFORM 变量提示未使用。12:54:14 再次 8 核构建安装确认返回 0，产物 lib/librockchip_mpp.so.1 SHA256 09cbfd9b86899c34e71cf083b222121282e04014caf46a6bb6e2a7f6624d52b8，无 RPATH/RUNPATH。原 FFmpeg 92aec19-mt-pps-cbr-0bba7904 不变，258 项及 D25 原清单均核验成功。两位审查者对 a8865b46 及实际线程源码静态 PASS。默认路径未改，CLI 实载与隔离目录的两库相符。
+- D50 同条件，943 帧，原始视频载荷 62 01 00 → 62 00 00，序号 7878、SSRC 715514384、时间戳 818299509。FFmpeg 与转发退出 0，19591+5 报与转发及两侧摘要一致，抓包内核和套接字丢弃 0。12:58:41.681 报 HEVC RTP payload NAL header is invalid，损坏 1，抑制尾包 2，跳过 136，12:58:43.965 第 497 帧 CRA 末包 10767 恢复，跳过 RASL 4。准入 802、硬解 800、编码输入 761，软件帧 0。A-1 等待跳过 716，A-2 从 167 恢复至 391，无计时样本。
+- 帧率节点依次见 818301009、818304009、818514009，前两帧来自损坏前的解码提交。网络边 19 从 12:58:44.494 起 6 次满 7/7，触发 6 次帧内刷新，TS/RTP 747 帧、15048 报，RTCP 11，序号、CC 连续，PTS 737 次步长 1500，另有 9 个非标准间隔，最大 199966 tick。PCR 最大实时间隔 92.417 ms，发送证据 4391、超期 0。离线解码 747 帧退出 0。VLC 7 图抽查恢复前后变化，迟显 10–1426 ms、缩略图错误，quit 退出 0。未据此认定队列满载由 MPP 导致。
+- 源停等待后 caller_stop 返回 0，停机节点 1 Cancelled，workerErrors=0。单核均值/峰值 25.67%/88.89%，RSS 158 点首/峰/末 13408/31540/31540 KiB，图载荷峰值 15271770 字节，15903 次预约归还平衡、压力失败 0。边 16/17 丢弃 84/409，stalledIntervals=4，单视频无 A/V 漂移。保留 client 12 未就绪及 cleaning misc group，桌面恢复 4K30。单次启动成功不能证明随机故障消失，保留旧库。
+- 下一步按 [FFmpeg 解码引用释放](https://ffmpeg.org/doxygen/trunk/group__lavc__misc.html)、[ffplay 解码序列切换](https://github.com/FFmpeg/FFmpeg/blob/master/fftools/ffplay.c#L651) 处理恢复边界。沿用 planner 的丢失后关键帧门禁，标记第一个完整恢复 AU。现有解码工作线程在代际核验后、首次提交前一次性释放旧参考和提交顺序引用，保留已交付画面、代际、时钟和序列。RKMPP 实际回调在 rkmppdec.c:1447 执行 reset，失败仅由后端记录，须查原日志和恢复首帧。共享节点不加缓存、线程、外部参数或整图清退。
