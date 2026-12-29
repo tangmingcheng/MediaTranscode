@@ -4580,3 +4580,20 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 第二段入口视频 14823 包、943 个时间戳，首帧序号 1795–2018 连续，STAP-A 含 AUD/SPS/PPS，223 个 IDR FU-A 起止和末包 marker 完整。11:51:04.312 两轨已锁，.781 才恢复关键帧。下一 IDR 在第 31 帧，相差 45000 刻度。时钟等待跳包 0，累计无完整单元的 marker 25、等待关键帧 306。追踪到正常成员清退也调用 SequenceGap，首个时间戳被当作损坏边界丢弃。待与真实序号缺口区分。
 - 两段视频 613+913，硬解、两路 RGA、编码、离线解码各 1526 帧，无软件帧。离线退出 0，保留 client 12 未就绪。TS/RTP 29224 报序号连续、RTCP 8，证据两次 4397/4397，超期和未发布过期 AU 均 0。AAC 1191，跨段 PTS 8671.856 ms、发包间隔 8678.798 ms，4 个 PID 有不连续标记，段内无 PCR 间隔超过 100 ms。VLC 12 图抽查有运动，PID 0/256 期待 7 收到 0，音频迟到丢弃 7565815 µs、视频迟显最高 7664 ms、缩略图错误，quit 退出 0。
 - A-1 等待跳过 1424，A-2 计时 734/734，平均 82.453 ms、P95 上界 98.566 ms、最大 589.609 ms。同步 10/15 点，滤波相位 −0.973～4.251、−0.835～5.669 μs。单核平均/峰值 47.01%/223.16%，RSS 243 点 3904→46928 KiB，图载荷峰值 156092250 字节、末值 0，边 37/38 丢弃 102/792。清退等源后调用停止，双输入 Cancelled、workerErrors=0、caller_stop 退出 0，桌面已恢复 4K30。未目视或拔插，未通过全量验收。
+
+### 2026-12-29 RKMPP D44 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + TS/UDP HEVC 1920×1080p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 59 项接屏时序查询复测
+
+使用 94ffe8d6 和 D25 默认配套库。独立电脑在已登录桌面全屏播放 4 次原片，相邻两次间隔 8 秒，桌面持续输出。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63044 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd44-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd44- --scene-path=$CAPTURE_DIR udp://@:62020
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout mpegts --output-transport udp --progress-timeout-ms 12000 --output udp://$RECEIVER:62020 --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+runuser -u $USER_NAME -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u $USER_NAME) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --audio-device=pulse/alsa_output.platform-hdmi0-sound.stereo-fallback $SOURCE
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 独立电脑 HDMI 输出与接收端检测均 1920×1080p60，供电 1、148500000 Hz。四次 mpv 均退出 0，保留 libvdpau_rockchip.so 缺失提示。VLC 39 图中抽查四段不同动作与间隔桌面。接收端加载的 FFmpeg 与 MPP 符合 D25。
+- 采集首末相隔 115.250 秒，6916 帧、序号 0–6915 无断点，4 槽、借用峰值 1。等帧触发 6 次查询，未见 hdmi_timing_failure。按 [V4L2 时序查询](https://docs.kernel.org/userspace-api/media/v4l/vidioc-query-dv-timings.html) 区分无信号、失锁和其他驱动错误。此轮没有重现 D32 的原生 22，不能证明已修复。A-1 在等屏，A-2 计时 3443/3443，均值 51.725 ms，P50/95/99 上界 51.642/54.264/54.788 ms，前 4 次内达最大 533.463 ms。边 22/23 分别丢弃 574/3471。
+- 单核平均/峰值 88.69%/144.26%，RSS 391 点 13244→31760 KiB，图载荷峰值 107911582 字节、结束归零。漂移 115 点，原相位 12330–33021 ns、滤波 13322–23295 ns、末 22822 ns，伸缩 0–3 ppm，未触发重获。
+- 采集后发布 6915 帧，停止时边 19/20/21 各余 5/7/7，送编码 6894 帧 DRM PRIME、软件帧 0。TS 视频 6879、AAC 5373，PTS 步长 1500、1920，1377 个 PCR 最大间隔 95285 µs。提交和抓包 114377 报，最大间隔 51939 µs，CC 断点、超大、缺参考、过期、迟交均 0。离线解码 6879 帧退出 0，保留 client 12 未就绪。退出时数据仍在上游，不能将发包排空等同于末帧全部送达。
+- VLC 启动音频迟到最高 180854 µs、画面迟显 15 次最高 159 ms，停止请求及 EOF 后另报 11669825 µs 缓冲迟到丢弃、5 次迟显最高 11852 ms 及缩略图错误，quit 退出 0。四次原片结束后源桌面仍有信号，调用停止，已调度输出排空 23 ms，采集 Cancelled，workerErrors=0、caller_stop 退出 0，桌面主控与 4K30 已恢复。未目视拔插。
