@@ -21,8 +21,16 @@ std::uint64_t MediaVideoIngressLineage::generation() const noexcept
             if (!value.valid())
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                     "Invalid video ingress evidence"));
-            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&value.origin))
+            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&value.origin)) {
+                if (value.presentationProgress &&
+                    value.presentationProgress->followingFramesLowerBound < (*canonical)->presentation)
+                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                        "Spatial filter received a regressing video progress bound"));
                 return validateMediaCanonicalLineage(**canonical);
+            }
+            if (value.presentationProgress)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Video progress requires canonical frame identity"));
             if (auto* source = std::get_if<MediaVideoIngressLineage::Source>(&value.origin))
                 return validateMediaCodecLineage(MediaCodecLineage{*source});
             return ::media::Status::success();

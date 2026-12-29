@@ -47,7 +47,7 @@ namespace {
     if (raw.ingressGeneration == (std::numeric_limits<std::uint64_t>::max)())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "RTP ingress generation exceeds the codec token range"));
-    return Result::success({raw.ingressGeneration + 1, raw.firstReceivedAtNs});
+    return Result::success({raw.ingressGeneration + 1, raw.firstReceivedAtNs, std::nullopt});
 }
 } // namespace
 
@@ -67,17 +67,17 @@ FFmpegPacketView::videoPacketLineage(
     case MediaVideoDecodeLineageProduct::Canonical:
         if (auto canonical = canonicalLineage(buffer);
             timing && canonical && canonical->generation == timing->generation)
-            return Result::success({std::move(canonical), timing->ingressNs});
+            return Result::success({std::move(canonical), timing->ingressNs, std::nullopt});
         break;
     case MediaVideoDecodeLineageProduct::SourceAccessUnit:
         if (auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
             timing && source && !source->decodedSequence() &&
             source->lineage()->generation == timing->generation)
-            return Result::success({source->lineage(), timing->ingressNs});
+            return Result::success({source->lineage(), timing->ingressNs, std::nullopt});
         break;
     case MediaVideoDecodeLineageProduct::Ingress:
         if (packet != buffer.get()) break;
-        if (timing) return Result::success({timing->generation, timing->ingressNs});
+        if (timing) return Result::success({timing->generation, timing->ingressNs, std::nullopt});
         return rawVideoPacketLineage(*packet->rtpProvenance());
     }
     return Result::failure(::media::ErrorInfo::invalidArgument(

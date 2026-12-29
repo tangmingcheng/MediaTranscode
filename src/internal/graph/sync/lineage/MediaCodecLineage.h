@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/sync/MediaCanonicalLineage.h"
+#include "internal/graph/sync/MediaVideoPresentationProgress.h"
 #include "internal/graph/sync/lineage/MediaVideoDecodeLineage.h"
 #include "internal/graph/sync/lineage/MediaVideoDisplayLineage.h"
 #include "internal/graph/sync/lineage/MediaVideoEncodeLineage.h"
@@ -19,6 +20,7 @@ struct MediaVideoIngressLineage final {
     using Source = std::shared_ptr<const MediaVideoDecodeLineage>;
     std::variant<std::uint64_t, Canonical, Source> origin;
     std::optional<std::int64_t> receivedAtNs;
+    std::optional<MediaVideoPresentationProgress> presentationProgress;
 
     std::uint64_t generation() const noexcept;
 

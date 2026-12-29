@@ -576,6 +576,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     cloned.value()->setTimestamps(outputFrame->pts, outputFrame->pkt_dts, outputFrame->duration);
     MediaBufferRef output = cloned.value();
     if (display || lineage) {
+        std::optional<MediaVideoPresentationProgress> progress;
         auto derived = display
             ? deriveMediaVideoLineage(*display, outputPts, *next, timeDescriptor.timeBase,
                 state.previousEnd, grid->outputIdentity,
@@ -600,10 +601,13 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                 if (state.previousEnd) out << " previous_end_ns=" << state.previousEnd->presentation.nanoseconds();
                 frameRateLog(MediaGraphDiagnosticLevel::Flow, out.str());
             }
+            // deriveMediaVideoLineage checks this boundary against every
+            // successor, including the first grid point after a recovery.
             state.previousEnd = MediaVideoGridBoundary{*next, end.value()};
+            progress = MediaVideoPresentationProgress{end.value()};
         }
         auto canonical = MediaCanonicalVideoFrameBuffer::create(
-            output, std::move(derived).value(), std::nullopt);
+            output, std::move(derived).value(), progress);
         if (!canonical) return ::media::Status::failure(canonical.error());
         output = std::move(canonical).value();
     }

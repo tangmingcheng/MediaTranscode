@@ -518,9 +518,13 @@ void VideoFilterNode::resetRuntimeState() noexcept
     if (m_lineageRegistry) {
         if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint)
             pendingLineage = MediaCodecLineage{FFmpegFrameView::displayLineage(buffer)};
-        else
+        else {
+            const auto* input = dynamic_cast<const MediaCanonicalVideoFrameBuffer*>(buffer.get());
+            if (!input) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Canonical video filter requires a canonical input frame"));
             pendingLineage = MediaVideoIngressLineage{
-                FFmpegFrameView::canonicalLineage(buffer), FFmpegFrameView::videoIngressNs(buffer)};
+                input->lineage(), FFmpegFrameView::videoIngressNs(buffer), input->presentationProgress()};
+        }
         if (auto status = validateMediaCodecLineage(*pendingLineage); !status) return status;
         auto disposition = m_lineageState->classifyObservation(
             mediaCodecLineageGeneration(*pendingLineage));
@@ -791,6 +795,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
     auto receivedAtNs = m_lineageState->singleInputIngressNs;
     std::shared_ptr<const MediaCanonicalLineage> lineage;
     std::shared_ptr<const MediaVideoDisplayLineage> display;
+    std::optional<MediaVideoPresentationProgress> progress;
     if (m_lineageRegistry) {
         if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint) {
             auto resolved = m_lineageRegistry->resolveOutput<MediaVideoDisplayLineage>(frame->opaque_ref, nullptr);
@@ -807,6 +812,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
                     "Canonical video filter requires a canonical input token"));
                 lineage = std::move(*canonical);
                 receivedAtNs = input.receivedAtNs;
+                progress = input.presentationProgress;
             }
         }
         av_buffer_unref(&frame->opaque_ref);
@@ -862,7 +868,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
 
     MediaBufferRef output = buffer.value();
     if (lineage) {
-        auto canonical = MediaCanonicalVideoFrameBuffer::create(output, std::move(lineage), std::nullopt);
+        auto canonical = MediaCanonicalVideoFrameBuffer::create(output, std::move(lineage), progress);
         if (!canonical) return ::media::Status::failure(canonical.error());
         output = std::move(canonical).value();
     } else if (display) {
