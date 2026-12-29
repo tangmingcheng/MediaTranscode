@@ -5220,3 +5220,16 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 16:15:08.013 报 HEVC RTP payload NAL header is invalid，10.297 完整 CRA，10.401 恢复至格点 500。损坏 1、抑制 2 包、等关键帧 136、跳过 RASL 4、恢复 1。18.432 清退第一代，26.056 第二代收到完整关键帧，26.632 编码以序号 1 重启，42.394 第二代清退，均 7 项确认。送解 1745，DRM PRIME 1743，软件 0。A-1 等待，A-2 由首段 386 至累计 841 次受理，均值 103.722 ms、P95 上界 159.384 ms、峰值 597.142 ms。
 - TS/RTP 共 35177 报、RTCP 10，RTP 序列连续。首段视频 800 帧，798 个步长 1500、1 个 216000，最大间隔 2400.155 ms。次段 943 帧，942 个步长 1500，最大间隔 25.526 ms。两段 AAC 各 735 个 PES，段内步长均为 1920，最大间隔各 39.457 和 39.849 ms。缺帧音频提交 83 次，格点跳过、late_audio_head、过期和发送超期均 0。换源间隔视频 8267.953 ms、音频 8308.617 ms、PCR 8223.578 ms，段内 PCR 最长 92.210 ms。PID 0、256、257、258 共 4 次连续计数重置，逐 TS 包含仅 PCR 包核对，均有不连续标识。离线解码 1743 帧退出 0。VLC 12 图抽查两段有运动，libdvbpsi 仍报 PAT/PMT 跳变及多个 PID 不连续标识，迟显 15 次 15–7282 ms，SetThumbNailClip 报错，退出 0，不判流畅。
 - 每代漂移各 15 点，原始 −6660 至 11905、−9070 至 9638 ns，滤波 1582 至 3003、−686 至 2410 ns，伸缩均 −2 至 0 ppm。调用方停止，两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 56.82%/204.17%，RSS 221 点含退出时 0，220 个正值样本 13324→37012 KiB，图载荷峰 15658422 字节，40524 次预约和释放平衡，压力失败、workerErrors 均 0，stalledIntervals=4，边 37/38 丢弃 114/902。桌面恢复 4K30。
+
+### 2026-12-29 RKMPP D80 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，D80 第 2 帧丢包仍在首帧前达到字节上限
+
+使用 dc86d890 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- D58 同规格，第二帧第一个中段 FU 序列 3237、时间戳 433503152、SSRC 1106494876 未转发，原 62 01 01。943 帧，转发和两端抓包视频 19590 包、RTCP 5，两路 SHA-256 一致，仅序号 3236→3238 处缺包，tcpdump 报内核丢弃 0。源和转发退出 0。
+- CLI 自行退出 1，AllocationFailed: raw RTP probe exceeded total byte capacity: observed_bytes=4999699 capacity=5000000。无 rtp_display_probe 或首帧记录。缺口出现于接收后 4.106 ms，第 206 帧序列 7249 的 1200 字节在 3373.447 ms 时将跨界，距缺口仅 3369.341 ms。第 247 帧前已有 6248145 字节。未指定输入延迟的启动重排按分析期 5000 ms、5000000/12 包规划，观测字节先到上限，首帧前缀排空未获执行机会。
+- 监视 38 点，进程累计单核最高 9.4%，RSS 13480→24832 KiB。无运行图、HDMI 提交或 A/V 漂移，进程已结束，未取得套接字丢弃计数。原 MPP client 12 提示保留，桌面恢复 4K30。该项未通过。
