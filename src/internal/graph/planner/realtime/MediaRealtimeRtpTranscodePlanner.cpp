@@ -6,6 +6,7 @@ extern "C" {
 #include "internal/graph/builder/codec/CodecResolverDecoderContextBuilder.h"
 #include "internal/graph/builder/codec/MediaVideoDecoderPlanOptionCodec.h"
 #include "internal/graph/planner/capability/MediaDecoderOpaqueRetentionAdapter.h"
+#include "internal/graph/planner/video/MediaVideoDisplayGridPlanner.h"
 #include "internal/graph/planner/realtime/MediaDatagramServiceScopePlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/planner/realtime/MediaRealtimeScheduledPacketizationPlanner.h"
@@ -1142,6 +1143,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         if (!runtime) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 runtime.error());
+        }
+        if (accessUnitPeriod) {
+            if (!runtime.value().planningFacts.inputVideoClockRate || !plan.videoPlan.maximumFrameDuplicationGap)
+                return PlanResult::failure(ErrorInfo::notInitialized(
+                    "Synchronized RTP display grid requires a prepared clock and gap"));
+            auto grid = planMediaVideoDisplayGrid(runtime.value().groupKey.value(),
+                *runtime.value().planningFacts.inputVideoClockRate,
+                *plan.videoPlan.maximumFrameDuplicationGap, outputFrameRate);
+            if (!grid) return PlanResult::failure(grid.error());
+            plan.videoPlan.displayGrid = std::move(grid).value();
         }
         MediaRealtimeRuntimePlan selectedRuntime(
             std::in_place_type<MediaRealtimeAvSyncRuntimePlan>,

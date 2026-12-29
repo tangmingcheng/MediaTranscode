@@ -1,6 +1,7 @@
 #include "internal/graph/planner/realtime/MediaRealtimeAvSyncRuntimePlanValidator.h"
 
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
+#include "internal/graph/planner/video/MediaVideoDisplayGridPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvGenerationTransitionPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncPlanValidator.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
@@ -40,6 +41,21 @@ namespace media::ffmpeg::graph {
         return ::media::Status::failure(
             ::media::ErrorInfo::unsupported(
                 "Synchronized runtime product rejects video packet copy"));
+    }
+    const bool coded = runtime.synchronization.startup.videoReadiness ==
+        MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (coded != outer.videoPlan.displayGrid.has_value())
+        return invalid("RTP AU readiness and display grid");
+    if (coded) {
+        const auto& rate = outer.videoParameters.frameRate;
+        if (outer.videoPlan.selected.decoderLineagePropagation != MediaVideoLineagePropagation::CodecCopyOpaque ||
+            !outer.videoPlan.selected.decoder.preparedOpaqueRetention || !outer.videoPlan.maximumFrameDuplicationGap ||
+            !runtime.planningFacts.inputVideoClockRate || !rate.numerator || !rate.denominator)
+            return invalid("RTP AU decoder and display grid facts");
+        const auto grid = planMediaVideoDisplayGrid(runtime.groupKey.value(),
+            *runtime.planningFacts.inputVideoClockRate, *outer.videoPlan.maximumFrameDuplicationGap,
+            {*rate.numerator, *rate.denominator});
+        if (!grid || *outer.videoPlan.displayGrid != grid.value()) return invalid("RTP display grid bound");
     }
     const auto synchronizationStatus = audioTranscode
         ? MediaAvSyncPlanValidator::validate(runtime.synchronization)

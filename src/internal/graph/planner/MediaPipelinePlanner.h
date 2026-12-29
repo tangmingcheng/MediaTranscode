@@ -4,6 +4,7 @@
 #include "internal/graph/model/MediaVideoColorRangeFact.h"
 #include "internal/graph/model/MediaPreparedVideoRandomAccessEnvelope.h"
 #include "internal/graph/model/MediaVideoSharedSourcePlan.h"
+#include "internal/graph/model/MediaVideoDisplayGridPlan.h"
 
 #include "internal/graph/model/MediaVideoEncodingRequestContract.h"
 
@@ -109,6 +110,7 @@ struct MediaPipelinePlan {
     bool filterActive = false;
     MediaPipelineChainPlan selected;
     std::optional<MediaRational> maximumFrameDuplicationGap;
+    std::optional<MediaVideoDisplayGridPlan> displayGrid;
     std::vector<MediaPipelineChainPlan> candidates;
     std::optional<MediaVideoEncodingRequestContract> encodingRequest;
 };
