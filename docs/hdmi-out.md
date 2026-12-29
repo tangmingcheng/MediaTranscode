@@ -4417,3 +4417,9 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - CPU 单核均值/峰值 19.02%/195.83%（含约 141 秒空闲），635 点 RSS 4720→38360 KiB。图峰值 156120697 B，末 0，workerErrors=0。两代漂移各 15 点，原相位 4960 至 23668、−8079 至 8219 ns，滤波 13284 至 23384、−835 至 5669 ns，末 13424、−51 ns，伸缩 −2 至 0 ppm，无恢复。两代复用 aborted，各 9、8 个发布前过期，调度欠时最大 1216676074、1466666665 ns。超大、缺参考、发送过期和迟交为 0。
 - 媒体报 18254+17676，RTCP 5+5，实抓与提交相符。同一 SSRC 序号连续，RTP、RTCP 源端口均变化。四个 PID 均有不连续标记，无未标记 CC 跳变。第 938 个视频 PES 含 SPS、PPS、IDR，距上个 PES 8537349 µs，PTS 跨度 8536344 µs，跨代 PCR 墙钟间隔 7222421 µs。视频 1845、AAC 1443，代内 PTS 步长 1500、1920，离线解码 1845 帧退出 0。VLC 可见两段运动，初始迟显 5 次最大 82 ms，换代仍有 PSI 告警、缓冲丢弃和最长 7554 ms 迟显。已恢复桌面，无新增现场证据。
 - 两名独立审查者对 aa2f3e34 同判 FAIL。同步解码在 RKMPP 上按提交顺序取首包时间，[FFmpeg 收发契约](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html)允许丢帧和重排，无法据此保证归属。须核验打开后的逐帧关联能力和令牌预算，同时继续定位首收时刻丢失点。
+
+### 2026-12-29 RKMPP 同步解码与滤镜计时复审
+
+- 7f885ef7 从支持逐帧令牌的已打开解码器读回持有量，禁止按提交顺序发布接收时间。ee940d20 让同步 Canonical 滤镜按输出令牌恢复对应输入时刻，避免延迟出帧误配。依据 [FFmpeg 收发契约](https://ffmpeg.org/doxygen/8.0/group__lavc__encdec.html) 和 [AVFrame 引用语义](https://ffmpeg.org/doxygen/8.0/structAVFrame.html)。
+- 09:53:26 从 codex/hdmi-out 的 ee940d20 同步至 /home/tang/MediaTranscode，7 个文件同步前后均核验哈希。沿用 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr，原 out/build/rk-release 全 8 核重编 50/50 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 8de0e1d352f34cace86a5d3dc265b904a71a3abe461bb4ec62586c6f4b84201c。
+- 两名独立审查者对 e2eb09df..ee940d20 静态复审均为 PASS。D34 仍为失败记录。待实测双代 RTP、带 B 帧的 TS 和热插拔。水扇原片无 B 帧，不能单独证明重排正确。Windows 共享逻辑待验。
