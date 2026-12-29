@@ -5032,3 +5032,23 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 15:08:23.713 保留原错 HEVC RTP payload NAL header is invalid。25.996 收到第 497 帧 CRA，25.997 清旧参考，26.107 恢复首张图像，PTS 均为 560771028。损坏 1、压制 3 包、跳过 RASL 共 8、恢复 1，硬解接受 552、输出 DRM PRIME 550，软件帧 0。A-1 等待，A-2 从 39 到 261 次提交，均值 107.831 ms，P95 上界 167.772 ms，峰 678.046 ms。
 - 同一代继续运行，但音频未连续。节点 35 于 26.127 才处理目标 6229218802 ns 的音频，实际 7884873626 ns。发布前过期 80 个 AU。网络视频 550 帧，步长 1500，另一次 216000 tick，实际 2399879 µs。AAC 459 个 PES，步长 1920，另一次 155520 tick，实际 1814644 µs。TS/RTP 10912 报、RTCP 4，序号及 TS 连续计数无缺口，PCR 最大实际间隔 84.423 ms，发送超期 0，离线音视频解码退出 0。漂移 11 点，原始 −7512 至 11055 ns、滤波 1046–2779 ns，伸缩 0 ppm。VLC 5 图抽查有变化，迟显 10 次 12–1418 ms、音频缓冲迟到丢弃及缩略图错误，quit 返回 0。
 - 第 1 代停源清退 7 项确认后等待，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 36.47%/169.31%，RSS 139 点 13488→37040 KiB，图载荷高水位 15519727 字节，14795 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 55/289。桌面恢复 4K30。本轮证明未退出及关键帧恢复，启动和音频隔离待修，未通过完整验收。
+
+### 2026-12-29 RKMPP D71 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，无启动缺口仍复现 AAC 过期
+
+使用 1bf141ee 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384–62387 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63071 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd71-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd71- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200' -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62386?rtcpport=62387&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- D70 同规格。第 360 帧 FU 序号 10430，SSRC 2133121897、时间戳 3166233905，仅改 620100 为 620000。943 帧，视频 19591 包、音频 676 包、RTCP 各 5。转发与两端抓包摘要匹配，内核抓包和套接字丢弃 0。FFmpeg 与转发退出 0。封存时视频尾序号 3159 为第 270 包，第 271 包 3160 接续，无重排缺口，首解码 PTS 3165698405。
+- 15:14:02.233 报原错，04.521 收到第 497 帧 CRA，04.523 清参考，04.620 首帧 PTS 3166448405。损坏 1、压制 2 包、等待 136 个单元、跳过 4 个 RASL，恢复 1。解码接收 802，DRM PRIME 输出 800，软件帧 0。A-1 等待，A-2 提交从 164 到 386，均值 97.382 ms，P95 上界 157.286 ms，峰 584.957 ms。
+- 节点 35 明确报第 280 个音频单元等待视频 1794649223 ns，恢复时调度已晚 1660958177 ns，后续 78 个 late_audio_head，发布前过期 79 个 AU。网络视频 800 帧，PTS 一次 216000 tick 缺口，实际 2400045 µs。AAC 656 个 PES，PTS 一次 153600 tick 缺口，实际 1803261 µs。TS/RTP 16156 报、RTCP 5，序号及 TS 连续计数无错，PCR 最大实际间隔 87.400 ms，发送超期 0。离线音视频解码退出 0。漂移 15 点，原始 −9070 至 9638 ns、滤波 −686 至 2410 ns、伸缩 −2 至 0 ppm。VLC 7 图抽查有变化，迟显 10 次 17–1419 ms，缓冲迟到丢弃及缩略图错误，quit 返回 0。
+- 停源第 1 代清退 7 项确认后等待，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰 45.17%/196.86%，RSS 136 点 13484→37004 KiB，图载荷高水位 15928544 字节，19528 次预约释放平衡，压力失败 0。workerErrors=0、stalledIntervals=3，边 37/38 丢弃 82/414，保留 client 12 未就绪、cleaning misc group。桌面恢复 4K30。音频隔离失败独立复现。
+
+#### 启动交接修复依据
+
+[Linux recv](https://man7.org/linux/man-pages/man2/recv.2.html)、[Winsock recvfrom](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-recvfrom) 与 [Asio 取消语义](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/cancellation.html) 均要求区分已完成读取的副作用和未完成等待。D70 缺口恰处于 D71 同源封存后的首包位置。两平台均由 MediaRtpUdpTransport 在生命周期锁内完成读取。上层交接请求与已读包入队可并发，原 capture 会因线程停止令牌丢弃已读包。封存只终止下一次读取，现有单读线程按原时刻、原序和共享字节预算入队已读包，join 后封存。真实错误继续上报，终止或中止才放弃。记录竞态命中时的尾序号。无额外线程、队列、重读或重排窗口扩张。D70 未留交接尾序号，不能由该次数据单独确定丢失点。
