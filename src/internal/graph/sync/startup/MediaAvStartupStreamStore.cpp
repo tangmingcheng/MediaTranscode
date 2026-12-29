@@ -56,6 +56,10 @@ try
         return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "Startup store requires a mapped presentation"));
     std::optional<Interval> interval;
+    const auto* coded = std::get_if<MediaVideoAccessUnitPoint>(&unit.timing);
+    if ((m_readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) != (coded != nullptr))
+        return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
+            "Startup coded point differs from planned readiness"));
     if (m_readiness == MediaVideoStartupReadiness::IntervalCoverage) {
         const auto* duration = std::get_if<MediaRunningTime>(&unit.timing);
         if (!duration || duration->nanoseconds() <= 0)
@@ -66,6 +70,11 @@ try
         auto expanded = end.value().checkedAdd(m_maximumGap);
         if (!expanded) return ::media::Result<bool>::failure(expanded.error());
         interval = Interval{end.value(), expanded.value()};
+    } else if (coded) {
+        // The frontier is the last real point, never PTS plus a guessed duration.
+        auto expanded = unit.presentationTime->checkedAdd(m_maximumGap);
+        if (!expanded) return ::media::Result<bool>::failure(expanded.error());
+        interval = Interval{*unit.presentationTime, expanded.value()};
     } else if (m_readiness == MediaVideoStartupReadiness::DecodedPresentationSpan) {
         if (!std::holds_alternative<MediaAvStartupDisplayPoint>(unit.timing) ||
             (!m_arrival.empty() &&
@@ -78,7 +87,8 @@ try
         return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "Startup store has no planned readiness"));
     }
-    m_arrival.push_back({std::move(unit), m_nextOrdinal++, interval});
+    const auto* skip = coded && *coded == MediaVideoAccessUnitPoint::Rasl ? m_latestRandomAccess : nullptr;
+    m_arrival.push_back({std::move(unit), m_nextOrdinal++, interval, skip});
     auto iterator = std::prev(m_arrival.end());
     const auto& stored = iterator->unit;
     const PresentationKey key{stored.presentationTime->nanoseconds(),
@@ -89,10 +99,13 @@ try
     }
     const Record* appended = &*iterator;
     if (appended->interval) {
+        const auto* point = std::get_if<MediaVideoAccessUnitPoint>(&stored.timing);
+        if (point && *point == MediaVideoAccessUnitPoint::Recovery) m_coverage.clear();
         for (auto& [candidate, state] : m_coverage) {
-            (void)candidate;
-            applyInterval(state, *appended);
+            if (&candidate->unit != skip) applyInterval(state, *appended);
         }
+        if (point && !stored.keyFrame) return ::media::Result<bool>::success(true);
+        if (point) m_latestRandomAccess = &stored;
         m_coverage.emplace(appended, CoverageState{
             *stored.presentationTime, appended->interval->end,
             appended->interval->expandedEnd,
@@ -151,8 +164,15 @@ MediaAvStartupStreamStore::presentationSnapshot()
                 MediaAvStartupDisplayFrontier{*m_arrival.back().unit.presentationTime}});
         } else {
             const auto coverage = m_coverage.find(&*iterator);
-            m_snapshot.push_back({&iterator->unit, iterator->arrivalOrdinal,
-                MediaAvStartupIntervalFrontier{coverage->second.frontier}});
+            if (m_readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) {
+                const bool eligible = coverage != m_coverage.end();
+                m_snapshot.push_back({&iterator->unit, iterator->arrivalOrdinal,
+                    MediaAvStartupAccessUnitFrontier{
+                        eligible ? coverage->second.frontier : *iterator->unit.presentationTime, eligible}});
+            } else {
+                m_snapshot.push_back({&iterator->unit, iterator->arrivalOrdinal,
+                    MediaAvStartupIntervalFrontier{coverage->second.frontier}});
+            }
         }
     }
     return m_snapshot.view();
@@ -163,49 +183,43 @@ void MediaAvStartupStreamStore::appendIds(MediaAvStartupIds& output) const
     for (const auto& record : m_arrival) output.push_back(idOf(record.unit));
 }
 
-::media::Result<std::size_t> MediaAvStartupStreamStore::prefixCount(
+::media::Result<std::size_t> MediaAvStartupStreamStore::discardCount(
     const MediaAvStartupAccessUnit* selected, MediaAvStartupSelectionWork& work) const
 {
     std::size_t count = 0;
+    bool found = false;
     for (const auto& record : m_arrival) {
         ++work.releaseUnitsVisited;
-        if (&record.unit == selected) return ::media::Result<std::size_t>::success(count);
-        ++count;
+        if (&record.unit == selected) found = true;
+        if (selected && record.discard(selected)) ++count;
     }
-    return ::media::Result<std::size_t>::failure(::media::ErrorInfo::invalidArgument(
+    if (!found) return ::media::Result<std::size_t>::failure(::media::ErrorInfo::invalidArgument(
         "Startup selected unit is absent from arrival storage"));
+    return ::media::Result<std::size_t>::success(count);
 }
 
-void MediaAvStartupStreamStore::appendPrefixIds(
-    const MediaAvStartupAccessUnit* selected, MediaAvStartupIds& output,
-    MediaAvStartupSelectionWork& work) const
+void MediaAvStartupStreamStore::partition(
+    const MediaAvStartupAccessUnit* selected, std::uint32_t firstTrim,
+    MediaAvStartupIds& purged, MediaAvStartupSelections& output,
+    MediaRunningTime& earliestPresentation, MediaAvStartupSelectionWork& work) const
 {
     for (const auto& record : m_arrival) {
         ++work.releaseUnitsVisited;
-        if (&record.unit == selected) break;
-        output.push_back(idOf(record.unit));
-    }
-}
-
-void MediaAvStartupStreamStore::appendSuffixSelections(
-    const MediaAvStartupAccessUnit* selected,
-    std::uint32_t firstTrim,
-    MediaAvStartupSelections& output,
-    MediaRunningTime& earliestPresentation,
-    MediaAvStartupSelectionWork& work) const
-{
-    bool append = false;
-    bool first = true;
-    for (const auto& record : m_arrival) {
-        ++work.releaseUnitsVisited;
-        if (&record.unit == selected) append = true;
-        if (!append) continue;
-        if (!first || firstTrim == 0) {
-            earliestPresentation = (std::min)(earliestPresentation, *record.unit.presentationTime);
+        if (record.discard(selected)) {
+            purged.push_back(idOf(record.unit));
+            continue;
         }
-        output.push_back({idOf(record.unit), first ? firstTrim : 0});
-        first = false;
+        const auto trim = &record.unit == selected ? firstTrim : 0;
+        if (trim == 0)
+            earliestPresentation = (std::min)(earliestPresentation, *record.unit.presentationTime);
+        output.push_back({idOf(record.unit), trim});
     }
+}
+
+bool MediaAvStartupStreamStore::startsAtLatestRandomAccess(
+    const MediaAvStartupAccessUnit* selected) const noexcept
+{
+    return m_latestRandomAccess && selected == m_latestRandomAccess;
 }
 
 void MediaAvStartupStreamStore::clear() noexcept
@@ -213,6 +227,7 @@ void MediaAvStartupStreamStore::clear() noexcept
     m_snapshot.clear();
     m_coverage.clear();
     m_presentation.clear();
+    m_latestRandomAccess = nullptr;
     m_arrival.clear();
     m_nextOrdinal = 0;
     m_cumulativeCoverageWork = {};

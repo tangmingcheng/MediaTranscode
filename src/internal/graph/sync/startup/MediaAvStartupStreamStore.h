@@ -16,8 +16,9 @@ namespace media::ffmpeg::graph {
 
 struct MediaAvStartupIntervalFrontier final { MediaRunningTime end; };
 struct MediaAvStartupDisplayFrontier final { MediaRunningTime lastPresentation; };
+struct MediaAvStartupAccessUnitFrontier final { MediaRunningTime lastPresentation; bool eligible; };
 using MediaAvStartupReadinessEvidence = std::variant<
-    MediaAvStartupIntervalFrontier, MediaAvStartupDisplayFrontier>;
+    MediaAvStartupIntervalFrontier, MediaAvStartupDisplayFrontier, MediaAvStartupAccessUnitFrontier>;
 
 struct MediaAvStartupIndexedUnit final {
     const MediaAvStartupAccessUnit* unit;
@@ -45,15 +46,13 @@ public:
     // Borrowed until the next snapshot or clear; used only during one selection.
     MediaAvStartupPresentationSnapshot presentationSnapshot();
     void appendIds(MediaAvStartupIds& output) const;
-    ::media::Result<std::size_t> prefixCount(const MediaAvStartupAccessUnit* selected,
+    ::media::Result<std::size_t> discardCount(const MediaAvStartupAccessUnit* selected,
         MediaAvStartupSelectionWork& work) const;
-    void appendPrefixIds(const MediaAvStartupAccessUnit* selected,
-        MediaAvStartupIds& output, MediaAvStartupSelectionWork& work) const;
-    void appendSuffixSelections(const MediaAvStartupAccessUnit* selected,
-                                std::uint32_t firstTrim,
-                                MediaAvStartupSelections& output,
-                                MediaRunningTime& earliestPresentation,
-                                MediaAvStartupSelectionWork& work) const;
+    void partition(const MediaAvStartupAccessUnit* selected, std::uint32_t firstTrim,
+                   MediaAvStartupIds& purged, MediaAvStartupSelections& output,
+                   MediaRunningTime& earliestPresentation,
+                   MediaAvStartupSelectionWork& work) const;
+    bool startsAtLatestRandomAccess(const MediaAvStartupAccessUnit* selected) const noexcept;
     void clear() noexcept;
     const MediaAvStartupSelectionWork& cumulativeCoverageWork() const noexcept;
 
@@ -66,6 +65,12 @@ private:
         MediaAvStartupAccessUnit unit;
         std::size_t arrivalOrdinal;
         std::optional<Interval> interval;
+        // List nodes stay stable until the complete startup batch is returned.
+        const MediaAvStartupAccessUnit* skipWhenStartingAt;
+        bool discard(const MediaAvStartupAccessUnit* start) const noexcept
+        {
+            return unit.sequence < start->sequence || skipWhenStartingAt == start;
+        }
     };
     using Arrival = std::pmr::list<Record>;
     using PresentationKey = std::tuple<std::int64_t, std::uint64_t, std::uint64_t>;
@@ -96,6 +101,7 @@ private:
     Arrival m_arrival;
     Presentation m_presentation;
     Coverage m_coverage;
+    const MediaAvStartupAccessUnit* m_latestRandomAccess = nullptr;
     MediaAvStartupSelectionWork m_cumulativeCoverageWork;
     std::size_t m_nextOrdinal = 0;
 };

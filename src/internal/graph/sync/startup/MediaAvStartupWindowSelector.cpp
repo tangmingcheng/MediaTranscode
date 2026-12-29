@@ -20,8 +20,17 @@ MediaAvStartupWindowSelector::select(
         config.audio.has_value() != (audioIndex != nullptr))
         return ::media::Result<std::optional<MediaAvStartupWindow>>::failure(
             ::media::ErrorInfo::invalidArgument("startup coverage does not match planned members"));
-    const bool display = config.videoReadiness ==
-        MediaVideoStartupReadiness::DecodedPresentationSpan;
+    const auto matches = [&](const MediaAvStartupReadinessEvidence& evidence) {
+        switch (config.videoReadiness) {
+        case MediaVideoStartupReadiness::IntervalCoverage:
+            return std::holds_alternative<MediaAvStartupIntervalFrontier>(evidence);
+        case MediaVideoStartupReadiness::DecodedPresentationSpan:
+            return std::holds_alternative<MediaAvStartupDisplayFrontier>(evidence);
+        case MediaVideoStartupReadiness::AccessUnitPresentationSpan:
+            return std::holds_alternative<MediaAvStartupAccessUnitFrontier>(evidence);
+        }
+        return false;
+    };
     const auto frontier = [](const MediaAvStartupReadinessEvidence& evidence) {
         return std::visit([](const auto& value) {
             using T = std::decay_t<decltype(value)>;
@@ -30,7 +39,7 @@ MediaAvStartupWindowSelector::select(
         }, evidence);
     };
     for (const auto& candidate : video)
-        if (std::holds_alternative<MediaAvStartupDisplayFrontier>(candidate.readiness) != display)
+        if (!matches(candidate.readiness))
             return ::media::Result<std::optional<MediaAvStartupWindow>>::failure(
                 ::media::ErrorInfo::invalidArgument("Video readiness evidence differs from its plan"));
     if (audioIndex) {
@@ -43,6 +52,8 @@ MediaAvStartupWindowSelector::select(
     std::size_t audioCursor = 0;
     for (const auto& videoCandidate : video) {
         ++work.candidateOperations;
+        if (const auto* point = std::get_if<MediaAvStartupAccessUnitFrontier>(&videoCandidate.readiness);
+            point && !point->eligible) continue;
         if (config.requireVideoKeyFrame && !videoCandidate.unit->keyFrame) continue;
         auto minimumVideoCoverage = videoCandidate.unit->presentationTime->checkedAdd(config.preroll);
         if (!minimumVideoCoverage)
