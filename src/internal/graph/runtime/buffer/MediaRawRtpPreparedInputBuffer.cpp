@@ -19,6 +19,15 @@
 namespace media::ffmpeg::graph {
 namespace {
 
+// Bootstrap RTP uses a common replay epoch for reorder scheduling. RTCP
+// always describes the original reception (SR offset, CNAME age and BYE).
+// Apply the same clock to delivery and to its per-channel lower bound.
+std::int64_t replayObservationNs(const MediaRawRtpPreparedReplayEpoch& epoch,
+    bool successor, MediaRtpUdpChannel channel, std::int64_t capturedAtNs) noexcept
+{
+    return successor || channel == MediaRtpUdpChannel::Rtcp ? capturedAtNs : epoch.runtimeOriginNs;
+}
+
 // Called with the prepared buffer mutex held; diagnostics must not alter capture.
 void logPreparedCaptureBoundary(const MediaPreparedRawRtpInput& prepared,
     std::size_t bufferedBytes, const MediaRawRtpPreparedByteBudgetSnapshot& budget,
@@ -535,7 +544,8 @@ MediaRawRtpPreparedInputBuffer::receive(int timeoutMs)
                 std::move(m_prepared->datagrams.front());
             m_prepared->datagrams.pop_front();
             m_bufferedBytes -= datagram->datagram.bytes.size();
-            const auto observedAt = m_replayingSuccessor ? datagram->observedAtNs : targetNs;
+            const auto observedAt = replayObservationNs(*m_replayEpoch, m_replayingSuccessor,
+                datagram->datagram.channel, datagram->observedAtNs);
             if (m_prepared->datagrams.empty()) m_replayingSuccessor = false;
             return ::media::Result<MediaPreparedRawRtpReplayDatagram>::success(
                 {std::move(datagram), observedAt});
@@ -846,12 +856,12 @@ MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs(
     }
     auto boundary = channelBoundaryNsLocked(*channel == MediaRtpUdpChannel::Rtp ? 0 : 1);
     if (replay) {
-        // Bootstrap is presented at one epoch. Successor replay is sorted
-        // and merged with live batches in observation order by receive().
+        // The ordered front bounds both channels, even if the next packet
+        // for the requested channel is behind a packet of the other kind.
         if (!m_replayEpoch) return Result::failure(::media::ErrorInfo::notInitialized(
             "RTP capture boundary requires the replay epoch"));
-        const auto front = m_replayingSuccessor ? m_prepared->datagrams.front()->observedAtNs
-                                              : m_replayEpoch->runtimeOriginNs;
+        const auto front = replayObservationNs(*m_replayEpoch, m_replayingSuccessor,
+            *channel, m_prepared->datagrams.front()->observedAtNs);
         boundary = (std::min)(boundary, front);
     }
     return Result::success(boundary);
