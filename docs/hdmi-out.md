@@ -4629,3 +4629,18 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 仅受控验证，无现场原包。水扇原片 SHA-256 8c6487d7dc5b145ffff637b3f9b083b23e30865afdc16f70ba8803b1076e3316，临时 HEVC 66beb2df495a6cf949ffed2ef7f00f79443a22ce5f3959704ac13886116b92fe，传输前后相符。FFmpeg 离线编码退出 0，保留 943 帧、B 帧和原 AAC 44.1 kHz 双声道。完整播放一次 15.716667 秒，无循环。诊断源仅供本组复测。
 - 基准未改包。发流与转发均退出 0，视频 19591 包、音频 676 包、RTCP 各 5 报。转发进程与两端抓包分别按端口计算的 SHA-256 全部相同，序号连续，三处内核丢弃 0。943 个时间戳、943 个 marker，外层 F/TID 无误。第 1 帧 IDR，第 247/497/747 帧 CRA，含 12 个 RASL。视频相对时间戳开头为 0、7500、4500、1500、3000、6000，符合 [RFC 3550 §5.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-5.1) 的传输和显示顺序差异。
 - 12:17:21.648 节点 5 MediaRtpPacketClockBinderNode 报 InvalidArgument: RTP video binder requires positive representable timestamp delta。双轨路径以相邻压缩包 PTS 正差作为时长，参考 [FFmpeg RTP](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/rtpdec.c#L626-L630) 应保留有符号时差，显示区间需在重排后形成。该失败发生在注入前，与无效 NAL 头分列。CLI 自行退出 1，workerErrors=1，HDMI 与网络均 0，VLC 无图 quit 退出 0。CPU 内部采样不足，外部累计单核峰 3.2%，RSS 27 点 4672→33296 KiB，无有效漂移样本，图载荷峰值 9693887 字节，30 次预约释放平衡、末值 0。桌面恢复 4K30，保留 client 12 未就绪。
+
+### 2026-12-29 RKMPP D47 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，HEVC 单视频未改包对照
+
+使用 227350d1 与 D25 配套库。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 clean。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63047 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd47-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd47- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- D46 同源单视频诊断，仅去掉音轨。转发未改包，FFmpeg 943 帧退出 0，视频 19591、RTCP 5，转发与两侧抓包的两项 SHA-256 一致，抓包内核和套接字丢弃 0。943 个 marker，序号连续，外层 F/TID 无误。第 1 帧 IDR，第 247/497/747 帧 CRA，12 个 RASL。A/V 漂移不适用。
+- 943 个 AU 准入，硬解首帧 PTS 470015240，接受 943、输出 941、排空请求 0。显示 RGA 941。边 10 送 941，边 11 送 903，帧率节点首入 470073740，较硬解首帧晚 39 个帧周期。网络 RGA、编码、TS 与离线解码各 902，退出 0，保留 client 12 未就绪和运行时 MPP cleaning misc group。软件帧 0。媒体 18147 报、RTCP 11，序号、CC 连续，PTS 步长 1500，PCR 最长 92.139 ms，发送证据 4391，超期 0。不能将 902 帧等同输入完整交付。
+- A-1 等待跳过 822，A-2 提交 459，计时样本 0。VLC 8 图抽查有运动，5 次迟显 15–82 ms 和缩略图错误，quit 退出 0。单核均值/峰值 30.78%/88.40%，RSS 151 点 13416→31568 KiB，图载荷峰值 15283168 字节，18312 次预约释放平衡，边 16/17 丢弃 119/482。12:21:05.970 等源后调用停止，RawRtpInputNode Cancelled，workerErrors=0，caller_stop 退出 0，桌面恢复 4K30。单视频未经过 D46 的双轨正差校验，未覆盖现场拔插。
