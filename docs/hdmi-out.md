@@ -4826,3 +4826,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
 - 13:37:39.346 仅一条 damaged 告警，首错 HEVC RTP payload NAL header is invalid，损坏 5、同帧抑制 47、等待关键帧跳过 132、跳过 RASL 4。13:37:41.634 第 497 帧 CRA 末包 12998 完成，13:37:41.743 解码首帧与恢复点 PTS 均为 679125920。代次 0，恢复 1。准入 802、硬解 798、编码 759，未排空，软件 0。A-1 等待跳过 733，A-2 从 167 恢复至 388 次提交，计时缺测。
 - TS/RTP 15167、RTCP 10，序号、CC 连续，发送证据 4391，超期、遗失、迟到、未匹配均 0。第 319 帧唯一长间隔 PTS 216000 tick，线上间隔 2400109 µs，另 757 个步长均为 1500。最大 PCR 实际间隔 93.996 ms。离线解码 759 帧退出 0。VLC 6 图抽查恢复前后变化，迟显 10 次 9–1447 ms，quit 退出 0。
 - 源停等待后 caller_stop 退出 0。单核均值/峰值 28.70%/90.32%，RSS 137 点 13524→31752 KiB，图载荷峰值 15234314 字节，15524 次预约释放平衡，压力失败及 workerErrors 均 0，stalledIntervals=3，边 16/17 丢弃 65/410。保留 client 12 未就绪及 cleaning misc group，无音频，桌面已恢复 4K30。
+
+### 2026-12-29 RKMPP D60 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，HEVC 单成员 AP 损坏及后续 CRA 恢复
+
+使用 7ab72082 与隔离库 560734e83-mt-async-reencode-thread-a8865b46（FFmpeg 沿用 D25）。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 oneap。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63060 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd60-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd60- --scene-path=$CAPTURE_DIR rtp://@:62020
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- 将第 247 帧 CRA 的 HEVC AP 从 95 字节裁至 40 字节。入口复核序号 6209、时间戳 1939207671、SSRC 768145849，载荷 60 01 00 18 40 01 开始，仅含一个 24 字节的 VPS。943 帧、943 个 marker、19591 个视频包、5 个 RTCP，转发与两端分端口 SHA-256 一致，序号无缺口，收发抓包和套接字未见丢弃。
+- 13:43:31.043 报 HEVC AP requires at least two NAL units。损坏 1、抑制 135、等待跳过 249、RASL 4。13:43:35.222 第 497 帧 CRA 末包 11313 在第 0 代完成恢复，解码器清退旧参考，13:43:35.323 首帧 PTS 1939582671 与恢复点一致。准入 689、硬解 685、编码 644，软件 0。A-1 等待跳过 580，A-2 从 110 恢复至 331 次提交，无平台延迟样本。
+- TS/RTP 13024 报、RTCP 10，RTP 序号和 TS 连续计数无缺口。644 帧中相邻 PTS 有 642 个 1500 tick、第 204 帧唯一 385500 tick 间隔（约 4.283 秒），线上 4283353 µs，PCR 最大间隔 85.865 ms。发送证据 4391，超期、遗失、迟到、未匹配均 0。离线解码 644 帧退出 0，VLC 6 张场景图抽查可见动作变化，迟显 10 次 11–3306 ms，缩略图报错，quit 退出 0。
+- 源停后等待，主动停止记录 RawRtpInputNode Cancelled: RTP runtime receive was stopped，caller_stop 退出 0，workerErrors=0、stalledIntervals=3。单核均值/峰值 25.82%/85.11%，RSS 145 点 3288→31816 KiB，载荷峰值 15261389 字节，13815 次预约释放平衡，压力失败 0，边 16/17 丢弃 105/354。保留 client 12 未就绪和 cleaning misc group，桌面恢复 4K30。仅验证聚合包损坏后的同代恢复，无音频、现场屏摄或跨平台结论。
