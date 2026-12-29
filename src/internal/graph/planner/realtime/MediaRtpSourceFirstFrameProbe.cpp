@@ -1,4 +1,5 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegPacketView.h"
+#include "internal/graph/protocol/rtp/MediaRtpReorderCursor.h"
 #include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/planner/realtime/MediaRtpSourceFirstFrameProbe.h"
 #include "internal/graph/runtime/resource/MediaPreparationControl.h"
@@ -100,7 +101,7 @@ template<class Consumer>
             return ::media::Status::failure(::media::ErrorInfo::internalError(
                 "RTP probe reorder exceeded its planned packet bound"));
         }
-        auto progress = consume(ordered.value());
+        auto progress = consume(ordered.value(), reorder);
         if (!progress) return ::media::Status::failure(progress.error());
         if (!progress.value()) break;
     }
@@ -117,14 +118,17 @@ template<class Consumer>
         storage.maximumAccessUnitBytes);
     if (!observer) return Result::failure(observer.error());
     bool complete = false;
-    auto visited = visitSnapshot(lease, plan, storage, [&](const MediaRtpReorderResult& ordered) {
-        for (const auto& gap : ordered.discontinuities) {
-            if (gap.reason != MediaRtpDiscontinuityReason::SequenceGap)
-                return Result::failure(::media::ErrorInfo::invalidArgument("RTP probe identity discontinuity"));
-            observer.value().discontinuity();
-        }
-        for (const auto& packet : ordered.packets) {
-            auto observation = observer.value().observe(packet);
+    auto visited = visitSnapshot(lease, plan, storage,
+        [&](const MediaRtpReorderResult& ordered, const MediaRtpReorderBuffer&) {
+        MediaRtpReorderCursor cursor(ordered);
+        while (const auto event = cursor.next()) {
+            if (event->gap) {
+                if (event->gap->reason != MediaRtpDiscontinuityReason::SequenceGap)
+                    return Result::failure(::media::ErrorInfo::invalidArgument("RTP probe identity discontinuity"));
+                observer.value().discontinuity();
+                continue;
+            }
+            auto observation = observer.value().observe(*event->packet);
             if (!observation) return Result::failure(observation.error());
             if (observation.value().epochChanged) return Result::failure(
                 ::media::ErrorInfo::invalidArgument("RTP probe signaling epoch changed"));
@@ -382,19 +386,25 @@ namespace {
             // first timestamp. Other packetizations still need a prior boundary.
             if (plan.packetization != MediaRtpVideoPacketizationPolicy::HevcNonInterleavedNoDonl)
                 depacketizer.value()->discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
-            return visitSnapshot(*lease, plan, storage.value(), [&](const MediaRtpReorderResult& ordered)
+            return visitSnapshot(*lease, plan, storage.value(),
+                [&](const MediaRtpReorderResult& ordered, const MediaRtpReorderBuffer& reorder)
                 -> ::media::Result<bool> {
                 using Result = ::media::Result<bool>;
-                for (const auto& gap : ordered.discontinuities) {
-                    ++evidence.discontinuities;
-                    depacketizer.value()->discontinuity(gap.reason);
-                    if (evidence.submittedAccessUnits) {
-                        interrupted = true;
-                        return Result::success(false);
+                MediaRtpReorderCursor cursor(ordered);
+                while (const auto event = cursor.next()) {
+                    if (event->gap) {
+                        ++evidence.discontinuities;
+                        depacketizer.value()->discontinuity(event->gap->reason);
+                        if (evidence.submittedAccessUnits && !reorder.isBoundedSequenceGap(*event->gap)) {
+                            interrupted = true;
+                            return Result::success(false);
+                        }
+                        // As in the live session, a bounded loss does not end
+                        // the source epoch. A later key may be in this snapshot.
+                        interrupted = *plan.depacketizer.waitForKeyFrameAfterLoss;
+                        continue;
                     }
-                }
-                for (const auto& packet : ordered.packets) {
-                    auto units = depacketizer.value()->push(packet);
+                    auto units = depacketizer.value()->push(*event->packet);
                     if (!units) return Result::failure(units.error());
                     if (units.value().damage || units.value().abandonedTimestamp) {
                         ++evidence.discontinuities;

@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaRawRtpInputPreparer.h"
+#include "internal/graph/protocol/rtp/MediaRtpReorderCursor.h"
 
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
@@ -266,14 +267,16 @@ namespace {
     bool reportedDamage = false;
     const auto observeReordered = [&](MediaRtpReorderResult reordered)
         -> ::media::Status {
-        for (const auto& discontinuity : reordered.discontinuities) {
-            if (discontinuity.reason ==
-                MediaRtpDiscontinuityReason::SequenceGap) {
-                observer.value().discontinuity();
-                if (frameRateObserver) frameRateObserver->discontinuity();
+        MediaRtpReorderCursor cursor(reordered);
+        while (const auto event = cursor.next()) {
+            if (event->gap) {
+                if (event->gap->reason == MediaRtpDiscontinuityReason::SequenceGap) {
+                    observer.value().discontinuity();
+                    if (frameRateObserver) frameRateObserver->discontinuity();
+                }
+                continue;
             }
-        }
-        for (const MediaRtpPacket& packet : reordered.packets) {
+            const auto& packet = *event->packet;
             auto observation = observer.value().observe(packet);
             if (!observation) {
                 return ::media::Status::failure(observation.error());

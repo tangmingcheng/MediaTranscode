@@ -1,4 +1,5 @@
 #include "internal/graph/protocol/rtp/MediaRtpInputProtocolSession.h"
+#include "internal/graph/protocol/rtp/MediaRtpReorderCursor.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/rtp/MediaRtpDepacketizerFactory.h"
 #include "internal/graph/protocol/rtp/depacketizer/MediaAacRtpDepacketizer.h"
@@ -89,13 +90,11 @@ try {
         reordered.discontinuities.size() > m_pendingCapacity - reordered.packets.size())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "RTP reorder result exceeds pending owner capacity"));
-    auto next = reordered.packets.begin();
-    for (const auto& discontinuity : reordered.discontinuities) {
-        while (next != reordered.packets.end() && next->sequenceNumber != discontinuity.resumedSequence)
-            m_pending->emplace_back(std::move(*next++));
-        m_pending->emplace_back(std::pair{discontinuity, generationBefore});
+    MediaRtpReorderCursor cursor(reordered);
+    while (const auto event = cursor.next()) {
+        if (event->gap) m_pending->emplace_back(std::pair{*event->gap, generationBefore});
+        else m_pending->emplace_back(std::move(*event->packet));
     }
-    for (; next != reordered.packets.end(); ++next) m_pending->emplace_back(std::move(*next));
     return ::media::Status::success();
 } catch (const std::bad_alloc&) {
     return ::media::Status::failure(::media::ErrorInfo::allocationFailed("RTP pending owner allocation failed"));
