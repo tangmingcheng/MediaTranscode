@@ -4992,3 +4992,10 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 进程映射中 libavcodec.so.62.28.102 和 librockchip_mpp.so.1 路径、SHA-256 均与 D67 一致，未覆盖环境。保留 MPP client 12 driver is not ready 提示。原样转发 943 帧、943 个标记，视频 RTP 19591、音频 676、两路 RTCP 各 5，转发与两端 4 组摘要逐项一致，无改包及抓包内核丢弃。起始相对 PTS 0、7500、4500、1500、3000、6000。
 - 输入准入 36、损坏 0。节点 19 首帧 1479972361，DRM PRIME 2560×1440，源显示点 32333333 ns。14:52:18.089 边 31 已送达一帧，节点 25 VideoFilterNode 报 InvalidArgument: Invalid video ingress evidence，边 32、37、38 未送达。解码器交付真实显示点，共享拷贝规划却固定为完整区间，令牌校验正确拒绝空身份。
 - HDMI 提交 0，出口 0 包，VLC 无图退出 0，无可供离线解码的数据和漂移样本。CLI 退出 1，workerErrors=1。运行时 CPU 采样为 0 次，ps 31 点单核峰值 3.0%，RSS 14888→34280 KiB。图载荷峰值 10505114 字节，74 次预约释放平衡。桌面已恢复 4K30。
+
+### 2026-12-29 RKMPP D68 共享滤镜输入与输出身份
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 14:57:47 1bf141ee，核验 13 个变更文件，PID 4124888。针对 D68，将解码帧的来源、首次接收时刻与显示点保留至共享滤镜输出，182 项，12 条 AVCodec::pix_fmts 既有弃用告警，无 RPATH/RUNPATH。构建成功，实时 CLI SHA-256 为 b2506cc075e21f6bc6d75719a71d40cbc0618bcf5af58e17b06c9ef233abd3b5。
+- 根据 [FFmpeg AVFrame::opaque_ref](https://ffmpeg.org/doxygen/trunk/structAVFrame.html) 与 [RGA 复制帧属性](https://github.com/nyanmisaka/ffmpeg-rockchip/blob/master/libavfilter/rkrga_common.c)，按返回令牌关联原帧。两位独立审查者对 27828300..1bf141ee 源码静态复审均 PASS。板机滤镜是否传递该身份仍须实测。
