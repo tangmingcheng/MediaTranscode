@@ -109,7 +109,7 @@ public:
     ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
-        int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs);
+        int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs, bool reorderPending);
     ::media::Status finishPreflightCapture();
     ::media::Status interruptReceive() noexcept;
     ::media::Status stop() noexcept;
@@ -156,8 +156,8 @@ private:
     // Reuse the drained bootstrap queue backing for later source generations.
     std::optional<std::uint64_t> m_retainingAfterGeneration;
     bool m_replayingSuccessor = false;
-    std::optional<std::int64_t> captureExclusiveBeforeNsLocked() const noexcept;
-    std::array<std::optional<std::int64_t>, 2> m_captureExclusiveBeforeNs;
+    std::int64_t captureExclusiveBeforeNsLocked() const noexcept;
+    std::int64_t channelBoundaryNsLocked(std::size_t index) const noexcept;
     std::optional<MediaRawRtpPreparedReplayEpoch> m_replayEpoch;
     std::optional<MediaRtpIngressReceiver> m_runtimeIngress;
     std::optional<MediaRtpIngressReceiver> m_rtcpIngress;

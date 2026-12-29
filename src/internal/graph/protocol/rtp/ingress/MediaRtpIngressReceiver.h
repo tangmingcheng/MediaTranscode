@@ -28,6 +28,7 @@ public:
 
     ::media::Result<MediaRtpIngressBatch> receiveNext(
         int timeoutMilliseconds);
+    std::int64_t captureExclusiveBeforeNs() const noexcept { return m_storage.captureExclusiveBeforeNs(); }
     ::media::Status waitForBatchRelease(std::stop_token stopToken);
     ::media::Status interruptReceive() noexcept;
     ::media::Status stop() noexcept;

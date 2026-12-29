@@ -6,7 +6,6 @@
 #include "internal/graph/runtime/resource/MediaPreparedAllocationCost.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -292,9 +291,7 @@ MediaLinuxRtpIngressAdapter::kind() const noexcept
     releaseSlots(storage, std::span(
         m_receiveState->slots.data() + completed,
         acquired - completed));
-    const std::int64_t observedAtNanoseconds =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+    const auto observedAtNanoseconds = storage.observeArrivalNs();
     for (std::size_t index = 0; index < completed; ++index) {
         if (auto status = storage.commitReceivedSlot(
                 m_receiveState->slots[index].slotIndex,

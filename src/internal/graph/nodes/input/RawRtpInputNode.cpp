@@ -329,7 +329,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (!m_runtimeIngressBatch) {
             const auto cutoff = closedClockMember();
             auto receivedBatch = m_preparedReceiver->receiveRuntimeBatch(
-                receiveTimeoutMs, cutoff ? std::optional{cutoff->captureCutoffNs} : std::nullopt);
+                receiveTimeoutMs, cutoff ? std::optional{cutoff->captureCutoffNs} : std::nullopt,
+                cutoff && m_protocol->drainSnapshot().reorderedPackets != 0);
             if (!receivedBatch) {
                 datagram = ::media::Result<MediaRtpUdpDatagram>::failure(
                     receivedBatch.error());

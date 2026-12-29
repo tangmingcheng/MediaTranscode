@@ -8,7 +8,6 @@
 #include "internal/graph/runtime/resource/MediaPreparedAllocationCost.h"
 
 #include <atomic>
-#include <chrono>
 #include <limits>
 #include <new>
 #include <optional>
@@ -109,12 +108,6 @@ ULONG_PTR completionKey(MediaRtpUdpChannel channel) noexcept
     return channel == MediaRtpUdpChannel::Rtp
         ? kRtpCompletionKey
         : kRtcpCompletionKey;
-}
-
-std::int64_t steadyNowNanoseconds() noexcept
-{
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 #endif
@@ -392,7 +385,7 @@ MediaWindowsRtpIngressAdapter::kind() const noexcept
         completedChannels[0] = true;
         m_receiveState->staged[stagedCount++] = {
             operation->slotIndex, operation->channel,
-            static_cast<std::size_t>(bytes), steadyNowNanoseconds()};
+            static_cast<std::size_t>(bytes), storage.observeArrivalNs()};
     }
     if (cancellationObserved || lease.cancelled()) {
         m_receiveState->cancellations.fetch_add(
@@ -435,7 +428,7 @@ MediaWindowsRtpIngressAdapter::kind() const noexcept
             m_receiveState->staged[stagedCount++] = {
                 slot.value().slotIndex, channel,
                 static_cast<std::size_t>(received),
-                steadyNowNanoseconds()};
+                storage.observeArrivalNs()};
             m_receiveState->drainedDatagrams.fetch_add(
                 1, std::memory_order_relaxed);
         }

@@ -515,11 +515,7 @@ MediaRawRtpPreparedInputBuffer::receive(int timeoutMs)
                 }
                 // A worker can have timestamped a datagram without having
                 // published its batch yet. Wait for that reader's own boundary.
-                const auto mayPrecede = [&](std::size_t index) {
-                    return !m_readyBatches[index] &&
-                        (!m_captureExclusiveBeforeNs[index] || *m_captureExclusiveBeforeNs[index] < earliest);
-                };
-                if (mayPrecede(0) || mayPrecede(1)) {
+                if (captureExclusiveBeforeNsLocked() < earliest) {
                     if (m_ready.wait_until(lock, waitDeadline) == std::cv_status::timeout)
                         return ::media::Result<MediaPreparedRawRtpReplayDatagram>::failure(
                             ::media::ErrorInfo::wouldBlock("RTP successor awaits capture order"));
@@ -840,28 +836,26 @@ MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNs() const
     std::scoped_lock lock(m_mutex);
     if (m_captureError) return Result::failure(*m_captureError);
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP capture stopped"));
-    if (!m_prepared || !m_replayActive || !m_runtimeIngress || m_continuousSource)
+    if (!m_prepared || !m_replayActive || !m_runtimeIngress || !m_rtcpIngress || m_continuousSource)
         return Result::failure(::media::ErrorInfo::notInitialized("RTP capture boundary requires standalone runtime ingress"));
     if (!m_retainingAfterGeneration && !m_prepared->datagrams.empty()) return Result::success(std::nullopt);
     return Result::success(captureExclusiveBeforeNsLocked());
 }
 
-std::optional<std::int64_t> MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNsLocked() const noexcept
+std::int64_t MediaRawRtpPreparedInputBuffer::channelBoundaryNsLocked(std::size_t index) const noexcept
 {
-    std::optional<std::int64_t> earliest;
-    for (std::size_t i = 0; i < m_readyBatches.size(); ++i) {
-        const auto boundary = m_readyBatches[i]
-            ? std::optional(m_readyBatches[i]->entries().front().observedAtNanoseconds)
-            : m_captureExclusiveBeforeNs[i];
-        if (!boundary) return std::nullopt;
-        earliest = earliest ? (std::min)(*earliest, *boundary) : *boundary;
-    }
-    return earliest;
+    if (m_readyBatches[index]) return m_readyBatches[index]->entries().front().observedAtNanoseconds;
+    return (index == 0 ? m_runtimeIngress : m_rtcpIngress)->captureExclusiveBeforeNs();
+}
+
+std::int64_t MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNsLocked() const noexcept
+{
+    return (std::min)(channelBoundaryNsLocked(0), channelBoundaryNsLocked(1));
 }
 
 ::media::Result<MediaRtpIngressBatch>
 MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
-    std::optional<std::int64_t> closingCutoffNs)
+    std::optional<std::int64_t> closingCutoffNs, bool reorderPending)
 {
     using Result = ::media::Result<MediaRtpIngressBatch>;
     std::unique_lock lock(m_mutex);
@@ -873,15 +867,19 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
         return m_readyBatches[1] && (!closingCutoffNs ||
             m_readyBatches[1]->entries().front().observedAtNanoseconds < *closingCutoffNs);
     };
-    const auto crossedCutoff = [&] {
-        if (!closingCutoffNs) return false;
-        const auto boundary = captureExclusiveBeforeNsLocked();
-        return boundary && *boundary >= *closingCutoffNs;
-    };
-    const bool awaitingBoundary = closingCutoffNs && !crossedCutoff();
-    m_ready.wait_for(lock, std::chrono::milliseconds(timeoutMilliseconds), [&] {
-        return m_stopped || m_captureError || m_readyBatches[0] || rtcpReady() ||
-            (awaitingBoundary && crossedCutoff());
+    using Clock = std::chrono::steady_clock;
+    const auto now = Clock::now();
+    auto deadline = now + std::chrono::milliseconds(timeoutMilliseconds);
+    if (closingCutoffNs && !reorderPending) {
+        // A cutoff crossed between the node's seal check and this wait is
+        // immediately actionable. An older staged batch must still publish.
+        const auto cutoff = Clock::time_point(std::chrono::ceil<Clock::duration>(
+            std::chrono::nanoseconds(*closingCutoffNs)));
+        if (now < cutoff || captureExclusiveBeforeNsLocked() >= *closingCutoffNs)
+            deadline = (std::min)(deadline, cutoff);
+    }
+    m_ready.wait_until(lock, deadline, [&] {
+        return m_stopped || m_captureError || m_readyBatches[0] || rtcpReady();
     });
     if (m_captureError) return Result::failure(*m_captureError);
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP runtime receive was stopped"));
@@ -1099,12 +1097,6 @@ catch (const std::bad_alloc&) {
         }
     }
     if (auto released = receiver->waitForBatchRelease(stopToken); !released) return released;
-    if (!source) {
-        // Each reader advances only its own boundary after its previous lease is released.
-        std::scoped_lock lock(m_mutex);
-        m_captureExclusiveBeforeNs[channelIndex] = mediaSteadyClockNowNs();
-        m_ready.notify_all();
-    }
     if (source) {
         auto timeout = source->receiveTimeoutMs(stream, mediaSteadyClockNowNs(), timeoutMs);
         if (!timeout) return ::media::Status::failure(timeout.error());

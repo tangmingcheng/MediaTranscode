@@ -1,6 +1,7 @@
 #include "internal/graph/protocol/rtp/ingress/MediaRtpIngressStorage.h"
 
 #include "internal/graph/runtime/resource/MediaPreparedAllocationCost.h"
+#include "internal/graph/time/MediaSteadyClock.h"
 
 #include <algorithm>
 #include <limits>
@@ -56,6 +57,7 @@ void MediaRtpIngressStorageState::releaseBatch() noexcept
         }
     }
     committedEntries = 0;
+    firstBatchObservationNs = 0;
     leased = false;
     leaseReleased.notify_all();
 }
@@ -204,6 +206,22 @@ MediaRtpIngressStorage::acquireReceiveSlot()
     return ::media::Status::success();
 }
 
+// Serialize the original user-space timestamp with the idle-boundary query.
+// A staged observation pins this batch until its consumer releases the lease.
+std::int64_t MediaRtpIngressStorage::observeArrivalNs() noexcept
+{
+    std::lock_guard lock(m_state->leaseMutex);
+    const auto now = mediaSteadyClockNowNs();
+    if (!m_state->firstBatchObservationNs) m_state->firstBatchObservationNs = now;
+    return now;
+}
+
+std::int64_t MediaRtpIngressStorage::captureExclusiveBeforeNs() const noexcept
+{
+    std::lock_guard lock(m_state->leaseMutex);
+    return m_state->firstBatchObservationNs ? m_state->firstBatchObservationNs : mediaSteadyClockNowNs();
+}
+
 ::media::Status MediaRtpIngressStorage::commitReceivedSlot(
     std::size_t slotIndex,
     MediaRtpUdpChannel channel,
@@ -219,7 +237,7 @@ MediaRtpIngressStorage::acquireReceiveSlot()
             MediaRtpIngressStorageState::SlotOwnership::ReceiveOwned ||
         byteCount == 0 ||
         byteCount > m_state->maximumDatagramBytes || !isKnownChannel(channel) ||
-        observedAtNanoseconds <= 0 ||
+        m_state->firstBatchObservationNs <= 0 || observedAtNanoseconds < m_state->firstBatchObservationNs ||
         observedAtNanoseconds <
             m_state->lastCommittedObservationNanoseconds) {
         return ::media::Status::failure(invalidStorage(
@@ -295,6 +313,7 @@ MediaRtpIngressStorage::seal(std::size_t entryCount)
         }
     }
     m_state->committedEntries = 0;
+    m_state->firstBatchObservationNs = 0;
     return ::media::Status::success();
 }
 
