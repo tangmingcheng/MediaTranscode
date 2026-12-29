@@ -4750,3 +4750,18 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 仅诊断，将 probe-size 从 D53 的 5000000 调整为实测的完整输入 22950883 字节，未更改生产容量规划或验收门槛。943 帧、943 个 marker，第 2 帧丢弃序号 1407，SSRC 917268051，时间戳 1445047018。两端和转发的视频 19590 包及 5 个 RTCP 摘要一致，序号唯一缺口 1407，内核抓包丢弃 0，FFmpeg 与转发均退出 0。
 - 首次后继分片明确报 HEVC FU continuation without start。快照从 6689 增至 11558 个报文，已经覆盖第 247 和第 497 帧 CRA，仍仅提交首个 IDR（时间戳 1445039518），未获得首帧。相同缺口日志 20 次，重开解码器 10 次。实收 22886481 字节时 CLI 自行退出 1，原错 AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。进程监视 77 点，累计单核最高 57.0%，RSS 13716→57056 KiB，未进入生产图，无显示提交或音频漂移样本，桌面已恢复。失败。
 - 复核发现原始快照每次都在首个已提交包后的缺口返回，重开仍会重放相同前缀。按 [GStreamer rtpjitterbuffer 的串行丢包事件](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpjitterbuffer.html)和 [FFmpeg RTP 队列](https://ffmpeg.org/doxygen/trunk/rtpdec_8c_source.html#l00804) 在恢复序号前处理断点，复用运行时的有界丢包判定，配合 [RFC 7798 §4.4.3](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.3) 隔离残片。保留准备线程及原有 deadline、字节和队列上限，无新增异步队列或媒体拷贝。
+
+### 2026-12-29 RKMPP D55 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，同快照继续探测与关键帧恢复复测
+
+使用 7ab72082 与 D52 隔离库，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 22950883 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 13:19:24 为 D54 有界丢包探测和 D52 恢复参考修复，/home/tang/MediaTranscode 同步 codex/hdmi-out 7ab72082，六个源码文件校验一致。沿用 out/build/rk-release 和 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr，全 8 核重编 18 项返回 0，同目录实时 CLI SHA-256 00e07b007db4816961514ad060797d89cd727c99f87a9aa2e6b7cf04c562fae2，无 RPATH/RUNPATH。两位独立复审者对 eee3cafb..7ab72082 源码均 PASS。
+- 发流机重启后按 D46 相同参数从同摘要原片重建临时 HEVC。原片和 HEVC 的 SHA-256 均与 D46 完全相同，943 帧，第 1、247、497、747 帧为随机访问点。备用板机文件未用于发流。恢复原发流机与板机的跨机链路，沿用 D54 的诊断字节上限。
+- FFmpeg 与转发均退出 0，943 帧、943 个 marker，仅移除第 2 帧序号 3886 中间分片，SSRC 1105864547、时间戳 3962715254。19590 个视频报文、5 个 RTCP，两端及转发摘要一致，单个序号缺口，内核及套接字丢弃 0。首轮快照 6680 包，识别缺口，等待关键帧跳过 244 个单元，累计提交 6 个单元，取得首帧。第 247 帧 CRA 时间戳 3963082754，运行时丢弃参考与恢复首帧时间戳均相同。原始 IDR 3962707754 在清理前已解码并交给过滤器。无重置失败日志。
+- 694 个准入单元，抑制残片 1，跳过 RASL 4。DRM PRIME 硬解和过滤各 692，未排空，软件 0。显示边 6 丢 410，282 次提交均计时，收包至平台接受均值 172.084 ms，P50/P95/P99 上界 102.236/159.384/2122.318 ms，最大 6326.019 ms。节点前首 6 个样本已含峰值 6320.549 ms，从第 180 到 282 次按累计数差分，末 102 次节点前均值约 69.968 ms。无逐帧屏摄证据，不能用此峰值认定具体哪帧上屏或声称端到端达标。
+- 单核均值/峰值 9.70%/86.60%，138 点 RSS 7768→45768 KiB，图载荷高水位 9670036 字节，7905 次预约释放平衡，压力失败 0，stalledIntervals=3。无音轨，保留 client 12 未就绪告警。源停后保持等待，caller_stop 退出 0，workerErrors=0，桌面恢复 4K30。D54 循环已消除，D53 原字节上限先于下一关键帧，仍须独立对照。
