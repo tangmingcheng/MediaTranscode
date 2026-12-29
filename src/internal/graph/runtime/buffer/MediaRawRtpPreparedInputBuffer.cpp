@@ -944,7 +944,7 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     {
         std::scoped_lock lock(m_mutex);
         if (m_captureError) return ::media::Status::failure(*m_captureError);
-        if (!m_prepared || m_stopped || m_replayActive ||
+        if (!m_prepared || m_stopped || m_replayActive || m_continuousSource ||
             !m_captureThread.joinable()) {
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "raw RTP prepared capture can be sealed exactly once before replay"));
@@ -1270,10 +1270,11 @@ void MediaRawRtpPreparedInputBuffer::capture(
             if (received.error().code == ::media::ErrorCode::WouldBlock) {
                 continue;
             }
-            if (stopToken.stop_requested()) return;
+            if (stopToken.stop_requested() && received.error().code == ::media::ErrorCode::Cancelled) return;
             std::shared_ptr<MediaPreparedRtpSourceSession> source;
             {
                 std::scoped_lock lock(m_mutex);
+                if (m_stopped) return;
                 m_captureError = received.error();
                 source = m_continuousSource;
                 if (m_prepared) (void)m_prepared->byteBudget->fail(*m_captureError);
@@ -1302,7 +1303,10 @@ void MediaRawRtpPreparedInputBuffer::capture(
             rtpPacket.emplace(std::move(parsed).value());
         }
         std::unique_lock lock(m_mutex);
-        if (!m_prepared || m_stopped || stopToken.stop_requested()) return;
+        // A successful receive has already removed the datagram from the socket.
+        // Sealing stops the next read and joins us before it seals the budget.
+        // Only terminal shutdown revokes ownership of this completed read.
+        if (!m_prepared || m_stopped) return;
         if (m_continuousSource) {
             auto source = m_continuousSource;
             const auto stream = m_prepared->identity.streamKind;
@@ -1373,6 +1377,9 @@ void MediaRawRtpPreparedInputBuffer::capture(
             m_prepared->byteBudget->entryAllocationFacts(),
             std::move(datagram), observedAtNs, ++m_prepared->ingressFrontier));
         m_bufferedBytes += bytes;
+        if (stopToken.stop_requested())
+            logPreparedCaptureBoundary(*m_prepared, m_bufferedBytes,
+                m_prepared->byteBudget->snapshot(), "retained_inflight");
         m_ready.notify_all();
     }
 }
