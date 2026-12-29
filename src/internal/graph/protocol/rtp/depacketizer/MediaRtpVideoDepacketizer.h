@@ -31,8 +31,6 @@ public:
             discontinuity(MediaRtpDamagedAccessUnit{*m_timestamp});
         }
         if (!m_continuity.accept(packet.timestamp)) return Result::success(std::move(result));
-        m_timestamp = packet.timestamp;
-
         const auto reject = [&](const ::media::ErrorInfo& error) {
             discontinuity(MediaRtpDiscontinuityReason::SequenceGap);
             return Result::failure(error);
@@ -47,6 +45,11 @@ public:
         auto parsed = m_parser.push(packet, capacity.value());
         if (!parsed) return reject(parsed.error());
         if (parsed.value().damage) return discard(*parsed.value().damage);
+        // An ignored unit cannot start an AU. Its RTP marker may close
+        // a picture already assembled at the same timestamp.
+        if (parsed.value().reservedOnly && !m_timestamp)
+            return Result::success(std::move(result));
+        m_timestamp = packet.timestamp;
         for (const auto& nal : parsed.value().nalUnits) {
             const auto bytes = nal.bytes();
             if (bytes.size() < Picture::headerBytes)

@@ -32,6 +32,7 @@ struct MediaRtpNalUnitBatch final {
     bool marker = false;
     std::optional<MediaRtpVideoDamage> damage;
     std::vector<MediaRtpNalUnit> nalUnits;
+    bool reservedOnly = false;
 };
 
 class MediaH264RtpNalUnitParser final {

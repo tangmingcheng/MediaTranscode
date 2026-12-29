@@ -195,6 +195,9 @@ MediaRtpVideoSignalingObserver::observe(const MediaRtpPacket& packet)
         m_continuity.reset(MediaRtpDamagedAccessUnit{packet.timestamp});
         return Observation::success({epochChanged, false, MediaRtpVideoSample::Damaged, parsed.value().damage});
     }
+    if (parsed.value().reservedOnly && !m_assembling)
+        return Observation::success({epochChanged, false,
+            abandoned ? MediaRtpVideoSample::Damaged : MediaRtpVideoSample::Ignored, std::nullopt});
     if (packet.marker) m_assembling.reset();
     else m_assembling = packet.timestamp;
     for (const auto& nal : parsed.value().nalUnits) {

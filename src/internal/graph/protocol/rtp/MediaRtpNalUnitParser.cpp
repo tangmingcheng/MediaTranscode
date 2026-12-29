@@ -6,6 +6,11 @@
 namespace media::ffmpeg::graph {
 namespace {
 
+bool reservedH264Type(std::uint8_t type) noexcept
+{
+    return type == 0 || type == 30 || type == 31;
+}
+
 bool validH264NalHeader(std::uint8_t header) noexcept
 {
     const std::uint8_t type = header & 0x1f;
@@ -84,14 +89,25 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
     if (packet.payload.empty()) {
         return damaged(*this, packet, "H264 RTP packet has invalid payload identity or empty payload", {0, 1});
     }
-    if ((packet.payload[0] & 0x80) != 0) {
-        return damaged(*this, packet, "H264 RTP NAL forbidden_zero_bit is set", {0, 1});
-    }
-
     MediaRtpNalUnitBatch result;
     result.timestamp = packet.timestamp;
     result.marker = packet.marker;
     const std::uint8_t type = packet.payload[0] & 0x1f;
+    // RFC 6184 sections 5.4 and 5.8: ignore reserved NALs in every
+    // representation. A different packet inside an active FU still breaks
+    // the required consecutive run and invalidates that picture.
+    const bool reservedFragment = type == 28 && packet.payload.size() >= 2 &&
+        reservedH264Type(packet.payload[1] & 0x1f);
+    if (reservedH264Type(type) || reservedFragment) {
+        if (m_fragmentHeader)
+            return damaged(*this, packet, "H264 reserved type interrupted FU-A", {reservedFragment ? 1u : 0u, 1});
+        result.reservedOnly = true;
+        return Batch::success(std::move(result));
+    }
+    if ((packet.payload[0] & 0x80) != 0) {
+        return damaged(*this, packet, "H264 RTP NAL forbidden_zero_bit is set", {0, 1});
+    }
+
     if (type >= 1 && type <= 23) {
         if (m_fragmentHeader) {
             return damaged(*this, packet, "H264 single NAL interrupted FU-A", {0, 1});
@@ -118,13 +134,16 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
             if (length == 0 || length > packet.payload.size() - offset) {
                 return damaged(*this, packet, "H264 STAP-A invalid NAL length", {offset - 2, 2});
             }
-            if (!validH264NalHeader(packet.payload[offset])) {
-                return damaged(*this, packet, "H264 STAP-A contains invalid NAL header", {offset, 1});
+            if (!reservedH264Type(packet.payload[offset] & 0x1f)) {
+                if (!validH264NalHeader(packet.payload[offset])) {
+                    return damaged(*this, packet, "H264 STAP-A contains invalid NAL header", {offset, 1});
+                }
+                result.nalUnits.push_back(MediaRtpNalUnit::borrowed(
+                    std::span<const std::uint8_t>(packet.payload).subspan(offset, length)));
             }
-            result.nalUnits.push_back(MediaRtpNalUnit::borrowed(
-                std::span<const std::uint8_t>(packet.payload).subspan(offset, length)));
             offset += length;
         }
+        result.reservedOnly = result.nalUnits.empty();
         return Batch::success(std::move(result));
     }
     if (type != 28) {
@@ -141,7 +160,7 @@ MediaH264RtpNalUnitParser::MediaH264RtpNalUnitParser(
     const bool start = (header & 0x80) != 0;
     const bool end = (header & 0x40) != 0;
     const std::uint8_t fragmentedType = header & 0x1f;
-    if ((start && end) || fragmentedType == 0 || fragmentedType > 23) {
+    if ((start && end) || fragmentedType > 23) {
         return damaged(*this, packet, "H264 FU-A flags are invalid", {1, 1});
     }
     const std::uint8_t nalHeader = static_cast<std::uint8_t>(

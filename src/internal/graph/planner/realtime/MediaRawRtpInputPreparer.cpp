@@ -292,6 +292,7 @@ namespace {
                     plan.authoritativeVideoSignaling.has_value();
                 videoIngressObservation->reset();
             }
+            if (observation.value().sample == MediaRtpVideoSample::Ignored) continue;
             if (observation.value().sample != MediaRtpVideoSample::Continuous && frameRateObserver)
                 frameRateObserver->discontinuity();
             if (observation.value().sample == MediaRtpVideoSample::Damaged) {

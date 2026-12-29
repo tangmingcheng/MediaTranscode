@@ -44,7 +44,7 @@ struct MediaDetectedRtpVideoSignaling final {
     std::int64_t elapsedMilliseconds = 0;
 };
 
-enum class MediaRtpVideoSample { Continuous, AfterMissingMarker, Damaged };
+enum class MediaRtpVideoSample { Continuous, AfterMissingMarker, Damaged, Ignored };
 
 struct MediaRtpVideoSignalingObservation final {
     bool epochChanged;
