@@ -4658,3 +4658,19 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - D47 同源和视频配置，第 360 帧序号 9647、SSRC 462537526、RTP TS 1705686042 的 FU 中段仅改 62 01 00 c4 为 62 00 00 c4。发流 943 帧、转发退出 0，19591+5 报，两端与转发摘要一致，抓包内核丢弃 0。CLI 在注入前即退出 1，未验证坏包处理。
 - 12:23:50.020 预检失败链为 mpp_enc_start_async failed to start asynchronous encoder worker → Failed to init MPP context: -1 → HardwareUnavailable: avcodec_open2(encoder h264_rkmpp) failed: Generic error in an external library。MPP 560734e83 配套实现启动后无锁读工作状态，要求等于 RUNNING。osal/mpp_thread.c:294 等待时写 WAITING，mpp/codec/mpp_enc_impl.c:3665 起允许工作线程先进入等待。存在启动成功被误判的竞争窗口，缺本次 pthread_create 返回值，无法认定唯一根因。
 - 外部单核累计峰值/末值 3.0%/0.5%，RSS 24 点 5132→14880 KiB，无音频、无可用内部遥测，HDMI 和网络均未发布，VLC 无图 quit 退出 0。桌面恢复 4K30。
+
+### 2026-12-29 RKMPP D49 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，单个 HEVC 非法 TID 导致全图退出
+
+使用 227350d1 与 D25 配套库。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 tid。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63049 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd49-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd49- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- D47 同源，转发器仅把第 360 帧一个 FU 中段的 temporal_id_plus1 清零。两端均见序号 11421、SSRC 1514305358、时间戳 3583005870，完整 UDP 载荷 1200 字节，视频载荷前缀 62 01 00 c4 → 62 00 00 c4。除低位外未改动。FFmpeg 943 帧正常结束，转发退出 0，视频 19591、RTCP 5，三处摘要逐流一致。抓包内核丢弃 0，序号连续，943 个 marker、1 个坏头；下一个 CRA 在第 497 帧。
+- 节点 1 RawRtpInputNode 仅准入 359 帧，12:26:59.940 报 InvalidArgument: HEVC RTP payload NAL header is invalid。12:27:00.183 节点 5/15 报 Cancelled: Input channel aborted，workerErrors=3，CLI 自行退出 1。A-1 等待跳过 334，A-2 提交 166，无计时样本。TS/RTP 视频 317 帧、6137 报，RTCP 1，序号和 CC 连续，PTS 步长 1500，发送证据 4391，超期 0，离线只解出故障前 317 帧，退出 0。VLC 5 图抽查有运动，迟显 16–83 ms、缩略图错误，quit 退出 0。保留 client 12 未就绪和 MPP cleaning misc group。
+- 单核均值/峰值 62.37%/77.01%，RSS 46 点首/峰/末 4252/32744/31976 KiB。图载荷峰值 15251514 字节，6104 次预约释放平衡，边 16/17 丢弃 22/190。单视频无 A/V 漂移，桌面恢复 4K30。已复现单包导致整链退出，缺现场原包，无法断定现场 F、TID 或上游原因。
+- 处理计划依据 [RFC 7798](https://www.rfc-editor.org/rfc/rfc7798.html#section-4.4.3)、[RFC 6184](https://www.rfc-editor.org/rfc/rfc6184.html#section-5.8)、[GStreamer 的 AU 关键帧等待](https://gstreamer.freedesktop.org/documentation/rtp/rtph265depay.html#rtph265depay:wait-for-keyframe) 和 [WebRTC 的无效负载拒收](https://webrtc.googlesource.com/src/+/refs/heads/main/video/rtp_video_stream_receiver2.cc#1397)。在现有重排后单一持有线程按类型隔离损坏，整帧清退并归还预约，保留时钟、代际和后继包。等可独立解码的画面，跳过依赖旧图的 RASL；重复异常合并，保留原错、包身份和计数。准备探测和运行共用。平台收包、批处理、背压、时限、容量和配置校验不变，不新增线程、反馈会话或对外参数。
