@@ -1,5 +1,7 @@
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 
+#include "internal/graph/nodes/MediaRequiredNodeOptions.h"
+#include "internal/graph/model/MediaTranscodeParameters.h"
 #include <charconv>
 #include <new>
 #include <utility>
@@ -37,6 +39,36 @@ prepareMediaVideoLineageStageCapacity(
                 "Video lineage stage requires positive planned capacity"));
     }
     return ::media::Result<std::optional<std::size_t>>::success(capacity);
+}
+
+::media::Result<std::optional<MediaVideoDisplayGridPlan>>
+prepareMediaVideoDisplayGrid(const MediaNode& node)
+{
+    using Result = ::media::Result<std::optional<MediaVideoDisplayGridPlan>>;
+    const auto* options = &node.options;
+    const auto product = options->value("video.framerate.input_product");
+    if (product != "source_display_point") {
+        const bool synchronized = options->has("video.lineage.capacity");
+        if ((synchronized ? product != "canonical_interval" : options->has("video.framerate.input_product")) ||
+            options->has("video.framerate.output_identity") || options->has("video.framerate.input_clock_rate") ||
+            options->has("video.framerate.maximum_pending_frames"))
+            return Result::failure(::media::ErrorInfo::invalidArgument(
+                "Video frame-rate input differs from its lineage declaration"));
+        return Result::success(std::nullopt);
+    }
+    const auto identity = requiredNodeOption(options, "VideoFrameRateNode", "video.framerate.output_identity");
+    const auto clock = requiredPositiveIntNodeOption(options, "VideoFrameRateNode", "video.framerate.input_clock_rate");
+    const auto pending = requiredPositiveIntNodeOption(options, "VideoFrameRateNode", "video.framerate.maximum_pending_frames");
+    if (!identity) return Result::failure(identity.error());
+    if (!clock) return Result::failure(clock.error());
+    if (!pending) return Result::failure(pending.error());
+    if (!options->has("video.lineage.capacity") || options->value("video.framerate.bound_duplication_gap") != "1" ||
+        !requiredPositiveIntNodeOption(options, "VideoFrameRateNode", MediaTranscodeOptionKey::VideoFpsNum) ||
+        !requiredPositiveIntNodeOption(options, "VideoFrameRateNode", MediaTranscodeOptionKey::VideoFpsDen))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Video display grid needs lineage, a duplication bound and an explicit target rate"));
+    return Result::success(MediaVideoDisplayGridPlan{identity.value(), clock.value(),
+        static_cast<std::size_t>(pending.value())});
 }
 
 ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>

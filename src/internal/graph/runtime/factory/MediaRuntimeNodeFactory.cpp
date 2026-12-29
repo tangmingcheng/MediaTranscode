@@ -182,10 +182,12 @@ template <typename Node, typename... Role>
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
             capacity.error());
     }
+    auto grid = prepareMediaVideoDisplayGrid(node);
+    if (!grid) return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(grid.error());
     if (capacity.value()) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
             std::make_unique<VideoFrameRateNode>(
-                node.id, std::make_shared<MediaVideoFrameRateState>(true)));
+                node.id, std::make_shared<MediaVideoFrameRateState>(true, std::move(grid).value())));
     }
     return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
         std::make_unique<VideoFrameRateNode>(node.id));

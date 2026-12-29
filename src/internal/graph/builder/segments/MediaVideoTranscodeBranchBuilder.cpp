@@ -324,6 +324,11 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, "video.lineage.capacity", capacity); !status) return ::media::Result<void>::failure(status.error());
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, id, "video.lineage.identity", identity); !status) return ::media::Result<void>::failure(status.error());
         }
+        if (nodes.videoFrameRate.isValid()) {
+            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodes.videoFrameRate,
+                    "video.framerate.input_product", decoderProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit
+                        ? "source_display_point" : "canonical_interval"); !status) return status;
+        }
         if (nodes.videoPreparation.isValid()) {
             const auto readinessOwner = nodes.videoPreparation;
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
@@ -333,7 +338,7 @@ const MediaEdgePolicy& sourceFramePolicy(const MediaVideoBranchConnectionOptions
                     status.error());
             }
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, readinessOwner,
-                    "video.preparation.frame_product", decoderProduct == MediaVideoDecodeLineageProduct::Canonical
+                    "video.preparation.frame_product", nodes.videoFrameRate.isValid()
                         ? "canonical_interval" : "source_display_point"); !status) return status;
             if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, readinessOwner,
                     "pipeline.filter_active", nodes.videoFilter.isValid() ? "1" : "0"); !status) return status;
@@ -464,9 +469,25 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
     }
     if (auto status = configureStartGate(graph, nodes); !status)
         return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
+    if (const auto& grid = options.plan.displayGrid) {
+        if (!options.canonicalLineageCapacity || !nodes.videoDecode.isValid() || !nodes.videoFrameRate.isValid() ||
+            !options.plan.selected.decoder.preparedOpaqueRetention || !options.plan.maximumFrameDuplicationGap ||
+            grid->outputIdentity.empty() || grid->inputClockRate <= 0 || !grid->maximumPendingFrames)
+            return ::media::Result<MediaEncodedBranchEndpoints>::failure(::media::ErrorInfo::invalidArgument(
+                "Video display grid requires synchronized decoding and complete planner facts"));
+        for (const auto& [key, value] : {
+            std::pair{"video.framerate.output_identity", grid->outputIdentity},
+            std::pair{"video.framerate.input_clock_rate", std::to_string(grid->inputClockRate)},
+            std::pair{"video.framerate.maximum_pending_frames", std::to_string(grid->maximumPendingFrames)}}) {
+            if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
+                    graph, owner, nodes.videoFrameRate, key, value); !status)
+                return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
+        }
+    }
     if (auto status = configureVideoLineage(graph, options, nodes,
             options.plan.selected.decoderLineagePropagation,
-            options.plan.selected.encoderLineagePropagation, MediaVideoDecodeLineageProduct::Canonical,
+            options.plan.selected.encoderLineagePropagation, options.plan.displayGrid
+                ? MediaVideoDecodeLineageProduct::SourceAccessUnit : MediaVideoDecodeLineageProduct::Canonical,
             options.plan.selected.decoder.preparedOpaqueRetention ? &*options.plan.selected.decoder.preparedOpaqueRetention : nullptr); !status)
         return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = MediaVideoTranscodeOptionApplier::applyUserOptions(graph, nodes, options.parameters); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/core/MediaNode.h"
+#include "internal/graph/model/MediaVideoDisplayGridPlan.h"
 #include "internal/graph/sync/lineage/MediaCodecLineageRegistry.h"
 
 #include <memory>
@@ -13,6 +14,9 @@ namespace media::ffmpeg::graph {
 prepareMediaVideoLineageStageCapacity(
     const MediaNode& node,
     std::string_view expectedIdentity);
+
+::media::Result<std::optional<MediaVideoDisplayGridPlan>>
+prepareMediaVideoDisplayGrid(const MediaNode& node);
 
 ::media::Result<std::shared_ptr<MediaCodecLineageRegistry>>
 prepareMediaVideoLineageStage(

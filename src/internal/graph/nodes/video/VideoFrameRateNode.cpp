@@ -87,7 +87,7 @@ void frameRateLog(MediaGraphDiagnosticLevel level, const std::string& message)
 
 VideoFrameRateNode::VideoFrameRateNode(MediaNodeId nodeId)
     : FFmpegNodeRuntime(nodeId, staticKind(), "VideoFrameRateNode")
-    , m_state(std::make_shared<MediaVideoFrameRateState>(false))
+    , m_state(std::make_shared<MediaVideoFrameRateState>(false, std::nullopt))
 {
 }
 
@@ -224,7 +224,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     }
 
     auto lineage = FFmpegFrameView::canonicalLineage(buffer);
-    if (m_state->requiresCanonicalLineage() && !lineage) {
+    if (m_state->requiresLineage() && !lineage) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "VideoFrameRateNode requires canonical lineage"));
