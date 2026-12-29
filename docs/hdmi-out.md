@@ -4810,3 +4810,19 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - D53 原规格重测，在第 2 帧丢弃中间 FU 序号 688，SSRC 191357142，时间戳 2502047243。943 帧、943 个 marker、视频 19590 包、RTCP 5。转发和两侧抓包摘要相同，唯一序号缺口与注入一致，内核抓包无丢弃，FFmpeg 和转发退出 0。
 - 仍在第 206 帧触发 AllocationFailed: raw RTP probe exceeded total byte capacity: observed_bytes=4999699 capacity=5000000。第 247 帧 CRA 前已输入 6248145 字节，全流 22950883 字节。首个后续随机访问点在显式观察上限以外，不修改上限、重置累计计数或伪造解码成功。仅 D55 证明有足够证据时探测可恢复，D56 证明同一 5000000 上限下正常起播后坏包可恢复。
 - 预检退出 1，未建图或提交 HDMI，无音频样本。RSS 35 点 13728→25276 KiB，进程累计单核峰值 11.0%，保留 client 12 未就绪。桌面恢复 4K30。此启动条件仍失败。
+
+### 2026-12-29 RKMPP D59 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，连续五帧损坏及告警合并
+
+使用 7ab72082 与隔离库 560734e83-mt-async-reencode-thread-a8865b46（FFmpeg 沿用 D25）。临时转发器仅绑定本机回环输入，62384–62385 各减 500 发往板机，模式 burst。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63059 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd59-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd59- --scene-path=$CAPTURE_DIR rtp://@:62020
+(FF_HOME=$CANDIDATE; ffenv on >/dev/null && exec $CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2)
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -f null -
+```
+
+- 943 帧、943 个 marker，SSRC 4148891019。对第 360–364 帧中间 FU 依次修改 TID、禁止位、S/E 同置、FU 类型和清空 FU 载荷，板机抓包逐一核实序号 10109、10112、10116、10153、10158，最后一包仅 15 字节。视频 19591 包、RTCP 5，同端口转发及收发抓包摘要一致，序号无缺口，抓包及套接字丢弃 0，FFmpeg 和转发退出 0。
+- 13:37:39.346 仅一条 damaged 告警，首错 HEVC RTP payload NAL header is invalid，损坏 5、同帧抑制 47、等待关键帧跳过 132、跳过 RASL 4。13:37:41.634 第 497 帧 CRA 末包 12998 完成，13:37:41.743 解码首帧与恢复点 PTS 均为 679125920。代次 0，恢复 1。准入 802、硬解 798、编码 759，未排空，软件 0。A-1 等待跳过 733，A-2 从 167 恢复至 388 次提交，计时缺测。
+- TS/RTP 15167、RTCP 10，序号、CC 连续，发送证据 4391，超期、遗失、迟到、未匹配均 0。第 319 帧唯一长间隔 PTS 216000 tick，线上间隔 2400109 µs，另 757 个步长均为 1500。最大 PCR 实际间隔 93.996 ms。离线解码 759 帧退出 0。VLC 6 图抽查恢复前后变化，迟显 10 次 9–1447 ms，quit 退出 0。
+- 源停等待后 caller_stop 退出 0。单核均值/峰值 28.70%/90.32%，RSS 137 点 13524→31752 KiB，图载荷峰值 15234314 字节，15524 次预约释放平衡，压力失败及 workerErrors 均 0，stalledIntervals=3，边 16/17 丢弃 65/410。保留 client 12 未就绪及 cleaning misc group，无音频，桌面已恢复 4K30。
