@@ -22,6 +22,7 @@ struct MediaDatagramTransmitEvidenceTelemetry final {
     std::uint64_t unmatched = 0;
     std::uint64_t retiredPending = 0;
     std::uint64_t retiredDrained = 0;
+    bool sequentialIdsUncertain = false;
     std::uint64_t txTimeMissed = 0;
     std::uint64_t txTimeInvalid = 0;
     MediaDatagramTransmitTimestampSource lastTimestampSource =
@@ -64,6 +65,9 @@ public:
     void markSubmittedPrefix(std::uint64_t endpointId,
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t submittedPrefix) noexcept;
+    ::media::Status handleWouldBlock(
+        std::uint64_t endpointId,
+        std::span<MediaDatagramTransmitEvidenceReservation> reservations) noexcept;
     void cancelPrepared(
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t firstIndex) noexcept;
@@ -94,6 +98,7 @@ private:
         // The socket outlives an input generation. One past UINT32_MAX means exhausted.
         std::uint64_t nextCorrelationId = 0;
         std::uint64_t generationFirstId = 0;
+        bool sequentialIdsUncertain = false;
         // Evidence IDs are strictly positive. Keep only the native lookup key
         // for a submitted timestamp whose evidence has already been settled.
         static constexpr std::uint64_t retiredEvidenceId = 0;
@@ -119,6 +124,7 @@ private:
     std::uint64_t m_socketGeneration;
     std::uint64_t m_maximumTrackedDatagrams;
     std::uint64_t m_retiredTimestampCount = 0;
+    bool m_hasErrorQueue = false;
     std::optional<MediaDatagramTransmitEvidencePlan> m_plan;
     std::optional<MediaDatagramTransmitKernelSchedulePlan> m_kernelSchedule;
     std::optional<MediaRunningTime> m_launchCorrelationResidence;

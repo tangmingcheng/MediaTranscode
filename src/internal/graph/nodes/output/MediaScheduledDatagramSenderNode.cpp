@@ -937,6 +937,13 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 m_generationPurge->waitStopToken());
             if (m_generationPurge->pending()) return processWaiting();
             if (!waited) return failTerminal(waited.error());
+            if (waited.value() == MediaDatagramWritableWaitResult::EventsPending) {
+                auto observedAt = m_clock->now();
+                if (!observedAt) return failTerminal(observedAt.error());
+                auto drained = m_session->drainAvailableEvents(observedAt.value());
+                if (!drained) return failTerminal(drained.error());
+                continue;
+            }
             if (waited.value() == MediaDatagramWritableWaitResult::TimedOut) {
                 ++m_expiryDecisions.writable;
                 m_state = SubmitState::DiscardExpired;
@@ -1262,6 +1269,7 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                        << " evidence_unmatched=" << evidence.unmatched
                        << " evidence_retired_pending=" << evidence.retiredPending
                        << " evidence_retired_drained=" << evidence.retiredDrained
+                       << " evidence_sequence_uncertain=" << evidence.sequentialIdsUncertain
                        << " evidence_coverage_complete="
                        << (evidence.transmitTimestampCoverageComplete ? 1 : 0)
                        << " aggregate_effective_socket_bytes="

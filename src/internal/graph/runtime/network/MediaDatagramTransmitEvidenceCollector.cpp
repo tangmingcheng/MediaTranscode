@@ -130,8 +130,11 @@ MediaDatagramTransmitEvidenceCollector::create(
                 return ResultType::failure(::media::ErrorInfo::invalidArgument(
                     "kernel transmit-time capability differs from its typed plan"));
             }
+            if (endpoint.capabilities.kernelTransmitTimeAvailable ||
+                correlationMode == MediaDatagramTransmitCorrelationMode::KernelSequentialUint32)
+                collector.m_hasErrorQueue = true;
             EndpointState state{
-                endpoint.port, endpoint.capabilities, 0, 0, {}, {}};
+                endpoint.port, endpoint.capabilities, 0, 0, false, {}, {}};
             state.byPlatformId.reserve(
                 static_cast<std::size_t>(maximumTrackedDatagrams));
             state.byLaunchTimeLowBits.reserve(
@@ -167,6 +170,10 @@ MediaDatagramTransmitEvidenceCollector::create(
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "invalid pre-submit evidence reservation"));
     }
+    const bool canRequestTimestamp =
+        endpoint->second.capabilities.timestampAvailability ==
+            MediaDatagramTransmitTimestampAvailability::Available &&
+        !endpoint->second.sequentialIdsUncertain;
     std::uint64_t previous = m_lastEvidenceId.value_or(0);
     std::uint64_t requiredTracking = 0;
     for (std::size_t index = 0; index < evidenceIds.size(); ++index) {
@@ -183,9 +190,7 @@ MediaDatagramTransmitEvidenceCollector::create(
         const bool observationRequested = m_plan &&
             evidenceId >= m_plan->firstEvidenceId &&
             evidenceId <= m_plan->lastEvidenceId;
-        const bool timestampExpected = observationRequested &&
-            endpoint->second.capabilities.timestampAvailability ==
-                MediaDatagramTransmitTimestampAvailability::Available;
+        const bool timestampExpected = observationRequested && canRequestTimestamp;
         if (timestampExpected || launchTimes[index]) ++requiredTracking;
     }
     bool omitTimestampForReport = false;
@@ -212,18 +217,11 @@ MediaDatagramTransmitEvidenceCollector::create(
             const bool observationRequested = m_plan &&
                 evidenceIds[index] >= m_plan->firstEvidenceId &&
                 evidenceIds[index] <= m_plan->lastEvidenceId;
-            const bool timestampExpected = observationRequested &&
-                endpoint->second.capabilities.timestampAvailability ==
-                    MediaDatagramTransmitTimestampAvailability::Available;
             const bool trackTimestamp =
-                timestampExpected && !omitTimestampForReport;
+                observationRequested && canRequestTimestamp && !omitTimestampForReport;
             const bool track = trackTimestamp || launchTimes[index];
-            const bool requestTimestamp = trackTimestamp ||
-                (timestampExpected &&
-                 endpoint->second.capabilities.correlationMode ==
-                     MediaDatagramTransmitCorrelationMode::KernelSequentialUint32);
             std::optional<std::uint32_t> platformId;
-            if (requestTimestamp) {
+            if (trackTimestamp) {
                 if (nextId > (std::numeric_limits<std::uint32_t>::max)()) {
                     throw ::media::ErrorInfo::invalidArgument(
                         "socket timestamp correlation id range is exhausted");
@@ -298,9 +296,8 @@ void MediaDatagramTransmitEvidenceCollector::markSubmittedPrefix(std::uint64_t e
     if (submittedPrefix > reservations.size()) return;
     auto& endpoint = m_endpoints.at(endpointId);
     for (std::uint64_t index = 0; index < submittedPrefix; ++index) {
-        // Linux assigns IDs on accepted sends. Winsock uses our explicit IDs.
-        // Neither may be reused by a later generation on this socket. EAGAIN
-        // and abandoned reservations do not consume a number.
+        // Advance only for committed timestamp requests. An ambiguous
+        // kernel sequence is retired separately on a blocked attempt.
         if (const auto id = reservations[index].platformCorrelationId)
             endpoint.nextCorrelationId = static_cast<std::uint64_t>(*id) + 1;
         if (reservations[index].observationRequested) {
@@ -322,6 +319,33 @@ void MediaDatagramTransmitEvidenceCollector::markSubmittedPrefix(std::uint64_t e
         }
     }
     m_telemetry.deliveryEvidenceProven = false;
+}
+
+::media::Status MediaDatagramTransmitEvidenceCollector::handleWouldBlock(
+    std::uint64_t endpointId,
+    std::span<MediaDatagramTransmitEvidenceReservation> reservations) noexcept
+{
+    auto& endpoint = m_endpoints.at(endpointId);
+    if (endpoint.capabilities.correlationMode !=
+            MediaDatagramTransmitCorrelationMode::KernelSequentialUint32 ||
+        reservations.empty() || !reservations.front().platformCorrelationId)
+        return ::media::Status::success();
+
+    // Linux 5.10 can assign sk_tskey before a failed skb allocation. With
+    // no accepted prefix we cannot prove whether the first ID was consumed.
+    // Only the planner's Report policy permits retry without a timestamp.
+    endpoint.sequentialIdsUncertain = true;
+    auto status = coverageFailure(
+        "blocked Datagram send left kernel timestamp IDs uncertain");
+    if (!status) return status;
+    for (auto& reservation : reservations) {
+        if (!reservation.platformCorrelationId) continue;
+        auto& entry = m_entries.at(reservation.evidenceId);
+        retireTimestamp(endpoint, entry);
+        reservation.platformCorrelationId.reset();
+        if (!entry.launchTimeLowBits) eraseEntry(reservation.evidenceId);
+    }
+    return ::media::Status::success();
 }
 
 void MediaDatagramTransmitEvidenceCollector::cancelPrepared(
@@ -346,7 +370,7 @@ void MediaDatagramTransmitEvidenceCollector::cancelPrepared(
             "transmit evidence clock must be nonnegative"));
     }
     m_lastNow = now;
-    if (m_entries.empty() && m_retiredTimestampCount == 0) {
+    if (m_entries.empty() && m_retiredTimestampCount == 0 && !m_hasErrorQueue) {
         m_telemetry.deliveryEvidenceProven = false;
         return ::media::Status::success();
     }
@@ -418,13 +442,17 @@ MediaDatagramTransmitEvidenceTelemetry MediaDatagramTransmitEvidenceCollector::t
 {
     auto snapshot = m_telemetry;
     snapshot.retiredPending = m_retiredTimestampCount;
+    snapshot.sequentialIdsUncertain = std::any_of(
+        m_endpoints.begin(), m_endpoints.end(),
+        [](const auto& endpoint) { return endpoint.second.sequentialIdsUncertain; });
     snapshot.transmitTimestampCoverageComplete =
         snapshot.submitted != 0 &&
         snapshot.timestampTracked == snapshot.submitted &&
         snapshot.observed == snapshot.submitted &&
         snapshot.late == 0 && snapshot.lost == 0 &&
         snapshot.duplicate == 0 && snapshot.crossGeneration == 0 &&
-        snapshot.unmatched == 0 && !snapshot.counterSaturated;
+        snapshot.unmatched == 0 && !snapshot.counterSaturated &&
+        !snapshot.sequentialIdsUncertain;
     return snapshot;
 }
 

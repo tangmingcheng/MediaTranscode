@@ -404,6 +404,13 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
         return terminateSubmit(error);
     }
     if (submitted.value() == MediaDatagramTransmitAttempt::WouldBlock) {
+        auto evidence = m_evidence->handleWouldBlock(
+            m_pending->endpointId, m_pending->reservations);
+        if (!evidence)
+            return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
+        for (std::size_t index = 0; index < m_pending->reservations.size(); ++index)
+            m_pending->portRequests[index].platformCorrelationId =
+                m_pending->reservations[index].platformCorrelationId;
         m_pending->requiresWritableWait = true;
         return submitted;
     }
@@ -463,7 +470,8 @@ MediaDatagramTransmitSession::waitWritable(
     if (waited.value() == MediaDatagramWritableWaitResult::Writable) {
         m_pending->requiresWritableWait = false;
     } else if (waited.value() != MediaDatagramWritableWaitResult::TimedOut &&
-               waited.value() != MediaDatagramWritableWaitResult::Stopped) {
+               waited.value() != MediaDatagramWritableWaitResult::Stopped &&
+               waited.value() != MediaDatagramWritableWaitResult::EventsPending) {
         auto error = ::media::ErrorInfo::internalError(
             "Datagram port returned an unknown writable wait result");
         terminate(error);
