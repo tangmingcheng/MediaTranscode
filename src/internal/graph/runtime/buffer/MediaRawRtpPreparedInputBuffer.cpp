@@ -853,6 +853,13 @@ std::int64_t MediaRawRtpPreparedInputBuffer::captureExclusiveBeforeNsLocked() co
     return (std::min)(channelBoundaryNsLocked(0), channelBoundaryNsLocked(1));
 }
 
+void MediaRawRtpPreparedInputBuffer::notifyRtpDrain() noexcept
+{
+    std::scoped_lock lock(m_mutex);
+    m_drainNotification = true;
+    m_ready.notify_all();
+}
+
 ::media::Result<MediaRtpIngressBatch>
 MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     std::optional<std::int64_t> closingCutoffNs, bool reorderPending)
@@ -879,10 +886,15 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
             deadline = (std::min)(deadline, cutoff);
     }
     m_ready.wait_until(lock, deadline, [&] {
-        return m_stopped || m_captureError || m_readyBatches[0] || rtcpReady();
+        return m_stopped || m_captureError || m_readyBatches[0] || rtcpReady() ||
+            (m_drainNotification && !closingCutoffNs);
     });
     if (m_captureError) return Result::failure(*m_captureError);
     if (m_stopped) return Result::failure(::media::ErrorInfo::cancelled("RTP runtime receive was stopped"));
+    // A BYE on the other socket can arrive before we enter the wait.
+    // Consume the notification only under the same lock as the wait predicate.
+    if (std::exchange(m_drainNotification, false) && !closingCutoffNs)
+        return Result::failure(::media::ErrorInfo::wouldBlock("RTP peer announced source drain"));
     if (!m_readyBatches[0] && !rtcpReady())
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP runtime receive timed out"));
     std::size_t selected = m_readyBatches[0] ? 0 : 1;

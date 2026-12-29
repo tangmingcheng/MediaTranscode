@@ -14,6 +14,7 @@
 #include "internal/graph/planner/realtime/MediaRtpIngressPlan.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpIngressSnapshot.h"
 #include "internal/graph/protocol/rtp/ingress/MediaRtpIngressReceiver.h"
+#include "internal/graph/sync/MediaAvSourceDrain.h"
 #include "media_transcode/Result.h"
 
 #include <array>
@@ -65,7 +66,7 @@ struct MediaPreparedRawRtpReplayInfo final {
     std::int64_t replayOffsetMilliseconds = 0;
 };
 
-class MediaRawRtpPreparedInputBuffer final : public MediaBuffer {
+class MediaRawRtpPreparedInputBuffer final : public MediaBuffer, public MediaRtpDrainWakeup {
     class ConstructionKey final {
         friend class MediaRawRtpPreparedInputBuffer;
         ConstructionKey() = default;
@@ -104,6 +105,7 @@ public:
     ::media::Status validateRuntimeIngressPlan(
         const MediaRtpIngressPlan& plan) const;
     bool preparedReplayDrained() const noexcept;
+    void notifyRtpDrain() noexcept override;
     ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs() const;
     ::media::Status discardReplayMedia();
     ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
@@ -156,6 +158,7 @@ private:
     // Reuse the drained bootstrap queue backing for later source generations.
     std::optional<std::uint64_t> m_retainingAfterGeneration;
     bool m_replayingSuccessor = false;
+    bool m_drainNotification = false;
     std::int64_t captureExclusiveBeforeNsLocked() const noexcept;
     std::int64_t channelBoundaryNsLocked(std::size_t index) const noexcept;
     std::optional<MediaRawRtpPreparedReplayEpoch> m_replayEpoch;

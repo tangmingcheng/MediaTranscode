@@ -115,7 +115,7 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
         } else {
             status = m_ownerPurge->start(context.sharedNodeWakeup(nodeId()));
             if (status && sharedRtpDrainEnabled())
-                status = m_syncGroup->bindSharedRtpReorderDelay(m_config.streamKind, m_plannedReorderDelayNs);
+                status = m_syncGroup->bindSharedRtpIngress(m_config.streamKind, m_plannedReorderDelayNs, m_preparedReceiver);
         }
     }
     if (!status) {

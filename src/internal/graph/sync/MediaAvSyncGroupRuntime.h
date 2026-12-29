@@ -44,7 +44,8 @@ public:
     }
     ::media::Result<MediaPlaybackEpoch> playbackEpoch() const;
     MediaAvEpochTransitionSnapshot epochTransitionSnapshot() const noexcept;
-    ::media::Status bindSharedRtpReorderDelay(MediaStreamKind kind, std::int64_t nanoseconds);
+    ::media::Status bindSharedRtpIngress(MediaStreamKind kind, std::int64_t reorderNs,
+        const std::shared_ptr<MediaRtpDrainWakeup>& wakeup);
     ::media::Status observeSharedRtpClock(const MediaRtpClockGroupSnapshot& snapshot);
     ::media::Result<bool> beginSharedRtpDeparture(MediaStreamKind kind, const MediaRtpSenderDeparture& departure);
     ::media::Status beginSourceDrain(MediaAvSourceDrainRequest request);
@@ -116,7 +117,11 @@ private:
         RtpMemberIdentity audio;
     };
     std::mutex m_sharedRtpMutex;
-    std::optional<std::int64_t> m_videoReorderNs, m_audioReorderNs;
+    struct SharedRtpIngress {
+        std::int64_t reorderNs;
+        std::weak_ptr<MediaRtpDrainWakeup> wakeup;
+    };
+    std::optional<SharedRtpIngress> m_videoIngress, m_audioIngress;
     std::optional<SharedRtpClock> m_sharedRtpClock;
     bool m_sharedRtpClockLocked = false;
     mutable std::mutex m_epochMutex;
