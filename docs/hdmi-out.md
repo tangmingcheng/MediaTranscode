@@ -4511,3 +4511,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 音频、视频的重排窗口分别 41.804、30.397 ms，读超时仍为 2000 ms。相对各自截止时间，两段音频封口只晚 0.192/0.282 ms，视频晚 0.105/0.157 ms。两代未发布过期 AU 均为 0。首代从封口到清退仍约 9.7 s，不能把封口改善视作整体低延迟。
 - 输出 29224 RTP、8 RTCP。RTP 序号连续，每代时间戳实收 4397/4397，无提交超时。四个 PID 有不连续标志，PCR 跨段 3530.050 ms，未见段内超 100 ms。硬解、两条 RGA、编码及离线解码各 1526 帧，软件帧 0，离线解码退出 0，保留 client 12 未就绪。VLC 16 张场景帧可见变化，PID 0、256 期待 7 收到 0，音频迟到 112121 µs，画面迟显最高 2597 ms，另有读错误、缩略图告警。shutdown 未退出，quit 正常退出 0。
 - HDMI-A-1 等待跳过 1459 帧，A-2 计时 715/715，平均 5756.367 ms、P95 上界 8858.370 ms，最大 9616.323 ms。两代同步样本 10/15，滤波漂移 1.295～6.520、5.967～12.471 μs。单核均值 28.62%、峰值 359.36%，332 个 RSS 样本从 3064 到 61644 KiB，图峰值 165563150 字节、终值 0。边 37/38 丢弃 67/811。两次清退等源后通知 CLI 停止，两输入 Cancelled，workerErrors=0，caller_stop 退出 0。桌面主控及 4K30 已恢复。未拔插、未目视，需在输入无缺口时重测。
+
+### 2026-12-29 RKMPP D40 RTP H.264 2560×1440p60 原流 8111 kb/s → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 6 项三点抓包复测
+
+使用 5ba470ba 与 D25 默认配套库。命令参数中的环境路径和地址按 D25 表示。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63040 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd40-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd40- --scene-path=$CAPTURE_DIR rtp://@:62020
+ffmpeg -hide_banner -nostdin -re -i $SOURCE -map 0:v:0 -c:v copy -bsf:v h264_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61884?rtcpport=61885&pkt_size=1200" -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye "rtp://$BOARD:61886?rtcpport=61887&pkt_size=1200"
+media_transcode_realtime_video_cli --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec h264 --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 沿用 D39 产物与默认配套库。两次原片相隔 8 s，各 943 帧、退出 0。发送端抓到 31018 包，视频各 14823、音频各 676，序号连续，与各自 SR 一致。板机入口抓到 30168 包，仅第一段视频前约 5 s 少 850 包，101 个缺口最大 20，CLI 超窗口的次数和总数相符。四个套接字丢弃均为 0。两端千兆全双工，发端网卡 TX 丢弃 0，板机 RX dropped 累计 12，无同窗基线。三个抓包点内核丢弃均为 0。缺口已出现在引擎接收前，无法单凭主机抓包定位物理丢包点，两机时钟未对齐。
+- 视频、音频重排窗口 30.283、41.327 ms。两代视频封口晚 0.132/0.160 ms，音频晚 0.119/0.113 ms。音频首次排空至清退约 583/579 ms，未发布过期 AU 均为 0。输出 29224 RTP、8 RTCP，RTP 序号连续，两代时间戳证据各 4397/4397，提交超时 0。四个 PID 标记不连续，PCR 跨段 8633.846 ms，段内未见超 100 ms。视频 PTS 跨段 8680.300 ms，对应抓包间隔 8681.992 ms。
+- 硬解、两路 RGA、编码及离线解码各 1526 帧，软件帧 0，离线退出 0，保留 client 12 未就绪。VLC 12 张场景帧可见变化，PID 0、256 期待 7 收到 0，音频迟到丢弃 7602896 µs，画面迟显最高 7703 ms，另有缩略图错误，quit 退出 0。
+- HDMI-A-1 等待跳过 1403 帧，A-2 计时 735/735，平均 82.280 ms、P95 上界 101.712 ms、最大 579.470 ms，平台提交最大 544.956 ms。两代同步样本 10/15，滤波漂移 −0.973～4.251、−0.835～5.669 μs。单核均值 40.08%、峰值 178.72%，274 个 RSS 样本从 13564 到 48068 KiB，图峰值 156123944 字节、终值 0。边 37/38 丢弃 123/791。两次清退等源后通知停止，两输入 Cancelled，workerErrors=0，caller_stop 退出 0。桌面主控及 4K30 已恢复。未拔插、未目视，保留为异常定位记录。
