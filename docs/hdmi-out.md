@@ -5259,3 +5259,18 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 第 1 帧中段 FU 从 62 01 14 改为 62 00 14，序列 2904、时间戳 1892739413、SSRC 4086339326。943 帧、视频 19591 报、RTCP 5，转发及两端摘要一致，无序号缺口，抓包内核丢弃 0，源和转发退出 0。
 - 16:25:01.592 记录 HEVC RTP payload NAL header is invalid。快照 271 报至第 200 次探测的 2776 报，已记录样本均无完整随机访问点，未提交任何 AU，未排空，未产出首帧。第 247 帧前实收 6249345 字节。触及容量保护时观测 4935137/5000000 字节，尚余 64863 字节，低于最大数据报 65507，保留内存 85775684/1015116486 字节。保留原错 AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。
 - CLI 自行退出 1，进程累计单核峰值 26.2%，RSS 32 点 13420→25648 KiB。无运行图、显示提交或漂移样本，未取得退出后套接字统计。桌面恢复 4K30。该负例证实未用损坏的首帧获得准入，不能记为启动成功。
+
+### 2026-12-29 RKMPP D83 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s、AAC CBR 192 kb/s，第 360 帧 HEVC 未定义类型导致图退出
+
+使用 dc86d890 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384–62387 各减 500 发往板机，模式 reserved。
+
+```sh
+vlc --extraintf=rc --rc-host=127.0.0.1:63083 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$CAPTURE_DIR/mtd83-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd83- --scene-path=$CAPTURE_DIR rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --audio-rtp-url rtp://$BOARD:61886 --audio-rtp-codec aac --audio-rtp-payload-type 97 --audio-rtp-clock-rate 44100 --audio-rtp-channels 2 --audio-rtp-fmtp 'profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;config=1210' --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $RECEIVER --rtp-port 62020 --sdp $RUN.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --audio-codec aac --audio-rc cbr --audio-bitrate 192 --sample-rate 48000 --channels 2 --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200' -map 0:a:0 -vn -c:a copy -f rtp -payload_type 97 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62386?rtcpport=62387&pkt_size=1200'
+ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 -f null -
+```
+
+- 第 360 帧中间 FU 类型 49 改为 51，62 01 00 → 66 01 00，SSRC 567280585、序列 9272、时间戳 3489858256。943 帧，19591 报视频、676 报 AAC，RTCP 各 5 报。两端与转发摘要相符，抓包内核丢弃 0，FFmpeg 和转发均退出 0。
+- 16:30:26.176 RawRtpInputNode 触发 Unsupported: HEVC RTP PACI or unsupported packetization mode。视频准入 359、损坏计数 0，workerErrors=1，音频节点报 Cancelled，CLI 自行退出 1，取样时已无套接字。类型 51 被归入类型 50 的不支持分支。A-2 中止于 163 次受理，均值 109.196 ms、P95 上界 164.626 ms、峰值 571.160 ms。A-1 未受理，桌面已恢复。
+- 网络输出同时截断。TS/RTP 6516 报，RTCP 1，RTP 序号和 TS 连续计数未见跳变。319 个视频 PTS 步长 1500，249 个 AAC PTS 步长 1920，发送超期 0。离线解码虽退出 0，却有 error while decoding MB 31 70, bytestream -6 和 corrupt decoded frame。VLC 5 张抽帧可见故障前运动，迟显 5 次 15–82 ms，SetThumbNailClip 报错，退出 0。漂移 7 点，原始 −6803 至 11763 ns、滤波 1582 至 4677 ns，伸缩 0 ppm。单核均值/峰值 130.74%/188.24%，RSS 55 点 13240→34336 KiB，图载荷峰 15560863 字节，7473 次预约与释放平衡，压力失败及 stalledIntervals 均 0，边 37/38 丢弃 29/194。该项未通过。
