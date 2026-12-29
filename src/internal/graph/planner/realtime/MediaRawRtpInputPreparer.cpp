@@ -155,8 +155,7 @@ namespace {
          plan.timingIntent != MediaRtpVideoPreparationIntent::SourcePresentation) ||
         plan.openTimeoutMs <= 0 || plan.analyzeDurationUs <= 0 ||
         plan.maximumBufferedBytes == 0 ||
-        plan.reorderWindowPackets == 0 || !plan.inputWait ||
-        !plan.packetizationPolicy || !plan.rtcpPolicy ||
+        !plan.inputWait || !plan.packetizationPolicy || !plan.rtcpPolicy ||
         video.identity.streamKind != MediaStreamKind::Video ||
         video.identity.codecName.empty() ||
         video.identity.clockRate <= 0 ||
@@ -249,11 +248,14 @@ namespace {
                 status.error());
         }
     }
-    MediaRtpReorderBuffer reorder(MediaRtpReorderConfig{
-        plan.reorderWindowPackets,
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::milliseconds(plan.inputWait->bootstrapMilliseconds())),
-        video.identity.payloadType});
+    // Use the opened RTP channel's descriptor bound, as in the final
+    // ingress plan. The pre-open byte budget also covers retained history.
+    // Only the delay still requires bootstrap timing during observation.
+    const MediaRtpReorderConfig videoProbeReorder{
+        videoGeometries.value().front().descriptorCapacity(),
+        std::chrono::nanoseconds(plan.inputWait->bootstrapNanoseconds()),
+        video.identity.payloadType};
+    MediaRtpReorderBuffer reorder(videoProbeReorder);
     std::size_t bufferedBytes = 0;
     std::size_t packetCount = 0;
     std::uint64_t ingressFrontier = 0;
@@ -550,12 +552,12 @@ namespace {
             MediaPreparedRawRtpAudioVideoProbe{
                 std::move(signaling), std::move(timing),
                 std::move(prepared).value(),
-                std::move(*preparedAudio), byteBudget.value(), preparationDeadline, *plan.inputWait});
+                std::move(*preparedAudio), byteBudget.value(), preparationDeadline, *plan.inputWait, videoProbeReorder});
     }
     return ::media::Result<MediaPreparedRawRtpProbe>::success(
         MediaPreparedRawRtpVideoOnlyProbe{
             std::move(signaling), std::move(timing),
-            std::move(prepared).value(), byteBudget.value(), preparationDeadline, *plan.inputWait});
+            std::move(prepared).value(), byteBudget.value(), preparationDeadline, *plan.inputWait, videoProbeReorder});
 }
 
 catch (const std::bad_alloc&) {

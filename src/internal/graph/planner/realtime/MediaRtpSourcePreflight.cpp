@@ -124,7 +124,7 @@ MediaRtpSourcePreflight::MediaRtpSourcePreflight(MediaRtpSourcePreflight&& other
     return std::visit([](const auto& probe) {
         const MediaPreparedRealtimeInput* audio = nullptr;
         if constexpr (requires { probe.audio; }) audio = &probe.audio;
-        return Result::success(MediaCapturingRtpSourceView{probe.video, audio});
+        return Result::success(MediaCapturingRtpSourceView{probe.video, audio, probe.videoProbeReorder});
     }, *m_probe);
 }
 

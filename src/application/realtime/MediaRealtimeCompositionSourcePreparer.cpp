@@ -55,9 +55,7 @@ MediaRealtimeCompositionSourcePreparer::prepare(
     }
     auto maximumDatagram = resources.value().video.rawRtpMaximumDatagramBytes();
     if (!maximumDatagram) return Result::failure(maximumDatagram.error());
-    const MediaRtpReorderConfig reorder{raw.videoTransport.reorderWindowPackets,
-        std::chrono::milliseconds(raw.videoTransport.maximumReorderDelayMs),
-        raw.videoTransport.payloadType};
+    const auto& reorder = captured.session->plan().video.reorder;
     auto prepared = MediaRtpDecoderPreparation::reserve(raw, candidate, std::move(decoder),
         maximumDatagram.value(), reorder, MediaSourcePreparationInput::CompletedAccessUnits, storageScope);
     if (!prepared) return Result::failure(prepared.error());

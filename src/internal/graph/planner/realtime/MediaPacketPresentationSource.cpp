@@ -119,8 +119,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     const auto& ingress = inputs.value().video;
     auto maximum = ingress.rawRtpMaximumDatagramBytes();
     if (!maximum) return Source::failure(maximum.error());
-    const MediaRtpReorderConfig reorder{raw.videoTransport.reorderWindowPackets,
-        std::chrono::milliseconds(raw.videoTransport.maximumReorderDelayMs), raw.videoTransport.payloadType};
+    const auto& reorder = inputs.value().videoProbeReorder;
     constexpr auto input = MediaSourcePreparationInput::RawDatagrams;
     auto reserved = MediaRtpDecoderPreparation::reserve(raw, video, std::move(decoder),
         maximum.value(), reorder, input, MediaStandalonePreparationStorage{});

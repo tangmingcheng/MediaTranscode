@@ -906,8 +906,6 @@ MediaRealtimeInputPlanner::prepareRawRtpVideo(
     plan.analyzeDurationUs = *input.analyzeDurationUs;
     plan.maximumBufferedBytes =
         static_cast<std::size_t>(*input.probeSizeBytes);
-    plan.reorderWindowPackets =
-        videoBootstrap.value().reorderWindowPackets();
     plan.inputWait = videoBootstrap.value().inputWait();
     const std::string codec = canonicalCodecName(metadata.codecName);
     if (metadata.fmtp) {
