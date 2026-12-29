@@ -5052,3 +5052,10 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 #### 启动交接修复依据
 
 [Linux recv](https://man7.org/linux/man-pages/man2/recv.2.html)、[Winsock recvfrom](https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-recvfrom) 与 [Asio 取消语义](https://www.boost.org/doc/libs/latest/doc/html/boost_asio/overview/core/cancellation.html) 均要求区分已完成读取的副作用和未完成等待。D70 缺口恰处于 D71 同源封存后的首包位置。两平台均由 MediaRtpUdpTransport 在生命周期锁内完成读取。上层交接请求与已读包入队可并发，原 capture 会因线程停止令牌丢弃已读包。封存只终止下一次读取，现有单读线程按原时刻、原序和共享字节预算入队已读包，join 后封存。真实错误继续上报，终止或中止才放弃。记录竞态命中时的尾序号。无额外线程、队列、重读或重排窗口扩张。D70 未留交接尾序号，不能由该次数据单独确定丢失点。
+
+### 2026-12-29 RKMPP RTP 接收线程封存已读尾包
+
+源码由 codex/hdmi-out 同步至 /home/tang/MediaTranscode，逐文件核对版本摘要。沿用 out/build/rk-release，8 核，依赖前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。产物为构建目录下的 media_transcode_realtime_video_cli 和 media_transcode_local_video_cli。
+
+- 15:17:11 53cf78cc，核验 1 个变更文件，PID 3406。D70/D71 接收交接按已读所有权封存，4 项构建，零告警，无 RPATH/RUNPATH。构建成功，实时 CLI SHA-256 为 7cb93fc8b693e286a48599539ea25dc234a61974c716782916ea87cc57e8dffc。
+- 两位独立审查者对 1bf141ee..53cf78cc 源码均给出静态 PASS。Linux 与 Windows 共用读取完成后的队列交付，连续预备接收与已终止接收不走有限封存。实测仍需确认尾包交付及首帧可用。
