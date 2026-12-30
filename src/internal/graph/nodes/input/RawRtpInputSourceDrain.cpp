@@ -56,6 +56,49 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         m_syncGroup->plan().projectMpegTsOutput.has_value();
 }
 
+// Separate receive workers may publish a new sender before the old BYE.
+// Keep the candidate out of the active clock and reorder state. The existing
+// prepared suffix owns its packets until a verified retirement releases them.
+::media::Status RawRtpInputNode::retainBeforeDeparture(std::uint32_t source, std::uint32_t successor,
+    const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay)
+{
+    const auto generation = m_protocol->generation();
+    if (!m_preparedReceiver || generation == (std::numeric_limits<std::uint64_t>::max)() ||
+        m_plannedReorderDelayNs <= 0 ||
+        entry.observedAtNanoseconds > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid RTP departure wait bounds"));
+    if (m_closingSuccessorSsrc && *m_closingSuccessorSsrc != successor)
+        return ::media::Status::failure(::media::ErrorInfo::unsupported("Multiple candidate RTP successors"));
+    std::optional<MediaPreparedRawRtpReplayDatagram> owner;
+    if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, entry.observedAtNanoseconds});
+    auto status = m_preparedReceiver->retainSuccessorDatagram(generation + 1, entry, owner ? &*owner : nullptr);
+    if (!status) return status;
+    if (!m_departureWait) {
+        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs});
+        m_closingSuccessorSsrc = successor;
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+            "rtp_source_drain stage=await_departure ssrc=" + std::to_string(source) +
+            " successor=" + std::to_string(successor) + " observed_ns=" + std::to_string(entry.observedAtNanoseconds));
+    }
+    return ::media::Status::success();
+}
+
+::media::Status RawRtpInputNode::checkDepartureWait(std::int64_t atNs, bool idle) const
+{
+    if (!m_departureWait) return ::media::Status::success();
+    const auto& wait = *m_departureWait;
+    if (wait.generation == m_protocol->generation() && wait.source == m_protocol->sourceSsrc()) {
+        if (atNs < wait.deadlineNs) return ::media::Status::success();
+        if (idle) {
+            auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
+            if (!boundary) return ::media::Status::failure(boundary.error());
+            if (!boundary.value() || *boundary.value() < wait.deadlineNs) return ::media::Status::success();
+        }
+    }
+    return ::media::Status::failure(::media::ErrorInfo::unsupported(
+        "RTP source identity changed; shared playback session requires replanning"));
+}
+
 ::media::Result<bool> RawRtpInputNode::beginRtpDeparture(const MediaRtpSenderDeparture& departure)
 {
     using Result = ::media::Result<bool>;
@@ -73,7 +116,11 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         MediaAvSourceCloseReason::SenderLeft, departure.observedAtNs, m_plannedReorderDelayNs);
     if (!member) return Result::failure(member.error());
     // The prepared ring uses a nonzero key. The first RTP generation is zero.
+    if (m_departureWait && (departure.ingressGeneration != m_departureWait->generation ||
+        departure.ssrc != m_departureWait->source || departure.observedAtNs >= m_departureWait->deadlineNs))
+        return Result::failure(::media::ErrorInfo::unsupported("RTP departure does not match pending handover"));
     m_decoderDrain.emplace(DecoderDrain{member.value(), departure.ingressGeneration + 1});
+    m_departureWait.reset();
     return Result::success(true);
 }
 
@@ -107,6 +154,8 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     using Result = ::media::Result<IngressDisposition>;
     if (!orderedRtpDrainEnabled())
         return Result::success(IngressDisposition::Process);
+    if (auto status = checkDepartureWait(entry.observedAtNanoseconds, false); !status)
+        return Result::failure(status.error());
     // Only reorder scheduling uses the replay epoch. Membership and the
     // close deadline always refer to the datagram's original observation.
     const auto throughNs = replay ? replay->observedAtNs : entry.observedAtNanoseconds;

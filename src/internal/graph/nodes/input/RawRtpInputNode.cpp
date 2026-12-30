@@ -275,6 +275,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     // Replay and partially consumed leases are no longer visible to the
     // capture watermarks. Their entries must advance timers in arrival order.
     if (!m_pendingReplay && (!m_runtimeIngressBatch || !orderedRtpDrainEnabled())) {
+        if (auto status = checkDepartureWait(nowNs, true); !status) return processProgress(status);
         auto status = advanceRtpTimers(context, nowNs, std::nullopt);
         if (!status) return processProgress(status);
     }
@@ -302,7 +303,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, closedClockMember());
     if (!timeout) return processProgress(::media::Status::failure(timeout.error()));
-    const int receiveTimeoutMs = timeout.value();
+    int receiveTimeoutMs = timeout.value();
+    if (m_departureWait && nowNs < m_departureWait->deadlineNs) {
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+            std::chrono::nanoseconds(m_departureWait->deadlineNs - nowNs));
+        receiveTimeoutMs = static_cast<int>((std::min<std::int64_t>)(receiveTimeoutMs, remaining.count()));
+    }
     ::media::Result<MediaRtpUdpDatagram> datagram =
         ::media::Result<MediaRtpUdpDatagram>::failure(
             ::media::ErrorInfo::notInitialized(
@@ -353,8 +359,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     reinterpret_cast<const std::uint8_t*>(entry.bytes.data()),
                     entry.bytes.size());
                 auto status = entry.channel == MediaRtpUdpChannel::Rtp
-                    ? processRtp(context, bytes, entry.observedAtNanoseconds,
-                                 entry.observedAtNanoseconds)
+                    ? processRtp(context, bytes, entry.observedAtNanoseconds, nullptr)
                     : processRtcp(context, bytes,
                                   entry.observedAtNanoseconds);
                 if (!status) return processProgress(status);
@@ -411,8 +416,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     const auto bytes = std::span<const std::uint8_t>(
         receivedDatagram.bytes.data(), receivedDatagram.bytes.size());
     auto status = channel == MediaRtpUdpChannel::Rtp
-        ? processRtp(context, bytes, observedAtNs,
-                     preparedStorage ? preparedStorage->observedAtNs : observedAtNs)
+        ? processRtp(context, bytes, observedAtNs, preparedStorage ? &preparedStorage : nullptr)
         : processRtcp(context, bytes, observedAtNs);
     if (!status) return processProgress(status);
     if (!m_events.empty()) {
@@ -510,6 +514,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (!waitForKeyFrame) return ::media::Status::failure(waitForKeyFrame.error());
     auto delivery = requiredNodeOption(options, "RawRtpInputNode", "rtp.packet_delivery");
     if (!delivery) return ::media::Status::failure(delivery.error());
+    if (options && options->has("source.playback_epoch.identity_transition")) {
+        if (options->value("source.playback_epoch.identity_transition") != "replan_session")
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "raw RTP input has an unsupported playback source identity transition policy"));
+        m_replanOnIdentityChange = true;
+    }
     if (delivery.value() == "receiver_timed_decoder_drain") {
         if (!m_requiresPreparedInput || m_preparedSource || m_ingressBinding)
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
@@ -718,8 +728,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     MediaGraphExecutionContext& context,
     std::span<const std::uint8_t> datagram,
     std::int64_t observedAtNs,
-    std::int64_t receivedAtNs)
+    const MediaPreparedRtpDatagramOwner* replay)
 {
+    const auto receivedAtNs = replay ? (*replay)->observedAtNs : observedAtNs;
     if (observedAtNs <= 0) {
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
@@ -738,6 +749,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (m_retiredSsrc && (!m_awaitingSuccessor || m_closingSuccessorSsrc) &&
         parsed.value().ssrc == *m_retiredSsrc)
         return ::media::Status::success();
+    if (m_decoderFrameTicks && m_replanOnIdentityChange && !m_decoderDrain && !m_awaitingSuccessor) {
+        const auto source = m_protocol->sourceSsrc();
+        if (source && *source != parsed.value().ssrc)
+            return retainBeforeDeparture(*source, parsed.value().ssrc,
+                {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, replay);
+    }
     if (m_awaitingSuccessor) {
         if (m_closingSuccessorSsrc && parsed.value().ssrc != *m_closingSuccessorSsrc)
             return ::media::Status::failure(::media::ErrorInfo::unsupported("RTP replay has multiple successor members"));
@@ -784,12 +801,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         }
         const auto& [discontinuity, generationBeforeObservation] =
             std::get<std::pair<MediaRtpDiscontinuity, std::uint64_t>>(item);
-        const auto* sourceOptions = nodeOptions(context);
-        if (sourceOptions && sourceOptions->has("source.playback_epoch.identity_transition")) {
-            if (sourceOptions->value("source.playback_epoch.identity_transition") != "replan_session") {
-                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                    "raw RTP input has an unsupported playback source identity transition policy"));
-            }
+        if (m_replanOnIdentityChange) {
             if (discontinuity.reason == MediaRtpDiscontinuityReason::SsrcChanged ||
                 discontinuity.reason == MediaRtpDiscontinuityReason::PayloadTypeChanged) {
                 return ::media::Status::failure(::media::ErrorInfo::unsupported(
@@ -1120,6 +1132,8 @@ void RawRtpInputNode::resetState() noexcept
     m_videoTimeline.reset();
     m_decoderFrameTicks.reset();
     m_decoderDrain.reset();
+    m_departureWait.reset();
+    m_replanOnIdentityChange = false;
     m_plannedReorderDelayNs = 0;
     m_reportedDeparture.clear();
     m_duplicateDepartures = 0;

@@ -86,6 +86,7 @@ public:
     ::media::Status expire(std::chrono::steady_clock::time_point now);
     bool hasPending() const noexcept;
     MediaRtpInputDrainSnapshot drainSnapshot() const noexcept;
+    std::optional<std::uint32_t> sourceSsrc() const noexcept;
     const PendingItem& pendingFront() const;
     void consumeFront();
     bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap,

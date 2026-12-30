@@ -450,6 +450,8 @@ std::optional<std::int64_t> MediaRtpInputProtocolSession::nextReorderDeadlineNs(
 { return m_clock.selectPendingSource(ssrc); }
 
 std::uint64_t MediaRtpInputProtocolSession::generation() const noexcept { return m_clock.generation(); }
+std::optional<std::uint32_t> MediaRtpInputProtocolSession::sourceSsrc() const noexcept
+{ return m_reorder->sourceSsrc(); }
 MediaRtpInputDrainSnapshot MediaRtpInputProtocolSession::drainSnapshot() const noexcept
 {
     return {m_reorder->bufferedPackets(), m_pending->size(), m_depacketizer->assemblyState()};

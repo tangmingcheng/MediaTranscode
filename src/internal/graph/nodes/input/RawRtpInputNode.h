@@ -54,7 +54,7 @@ private:
     ::media::Status processRtp(MediaGraphExecutionContext& context,
                                std::span<const std::uint8_t> datagram,
                                std::int64_t observedAtNs,
-                               std::int64_t receivedAtNs);
+                               const MediaPreparedRtpDatagramOwner* replay);
     ::media::Status processRtcp(MediaGraphExecutionContext& context,
                                 std::span<const std::uint8_t> datagram,
                                 std::int64_t observedAtNs);
@@ -107,6 +107,16 @@ private:
         std::uint64_t retentionKey;
     };
     std::optional<DecoderDrain> m_decoderDrain;
+    struct DepartureWait {
+        std::uint64_t generation;
+        std::uint32_t source;
+        std::int64_t deadlineNs;
+    };
+    bool m_replanOnIdentityChange = false;
+    std::optional<DepartureWait> m_departureWait;
+    ::media::Status retainBeforeDeparture(std::uint32_t source, std::uint32_t successor,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay);
+    ::media::Status checkDepartureWait(std::int64_t atNs, bool idle) const;
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSsrc;
     std::vector<std::uint8_t> m_reportedDeparture;
