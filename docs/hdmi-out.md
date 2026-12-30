@@ -6037,3 +6037,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 15:03:42 RKMPP 8c335589 构建
 
 为逐分支核对 D128/D129 的原始帧与编码输出差额，将 codex/hdmi-out 8c335589 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 956068，10/10 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 4bce76d63bb86a0a078b209fce782c5f0f6f2df1735c815f92fc99822e669723，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
+
+### 2026-12-30 RKMPP D130 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项紧邻切换分发计数
+
+使用 8c335589 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。其余未改。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd130.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63130 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd130-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd130- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd130.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 入口 39182 RTP、10 RTCP。旧 BYE 1798614339244757 µs 比新源首包早 1 µs，运行时仍先 await_departure，随后两个 decoder_boundary 的 accepted_frontier 为 943、1886。准入和硬解 1886，caller_stop 退出 0，非自然 EOS。
+- 15:05:23.972 边 11 首次接收 offered=40 before_subscription=39 inactive=0 blocked=0。1886−39=1847，与实际编码数一致。边 19 从首包订阅，三次恢复分别在 offered=917/947/995，最后累计 blocked=3 waiting_for_access=5 accepted_media=987。1847−3−5=1839，与出口 TS 帧及离线解码帧数一致（退出 0）。切换后有满队列与等待随机访问点损失。出口 RTP 36333 无序号或 TS CC 缺口，但 VLC 报 discontinuity received 0xd instead of 0x6 (pid=257)，迟到 10 次 13–1020 ms，缩略图告警，抽帧可见运动。接收端原因未证实。
+- A-2 提交 932，均值 100.841 ms，P95 桶上界 158.335 ms，峰值 431.909 ms。单核平均/峰值 43.03/80%，201 次 RSS 首/峰/末 13500/32132/32132 KiB。桌面恢复 4K30，未拔插，未计完整验收。
