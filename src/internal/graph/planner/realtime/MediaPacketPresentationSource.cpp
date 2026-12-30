@@ -196,6 +196,7 @@ Result<MediaPacketPresentationSource> MediaPacketPresentationSource::prepare(
     if (!draft.input.rtpTransport || draft.isolatedAudioInput)
         return Source::failure(ErrorInfo::notInitialized("Missing video-only RTP transport contract"));
     draft.input.requiresPreparedInput = true;
+    draft.input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimedDecoderDrain;
     if (auto status = MediaPreparedRtpIngressPlanner::bind(view.videoIngress, *draft.input.rtpTransport); !status)
         return Source::failure(status.error());
     if (auto status = raw.videoAccessUnitEnvelope.validate(); !status) return Source::failure(status.error());

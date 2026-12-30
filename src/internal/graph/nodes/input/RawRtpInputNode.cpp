@@ -527,12 +527,18 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     auto waitForKeyFrame = requiredBoolNodeOption(
         options, "RawRtpInputNode", "rtp.wait_for_keyframe_after_loss");
     if (!waitForKeyFrame) return ::media::Status::failure(waitForKeyFrame.error());
-    auto timeline = requiredNodeOption(options, "RawRtpInputNode", "rtp.packet_timeline");
-    if (!timeline) return ::media::Status::failure(timeline.error());
-    if (timeline.value() == "receiver_video" && streamKind.value() == MediaStreamKind::Video)
+    auto delivery = requiredNodeOption(options, "RawRtpInputNode", "rtp.packet_delivery");
+    if (!delivery) return ::media::Status::failure(delivery.error());
+    m_drainDecoderOnDeparture = delivery.value() == "receiver_timed_decoder_drain";
+    if (m_drainDecoderOnDeparture && (!m_requiresPreparedInput || m_preparedSource || m_ingressBinding))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "RTP decoder drain requires standalone prepared capture"));
+    if ((m_drainDecoderOnDeparture || delivery.value() == "receiver_timed") &&
+        streamKind.value() == MediaStreamKind::Video)
         m_videoTimeline.emplace(clockRate.value());
-    else if (timeline.value() != "clock_binder")
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Raw RTP input packet timeline conflicts with its stream"));
+    else if (delivery.value() != "clock_binder")
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Raw RTP input packet delivery conflicts with its stream"));
     m_config = MediaRtpDepacketizerConfig{
         streamKind.value(), codec.value(), fmtp.value(),
         static_cast<uint8_t>(payloadType.value()), clockRate.value(), channels.value(),
@@ -1096,6 +1102,7 @@ void RawRtpInputNode::resetState() noexcept
     m_syncGroup.reset();
     m_protocol.reset();
     m_videoTimeline.reset();
+    m_drainDecoderOnDeparture = false;
     m_plannedReorderDelayNs = 0;
     m_config = {};
     m_accessUnitEnvelope = {};

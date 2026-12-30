@@ -982,6 +982,12 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     if (MediaRealtimeRequestClassifier::rawRtpInput(options)) {
         plan.input.requiresPreparedInput =
             plan.requiredPreparedInputKind == MediaPreparedRealtimeInputKind::RawRtp;
+        if (options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo)
+            plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ClockBinder;
+        else if (*plan.input.requiresPreparedInput && plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame)
+            plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimedDecoderDrain;
+        else
+            plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimed;
         if (preparedVideoIngress) {
             if (!plan.input.rtpTransport || !preparedResource) {
                 return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
@@ -1000,6 +1006,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                     ::media::ErrorInfo::notInitialized(
                         "raw RTP automatic signaling requires synchronized prepared audio input"));
             }
+            plan.isolatedAudioInput->rtpPacketDelivery = MediaRtpPacketDelivery::ClockBinder;
             plan.isolatedAudioInput->requiresPreparedInput =
                 *plan.input.requiresPreparedInput;
             if (preparedAudioResource) {

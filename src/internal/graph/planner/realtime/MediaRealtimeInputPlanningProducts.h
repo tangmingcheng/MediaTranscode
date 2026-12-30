@@ -146,6 +146,12 @@ private:
         std::uint64_t initialRawTransportGeneration) noexcept;
 };
 
+enum class MediaRtpPacketDelivery {
+    ClockBinder,
+    ReceiverTimed,
+    ReceiverTimedDecoderDrain
+};
+
 struct MediaRealtimeRtpInputNodePlan final {
     std::string url;
     std::string sdpText;
@@ -162,6 +168,7 @@ struct MediaRealtimeRtpInputNodePlan final {
     std::optional<MediaRtpDepacketizerConfig> rtpDepacketizer;
     std::optional<MediaPreparedRtpAccessUnitEnvelope> rtpAccessUnitEnvelope;
     std::optional<MediaRealtimeTsInputPlan> mpegTs;
+    std::optional<MediaRtpPacketDelivery> rtpPacketDelivery;
 };
 
 } // namespace media::ffmpeg::graph

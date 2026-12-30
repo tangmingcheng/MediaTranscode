@@ -74,10 +74,9 @@ struct RealtimePacketInputChain {
     }
 
     if (inputKind == MediaNodeKind::RawRtpInput) {
-        if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(
-                graph, owner, input, "rtp.packet_timeline",
-                requiresProtocolClock ? "clock_binder" : "receiver_video"); !status)
-            return ::media::Result<RealtimePacketInputChain>::failure(status.error());
+        if (requiresProtocolClock != (inputPlan.rtpPacketDelivery == MediaRtpPacketDelivery::ClockBinder))
+            return ::media::Result<RealtimePacketInputChain>::failure(
+                ::media::ErrorInfo::invalidArgument("RTP packet delivery conflicts with clock binding"));
         if (!inputPlan.rtpDepacketizer) {
             return ::media::Result<RealtimePacketInputChain>::failure(
                 ::media::ErrorInfo::invalidArgument("raw RTP input requires depacketizer plan"));
@@ -327,6 +326,10 @@ static ::media::Result<MediaRealtimeInputGraph> appendInput(
     std::optional<MediaAvRuntimeRegistrationPlan> registration;
     if (avRuntime) registration.emplace();
     const bool synchronized = avRuntime != nullptr;
+    if (inputPlan.rtpPacketDelivery == MediaRtpPacketDelivery::ReceiverTimedDecoderDrain &&
+        (videoMode != MediaBranchMode::TranscodeFrame || inputPlan.requiresPreparedInput != true))
+        return ::media::Result<MediaRealtimeInputGraph>::failure(::media::ErrorInfo::invalidArgument(
+            "RTP decoder drain requires a prepared video decode branch"));
     const bool audioBranchEnabled = avRuntime && avRuntime->synchronization.members == MediaTranscodeStreamSet::AudioVideo;
     if (avRuntime && avRuntime->audioPipeline.enabled != audioBranchEnabled)
         return ::media::Result<MediaRealtimeInputGraph>::failure(::media::ErrorInfo::invalidArgument(

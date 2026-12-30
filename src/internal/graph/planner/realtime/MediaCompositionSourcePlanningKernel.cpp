@@ -154,11 +154,13 @@ try {
         return Result::failure(::media::ErrorInfo::notInitialized(
             "Composition source has incomplete RTP input transport products"));
     inputDraft.input.requiresPreparedInput = true;
+    inputDraft.input.rtpPacketDelivery = MediaRtpPacketDelivery::ClockBinder;
     if (auto status = MediaPreparedRtpIngressPlanner::bind(
             request.videoIngress, *inputDraft.input.rtpTransport); !status)
         return Result::failure(status.error());
     if (hasAudio) {
         inputDraft.isolatedAudioInput->requiresPreparedInput = true;
+        inputDraft.isolatedAudioInput->rtpPacketDelivery = MediaRtpPacketDelivery::ClockBinder;
         if (auto status = MediaPreparedRtpIngressPlanner::bind(
             *request.audioIngress, *inputDraft.isolatedAudioInput->rtpTransport); !status)
             return Result::failure(status.error());
