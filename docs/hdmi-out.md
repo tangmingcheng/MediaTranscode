@@ -6283,3 +6283,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 16:45:37.911373 新 SR，37.914429 首 RTP，37.922568 旧 BYE。37.943 排空并发布 generation=1 时钟，age_ms=31，37.955 恢复解码。
 - 输出 2 边 19 容量 21，首帧接收。编码额度 118702080=21×5652480 字节，objects=129。压力 0，准入、硬编、离线解码各 1886，出口 RTP 37283 包无序号或 TS CC 缺口，CLI caller_stop 与解码退出 0。单次复测没有复现 D143 启动丢帧。
 - A-2 提交 940，平均 107.249 ms，P95 桶上界 164.626 ms，峰值 317.374 ms。VLC 运动，迟到 5 次 16–83 ms，缩略图报错。单核平均/峰值 42.37/160%，208 次 RSS 首/峰/末 2428/32752/32752 KiB。桌面恢复 4K30，未拔插，不计整体验收通过。
+
+### 2026-12-30 RKMPP D145 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项孤立异源包抢占切换身份导致退出
+
+使用 942dbff3 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。其余未改。 旧 BYE 前 2 ms 额外转发一份仅 SSRC 最低位翻转的旧源末包。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd145.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63145 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd145-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd145- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd145.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 16:49:40.414 旧源 717524157 的孤立异源末包 717524156 进入等待，40.416092 旧 BYE、新源 1807187413 的 RTP 与 SR 到达。节点 1 报 Unsupported: RTP closing has multiple successor senders in a single-source session，CLI 退出 1，链路中断。
+- 准入 943，压力 0，离线解码 941 帧退出 0，出口 RTP 18174 包无序号或 TS CC 缺口。
+- A-2 提交 468，平均 114.040 ms，P95 桶上界 163.578 ms，峰值 165.721 ms。VLC 仅见首段，迟到 5 次 10–77 ms，缩略图报错。单核平均/峰值 66.41/184.62%，83 次 RSS 首/峰/末 3400/33352/32756 KiB。桌面恢复 4K30，未拔插，失败。
