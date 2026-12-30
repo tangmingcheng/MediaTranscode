@@ -5888,3 +5888,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 13:57:59 RKMPP 5f9e446a 构建
 
 为复测 D121 同源重启后旧 RTP 尾包误跳，将 codex/hdmi-out 5f9e446a 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 704861，29/29 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 23c9552639fe64e292fa00330d65d09dd42016999be6b934057af46f901c832c，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。两名独立审查者对 5f9e446a 单源直接接收路径静态复审通过。多输入合成连续会话、窗口外旧包和 Windows 实流不在该结论内。
+
+### 2026-12-30 RKMPP D122 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项同源重启后重放已交付旧尾包复核
+
+使用 5f9e446a 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 同源重启后单旧 RTP，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。两次 FFmpeg 均指定 -ssrc 32598001，在目标 URL 前依次插入 -seq 5000、-seq 1000，时间戳独立随机。 第二段第 360 个 marker 后重放首段最后一个原始 RTP 包一次。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -ssrc 32598001 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- FFmpeg 两次各 943 marker、19591 RTP，均退出 0。转发器退出 0，共 39183 RTP、10 RTCP，入口抓包内核丢弃 0。首段尾包 (24590,3016869126,32598001) 与第二段序号 8541 后重放的 159 字节 RTP 间隔 14.191043 秒，SHA-256 均为 e8f40d11c521b33922db740378c17f203e254e8336a5e60ee66389d56190e3d4。
+- 14:00:37.363 排空 943，45.610 新段首帧，14:01:01.279 累计排空 1886。restart_probes=2，confirmed_restarts=1，retired_duplicates=1，无跳序、抑制和损坏。相比 D121 多 582 帧，仅验证上一代窗口内相同身份包。
+- A-2 提交 936，均值 109.350 ms，P95 桶上界 160.432 ms，峰值 311.922 ms。RSS 220 点 13648→25164 KiB，单核均值/峰值 15.30%/38.30%，workerErrors=0。14:01:13.419 等待输入，主动停止时接收取消，caller_stop 退出 0。桌面恢复 4K30，无音频、未拔插。
