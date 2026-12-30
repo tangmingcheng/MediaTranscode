@@ -6083,3 +6083,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 板机入口首个 RTP 15:18:11.155734，11.208 封存，270 RTP、1 RTCP，跨度 51 ms。11.213 codec_resolver.decoder.runtime 至 11.529 compile.begin 日志相隔 316 ms，不能据此归因。11.550 开始预读回放，11.573 过滤首帧，11.585 边 11 首次接纳，11.611 边 19 首次接纳。11.670 offered=9 时首次满载。缩短控制轮询未消除启动积压。
 - 准入、硬解、编码 1886，边 10 峰值 3，推取 1886 无丢弃。边 19 累计 17 次压力，末次恢复 offered=1054 blocked=17 waiting_for_access=27 accepted_media=1010。出口 RTP 36502 无序号或 TS CC 缺口，离线解码 1842 帧退出 0，与 1886−17−27 相符。CLI caller_stop 退出 0。
 - A-2 提交 932，均值 106.517 ms，P95 桶上界 160.432 ms，峰值 447.748 ms。VLC 抽帧可见运动，迟到 17 次 8–81 ms，缩略图告警。单核平均/峰值 56.09/266.67%，202 次 RSS 首/峰/末 13452/32496/32496 KiB。桌面恢复 4K30，未拔插，仅诊断。
+
+### 2026-12-30 RKMPP D133 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项启动内核等待栈采样
+
+使用 2eb94196 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。其余未改。 使用默认轮询；编译图开始前由监视器约每 16 ms 采样 CLI 主线程内核等待栈，按板机时间与日志对齐。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd133.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63133 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd133-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd133- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd133.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 使用默认轮询。15:23:28.491 codec_resolver.decoder.runtime 至 28.800 compile.begin 间隔 309 ms。主线程内核栈在 28.502806、28.563658、28.628536 采到 rockchip_drm_lastclose，28.628536 经 drm_fb_helper_restore_fbdev_mode_unlocked 等待 vblank，28.710700 在 drm_get_edid → dw_hdmi_i2c_xfer。16 ms 是 sleep 参数，实际采样间隔更长；采样不能直接换算各阶段耗时或关闭次数。
+- 15:23:29.068/29.092 边 11/19 首次接纳均 offered=1。边 10 峰值 7，推取 1886，无丢弃。编码 1886，末次恢复 offered=955 blocked=18 waiting_for_access=29 accepted_media=908。出口 RTP 36254 无序号或 TS CC 缺口，离线解码 1839 帧退出 0。CLI caller_stop 退出 0。
+- A-2 提交 928，均值 115.328 ms，P95 桶上界 165.675 ms，峰值 441.037 ms。VLC 抽帧可见运动，迟到 17 次 8–80 ms，缩略图告警。单核平均/峰值 43.46/121.08%，303 次 RSS 首/峰/末 13440/32304/32304 KiB。桌面恢复 4K30，未拔插，仅诊断。
