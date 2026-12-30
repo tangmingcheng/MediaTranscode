@@ -5627,3 +5627,21 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd102a.h265 -map 0:v:0 -
 - VLC 被上轮预检命令中的旧 PID 误判为未就绪。事后按实际 PID、命令行与控制端口核对退出，桌面恢复 4K30。后续只从新进程取 PID，并独立检查停止与桌面恢复结果。
 - V4L2 连续 1593 帧，A-1 离线，A-2 提交 796 次，均值 55.503 ms、P95 上界 56.623 ms、峰值 74.149 ms。边 9/10 丢弃 254/795。编码 DRM PRIME 1592 帧、软件帧 0。发布/转发 RTP 13383/9272，序号连续，两侧抓包内核丢弃均 0，网卡抓包 2511、过滤器接收 2513。重新分包后 1074 帧逐 VCL 对齐发布帧 519–1592。发布离线解码 1592 帧退出 0，保留 MPP client 12 driver is not ready 提示。
 - VLC 6 张抽帧仅见桌面，buffer deadlock prevented 2 次，D3D11 纹理、表面及缩略图告警，停源提示 10 秒无数据后 5 次迟到 9361–9426 ms。CLI 单核均值/峰值 24.11%/29.79%，RSS 92 点 13280→26896 KiB，图载荷峰 20757810 字节，6410 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。主动停止时 CaptureInputNode 报输出通道关闭，caller_stop 退出 0，不计通过。
+
+### 2026-12-30 RKMPP D102B HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + RTSP Publish HEVC 1920×1080p60 CBR 12000 kb/s，第 63 项发布与转发逐帧复核
+
+使用 173a8107 与 D67 的 ffenv 默认库 560734e83-mt-async-reencode-thread-a8865b46、92aec19-mt-pps-cbr-0bba7904。独立电脑以 1080p60 桌面 HDMI 输出，水扇原片 5 次独立播放，每次结束后间隔 8 秒。CLI 仅视频，A/V 漂移不适用。VLC 通过 MediaMTX v1.22.1 接收，核对发布及播放连接。FFmpeg 仅读取停机后按序重组的发送数据。
+
+```sh
+/usr/bin/v4l2-ctl -d /dev/video11 --query-dv-timings --get-dv-timings -C power_present
+$MTX/mediamtx $MTX/hdmi.yml
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --progress-timeout-ms 12000 --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63102 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd102b-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd102b- --scene-path=$OUT --rtsp-tcp rtsp://$BOARD:8554/hdmi
+runuser -u firefly -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u firefly) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio $WATERFAN
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd102b.h265 -map 0:v:0 -f null -
+```
+
+- 水扇五次播放退出均 0，播放器报告 VDPAU 后端库不可用。V4L2 连续 9290 帧，A-1 离线，A-2 提交 4645 次，均值 52.130 ms、P50/P95/P99 上界 55.575/59.507/60.817 ms、峰值 79.928 ms。边 9/10 丢弃 954/4644。编码输入 DRM PRIME 9290 帧、软件帧 0，编码包入队 9289。
+- 发布/转发抓包 19667/28413 个 TCP 包，重组后 122229/119628 个 RTP 包，抓包内核丢弃和 RTP 断号均 0，最大间隔 50.453/78.236 ms。发布 9289 帧、相邻时间戳差均为 1500，最大 NAL 142819 字节。发布离线解码 9289 帧退出 0，保留 MPP client 12 driver is not ready 提示。
+- 12:15:26 发布、12:15:34 加入。MediaMTX 把 1472 字节 RTP 包重新分包至不超过 1452 字节并换 SSRC。按 RTP 时间戳、VCL NAL 类型、大小及 SHA-256 核对，转发 8794 帧对应发布帧 496–9289，无内容变化或中间缺帧。发布末包到对应转发首包的抓包时间差中位 0.492 ms、P95 1.358 ms、峰值 45.422 ms。本轮服务器未报丢弃，此前的 51 次丢弃仍保留。
+- VLC 49 张抽帧确认水扇动作变化，播放中迟到 10/13 ms，buffer deadlock prevented 2 次，另有 D3D11 纹理、表面及缩略图告警。停源提示 10 秒无数据后另有 5 次迟到 9373–9439 ms。CLI 单核均值/峰值 24.61%/34.22%，RSS 522 点 3300→25728 KiB，图载荷峰 20770643 字节，37922 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。主动停止时 VideoEncodeNode 报载荷等待取消，caller_stop 退出 0，桌面恢复 4K30。未做现场热插拔。
