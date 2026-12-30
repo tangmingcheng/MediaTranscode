@@ -903,9 +903,21 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
         !m_runtimeIngress || !m_rtcpIngress || replaySizeLocked())
         return Result::failure(::media::ErrorInfo::notInitialized(
             "raw RTP runtime batch receive requires consumed prepared replay and configured ingress"));
-    const auto rtcpReady = [&] {
-        return m_readyBatches[1] && (!closingCutoffNs ||
-            m_readyBatches[1]->entries().front().observedAtNanoseconds < *closingCutoffNs);
+    // A receive worker can have timestamped a packet without publishing
+    // its lease yet. Read the opposite watermark under the same lock as
+    // selection, and preserve RTP precedence for equal ready timestamps.
+    std::optional<std::size_t> selected;
+    std::int64_t peerBoundary = 0;
+    const auto selectReady = [&] {
+        if (!m_readyBatches[0] && !m_readyBatches[1]) return false;
+        const auto rtp = channelBoundaryNsLocked(0);
+        const auto rtcp = channelBoundaryNsLocked(1);
+        const std::size_t index = rtcp < rtp || (rtcp == rtp && !m_readyBatches[0]) ? 1 : 0;
+        if (!m_readyBatches[index]) return false;
+        if (closingCutoffNs && (std::min)(rtp, rtcp) >= *closingCutoffNs) return false;
+        selected = index;
+        peerBoundary = index == 0 ? rtcp : rtp;
+        return true;
     };
     using Clock = std::chrono::steady_clock;
     const auto now = Clock::now();
@@ -919,7 +931,7 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
             deadline = (std::min)(deadline, cutoff);
     }
     m_ready.wait_until(lock, deadline, [&] {
-        return m_stopped || m_captureError || m_readyBatches[0] || rtcpReady() ||
+        return m_stopped || m_captureError || selectReady() ||
             (m_drainNotification && !closingCutoffNs);
     });
     if (m_captureError) return Result::failure(*m_captureError);
@@ -928,14 +940,26 @@ MediaRawRtpPreparedInputBuffer::receiveRuntimeBatch(int timeoutMilliseconds,
     // Consume the notification only under the same lock as the wait predicate.
     if (std::exchange(m_drainNotification, false) && !closingCutoffNs)
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP peer announced source drain"));
-    if (!m_readyBatches[0] && !rtcpReady())
+    if (!selected)
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP runtime receive timed out"));
-    std::size_t selected = m_readyBatches[0] ? 0 : 1;
-    if (m_readyBatches[0] && rtcpReady() &&
-        m_readyBatches[1]->entries().front().observedAtNanoseconds <
-            m_readyBatches[0]->entries().front().observedAtNanoseconds) selected = 1;
-    auto batch = std::move(*m_readyBatches[selected]);
-    m_readyBatches[selected].reset();
+    auto& ready = m_readyBatches[*selected];
+    const auto entries = ready->entries();
+    // IOCP can supply different timestamps in a single batch. Keep the
+    // unread suffix published so the other channel can run between them.
+    const auto eligible = [&](const MediaRtpIngressBatchEntry& item) {
+        const auto at = item.observedAtNanoseconds;
+        return (!closingCutoffNs || at < *closingCutoffNs) &&
+            (at < peerBoundary || (at == peerBoundary && (*selected == 0 || !m_readyBatches[0])));
+    };
+    if (!eligible(entries.back())) {
+        const auto end = std::partition_point(entries.begin(), entries.end(), eligible);
+        auto prefix = ready->splitPrefix(static_cast<std::size_t>(end - entries.begin()));
+        if (!prefix)
+            return Result::failure(::media::ErrorInfo::internalError("RTP capture order has no eligible prefix"));
+        return Result::success(std::move(*prefix));
+    }
+    auto batch = std::move(*ready);
+    ready.reset();
     return Result::success(std::move(batch));
 }
 

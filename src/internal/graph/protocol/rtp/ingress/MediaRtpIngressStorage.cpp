@@ -47,7 +47,7 @@ MediaRtpIngressStorageState::~MediaRtpIngressStorageState()
 void MediaRtpIngressStorageState::releaseBatch() noexcept
 {
     std::lock_guard lock(leaseMutex);
-    if (!leased) return;
+    if (!outstandingLeases || --outstandingLeases != 0) return;
     for (std::size_t index = 0; index < committedEntries; ++index) {
         const std::size_t slotIndex = entrySlotIndices[index];
         if (slotIndex < slotOwnership.size() &&
@@ -58,7 +58,6 @@ void MediaRtpIngressStorageState::releaseBatch() noexcept
     }
     committedEntries = 0;
     firstBatchObservationNs = 0;
-    leased = false;
     leaseReleased.notify_all();
 }
 
@@ -230,7 +229,7 @@ std::int64_t MediaRtpIngressStorage::captureExclusiveBeforeNs() const noexcept
 {
     std::unique_lock<std::mutex> stateLock;
     if (m_state) stateLock = std::unique_lock(m_state->leaseMutex);
-    if (!m_state || m_state->leased ||
+    if (!m_state || m_state->outstandingLeases ||
         slotIndex >= m_state->descriptorCapacity ||
         m_state->committedEntries >= m_state->descriptorCapacity ||
         m_state->slotOwnership[slotIndex] !=
@@ -264,13 +263,13 @@ MediaRtpIngressStorage::seal(std::size_t entryCount)
 {
     std::unique_lock<std::mutex> stateLock;
     if (m_state) stateLock = std::unique_lock(m_state->leaseMutex);
-    if (!m_state || m_state->leased || entryCount == 0 ||
+    if (!m_state || m_state->outstandingLeases || entryCount == 0 ||
         entryCount != m_state->committedEntries) {
         return ::media::Result<MediaRtpIngressBatch>::failure(
             invalidStorage(
                 "RTP ingress batch seal requires every committed descriptor exactly once"));
     }
-    m_state->leased = true;
+    m_state->outstandingLeases = 1;
     return ::media::Result<MediaRtpIngressBatch>::success(
         MediaRtpIngressBatch(
             m_state,
@@ -286,7 +285,7 @@ MediaRtpIngressStorage::seal(std::size_t entryCount)
         state->leaseReleased.notify_all();
     });
     std::unique_lock lock(m_state->leaseMutex);
-    m_state->leaseReleased.wait(lock, [&] { return !m_state->leased || stopToken.stop_requested(); });
+    m_state->leaseReleased.wait(lock, [&] { return !m_state->outstandingLeases || stopToken.stop_requested(); });
     if (stopToken.stop_requested()) return ::media::Status::failure(
         ::media::ErrorInfo::cancelled("RTP ingress batch reuse was cancelled"));
     return ::media::Status::success();
@@ -296,7 +295,7 @@ MediaRtpIngressStorage::seal(std::size_t entryCount)
 {
     std::unique_lock<std::mutex> stateLock;
     if (m_state) stateLock = std::unique_lock(m_state->leaseMutex);
-    if (!m_state || !m_state->arena || m_state->leased) {
+    if (!m_state || !m_state->arena || m_state->outstandingLeases) {
         return ::media::Status::failure(invalidStorage(
             "RTP ingress storage cannot reset while a batch lease is active"));
     }

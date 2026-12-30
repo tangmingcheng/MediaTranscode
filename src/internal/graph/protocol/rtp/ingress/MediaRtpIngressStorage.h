@@ -51,7 +51,7 @@ private:
     std::size_t nextFreeSearch = 0;
     std::int64_t lastCommittedObservationNanoseconds = 0;
     std::int64_t firstBatchObservationNs = 0;
-    bool leased = false;
+    std::size_t outstandingLeases = 0;
     std::mutex leaseMutex;
     std::condition_variable leaseReleased;
 };

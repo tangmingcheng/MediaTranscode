@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace media::ffmpeg::graph {
@@ -28,11 +29,13 @@ public:
     MediaRtpIngressBatch& operator=(MediaRtpIngressBatch&& other) noexcept;
 
     std::span<const MediaRtpIngressBatchEntry> entries() const noexcept;
+    // Split only at an interior boundary. Both views pin the original
+    // arena until the last lease returns, with no payload copies.
+    std::optional<MediaRtpIngressBatch> splitPrefix(std::size_t count) noexcept;
     void consumeFront() noexcept { m_entries = m_entries.subspan(1); }
 
 private:
-    // A batch lease and its storage are owned by one receiver worker. The lease
-    // may be moved, but it must not be accessed or destroyed concurrently.
+    // Each disjoint view has a single owner and may be moved.
     friend class MediaRtpIngressStorage;
     MediaRtpIngressBatch(
         std::shared_ptr<MediaRtpIngressStorageState> storage,
