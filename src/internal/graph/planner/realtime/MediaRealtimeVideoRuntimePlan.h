@@ -44,6 +44,7 @@ struct MediaRealtimeVideoSchedulingPlan final {
     MediaRunningTime transportLead;
     MediaRunningTime protocolPreparationLead;
     std::uint64_t initialGeneration;
+    std::uint64_t replayPictures;
     std::optional<MediaEdgePolicy> inputPolicy;
 };
 

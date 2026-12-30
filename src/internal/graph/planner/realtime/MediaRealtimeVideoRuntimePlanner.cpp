@@ -310,21 +310,23 @@ MediaVideoLineageEdgePolicySet planLineageEdges(
     if (hold.value().nanoseconds() < 0 || rate.num <= 0 || rate.den <= 0 ||
         !schedule.pacingEnabled || queues.packet != startup.packetCapacity)
         return Result::failure(::media::ErrorInfo::invalidArgument("Invalid video scheduler input window"));
-    // Activation shifts the first release past the steady preparation window.
-    // Charge the pictures produced during that hold only to this subscriber.
+    // Preflight replay can produce pictures without waiting a frame period.
+    // Add its burst to steady residence and the initial release hold.
     auto bytes = startup.byteCapacity;
     if (timing.packetTimingMode == MediaRealtimeVideoPacketTimingMode::PlannedCadence &&
-        hold.value().nanoseconds() > 0) {
+        (hold.value().nanoseconds() > 0 || schedule.replayPictures)) {
         using Math = MediaCheckedArithmetic;
         auto scale = Math::multiply(rate.den, 1'000'000'000ULL, "video scheduler cadence denominator");
         if (!scale) return Result::failure(scale.error());
-        auto extra = Math::ceilScale(hold.value().nanoseconds(), rate.num, scale.value(), "activation pictures");
+        auto activation = Math::ceilScale(hold.value().nanoseconds(), rate.num, scale.value(), "activation pictures");
+        if (!activation) return Result::failure(activation.error());
+        auto extra = Math::add(activation.value(), schedule.replayPictures, "scheduler startup pictures");
         if (!extra) return Result::failure(extra.error());
         auto slots = Math::add(queues.packet, extra.value(), "video scheduler input slots");
         if (!slots) return Result::failure(slots.error());
         if (slots.value() > (std::numeric_limits<std::size_t>::max)())
             return Result::failure(::media::ErrorInfo::invalidArgument("Video scheduler input exceeds size_t"));
-        auto payload = Math::multiply(extra.value(), startup.maximumUnitBytes, "activation picture bytes");
+        auto payload = Math::multiply(extra.value(), startup.maximumUnitBytes, "scheduler startup picture bytes");
         if (!payload) return Result::failure(payload.error());
         auto total = Math::add(bytes, payload.value(), "video scheduler input bytes");
         if (!total) return Result::failure(total.error());
@@ -345,7 +347,7 @@ MediaRealtimeVideoRuntimePlanner::plan(
     MediaRational sourceTimeBase,
     MediaRational outputFrameRate,
     const MediaPreparedRealtimeEmissionSet& preparedEmission,
-    const std::optional<MediaRtspPublicationPlan>& publication)
+    const std::optional<MediaRtspPublicationPlan>& publication, std::uint64_t replayPictures)
 {
     if (!sourceTimeBase.isKnown() || sourceTimeBase.num <= 0 ||
         sourceTimeBase.den <= 0 || !outputFrameRate.isKnown() ||
@@ -507,7 +509,7 @@ MediaRealtimeVideoRuntimePlanner::plan(
     }
     const MediaRealtimeVideoTimingPlan timing{sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode};
     MediaRealtimeVideoSchedulingPlan schedule{true, lookahead.value(), *activationOutputLead, *transportLead,
-        protocolPreparationLead, InitialVideoGeneration, std::nullopt};
+        protocolPreparationLead, InitialVideoGeneration, replayPictures, std::nullopt};
     auto input = planSchedulerInput(outer.queues, startup.value(), timing, schedule);
     if (!input) return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(input.error());
     schedule.inputPolicy = std::move(input).value();

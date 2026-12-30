@@ -22,7 +22,7 @@ public:
         MediaRational sourceTimeBase,
         MediaRational outputFrameRate,
         const MediaPreparedRealtimeEmissionSet& preparedEmission,
-        const std::optional<MediaRtspPublicationPlan>& publication);
+        const std::optional<MediaRtspPublicationPlan>& publication, std::uint64_t replayPictures);
 
 private:
     MediaRealtimeVideoRuntimePlanner() = delete;

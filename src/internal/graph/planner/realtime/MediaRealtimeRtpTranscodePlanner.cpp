@@ -412,7 +412,7 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
     }
     auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
         draft, std::move(output), request, sessionPlan.sourceTimeBase,
-        cadence, emission.value(), std::nullopt);
+        cadence, emission.value(), std::nullopt, 0);
     if (!runtime) return Result::failure(runtime.error());
     if (!runtime.value().datagramTransport) return Result::failure(::media::ErrorInfo::unsupported(
         "Dynamic datagram output admission requires a datagram transport plan"));
@@ -1235,9 +1235,26 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
                     MediaVideoOutputOverflowPolicy::RecoverAtMediaBoundary};
             }
         }
+        std::uint64_t replayPictures = 0;
+        if (rawInput && plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame) {
+            const auto rate = rawInput->video.frameRate;
+            if (!preparedResource || rate.num <= 0 || rate.den <= 0 ||
+                outputFrameRate.num <= 0 || outputFrameRate.den <= 0)
+                return PlanResult::failure(ErrorInfo::notInitialized("RTP replay requires sealed video and cadence"));
+            auto replay = preparedResource->rawRtpReplayAccessUnitBound();
+            if (!replay) return PlanResult::failure(replay.error());
+            auto numerator = MediaCheckedArithmetic::multiply(rate.den, outputFrameRate.num, "replay cadence numerator");
+            auto denominator = MediaCheckedArithmetic::multiply(rate.num, outputFrameRate.den, "replay cadence denominator");
+            if (!numerator || !denominator)
+                return PlanResult::failure(numerator ? denominator.error() : numerator.error());
+            auto pictures = MediaCheckedArithmetic::ceilScale(replay.value(), numerator.value(),
+                denominator.value(), "RTP replay output pictures");
+            if (!pictures) return PlanResult::failure(pictures.error());
+            replayPictures = pictures.value();
+        }
         auto runtime = MediaRealtimeVideoRuntimePlanner::plan(
             plan, std::move(output), options, sourceTimeBase,
-            outputFrameRate, emission.value(), publication);
+            outputFrameRate, emission.value(), publication, replayPictures);
         if (!runtime) {
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
                 runtime.error());
