@@ -6051,3 +6051,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 入口 39182 RTP、10 RTCP。旧 BYE 1798614339244757 µs 比新源首包早 1 µs，运行时仍先 await_departure，随后两个 decoder_boundary 的 accepted_frontier 为 943、1886。准入和硬解 1886，caller_stop 退出 0，非自然 EOS。
 - 15:05:23.972 边 11 首次接收 offered=40 before_subscription=39 inactive=0 blocked=0。1886−39=1847，与实际编码数一致。边 19 从首包订阅，三次恢复分别在 offered=917/947/995，最后累计 blocked=3 waiting_for_access=5 accepted_media=987。1847−3−5=1839，与出口 TS 帧及离线解码帧数一致（退出 0）。切换后有满队列与等待随机访问点损失。出口 RTP 36333 无序号或 TS CC 缺口，但 VLC 报 discontinuity received 0xd instead of 0x6 (pid=257)，迟到 10 次 13–1020 ms，缩略图告警，抽帧可见运动。接收端原因未证实。
 - A-2 提交 932，均值 100.841 ms，P95 桶上界 158.335 ms，峰值 431.909 ms。单核平均/峰值 43.03/80%，201 次 RSS 首/峰/末 13500/32132/32132 KiB。桌面恢复 4K30，未拔插，未计完整验收。
+
+### 2026-12-30 15:10:55 RKMPP 2eb94196 构建
+
+为验证 D130 网络初始订阅首帧预滚，将 codex/hdmi-out 2eb94196 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 987137，7/7 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 b32511e7b68212bc83800a97dc34adef5526188ba2583eeab48c123f4199646c，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
