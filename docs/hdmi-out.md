@@ -6133,3 +6133,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 默认轮询下 15:38:58.880 codec_resolver.decoder.runtime 至 59.030 compile.begin 间隔 150 ms。58.935632、59.004977 采到 drm_get_edid。59.062 解码首帧，59.071 边 11 首次接纳相隔 9 ms（D134 为 237 ms），59.099 边 19 首次接纳。两边首包 offered=1，边 10 峰值由 7 降至 1，推取 1886 无丢弃。
 - 硬件编码 1886，15:39:02.063 offered=196 blocked=7 waiting_for_access=13 accepted_media=176。14.710 等待离场，14.731 排空前沿 943，14.913 恢复 offered=955 blocked=8 waiting_for_access=15 accepted_media=932。首段差 20，切换后差 3。出口 RTP 36682 无序号或 TS CC 缺口，离线解码 1863 帧退出 0。CLI caller_stop 退出 0。
 - A-2 提交 935，均值 113.005 ms，P95 桶上界 162.529 ms，峰值 322.241 ms。VLC 抽帧可见运动，迟到 4 次 9–77 ms，缩略图告警。单核平均/峰值 45.39/400%，272 次 RSS 首/峰/末 2276/32264/32264 KiB。桌面恢复 4K30，未拔插，未计完整验收。
+
+### 2026-12-30 15:45:10 RKMPP 2ac1c50d 构建
+
+为验证 HDMI 设备预探测对 D135 首段积压的影响，将 codex/hdmi-out 2ac1c50d 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1135611，16/16 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 9919ee076662df935918e47c4dae16ae8717dd3f99bdc9f15b17fc6b154bd777，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
