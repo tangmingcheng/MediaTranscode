@@ -699,6 +699,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (!protocol) return ::media::Status::failure(protocol.error());
     m_protocol = std::make_unique<MediaRtpInputProtocolSession>(std::move(protocol).value());
     m_plannedReorderDelayNs = reorderConfig.maximumDelay.count();
+    if (orderedRtpDrainEnabled())
+        m_reportedDeparture.reserve(static_cast<std::size_t>(datagramBytes.value()));
     m_streamSnapshot = MediaBufferRef(std::move(snapshot).value());
     m_cancellableReadTimeoutMs = readTimeout.value();
     m_initialized = true;
@@ -935,6 +937,12 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::invalidArgument(
                 "RawRtpInputNode requires a monotonic RTCP arrival time"));
     }
+    // Only a byte-identical, previously committed compound with a matching
+    // SR and BYE has a proven old identity. Bare BYEs can legitimately recur.
+    if (!m_reportedDeparture.empty() && std::ranges::equal(datagram, m_reportedDeparture)) {
+        ++m_duplicateDepartures;
+        return ::media::Status::success();
+    }
     const auto closed = closedClockMember();
     const auto evaluationAtNs = closed ? closed->evaluationTime(mediaSteadyClockNowNs()) : mediaSteadyClockNowNs();
     if (m_awaitingSuccessor && m_retiredSsrc) {
@@ -957,16 +965,25 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     auto observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs,
         ordered ? MediaRtpByeHandling::PreserveMemberForDrain : MediaRtpByeHandling::InvalidateMember);
     if (!observation) return ::media::Status::failure(observation.error());
+    bool rememberDeparture = false;
     if (ordered && observation.value().tracker.senderDeparture &&
         !observation.value().tracker.rejection && !observation.value().tracker.invalidated && !observation.value().retireAssembly) {
         auto begun = beginRtpDeparture(*observation.value().tracker.senderDeparture);
         if (!begun) return ::media::Status::failure(begun.error());
+        if (begun.value() && observation.value().tracker.departureIncludesSenderReport) {
+            if (datagram.size() > m_reportedDeparture.capacity())
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "RTCP departure exceeds planned ingress datagram storage"));
+            rememberDeparture = true;
+        }
         if (!begun.value()) {
             observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs, MediaRtpByeHandling::InvalidateMember);
             if (!observation) return ::media::Status::failure(observation.error());
         }
     }
-    return publishClockObservation(context, std::move(observation).value(), evaluationAtNs, nullptr);
+    auto status = publishClockObservation(context, std::move(observation).value(), evaluationAtNs, nullptr);
+    if (status && rememberDeparture) m_reportedDeparture.assign(datagram.begin(), datagram.end());
+    return status;
 }
 
 ::media::Status RawRtpInputNode::publishClockObservation(MediaGraphExecutionContext& context,
@@ -1102,6 +1119,8 @@ void RawRtpInputNode::resetState() noexcept
     m_decoderFrameTicks.reset();
     m_decoderDrain.reset();
     m_plannedReorderDelayNs = 0;
+    m_reportedDeparture.clear();
+    m_duplicateDepartures = 0;
     m_config = {};
     m_accessUnitEnvelope = {};
     m_pendingPayloadReservations.clear();
@@ -1162,6 +1181,7 @@ void RawRtpInputNode::logIngressBatchTelemetry() const
         "rtp_ingress_batch stream=" +
             std::string(m_config.streamKind == MediaStreamKind::Video
                 ? "video" : "audio") +
+            " duplicate_reported_departures=" + std::to_string(m_duplicateDepartures) +
             " batches=" + std::to_string(m_runtimeIngressBatches) +
             " datagrams=" + std::to_string(m_runtimeIngressDatagrams) +
             " bytes=" + std::to_string(m_runtimeIngressBytes) +

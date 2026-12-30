@@ -109,6 +109,8 @@ private:
     std::optional<DecoderDrain> m_decoderDrain;
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSsrc;
+    std::vector<std::uint8_t> m_reportedDeparture;
+    std::uint64_t m_duplicateDepartures = 0;
     bool m_awaitingSuccessor = false;
     std::optional<MediaPreparedRawRtpReplayDatagram> m_pendingReplay;
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
