@@ -53,13 +53,13 @@ VideoOutputFanoutNode::VideoOutputFanoutNode(MediaNodeId nodeId)
     return FFmpegNodeRuntime::start(context);
 }
 
-void VideoOutputFanoutNode::setInitialSubscriptionPending(bool pending)
+void VideoOutputFanoutNode::setInitialSubscriptionSignal(std::shared_ptr<MediaExecutionCompletionSignal> ready)
 {
     std::shared_ptr<MediaNodeWakeup> wakeup;
     {
         std::lock_guard lock(m_factsMutex);
-        m_initialSubscriptionPending = pending;
-        if (!pending) wakeup = std::move(m_prerollWakeup);
+        m_initialReady = std::move(ready);
+        if (!m_initialReady) wakeup = std::move(m_prerollWakeup);
     }
     if (wakeup) wakeup->notify();
 }
@@ -123,7 +123,7 @@ VideoOutputFanoutNode::hardwareFrames() const
         using Result = ::media::Result<std::optional<MediaBufferRef>>;
         {
             std::lock_guard lock(m_factsMutex);
-            inspecting = m_initialSubscriptionPending;
+            inspecting = static_cast<bool>(m_initialReady);
         }
         if (inspecting) {
             auto* channel = context.findInputChannel(nodeId(), "frame");
@@ -225,11 +225,14 @@ VideoOutputFanoutNode::hardwareFrames() const
             m_frameFactsReady = true;
             m_hasObservedFrame = true;
             if (inspecting) {
-                if (!m_initialSubscriptionPending)
+                if (!m_initialReady)
                     return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::progress());
+                if (m_prerollWakeup)
+                    return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
                 m_prerollWakeup = context.findNodeWakeup(nodeId());
                 if (!m_prerollWakeup) return processProgress(::media::Status::failure(
                     ::media::ErrorInfo::notInitialized("Missing video preroll wakeup")));
+                m_initialReady->notify();
                 return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
             }
         }

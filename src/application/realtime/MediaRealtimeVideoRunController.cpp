@@ -418,7 +418,8 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             consumingWithoutOutputs ? MediaRealtimeRecoveryWait::Output::Inactive
                                     : MediaRealtimeRecoveryWait::Output::Encoded);
 
-        if (control.waitForStop(policy.pollInterval())) {
+        if (outputs ? outputs->waitForProgressOrStop(policy.pollInterval())
+                    : control.waitForStop(policy.pollInterval())) {
             return {
                 ::media::Status::success(),
                 MediaRealtimeVideoRunEndReason::CallerStop
