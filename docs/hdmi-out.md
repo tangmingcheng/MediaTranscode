@@ -5871,3 +5871,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次 FFmpeg 与转发器均退出 0，SSRC 32598001，合计 39182 RTP、11 RTCP，入口抓包内核丢弃 0。首段离开与第二段第 360 个 marker 后重放的 60 字节复合包 SHA-256 同为 ebddf55ac6df33f1289dd6078a3e4e13c0f190e95345de0e0ee62587171eeb92，间隔 14.201447 秒。duplicate_reported_departures=1，第二段真实离开摘要不同。
 - 13:51:35.487 首段排空 943，43.733 新关键帧准入，43.746 返回首帧，59.414 再排空，准入和硬解累计 1886。restart_probes=2，confirmed_restarts=1，无损坏或抑制。D116 的 NTP 回退退出未重现。
 - A-2 提交 935，接收到提交均值 110.279 ms，P95 桶上界 162.529 ms，峰值 345.876 ms。RSS 225 点 5656→24900 KiB，单核均值/峰值 14.73%/38.50%，workerErrors=0，stalledIntervals=4。13:52:11.562 等待输入，caller_stop 退出 0。桌面恢复 4K30，无音频、未拔插。此结论仅覆盖已提交的同一复合报告重放。
+
+### 2026-12-30 RKMPP D121 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项同源重启后重放已交付旧尾包导致重排误跳
+
+使用 9759c355 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 同源重启后单旧 RTP，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。两次 FFmpeg 均指定 -ssrc 32598001，在目标 URL 前依次插入 -seq 5000、-seq 1000，时间戳独立随机。 第二段第 360 个 marker 后重放首段最后一个原始 RTP 包一次。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -ssrc 32598001 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两段 FFmpeg 各 943 marker、19591 RTP，均退出 0；转发器退出 0，共 39183 RTP、10 RTCP，入口抓包内核丢弃 0。首段尾包 (24590,1825987042,32598001) 与第二段序号 8541 后重放的 159 字节 RTP 间隔 14.215903 秒，SHA-256 均为 70978e1e2a76f723399a695938f9d2251606f1ec7b64a36ff95199b4673f278d。
+- 13:54:53.171 排空 943，13:55:01.434 返回新首帧，07.374 重排超时从 8546 跳到 24590（窗口 64）。17.102 仅累计排空 1304，少 582 帧。restart_probes=2，confirmed_restarts=1，retired_duplicates=0，抑制 1 包。进程仍在运行但媒体不再正常推进。
+- A-2 提交 645，均值 142.100 ms，P95 桶上界 162.529 ms，峰值 9842.399 ms。RSS 222 点 13680→25144 KiB，单核均值/峰值 11.20%/38.50%。13:55:29.216 等待输入，主动停止接收取消，caller_stop 退出 0。桌面恢复 4K30，无音频、未拔插。
