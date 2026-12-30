@@ -5349,3 +5349,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 第 2 帧中段 FU 序号 2372、时间戳 3189670205、SSRC 1936490982 未转发。原始负载开头 62 01 01。943 帧，视频 19590 报、RTCP 5，转发和两端 SHA-256 均一致，仅缺该包，内核丢弃均 0，FFmpeg 与转发退出 0。第 247 帧前有 6248145 字节。
 - 16:59:56.814 在 65 个待排序报超过 64 槽时识别缺口，记录 HEVC FU continuation without start。56.832 首次快照 321 报、1 处不连续，仅提交完整 IDR，prefix_drain_accepted=1、first_frame=1。17:00:00.730 由下一 CRA 清参考，00.832 硬解首帧。最后观测 HDMI 提交 347 次，均值 115.623 ms、P95 上界 165.675 ms、峰值 432.688 ms。
 - 17:00:24.473 等待新输入。单核均值/峰值 10.59%/41.24%，RSS 152 点 3328→25508 KiB，最后观测压力失败、workerErrors 均 0，stalledIntervals=4。直显无音频漂移。监控连接中断，日志止于 17:00:33.507，无 end_reason 或 CLI 退出码。次日核查进程均已退出，桌面恢复 4K30。只证明启动和运行恢复，收尾未验，保留原 MPP client 12 提示。
+
+### 2026-12-30 RKMPP D87A RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 2 帧丢包在原探测限额内启动并恢复
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 复跑 D87。第 2 帧首个中段 FU 序列 1883、SSRC 2462510252、时间戳 695801755 未转发。原片派生流 943 帧，视频 19590 报、RTCP 5，转发与两端载荷摘要一致，仅缺该包，抓包与套接字无丢弃，FFmpeg、转发均退出 0。首个缺口在 4.312 ms，第 247 帧前 6248145 字节。
+- 11:04:53.269 记录 window_exceeded，pending=65、window=64，HEVC FU continuation without start。53.287 首次快照 321 报、1 处不连续，提交完整首帧，prefix_drain_accepted=1、first_frame=1。53.520 运行图确认同一缺口，57.170 完整 CRA 清参考，57.287 硬解首帧。等待关键帧 244、跳过 RASL 4。未扩大 5000000 字节限额。
+- 准入 694、硬解和 RGA 各 692，软件帧 0，drain_requests=0，尾差 2 帧仍待查。HDMI 接受 347 次，均值 100.808 ms、P95 上界 158.335 ms、峰值 475.822 ms，边 6 丢弃 345。无音频漂移。单核均值/峰值 10.46%/37.70%，RSS 143 点 13560→25236 KiB，图载荷峰 9670036 字节，8698 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=3。停源后等待新输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。保留 MPP client 12 提示，桌面恢复 4K30。
