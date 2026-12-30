@@ -18,6 +18,38 @@ MediaRtpReorderBuffer::MediaRtpReorderBuffer(MediaRtpReorderConfig config)
 {
 }
 
+::media::Result<bool> MediaRtpReorderBuffer::confirmRestart(
+    MediaRtpPacket& packet, std::chrono::steady_clock::time_point receivedAt,
+    std::chrono::nanoseconds lifetime)
+{
+    using Result = ::media::Result<bool>;
+    if (m_ssrc || m_expected || packet.payloadType != m_config.payloadType ||
+        !m_config.windowPackets || lifetime.count() <= 0 ||
+        receivedAt > (std::chrono::steady_clock::time_point::max)() - lifetime)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "RTP restart probation requires a retired source and a finite observation interval"));
+
+    // RFC 3550 A.1. Keep the initial packet, so confirmation also releases
+    // the first fragment of the new random access unit. A duplicate does
+    // not validate the source or buy another interval.
+    if (m_restartDeadline && receivedAt < *m_restartDeadline) {
+        const auto& [first, entry] = *m_pending.begin();
+        if (entry.packet.ssrc == packet.ssrc) {
+            const auto delta = sequenceDistance(packet.sequenceNumber, first);
+            if (delta == 0) return Result::success(false);
+            if (delta == 1) {
+                m_expected = first;
+                m_restartDeadline.reset();
+                return Result::success(true);
+            }
+        }
+    }
+    reset();
+    m_pending.emplace(packet.sequenceNumber, Entry{std::move(packet), receivedAt});
+    m_restartDeadline = receivedAt + lifetime;
+    return Result::success(false);
+}
+
 ::media::Result<MediaRtpReorderResult> MediaRtpReorderBuffer::push(
     MediaRtpPacket packet,
     std::chrono::steady_clock::time_point receivedAt)
@@ -32,6 +64,9 @@ MediaRtpReorderBuffer::MediaRtpReorderBuffer(MediaRtpReorderConfig config)
             MediaRtpDiscontinuityReason::PayloadTypeChanged, packet.sequenceNumber, packet.sequenceNumber});
         return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
     }
+    // A distinct successor was selected before the retired SSRC could
+    // establish a consecutive pair. Never deliver its tentative packet.
+    if (m_restartDeadline) reset();
     if (m_ssrc && *m_ssrc != packet.ssrc) {
         result.discontinuities.push_back(MediaRtpDiscontinuity{
             MediaRtpDiscontinuityReason::SsrcChanged, packet.sequenceNumber, packet.sequenceNumber});
@@ -86,6 +121,7 @@ MediaRtpReorderBuffer::nearestPending() const noexcept
 
 std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::nextDeadline() const noexcept
 {
+    if (m_restartDeadline) return m_restartDeadline;
     if (!m_expected || m_pending.empty() || m_config.maximumDelay.count() <= 0) return std::nullopt;
     const auto oldest = std::min_element(m_pending.cbegin(), m_pending.cend(), [](const auto& lhs, const auto& rhs) {
         return lhs.second.receivedAt < rhs.second.receivedAt;
@@ -105,6 +141,10 @@ std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::next
     if (!deadline || now < *deadline) {
         return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
     }
+    if (m_restartDeadline) {
+        reset();
+        return ::media::Result<MediaRtpReorderResult>::success(std::move(result));
+    }
     const auto pendingCount = m_pending.size();
     result = releaseNextRun();
     const auto& gap = result.discontinuities.front();
@@ -121,6 +161,7 @@ std::optional<std::chrono::steady_clock::time_point> MediaRtpReorderBuffer::next
 MediaRtpReorderResult MediaRtpReorderBuffer::releaseNextRun()
 {
     MediaRtpReorderResult result;
+    if (m_restartDeadline) reset();
     if (m_pending.empty()) return result;
     const auto nearest = nearestPending();
     result.discontinuities.push_back(MediaRtpDiscontinuity{
@@ -143,6 +184,7 @@ void MediaRtpReorderBuffer::drainContiguous(MediaRtpReorderResult& result)
 
 void MediaRtpReorderBuffer::reset() noexcept
 {
+    m_restartDeadline.reset();
     m_expected.reset();
     m_ssrc.reset();
     m_pending.clear();

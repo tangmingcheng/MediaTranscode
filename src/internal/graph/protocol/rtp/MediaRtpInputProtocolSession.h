@@ -29,6 +29,8 @@ struct MediaRtpVideoAdmission final {
     std::uint64_t suppressedPackets = 0;
     std::uint64_t skippedLeadingPictures = 0;
     std::uint64_t recoveries = 0;
+    std::uint64_t restartProbes = 0;
+    std::uint64_t confirmedRestarts = 0;
 };
 
 struct MediaRtpPacketAllocationAction final {
@@ -67,6 +69,7 @@ public:
     MediaRtpInputProtocolSession& operator=(MediaRtpInputProtocolSession&&) = default;
 
     ::media::Status selectPendingSource(std::uint32_t ssrc);
+    ::media::Result<bool> confirmRestart(MediaRtpPacket& packet, std::int64_t observedAtNs);
     ::media::Status observeRtp(MediaRtpPacket packet, std::int64_t observedAtNs);
     ::media::Status expire(std::chrono::steady_clock::time_point now);
     bool hasPending() const noexcept;

@@ -45,6 +45,10 @@ public:
     };
     using StoredValue = std::pair<const std::uint16_t, Entry>;
     explicit MediaRtpReorderBuffer(MediaRtpReorderConfig config);
+    // After a confirmed departure, a lone packet from the old identity is
+    // not a restart. A false result retains at most one reorder entry.
+    ::media::Result<bool> confirmRestart(MediaRtpPacket& packet,
+        std::chrono::steady_clock::time_point receivedAt, std::chrono::nanoseconds lifetime);
     ::media::Result<MediaRtpReorderResult> push(MediaRtpPacket packet,
                                                 std::chrono::steady_clock::time_point receivedAt);
     std::optional<std::chrono::steady_clock::time_point> nextDeadline() const noexcept;
@@ -66,6 +70,7 @@ private:
     MediaRtpReorderConfig m_config;
     std::optional<uint16_t> m_expected;
     std::optional<uint32_t> m_ssrc;
+    std::optional<std::chrono::steady_clock::time_point> m_restartDeadline;
     std::map<uint16_t, Entry> m_pending;
 };
 

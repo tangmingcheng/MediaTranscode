@@ -731,10 +731,14 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (m_awaitingSuccessor) {
         if (m_closingSuccessorSsrc && parsed.value().ssrc != *m_closingSuccessorSsrc)
             return ::media::Status::failure(::media::ErrorInfo::unsupported("RTP replay has multiple successor members"));
-        // Same-SSRC restart is authorized by completed retirement. Otherwise
-        // retain the preceding identity until the next retirement so
-        // delayed old packets cannot switch the active successor back.
-        if (m_retiredSsrc == parsed.value().ssrc) m_retiredSsrc.reset();
+        // A delayed packet must not establish media/clock ownership. A
+        // distinct successor retains the old SSRC filter for its lifetime.
+        if (m_retiredSsrc == parsed.value().ssrc) {
+            auto confirmed = m_protocol->confirmRestart(parsed.value(), observedAtNs);
+            if (!confirmed) return ::media::Status::failure(confirmed.error());
+            if (!confirmed.value()) return ::media::Status::success();
+            m_retiredSsrc.reset();
+        }
         m_awaitingSuccessor = false;
         m_closingSuccessorSsrc.reset();
     }
@@ -1144,7 +1148,9 @@ void RawRtpInputNode::logIngressBatchTelemetry() const
                 " abandoned_units=" + std::to_string(admission->abandonedUnits) +
                 " suppressed_packets=" + std::to_string(admission->suppressedPackets) +
                 " skipped_rasl=" + std::to_string(admission->skippedLeadingPictures) +
-                " damage_recoveries=" + std::to_string(admission->recoveries));
+                " damage_recoveries=" + std::to_string(admission->recoveries) +
+                " restart_probes=" + std::to_string(admission->restartProbes) +
+                " confirmed_restarts=" + std::to_string(admission->confirmedRestarts));
         }
     }
     if (m_runtimeIngressBatches == 0) return;

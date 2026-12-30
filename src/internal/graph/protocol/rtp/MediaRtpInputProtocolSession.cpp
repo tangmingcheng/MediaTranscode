@@ -56,6 +56,24 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
       m_pending(makeMediaLineageUnique<std::pmr::deque<PendingItem>>(m_allocation)),
       m_pendingCapacity(2 * (reorder.windowPackets + 1)) {}
 
+::media::Result<bool> MediaRtpInputProtocolSession::confirmRestart(
+    MediaRtpPacket& packet, std::int64_t observedAtNs)
+{
+    if (hasPending() || observedAtNs <= 0 || !packet.receivedAtNs || *packet.receivedAtNs <= 0)
+        return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
+            "RTP restart requires a timed packet and drained pending items"));
+    // A valid packet interval (especially for audio) can exceed the jitter
+    // budget. Bound membership probation by the planned sender timeout.
+    auto confirmed = m_reorder->confirmRestart(packet,
+        std::chrono::steady_clock::time_point(std::chrono::nanoseconds(observedAtNs)),
+        std::chrono::nanoseconds(clockConfig().tracker.senderReportTimeoutNs));
+    if (confirmed && m_config.streamKind == MediaStreamKind::Video) {
+        ++m_videoAdmission.restartProbes;
+        if (confirmed.value()) ++m_videoAdmission.confirmedRestarts;
+    }
+    return confirmed;
+}
+
 ::media::Status MediaRtpInputProtocolSession::observeRtp(
     MediaRtpPacket packet, std::int64_t observedAtNs)
 {
