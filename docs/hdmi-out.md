@@ -5763,3 +5763,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 13:03:27 RKMPP b7b3c752 构建
 
 为复核 D106 交叠时间轴、D107 重复尾包与 D108 已退场成员的超窗尾部缺口，将 codex/hdmi-out b7b3c752 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 495545，179/179 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 a313254032f5b875cfec4cc05185c351bb587c1f4a037f2dfcaa147854928109，未发现 RPATH 或 RUNPATH。3 条弃用告警来自 FFmpegCodecPixelFormatCapability.h 读取 AVCodec::pix_fmts。仅在 RKMPP 编译。
+
+### 2026-12-30 RKMPP D109 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项新段首帧与旧段尾包同戳接续
+
+使用 b7b3c752 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 overlap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段的最后一个 RTP 包和 BYE，第二段开始时先发首段 BYE，再发第二段原始 SR 与完整 IDR，紧接着释放首段尾包。两次 FFmpeg 之间不额外等待。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两次 FFmpeg 和转发均退出 0。SSRC 275199898、3265591613 各 19591 个 RTP 包、943 个 marker、5 个 RTCP，逐源连续，三处摘要相同，抓包和套接字丢弃均 0。首段 BYE 后 6.157 ms，第二段 IDR 末包 810 与首段尾包 20454 同戳，仍在 20.100533 ms 重排窗口内。
+- 13:10:31.562 排空 943 帧，31.566 准入新 IDR，接收间隔 0，PTS 4028390942→4028392442，31.573 返回首帧。两次局部排空，准入、硬解和 RGA 各 1886，软件帧、损坏、抑制和关键帧等待均 0。A-2 提交 934 次，边 6 丢弃 952。接收到提交均值 109.047 ms，P95 桶上界 165.675 ms，最大 343.563 ms。
+- 单核均值/峰值 17.76%/42.78%，RSS 195 点 13688→25552 KiB。图载荷峰 9674350 字节，20381 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=3。无音频，13:10:59.404 等待输入，caller_stop 退出 0，桌面恢复 4K30。未目视拔插，负间隔仍待重测。
