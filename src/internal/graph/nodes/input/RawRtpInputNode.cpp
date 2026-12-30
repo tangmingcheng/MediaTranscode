@@ -346,7 +346,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 if (!route) return processProgress(::media::Status::failure(route.error()));
                 if (route.value() == IngressDisposition::Retry) break;
                 ++m_runtimeIngressBatchIndex;
-                if (route.value() == IngressDisposition::Retained) continue;
+                if (route.value() == IngressDisposition::Consumed) continue;
                 if (m_runtimeBatchMediaRetired && entry.channel == MediaRtpUdpChannel::Rtp)
                     continue;
                 const auto bytes = std::span<const std::uint8_t>(
@@ -394,7 +394,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             observedAtNs = m_pendingReplay->observedAtNs;
             preparedStorage = std::move(m_pendingReplay->storage);
             m_pendingReplay.reset();
-            if (route.value() == IngressDisposition::Retained) return processProgress();
+            if (route.value() == IngressDisposition::Consumed) return processProgress();
         }
     } else {
         datagram = m_transport.receive(receiveTimeoutMs);
@@ -943,12 +943,6 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return ::media::Status::failure(
             ::media::ErrorInfo::invalidArgument(
                 "RawRtpInputNode requires a monotonic RTCP arrival time"));
-    }
-    // Only a byte-identical, previously committed compound with a matching
-    // SR and BYE has a proven old identity. Bare BYEs can legitimately recur.
-    if (!m_reportedDeparture.empty() && std::ranges::equal(datagram, m_reportedDeparture)) {
-        ++m_duplicateDepartures;
-        return ::media::Status::success();
     }
     const auto closed = closedClockMember();
     const auto evaluationAtNs = closed ? closed->evaluationTime(mediaSteadyClockNowNs()) : mediaSteadyClockNowNs();

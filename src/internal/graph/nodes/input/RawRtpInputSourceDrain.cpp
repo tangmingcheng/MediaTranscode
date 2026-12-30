@@ -114,6 +114,13 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         return Result::failure(status.error());
     if (!m_events.empty() || m_protocol->hasPending())
         return Result::success(IngressDisposition::Retry);
+    // A committed SR+BYE replay must not claim a successor slot. Bare
+    // BYEs can legitimately recur and never populate this cache.
+    if (entry.channel == MediaRtpUdpChannel::Rtcp && !m_reportedDeparture.empty() &&
+        std::ranges::equal(entry.bytes, std::as_bytes(std::span{m_reportedDeparture}))) {
+        ++m_duplicateDepartures;
+        return Result::success(IngressDisposition::Consumed);
+    }
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "RTP successor retention requires its bounded capture receiver"));
     if (m_decoderFrameTicks) {
@@ -191,7 +198,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     m_closingSuccessorSsrc = successor;
     // A compound containing both members is retained whole and still processed
     // by the original selected-member tracker, including its BYE semantics.
-    return Result::success(processCurrent ? IngressDisposition::Process : IngressDisposition::Retained);
+    return Result::success(processCurrent ? IngressDisposition::Process : IngressDisposition::Consumed);
 }
 
 std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() const

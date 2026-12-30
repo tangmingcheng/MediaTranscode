@@ -81,7 +81,7 @@ private:
     ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
     ::media::Result<bool> beginRtpDeparture(const MediaRtpSenderDeparture& departure);
     ::media::Result<bool> sealDecoderInput(MediaGraphExecutionContext& context);
-    enum class IngressDisposition { Process, Retained, Retry };
+    enum class IngressDisposition { Process, Consumed, Retry };
     ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
     ::media::Result<IngressDisposition> routeClosingIngress(const MediaRtpIngressBatchEntry& entry,
