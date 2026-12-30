@@ -5751,3 +5751,11 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次 FFmpeg 和转发均退出 0。SSRC 499430270 仅删除序号 23228–23292，收到 19526 包、933 个 marker，尾包 23293 在 BYE 后 2.109 ms 到达。第二段 SSRC 2808969766 完整 19591 包、943 个 marker。每段各 5 个 RTCP，逐源仅有注入的缺口，转发与两端摘要相同，抓包丢弃 0。
 - 12:59:18.983 重排截止，记录 first_missing=23228、resumed=23293、pending=1、window=64。缺口超窗触发 generation_before=0 generation_after=1。18.984 仍尝试封存冻结的旧代，RawRtpInputNode 报 InvalidArgument: RTP member retirement requires its exact frozen member and closing reason，CLI 自行退出 1，第二段不能播放。准入 932，抑制 1，损坏和弃置计数 0。
 - 中止时 A-2 接受 458 次，入口至提交均值 99.206 ms、P95 桶上界 157.287 ms、最大 323.478 ms。RSS 78 点 13940→26736 KiB，进程累计单核最高 18.3%，无音频，未获得最终图报告及退出后的套接字丢弃。桌面恢复 4K30，复现失败路径。
+
+### 第二轮退场复核与后续取证
+
+两位审查者对 b7b3c752 静态复审均为 FAIL。D106–D108 所示条件已有对应修改，仍须实测，继续核对以下边界。
+
+- 乱序跨套接字。沿用 [FFmpeg framesync](https://ffmpeg.org/doxygen/trunk/framesync_8c_source.html) 的最早时间优先和[多输入水位](https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/)的最小边界。采集线程可在标记到达后、持锁发布前被抢占。Linux 同批同戳，Windows 在单批内也可能跨过另一路的 BYE。按对侧已发布与在途最早观测交付批次前缀，限时等待且停止可唤醒。保留原接收区和背压，前缀和余段均释放后才能复用。
+- 同 SSRC 连续旧尾包。按 [RFC 3550 §6.2.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2.1)、[GStreamer 已输出序号检查](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-good/gst/rtpmanager/gstrtpjitterbuffer.c#L3355-L3379) 和 [WebRTC PacketBuffer](https://webrtc.googlesource.com/src/+/refs/heads/main/modules/video_coding/packet_buffer.cc#81) 分开验证重复与重启。保留重排窗口内的报文标识，按已规划容量计费，候选首包复用重排所有权。时限沿用发送报告超时，允许音频包间隔长于乱序容限。
+- 复合 BYE 与新旧同源时间交叠。按 [RFC 3550 §6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1) 对照发送报告 NTP、RTP 时间戳与累计报文和字节数。核验旧 BYE 的重复证据、新报告的计数起点及旧尾帧的组装归属。无充分区分证据时不推测重启，不放宽时钟回退或 PT 冲突检查。
