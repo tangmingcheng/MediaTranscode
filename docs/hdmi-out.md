@@ -5823,3 +5823,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - A-1 离线，A-2 提交 933，全部缺入口时间。边 16/17 丢弃 142/953。硬件传递和硬编输入各 1849，软件帧、上传及下载均 0。13:30:32.865–38.242 输出 2 的编码分发边 19 六次满队列（7/7），均记录 media=unaccepted，随后各有一次恢复 IDR 被接纳。TS 交付 1835 个访问单元，发送端 would_block、deadline_misses、expired_unpublished_access_units 均 0。14 帧差异发生在硬编输入至 TS 交付间，现有日志不能逐帧归因。
 - TS/RTP 36433 报，RTP 与 TS 连续，PCR 最大间隔 93.409 ms。帧 907 跨段间隔 8300.028 ms，段内另有 6 处 PTS 步长偏离 1500。离线 FFmpeg 解码 1835 帧（906+929）退出 0。VLC 14 张场景帧抽查 6 张可见运动，迟到 10 次 10–7319 ms，保留纹理和缩略图告警。
 - 单核均值/峰值 35.79%/90.81%，RSS 238 点 9004→32116 KiB。图载荷峰 15329123 字节，35889 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=5。13:31:00.676 等待输入，停止时接收取消，caller_stop 退出 0。桌面已恢复 4K30。未拔插，本轮只确认双旧包隔离。
+
+### 2026-12-30 RKMPP D116 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项同源重启后重放原复合离开报告触发时钟回退
+
+使用 3119b031 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 oldBye，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。两次 FFmpeg 均指定 -ssrc 32598001，独立随机初始序号与时间戳。 第二段第 360 个 marker 后重放首段最后一份原始 SR/SDES/BYE 复合包一次。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -ssrc 32598001 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两段 SSRC 32598001，各 19591 个 RTP、943 个 marker，转发与 FFmpeg 均 0。入口 39182 个 RTP、11 个 RTCP，抓包丢弃 0。首段结束报告与第二段第 360 个 marker 后重放的 60 字节复合包 SHA-256 均为 3e783354783868cfb1c609c991f457872bfd40868cbd7e778f48b9d1d8337764，相隔 14.201245 秒。
+- 13:34:33.856 排空首段 943 帧，42.103 新段首个 IDR 准入，42.117 返回首帧。restart_probes=2，confirmed_restarts=1，准入 1302，无损坏或抑制。48.034 重复 SR/SDES/BYE 抵达后，CLI 报 InvalidArgument: RTCP sender report NTP timestamp regressed 并自行退出 1。
+- A-2 提交 643 次，接收到提交均值 102.928 ms，P95 桶上界 164.626 ms，峰值 315.246 ms。128 次采样 RSS 13880 至 25528 KiB，进程累计 CPU 峰值 18.1%，末次 15.8%。无最终图报告，无音频。桌面恢复 4K30，未拔插。
