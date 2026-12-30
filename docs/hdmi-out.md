@@ -6151,3 +6151,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 15:47:12.319905、12.395641 采到 drm_get_edid，均早于入口首包 21.182023。21.243 codec_resolver.decoder.runtime 至 21.256 compile.begin 间隔 13 ms（D135 为 150 ms）。21.285 解码首帧，21.292 边 11 首次接纳，21.314 边 19 首次接纳。两边首包 offered=1，边 10 峰值 2，推取 1886 无丢弃。
 - 编码 1886。15:47:23.118 offered=116 blocked=7 waiting_for_access=8 accepted_media=101。旧 BYE 37.092959 比新源首包早 1 µs。37.113 排空前沿 943，37.124 解码恢复，46.527 末次恢复 offered=1509 blocked=17 waiting_for_access=22 accepted_media=1470。首段差 15，第二段差 24；调度器 activation_lead_ns=183333335 transport_lead_ns=100000000 protocol_preparation_lead_ns=13596553，前视 116666666 ns，最大映射超出 48181846 ns。出口 RTP 36450 无序号或 TS CC 缺口，离线解码 1847 帧退出 0，较 D135 少 16 帧。CLI caller_stop 退出 0。
 - A-2 提交 941，均值 107.203 ms，P95 桶上界 164.626 ms，峰值 300.461 ms。VLC 抽帧可见运动，迟到 5 次 17–84 ms，缩略图告警。单核平均/峰值 43.32/200%，309 次 RSS 首/峰/末 11852/32204/32204 KiB。桌面恢复 4K30，未拔插，未计完整验收。
+
+### 2026-12-30 15:53:23 RKMPP 157cd0f2 构建
+
+为验证 D136 MPEG-TS 激活预滚期间的调度入口预算，将 codex/hdmi-out 157cd0f2 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1170790，102/102 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 9a51b30083419eb35d4541262d9a640969b4ebf50c9090914d95a76e9c60e3cd，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
