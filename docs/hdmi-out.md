@@ -5930,3 +5930,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两段各 19591 RTP、943 帧，入口 39182 RTP、10 RTCP。两次 FFmpeg 与转发器均退出 0，三处抓包和入口套接字无丢弃。旧 SSRC 118779949 的复合 BYE 与新 SSRC 1437908255 首包抓包时间均为 1798610941286757 µs。14:09:01.309 首段排空 943，01.313 新关键帧准入，01.319 首帧返回。累计硬解 1886。
 - A-2 提交 930，全部缺入口时间。边 16/17 丢弃 117/956，硬编输入 1845，分发压力和恢复 IDR 各 2 次。交付 TS 1840 个访问单元，36294 RTP 报，RTP 与 TS 连续。PTS 有 4 处偏离 1500，最大步长 17771。离线解码 1840 帧退出 0。VLC 生成 13 张场景帧，抽查 6 张可见运动，迟到 6 次 11–79 ms，保留纹理及缩略图告警。
 - 单核均值/峰值 42.99%/87.05%，RSS 199 点 13404→32140 KiB，workerErrors=0。14:09:29.220 等待输入，主动停止时接收取消，CLI 退出 0。桌面恢复 4K30，未拔插。紧邻交接完成，未证明两线程所有乱序情形，缺少延迟样本仍待处理。
+
+### 2026-12-30 14:14:27 RKMPP d246b745 构建
+
+为验证单视频 RTP 并行 HDMI 的解码入口时间传递，将 codex/hdmi-out d246b745 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 769772，138/138 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 69f58a1ea2d841a7e9996d1d57772f900b017acc71166a84cafa201dd079089c，未发现 RPATH 或 RUNPATH。有 AVCodec::pix_fmts 弃用警告。再次 wait 核对退出码，8 核增量复核 PID 791416 无待构建项，退出 0。两名独立审查者均指出共享 RGA 复制尚未转交时间，本版仅编译，不作为验收。
