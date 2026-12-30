@@ -17,6 +17,7 @@ public:
     ::media::Status subscribe(
         std::shared_ptr<MediaRuntimeBranch> branch, MediaEdgeId edge);
     void unsubscribe(std::uint64_t outputId);
+    void setInitialSubscriptionPending(bool pending);
     ::media::Result<::media::ffmpeg::BufferRefPtr> hardwareFrames() const;
     ::media::Result<std::uint64_t> sourceGeneration() const;
 
@@ -27,6 +28,8 @@ protected:
 private:
     MediaOutputBranchFanout m_fanout;
     mutable std::mutex m_factsMutex;
+    bool m_initialSubscriptionPending = false;
+    std::shared_ptr<MediaNodeWakeup> m_prerollWakeup;
     ::media::ffmpeg::BufferRefPtr m_hardwareFrames;
     std::optional<std::uint64_t> m_generation;
     std::optional<MediaVideoSourceEpochPlan> m_epochPlan;

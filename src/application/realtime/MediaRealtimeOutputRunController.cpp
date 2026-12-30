@@ -447,6 +447,7 @@ public:
         output.snapshot.state = MediaRealtimeOutputState::WaitingForRandomAccess;
         output.snapshot.stage = MediaRealtimeOutputFailureStage::Runtime;
         publish(output.snapshot);
+        fanout->setInitialSubscriptionPending(true);
         control.setOutputChangesEnabled(true);
         return ::media::Status::success();
     }
@@ -456,6 +457,7 @@ public:
         if (!initialGroupId) return;
         auto group = registry.groups().find(*initialGroupId);
         if (group == registry.groups().end() || group->second.witness || group->second.draining || group->second.branch->failure()) {
+            fanout->setInitialSubscriptionPending(false);
             initialGroupId.reset();
             return;
         }
@@ -491,6 +493,7 @@ public:
         }
         auto subscribed = fanout->subscribe(group->second.branch, group->second.frameInput);
         if (!subscribed) { group->second.branch->fail(outputFailure(subscribed.error(), MediaRealtimeOutputFailureStage::Publication)); return; }
+        fanout->setInitialSubscriptionPending(false);
         initialGroupId.reset();
     }
     catch (const std::exception& error) {
