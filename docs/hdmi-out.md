@@ -5854,3 +5854,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 13:43:29 RKMPP af5f6112 构建
 
 为复核 D116 同源复合离开重放及双通道采集顺序，将 codex/hdmi-out af5f6112 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 650297，165/165 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 93d732e08ba79dd21fe4e6666dc0b44b8f7649831623f7d83d03379d9f8c0099，未发现 RPATH 或 RUNPATH。出现 3 条 AVCodec::pix_fmts 弃用警告。仅在 RKMPP 编译，审查发现共享同步组初始化等问题，本版未做实流验收。
+
+### 2026-12-30 13:49:59 RKMPP 9759c355 构建
+
+为复核同步组初始化、重排计时器和路由前离开报告去重，将 codex/hdmi-out 9759c355 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 675623，8/8 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 9edf924f720c9493cd7fa51e56f66ae73ab8383942b06757dd28d587dfaf8cb3，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译，未在 Windows 构建。
