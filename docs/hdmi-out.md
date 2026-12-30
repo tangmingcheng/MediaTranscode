@@ -6201,3 +6201,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 16:13:18.562 编码器 engine_bytes=67829760 maximum_unit_bytes=5652480 objects=102，12 个最大 AU 的字节额度生效，未施加全峰值负载。新 RTP 34.362319、新 SR 34.362439、旧 BYE 34.370656，新报告早到 8217 µs。34.391 排空，34.405 恢复解码，但新源 236147538 的第一条 generation=1 时钟证据在 39.367，吻合第二份 SR，第一份未生效。
 - 边 11/19 容量 7/12，首帧均接收。边 10 峰值 1，推取 1886。18.791 offered=20 blocked=1 waiting_for_access=1 accepted_media=18，全程一次压力。准入、硬件编码各 1886，出口 RTP 37177 无序号或 TS CC 缺口，离线解码 1884。CLI caller_stop 与离线解码退出 0。
 - A-2 提交 939，均值 111.829 ms，P95 桶上界 162.529 ms，峰值 327.801 ms。VLC 抽帧可见运动，迟到 5 次 11–78 ms，缩略图告警。单核平均/峰值 45.73/200%，195 次 RSS 首/峰/末 5124/32540/32540 KiB。桌面恢复 4K30，未拔插，不计通过。
+
+### 2026-12-30 16:19:14 RKMPP d01002a0 构建
+
+为复测 D139 早到首报告，将 codex/hdmi-out d01002a0 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1277966，8/8 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 a960f1301d753ce67de5f705558a39770959413a3ed315f2d7953ae4e72ec718，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
