@@ -5850,3 +5850,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次 FFmpeg、转发器均退出 0，入口 39182 RTP、10 RTCP，入口和出口抓包无内核丢弃。旧 SSRC 4194827240 的 SR/SDES/BYE 与新 SSRC 4128173627 首包抓包时间同为 1798609191483745 µs，无法据此证明工作线程的先后顺序。13:39:51.517 首段排空 943，51.518 新关键帧准入，51.524 首帧返回。总准入与 DRM PRIME 解码均 1886，损坏、抑制、重启探测均 0。
 - A-2 提交 931，全部缺入口时间。硬编输入 1847，软件帧 0，分发压力和恢复 IDR 各 2 次。TS 1841 访问单元，36439 RTP 报，RTP 和 TS 连续，PTS 有四处非 1500 步长，最大 18266。离线解码 1841 帧退出 0。VLC 13 张场景帧抽查 6 张有运动，迟到 9 次 11–84 ms，另有纹理及缩略图告警。
 - 单核均值/峰值 43.43%/88.40%，RSS 200 点 13484→32044 KiB，stalledIntervals=3。源结束后等待输入，主动停止时接收取消，CLI 退出 0。桌面恢复 4K30，未拔插。仅作交接诊断，未证明跨线程乱序不会发生。
+
+### 2026-12-30 13:43:29 RKMPP af5f6112 构建
+
+为复核 D116 同源复合离开重放及双通道采集顺序，将 codex/hdmi-out af5f6112 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 650297，165/165 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 93d732e08ba79dd21fe4e6666dc0b44b8f7649831623f7d83d03379d9f8c0099，未发现 RPATH 或 RUNPATH。出现 3 条 AVCodec::pix_fmts 弃用警告。仅在 RKMPP 编译，审查发现共享同步组初始化等问题，本版未做实流验收。
