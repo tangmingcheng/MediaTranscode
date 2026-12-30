@@ -5669,3 +5669,12 @@ D97、D98、D103 在完整原包、匹配 BYE 下每段少两帧，换源还跳�
 - [GstVideoDecoder drain](https://gstreamer.freedesktop.org/documentation/video/gstvideodecoder.html#GstVideoDecoderClass::drain) 支持后续继续输入。按 [libavcodec 收发契约](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html) 在同一包 FIFO 排入解码器局部边界，发送空包，取完延迟帧至 EOF，重置 codec 后再取后继包。控制只到解码器，保留 HDMI 扫描、编码器、网络会话与连续时间轴。
 - planner 区分同步绑定、接收时钟包消费及有准备资源的单视频解码。仅第三种启用局部排空。共享音视频保留组仲裁与有序清理，合成保持原时钟域。复用输入和解码任务，已有捕获线程、批次租约、准备环及载荷预算不扩容。已交付的帧仍由下游持有，背压按原通道等待。
 - 仅匹配且有效的首次离开冻结截止时间。等已捕获的旧包、重排和完整单元处理完，丢弃残缺尾组，保留有界后继并按原接收时间回放，从可独立解码点恢复。身份冲突、容量耗尽、驱动失败保留显式错误。记录代号、截止、解码排空、换代首帧与输出计数。接收、调度与 libavcodec 节点跨平台共用，Windows 仍需同规格验证。
+
+### 单视频 RTP 换源边界复核
+
+两名独立审查者对 173a8107..e940575d 均给出静态 FAIL。两者认可局部排空、包 FIFO 背压、解码器重用及有界接收主路径，指出以下三项共用代码风险。分别用两次水扇实流验证。
+
+- 前后源交叠。保留原始收包时间用于测量。参考 [GStreamer concat 的段基准调整](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gstreamer/plugins/elements/gstconcat.c#L400-L460)，按已播放区间上界接续有序后继，保留真正的正向时间间隔。同批等时与后继先到均需覆盖。
+- [RFC 3550 §6.2.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2.1) 提及 BYE 后的迟到数据。复用 [附录 A.1](https://www.rfc-editor.org/rfc/rfc3550.html#appendix-A.1) 和 [GStreamer RTPSource](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-good/gst/rtpmanager/rtpsource.c#L1272-L1315) 的连续序号验证，单个旧包不能抢占后继。同一 SSRC 合法重启时保留首包。证据、候选存储与控制等待有界。
+- 旧尾部超窗缺口。[GStreamer jitterbuffer](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpjitterbuffer.html) 对迟到与丢失作有限等待。BYE 已由协议确认时，旧代缺口仍需报告，残缺单元不能交付，成员只允许退场一次。保留错误类型与发送方身份校验。
+- Linux 同次接收可共用观测时刻，Windows 每项单独记录。两端复用接收水位与批次交接，需防较晚批次越过另一通道已观测、尚未发布的 BYE。D103 并行显示缺少入口时间另查。
