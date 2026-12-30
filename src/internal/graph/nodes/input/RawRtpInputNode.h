@@ -71,6 +71,9 @@ private:
                                          std::int64_t observedAtNs);
     void discardUnassembledPackets() noexcept;
     bool sharedRtpDrainEnabled() const noexcept;
+    ::media::Status retireMember(MediaGraphExecutionContext& context, const MediaAvSourceDrainMember& member);
+    ::media::Status releaseSuccessor(std::uint64_t retentionKey);
+    ::media::Result<std::optional<std::int64_t>> sealingWatermark(const MediaAvSourceDrainMember& member);
     ::media::Status advanceRtpTimers(MediaGraphExecutionContext& context, std::int64_t throughNs,
         std::optional<MediaRtpUdpChannel> observedChannel);
     std::optional<MediaRtpClosedClockMember> closedClockMember() const;
@@ -78,6 +81,9 @@ private:
     enum class IngressDisposition { Process, Retained, Retry };
     ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
+    ::media::Result<IngressDisposition> routeClosingIngress(const MediaRtpIngressBatchEntry& entry,
+        const MediaPreparedRawRtpReplayDatagram* replay, const MediaAvSourceDrainMember& member,
+        std::uint64_t retentionKey);
     std::int64_t m_plannedReorderDelayNs = 0;
     void resetState() noexcept;
     void logIngressBatchTelemetry() const;
@@ -94,8 +100,8 @@ private:
     bool m_generationEnded = false;
     std::optional<MediaAvSourceDrainMember> m_sealedSharedMember;
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
-    std::optional<std::uint32_t> m_retiredSharedSsrc;
-    bool m_awaitingSharedSuccessor = false;
+    std::optional<std::uint32_t> m_retiredSsrc;
+    bool m_awaitingSuccessor = false;
     std::optional<MediaPreparedRawRtpReplayDatagram> m_pendingReplay;
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
     std::size_t m_runtimeIngressBatchIndex = 0;

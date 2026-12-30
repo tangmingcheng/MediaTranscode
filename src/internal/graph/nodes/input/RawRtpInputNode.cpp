@@ -159,33 +159,21 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
                 else continuousCutoff = cutoff.value();
             } else {
                 discardUnassembledPackets();
-                if (m_sealedSharedMember) {
-                    const auto& member = *m_sealedSharedMember;
-                    m_retiredSharedSsrc = member.ssrc;
-                    m_awaitingSharedSuccessor = true;
-                    auto retirement = m_protocol->prepareMemberRetirement(member.ingressGeneration, member.ssrc,
-                        member.reason == MediaAvSourceCloseReason::SenderLeft ? MediaRtpSourceUnavailableReason::SenderLeft
-                            : MediaRtpSourceUnavailableReason::GroupClosed, member.observedAtNs);
-                    status = retirement ? publishClockObservation(context, std::move(retirement).value(),
-                        mediaSteadyClockNowNs(), nullptr) : ::media::Status::failure(retirement.error());
-                }
+                if (m_sealedSharedMember) status = retireMember(context, *m_sealedSharedMember);
             }
             // Retain the already planned batch lease for ordered RTCP processing.
             // Its remaining RTP entries can no longer produce media after this fence.
             m_runtimeBatchMediaRetired = m_runtimeIngressBatch.has_value() && !m_sealedSharedMember;
             if (!m_sealedSharedMember) {
-                m_retiredSharedSsrc.reset();
+                m_retiredSsrc.reset();
                 m_closingSuccessorSsrc.reset();
-                m_awaitingSharedSuccessor = false;
+                m_awaitingSuccessor = false;
             }
             m_sealedSharedMember.reset();
             if (status && m_preparedReceiver && !m_preparedSource)
                 status = m_preparedReceiver->discardReplayMedia();
-            if (status && m_preparedReceiver && sharedRtpDrainEnabled() && m_closingSuccessorSsrc) {
-                status = m_protocol->selectPendingSource(*m_closingSuccessorSsrc);
-            }
             if (status && m_preparedReceiver && sharedRtpDrainEnabled())
-                status = m_preparedReceiver->releaseSuccessorDatagrams(purge->oldGeneration);
+                status = releaseSuccessor(purge->oldGeneration);
             if (status) {
                 if (!m_preparedSource) m_protocol->requireKeyframe();
                 status = m_syncGroup->rtpIngressFrontiers()->publish(
@@ -733,17 +721,17 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
         return drainPendingRtpItems(context);
     }
-    if (m_retiredSharedSsrc && (!m_awaitingSharedSuccessor || m_closingSuccessorSsrc) &&
-        parsed.value().ssrc == *m_retiredSharedSsrc)
+    if (m_retiredSsrc && (!m_awaitingSuccessor || m_closingSuccessorSsrc) &&
+        parsed.value().ssrc == *m_retiredSsrc)
         return ::media::Status::success();
-    if (m_awaitingSharedSuccessor) {
+    if (m_awaitingSuccessor) {
         if (m_closingSuccessorSsrc && parsed.value().ssrc != *m_closingSuccessorSsrc)
             return ::media::Status::failure(::media::ErrorInfo::unsupported("RTP replay has multiple successor members"));
-        // Same-SSRC restart is authorized by the completed purge. Otherwise
-        // retain the preceding identity until the next authorized purge so
+        // Same-SSRC restart is authorized by completed retirement. Otherwise
+        // retain the preceding identity until the next retirement so
         // delayed old packets cannot switch the active successor back.
-        if (m_retiredSharedSsrc == parsed.value().ssrc) m_retiredSharedSsrc.reset();
-        m_awaitingSharedSuccessor = false;
+        if (m_retiredSsrc == parsed.value().ssrc) m_retiredSsrc.reset();
+        m_awaitingSuccessor = false;
         m_closingSuccessorSsrc.reset();
     }
     if (parsed.value().payloadType == m_config.payloadType) {
@@ -941,13 +929,13 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     const auto closed = closedClockMember();
     const auto evaluationAtNs = closed ? closed->evaluationTime(mediaSteadyClockNowNs()) : mediaSteadyClockNowNs();
-    if (m_awaitingSharedSuccessor && m_retiredSharedSsrc) {
+    if (m_awaitingSuccessor && m_retiredSsrc) {
         const auto& config = m_protocol->clockConfig();
         auto packets = MediaRtcpCompoundParser::parse(datagram, {config.compositionMode, config.tracker.requireCname});
         if (!packets) return ::media::Status::failure(packets.error());
         auto successor = m_closingSuccessorSsrc;
         for (const auto packet : packets.value()) {
-            if (!packet.senderReport || packet.senderReport->ssrc == *m_retiredSharedSsrc) continue;
+            if (!packet.senderReport || packet.senderReport->ssrc == *m_retiredSsrc) continue;
             if (successor && *successor != packet.senderReport->ssrc)
                 return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
             successor = packet.senderReport->ssrc;
@@ -1116,8 +1104,8 @@ void RawRtpInputNode::resetState() noexcept
     m_generationEnded = false;
     m_sealedSharedMember.reset();
     m_closingSuccessorSsrc.reset();
-    m_retiredSharedSsrc.reset();
-    m_awaitingSharedSuccessor = false;
+    m_retiredSsrc.reset();
+    m_awaitingSuccessor = false;
     m_runtimeIngressBatch.reset();
     m_runtimeIngressBatchIndex = 0;
     m_runtimeBatchMediaRetired = false;

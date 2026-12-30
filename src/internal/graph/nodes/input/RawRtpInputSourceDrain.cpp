@@ -50,6 +50,29 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         m_syncGroup->plan().projectMpegTsOutput.has_value();
 }
 
+::media::Status RawRtpInputNode::retireMember(
+    MediaGraphExecutionContext& context, const MediaAvSourceDrainMember& member)
+{
+    auto retirement = m_protocol->prepareMemberRetirement(member.ingressGeneration, member.ssrc,
+        member.reason == MediaAvSourceCloseReason::SenderLeft ? MediaRtpSourceUnavailableReason::SenderLeft
+            : MediaRtpSourceUnavailableReason::GroupClosed, member.observedAtNs);
+    if (!retirement) return ::media::Status::failure(retirement.error());
+    auto status = publishClockObservation(context, std::move(retirement).value(), mediaSteadyClockNowNs(), nullptr);
+    if (status) {
+        m_retiredSsrc = member.ssrc;
+        m_awaitingSuccessor = true;
+    }
+    return status;
+}
+
+::media::Status RawRtpInputNode::releaseSuccessor(std::uint64_t retentionKey)
+{
+    if (m_closingSuccessorSsrc) {
+        if (auto status = m_protocol->selectPendingSource(*m_closingSuccessorSsrc); !status) return status;
+    }
+    return m_preparedReceiver->releaseSuccessorDatagrams(retentionKey);
+}
+
 ::media::Result<RawRtpInputNode::IngressDisposition> RawRtpInputNode::prepareIngress(
     MediaGraphExecutionContext& context, const MediaRtpIngressBatchEntry& entry,
     const MediaPreparedRawRtpReplayDatagram* replay)
@@ -75,6 +98,14 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     if (disposition.value() != MediaAvGenerationEvidenceDisposition::Target || !authority.value().epoch().outputPermitted)
         return Result::failure(::media::ErrorInfo::wouldBlock("RTP closing successor awaits generation purge"));
     const auto& member = m_config.streamKind == MediaStreamKind::Video ? drain->request.video : *drain->request.audio;
+    return routeClosingIngress(entry, replay, member, drain->request.playbackGeneration);
+}
+
+::media::Result<RawRtpInputNode::IngressDisposition> RawRtpInputNode::routeClosingIngress(
+    const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay,
+    const MediaAvSourceDrainMember& member, std::uint64_t retentionKey)
+{
+    using Result = ::media::Result<IngressDisposition>;
     if (m_protocol->generation() != member.ingressGeneration)
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP successor changed closing protocol member"));
     bool retain = entry.observedAtNanoseconds >= member.closeDeadlineNs;
@@ -123,7 +154,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         }
     }
     if (!retain) return Result::success(IngressDisposition::Process);
-    auto retained = m_preparedReceiver->retainSuccessorDatagram(drain->request.playbackGeneration, entry, replay);
+    auto retained = m_preparedReceiver->retainSuccessorDatagram(retentionKey, entry, replay);
     if (!retained) return Result::failure(retained.error());
     m_closingSuccessorSsrc = successor;
     // A compound containing both members is retained whole and still processed
@@ -190,6 +221,24 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     return m_protocol->expire(now);
 }
 
+::media::Result<std::optional<std::int64_t>> RawRtpInputNode::sealingWatermark(
+    const MediaAvSourceDrainMember& member)
+{
+    using Result = ::media::Result<std::optional<std::int64_t>>;
+    if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
+        "RTP drain requires its bounded capture receiver"));
+    if (m_runtimeIngressBatch || m_pendingReplay) return Result::success(std::nullopt);
+    auto watermark = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
+    if (!watermark) return Result::failure(watermark.error());
+    if (!watermark.value() || *watermark.value() < member.closeDeadlineNs)
+        return Result::success(std::nullopt);
+    const auto tail = m_protocol->drainSnapshot();
+    if (tail.reorderedPackets || tail.pendingItems || !m_packets.empty() || !m_events.empty())
+        return Result::success(std::nullopt);
+    if (tail.assembly == MediaRtpAssemblyState::Incomplete) discardUnassembledPackets();
+    return watermark;
+}
+
 ::media::Result<bool> RawRtpInputNode::sealSharedRtpInput(MediaGraphExecutionContext& context)
 {
     using Result = ::media::Result<bool>;
@@ -199,19 +248,9 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!originalDrain) return Result::success(false);
     const auto& originalMember = m_config.streamKind == MediaStreamKind::Video
         ? originalDrain->request.video : *originalDrain->request.audio;
-    const auto closed = std::optional{MediaRtpClosedClockMember{
-        originalMember.ingressGeneration, originalMember.ssrc, originalMember.closeDeadlineNs}};
-    if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
-        "Shared RTP drain requires its bounded capture receiver"));
-    if (m_runtimeIngressBatch) return Result::success(false);
-    auto watermark = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
+    auto watermark = sealingWatermark(originalMember);
     if (!watermark) return Result::failure(watermark.error());
-    if (!watermark.value() || *watermark.value() < closed->captureCutoffNs)
-        return Result::success(false);
-    const auto tail = m_protocol->drainSnapshot();
-    if (tail.reorderedPackets || tail.pendingItems || !m_packets.empty() || !m_events.empty())
-        return Result::success(false);
-    if (tail.assembly == MediaRtpAssemblyState::Incomplete) discardUnassembledPackets();
+    if (!watermark.value()) return Result::success(false);
     MediaBufferRef marker;
     {
     auto authority = m_syncGroup->reserveGenerationArbitration();
@@ -224,13 +263,13 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!drain || drain->request.playbackGeneration != originalDrain->request.playbackGeneration)
         return Result::failure(::media::ErrorInfo::invalidArgument("Shared RTP drain changed before seal"));
     const auto& member = m_config.streamKind == MediaStreamKind::Video ? drain->request.video : *drain->request.audio;
-    if (!authority.value().epoch().outputPermitted || member.ingressGeneration != closed->ingressGeneration ||
-        member.ssrc != closed->ssrc || member.closeDeadlineNs != closed->captureCutoffNs)
+    if (!authority.value().epoch().outputPermitted || member.ingressGeneration != originalMember.ingressGeneration ||
+        member.ssrc != originalMember.ssrc || member.closeDeadlineNs != originalMember.closeDeadlineNs)
         return Result::failure(::media::ErrorInfo::invalidArgument("Shared RTP seal changed closing member"));
     marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::EndGeneration,
         drain->request.playbackGeneration);
     auto sealed = m_syncGroup->sealSourceDrainInput(drain->request.playbackGeneration,
-        m_config.streamKind, closed->ingressGeneration, m_nextIngressSequence - 1);
+        m_config.streamKind, originalMember.ingressGeneration, m_nextIngressSequence - 1);
     if (!sealed) return Result::failure(sealed.error());
     m_sealedSharedMember = member;
     m_generationEnded = true;
@@ -244,8 +283,8 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
             " stream=" + mediaGraphDiagnosticStreamKindName(m_config.streamKind) +
             " read_timeout_ms=" + std::to_string(m_cancellableReadTimeoutMs) +
             " reorder_ns=" + std::to_string(originalMember.closeDeadlineNs - originalMember.observedAtNs) +
-            " watermark_after_cutoff_ns=" + std::to_string(*watermark.value() - closed->captureCutoffNs) +
-            " sealed_after_cutoff_ns=" + std::to_string(sealedAtNs - closed->captureCutoffNs) +
+            " watermark_after_cutoff_ns=" + std::to_string(*watermark.value() - originalMember.closeDeadlineNs) +
+            " sealed_after_cutoff_ns=" + std::to_string(sealedAtNs - originalMember.closeDeadlineNs) +
             " accepted_frontier=" + std::to_string(m_nextIngressSequence - 1));
     }
     auto emitted = emitOutput(context, "packet", marker);
