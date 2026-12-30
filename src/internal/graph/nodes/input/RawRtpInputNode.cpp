@@ -786,7 +786,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     "RTP source identity changed; shared playback session requires replanning"));
             }
         }
-        if (m_protocol->recoverVideoPacketLoss(discontinuity)) {
+        if (m_protocol->recoverVideoPacketLoss(discontinuity, closedClockMember())) {
             if (m_syncGroup && *m_config.waitForKeyFrameAfterLoss)
                 m_syncGroup->observeRtpVideoLoss(m_protocol->generation(), m_nextIngressSequence);
             m_pendingPayloadReservations.clear();
@@ -1150,7 +1150,8 @@ void RawRtpInputNode::logIngressBatchTelemetry() const
                 " skipped_rasl=" + std::to_string(admission->skippedLeadingPictures) +
                 " damage_recoveries=" + std::to_string(admission->recoveries) +
                 " restart_probes=" + std::to_string(admission->restartProbes) +
-                " confirmed_restarts=" + std::to_string(admission->confirmedRestarts));
+                " confirmed_restarts=" + std::to_string(admission->confirmedRestarts) +
+                " closing_gap_packets=" + std::to_string(admission->closingGapPackets));
         }
     }
     if (m_runtimeIngressBatches == 0) return;

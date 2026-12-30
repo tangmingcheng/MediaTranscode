@@ -31,6 +31,7 @@ struct MediaRtpVideoAdmission final {
     std::uint64_t recoveries = 0;
     std::uint64_t restartProbes = 0;
     std::uint64_t confirmedRestarts = 0;
+    std::uint64_t closingGapPackets = 0;
 };
 
 struct MediaRtpPacketAllocationAction final {
@@ -76,7 +77,8 @@ public:
     MediaRtpInputDrainSnapshot drainSnapshot() const noexcept;
     const PendingItem& pendingFront() const;
     void consumeFront();
-    bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept;
+    bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap,
+        const std::optional<MediaRtpClosedClockMember>& closed) noexcept;
     ::media::Result<MediaRtpPreparedClockObservation> prepareDiscontinuity(std::uint64_t generationBefore) const;
     ::media::Status commitDiscontinuity(MediaRtpDiscontinuityReason reason,
         MediaRtpPreparedClockObservation prepared);

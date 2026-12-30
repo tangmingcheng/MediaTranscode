@@ -625,7 +625,7 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
             }
         } else {
             const auto& [discontinuity, generation] = std::get<std::pair<MediaRtpDiscontinuity, std::uint64_t>>(item);
-            if (s.protocol->recoverVideoPacketLoss(discontinuity)) {
+            if (s.protocol->recoverVideoPacketLoss(discontinuity, clockBoundary(s))) {
                 s.pending.clear();
                 s.protocol->consumeFront();
                 continue;

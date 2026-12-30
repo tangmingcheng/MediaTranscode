@@ -135,10 +135,21 @@ void MediaRtpInputProtocolSession::consumeFront()
     m_pending->pop_front();
 }
 
-bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept
+bool MediaRtpInputProtocolSession::recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap,
+    const std::optional<MediaRtpClosedClockMember>& closed) noexcept
 {
-    if (m_config.streamKind != MediaStreamKind::Video || !m_reorder->isBoundedSequenceGap(gap))
+    if (m_config.streamKind != MediaStreamKind::Video ||
+        gap.reason != MediaRtpDiscontinuityReason::SequenceGap || gap.firstMissingSequence == gap.resumedSequence)
         return false;
+    // The tracker already owns a finite retirement for this exact member.
+    // Even an out-of-window tail gap can only damage its remaining pictures.
+    // Advancing the generation here would retire the same source twice.
+    if (closed && closed->ingressGeneration == generation() && closed->ssrc == m_reorder->sourceSsrc()) {
+        m_videoAdmission.closingGapPackets +=
+            static_cast<std::uint16_t>(gap.resumedSequence - gap.firstMissingSequence);
+    } else if (!m_reorder->isBoundedSequenceGap(gap)) {
+        return false;
+    }
     m_depacketizer->discontinuity(gap.reason);
     requireKeyframe();
     releasePayloadState();
