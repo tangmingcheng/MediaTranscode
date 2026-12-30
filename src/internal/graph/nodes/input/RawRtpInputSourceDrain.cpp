@@ -246,13 +246,14 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!observedChannel) {
         // A successor cannot fill a gap in the closing member. Its time
         // must not hold the prior member's reorder clock at the cutoff.
-        if (const auto closed = closedClockMember())
-            *deadline = (std::min)(*deadline, closed->captureCutoffNs);
-        auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(MediaRtpUdpChannel::Rtp);
+        const auto closed = closedClockMember();
+        if (closed) *deadline = (std::min)(*deadline, closed->captureCutoffNs);
+        // Until BYE is processed either socket can change how a gap expires.
+        // An unread replay prefix also prevents proof of idle time.
+        auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(
+            closed ? std::optional{MediaRtpUdpChannel::Rtp} : std::nullopt);
         if (!boundary) return ::media::Status::failure(boundary.error());
-        if (!boundary.value()) return ::media::Status::failure(::media::ErrorInfo::internalError(
-            "RTP capture boundary is missing"));
-        if (*boundary.value() < *deadline) return ::media::Status::success();
+        if (!boundary.value() || *boundary.value() < *deadline) return ::media::Status::success();
     }
     return m_protocol->expire(now);
 }
