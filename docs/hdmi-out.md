@@ -5660,3 +5660,12 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 第二段首包与 SR 同时，IDR 序号 1721–1971、时间戳 2793985265，17.603 ms 收齐。等待时钟证据 1 包、抑制 250 包、等关键帧 245 单元、跳过 4 个 RASL，损坏和弃置均 0。12:23:21.947 从第 247 帧 CRA（2794360265）接入，距新源首包 4058.950 ms，22.057 交付恢复首帧。准入 1636、硬解及源 RGA 各 1632，drain_requests=0，软件帧 0。A-1 离线，A-2 接受 805 次且全部缺接收时间，无法量化显示延迟，边 16/17 丢弃 96/827。
 - 编码支路 RGA、硬编、离线解码各 1593，分段 902/691，首段起始帧差与解码器尾差另核。TS/RTP 31717 报、RTCP 15，序号及 TS 连续，PCR 最大间隔 91.518 ms，超期 0。PTS 1591 次差 1500、一次差 1114500，恢复 PES 为非 IDR，发送间隔 12382.191 ms。离线 FFmpeg 报时间戳跳变 12366666 µs 及 MPP client 12 driver is not ready，退出 0。VLC 13 张抽帧可见运动，迟到 11 次 8–11407 ms，另有纹理及缩略图告警。
 - 12:23:45.826 等待输入，主动停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 32.22%/86.60%，RSS 235 点 6192→31940 KiB，图载荷峰 15238650 字节，31672 次预约释放平衡，压力失败、workerErrors 均 0，stalledIntervals=5。已恢复桌面 4K30，本轮不计通过。
+
+### 单视频 RTP 成员离开与后继接入
+
+D97、D98、D103 在完整原包、匹配 BYE 下每段少两帧，换源还跳过了完整 IDR。单视频接收时钟路径立即失效旧成员，既未通知解码器排空，又在首次时钟证据前抑制了后继分片。D103 在并行 TS/RTP 输出复现。该问题与 D49 的非法载荷分开处理。
+
+- [RFC 3550 §6.2](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2) 说明 BYE 后仍可能到达旧包。[GStreamer RTPSession](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-good/gst/rtpmanager/rtpsession.c#L4328-L4334) 记录成员离开，[rtpbin](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpbin.html#rtpbin::on-bye-ssrc) 按 SSRC 通知。这里沿用已规划的接收重排时限与两路采集水位，拒绝用新的固定等待时长推断会话结束。
+- [GstVideoDecoder drain](https://gstreamer.freedesktop.org/documentation/video/gstvideodecoder.html#GstVideoDecoderClass::drain) 支持后续继续输入。按 [libavcodec 收发契约](https://ffmpeg.org/doxygen/trunk/group__lavc__encdec.html) 在同一包 FIFO 排入解码器局部边界，发送空包，取完延迟帧至 EOF，重置 codec 后再取后继包。控制只到解码器，保留 HDMI 扫描、编码器、网络会话与连续时间轴。
+- planner 区分同步绑定、接收时钟包消费及有准备资源的单视频解码。仅第三种启用局部排空。共享音视频保留组仲裁与有序清理，合成保持原时钟域。复用输入和解码任务，已有捕获线程、批次租约、准备环及载荷预算不扩容。已交付的帧仍由下游持有，背压按原通道等待。
+- 仅匹配且有效的首次离开冻结截止时间。等已捕获的旧包、重排和完整单元处理完，丢弃残缺尾组，保留有界后继并按原接收时间回放，从可独立解码点恢复。身份冲突、容量耗尽、驱动失败保留显式错误。记录代号、截止、解码排空、换代首帧与输出计数。接收、调度与 libavcodec 节点跨平台共用，Windows 仍需同规格验证。
