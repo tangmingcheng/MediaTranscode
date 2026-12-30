@@ -39,6 +39,8 @@ public:
     static ::media::Result<MediaRealtimeRawInputPlan> planRawRtp(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaAvSyncPlan* avSync);
+    static ::media::Status planRtpDecoderDelivery(
+        MediaRealtimeRtpInputNodePlan& input, MediaRational sourceFrameRate);
     static void applyNodePlans(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaRealtimeRawInputPlan* raw,

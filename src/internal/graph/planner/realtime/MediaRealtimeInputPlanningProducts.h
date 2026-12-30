@@ -169,6 +169,7 @@ struct MediaRealtimeRtpInputNodePlan final {
     std::optional<MediaPreparedRtpAccessUnitEnvelope> rtpAccessUnitEnvelope;
     std::optional<MediaRealtimeTsInputPlan> mpegTs;
     std::optional<MediaRtpPacketDelivery> rtpPacketDelivery;
+    std::optional<std::int64_t> rtpDecoderFrameTicks;
 };
 
 } // namespace media::ffmpeg::graph

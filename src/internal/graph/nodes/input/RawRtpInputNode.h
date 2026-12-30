@@ -129,7 +129,7 @@ private:
     std::deque<std::pair<std::string, MediaBufferRef>> m_events;
     bool m_initialized = false;
     bool m_requiresPreparedInput = false;
-    bool m_drainDecoderOnDeparture = false;
+    std::optional<std::int64_t> m_decoderFrameTicks;
     bool m_formatEmitted = false;
     bool m_keyTraceEmitted = false;
     int m_cancellableReadTimeoutMs = 0;

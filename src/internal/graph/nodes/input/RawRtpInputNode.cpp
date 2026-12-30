@@ -305,7 +305,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (!m_pendingReplay && (m_decoderDrain || sharedRtpDrainEnabled())) {
         auto sealed = m_decoderDrain ? sealDecoderInput(context) : sealSharedRtpInput(context);
         if (!sealed) return processProgress(::media::Status::failure(sealed.error()));
-        if (sealed.value()) return m_drainDecoderOnDeparture ? processProgress() : processWaiting();
+        if (sealed.value()) return m_decoderFrameTicks ? processProgress() : processWaiting();
     }
     auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, closedClockMember());
     if (!timeout) return processProgress(::media::Status::failure(timeout.error()));
@@ -517,11 +517,15 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (!waitForKeyFrame) return ::media::Status::failure(waitForKeyFrame.error());
     auto delivery = requiredNodeOption(options, "RawRtpInputNode", "rtp.packet_delivery");
     if (!delivery) return ::media::Status::failure(delivery.error());
-    m_drainDecoderOnDeparture = delivery.value() == "receiver_timed_decoder_drain";
-    if (m_drainDecoderOnDeparture && (!m_requiresPreparedInput || m_preparedSource || m_ingressBinding))
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "RTP decoder drain requires standalone prepared capture"));
-    if ((m_drainDecoderOnDeparture || delivery.value() == "receiver_timed") &&
+    if (delivery.value() == "receiver_timed_decoder_drain") {
+        if (!m_requiresPreparedInput || m_preparedSource || m_ingressBinding)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "RTP decoder drain requires standalone prepared capture"));
+        auto ticks = requiredPositiveInt64NodeOption(options, "RawRtpInputNode", "rtp.decoder_frame_ticks");
+        if (!ticks) return ::media::Status::failure(ticks.error());
+        m_decoderFrameTicks = ticks.value();
+    }
+    if ((m_decoderFrameTicks || delivery.value() == "receiver_timed") &&
         streamKind.value() == MediaStreamKind::Video)
         m_videoTimeline.emplace(clockRate.value());
     else if (delivery.value() != "clock_binder")
@@ -1091,7 +1095,7 @@ void RawRtpInputNode::resetState() noexcept
     m_syncGroup.reset();
     m_protocol.reset();
     m_videoTimeline.reset();
-    m_drainDecoderOnDeparture = false;
+    m_decoderFrameTicks.reset();
     m_decoderDrain.reset();
     m_plannedReorderDelayNs = 0;
     m_config = {};

@@ -45,7 +45,7 @@ namespace media::ffmpeg::graph {
 }
 bool RawRtpInputNode::orderedRtpDrainEnabled() const noexcept
 {
-    return m_drainDecoderOnDeparture || sharedRtpDrainEnabled();
+    return m_decoderFrameTicks || sharedRtpDrainEnabled();
 }
 
 bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
@@ -59,7 +59,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 ::media::Result<bool> RawRtpInputNode::beginRtpDeparture(const MediaRtpSenderDeparture& departure)
 {
     using Result = ::media::Result<bool>;
-    if (!m_drainDecoderOnDeparture)
+    if (!m_decoderFrameTicks)
         return m_syncGroup->beginSharedRtpDeparture(m_config.streamKind, departure);
     if (m_decoderDrain) {
         const auto& member = m_decoderDrain->member;
@@ -116,7 +116,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         return Result::success(IngressDisposition::Retry);
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "RTP successor retention requires its bounded capture receiver"));
-    if (m_drainDecoderOnDeparture) {
+    if (m_decoderFrameTicks) {
         if (!m_decoderDrain) return Result::success(IngressDisposition::Process);
         return routeClosingIngress(entry, replay, m_decoderDrain->member, m_decoderDrain->retentionKey);
     }
@@ -286,6 +286,7 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     auto marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::DrainDecoder,
         member.ingressGeneration);
     if (auto status = retireMember(context, member); !status) return Result::failure(status.error());
+    m_videoTimeline->startSegment(m_protocol->generation(), *m_decoderFrameTicks);
     if (auto status = releaseSuccessor(m_decoderDrain->retentionKey); !status)
         return Result::failure(status.error());
     if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))

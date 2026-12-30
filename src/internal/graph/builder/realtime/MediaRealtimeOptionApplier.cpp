@@ -86,7 +86,14 @@ const char* boolOption(bool value) noexcept
         switch (*plan.rtpPacketDelivery) {
         case MediaRtpPacketDelivery::ClockBinder: delivery = "clock_binder"; break;
         case MediaRtpPacketDelivery::ReceiverTimed: delivery = "receiver_timed"; break;
-        case MediaRtpPacketDelivery::ReceiverTimedDecoderDrain: delivery = "receiver_timed_decoder_drain"; break;
+        case MediaRtpPacketDelivery::ReceiverTimedDecoderDrain:
+            if (!plan.rtpDecoderFrameTicks || *plan.rtpDecoderFrameTicks <= 0)
+                return ::media::Result<void>::failure(
+                    ::media::ErrorInfo::invalidArgument("RTP decoder handoff lacks a source picture duration"));
+            if (auto status = set("rtp.decoder_frame_ticks", std::to_string(*plan.rtpDecoderFrameTicks)); !status)
+                return status;
+            delivery = "receiver_timed_decoder_drain";
+            break;
         default:
             return ::media::Result<void>::failure(
                 ::media::ErrorInfo::invalidArgument("Unknown RTP packet delivery"));

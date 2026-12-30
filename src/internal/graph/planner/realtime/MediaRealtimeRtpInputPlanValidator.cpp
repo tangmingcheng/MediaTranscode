@@ -24,6 +24,10 @@ namespace {
         rawRtp != input.rtpPacketDelivery.has_value()) {
         return invalid("transport, depacketizer and packet delivery presence");
     }
+    if ((input.rtpPacketDelivery == MediaRtpPacketDelivery::ReceiverTimedDecoderDrain) !=
+            input.rtpDecoderFrameTicks.has_value() ||
+        (input.rtpDecoderFrameTicks && *input.rtpDecoderFrameTicks <= 0))
+        return invalid("decoder handoff interval");
     if (!rawRtp) {
         if (input.requiresPreparedInput && *input.requiresPreparedInput) {
             return invalid("prepared ownership on non-RTP input");

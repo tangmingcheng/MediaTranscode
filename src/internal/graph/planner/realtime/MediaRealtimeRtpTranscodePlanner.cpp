@@ -984,9 +984,10 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             plan.requiredPreparedInputKind == MediaPreparedRealtimeInputKind::RawRtp;
         if (options.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo)
             plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ClockBinder;
-        else if (*plan.input.requiresPreparedInput && plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame)
-            plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimedDecoderDrain;
-        else
+        else if (*plan.input.requiresPreparedInput && plan.videoPlan.branchMode == MediaBranchMode::TranscodeFrame) {
+            if (auto status = MediaRealtimeInputPlanner::planRtpDecoderDelivery(plan.input, sourceFrameRate); !status)
+                return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
+        } else
             plan.input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimed;
         if (preparedVideoIngress) {
             if (!plan.input.rtpTransport || !preparedResource) {

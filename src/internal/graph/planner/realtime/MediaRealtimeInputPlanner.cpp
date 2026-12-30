@@ -12,6 +12,7 @@
 #include "internal/graph/planner/realtime/MediaTsProgramSelector.h"
 #include "internal/graph/planner/audio/capability/MediaAudioDecoderCapabilityProvider.h"
 #include "internal/graph/protocol/rtp/MediaRtpFmtp.h"
+#include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include "internal/graph/utils/MediaCodecNameUtils.h"
 #include "internal/graph/utils/MediaUrlUtils.h"
 
@@ -697,6 +698,26 @@ void fillNodePlan(
             std::move(audioAccessUnitEnvelope).value();
     }
     return ::media::Result<MediaRealtimeRawInputPlan>::success(std::move(result));
+}
+
+::media::Status MediaRealtimeInputPlanner::planRtpDecoderDelivery(
+    MediaRealtimeRtpInputNodePlan& input, MediaRational sourceFrameRate)
+{
+    if (input.requiresPreparedInput != true || !input.rtpTransport || input.rtpTransport->clockRate <= 0 ||
+        !input.rtpDepacketizer || input.rtpDepacketizer->streamKind != MediaStreamKind::Video ||
+        sourceFrameRate.num <= 0 || sourceFrameRate.den <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Ordered RTP handoff requires prepared video, RTP clock and observed source cadence"));
+    // The exclusive presentation end of the last picture must be expressed
+    // in the source RTP time base, independently of the output frame rate.
+    auto ticks = MediaCheckedArithmetic::ceilScale(input.rtpTransport->clockRate,
+        sourceFrameRate.den, sourceFrameRate.num, "RTP source picture duration");
+    if (!ticks) return ::media::Status::failure(ticks.error());
+    if (ticks.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP source picture duration overflow"));
+    input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimedDecoderDrain;
+    input.rtpDecoderFrameTicks = static_cast<std::int64_t>(ticks.value());
+    return ::media::Status::success();
 }
 
 void MediaRealtimeInputPlanner::applyNodePlans(

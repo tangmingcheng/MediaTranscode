@@ -8,6 +8,12 @@
 
 namespace media::ffmpeg::graph {
 
+void MediaRtpVideoIngressTimeline::startSegment(
+    std::uint64_t generation, std::int64_t frameTicks) noexcept
+{
+    m_segmentStart = SegmentStart{generation, frameTicks};
+}
+
 ::media::Result<std::int64_t> MediaRtpVideoIngressTimeline::observe(
     std::uint64_t generation, std::uint32_t timestamp, std::int64_t receivedAtNs)
 {
@@ -21,9 +27,18 @@ namespace media::ffmpeg::graph {
         if (changed) {
             if (generation < m_last->generation)
                 return Result::failure(::media::ErrorInfo::invalidArgument("RTP video generation regressed"));
-            auto elapsed = mediaVideoIngressInterval(m_last->receivedAtNs, receivedAtNs, m_clockRate);
-            if (!elapsed) return Result::failure(elapsed.error());
-            delta = elapsed.value();
+            // Only a completed ordered departure can put the new IDR before
+            // (or in the same receive batch as) the old presentation tail.
+            // Join at the exclusive end of the old segment, preserving real
+            // gaps and original packet observations for latency accounting.
+            const bool ordered = m_segmentStart && generation == m_segmentStart->generation;
+            if (ordered && receivedAtNs <= m_last->receivedAtNs) {
+                delta = m_segmentStart->frameTicks;
+            } else {
+                auto elapsed = mediaVideoIngressInterval(m_last->receivedAtNs, receivedAtNs, m_clockRate);
+                if (!elapsed) return Result::failure(elapsed.error());
+                delta = ordered ? (std::max)(elapsed.value(), m_segmentStart->frameTicks) : elapsed.value();
+            }
         } else {
             auto distance = MediaRtpPacketTimestampAligner::signedDistance(timestamp, m_last->timestamp);
             if (!distance) return Result::failure(distance.error());
@@ -41,8 +56,10 @@ namespace media::ffmpeg::graph {
                 "rtp_video_timeline generation=" + std::to_string(generation) +
                 " previous_pts=" + std::to_string(base) + " raw_rtp_ticks=" + std::to_string(timestamp) +
                 " pts=" + std::to_string(point.presentationTicks) +
-                " receiver_gap_ns=" + std::to_string(receivedAtNs - m_last->receivedAtNs));
+                " receiver_gap_ns=" + std::to_string(receivedAtNs - m_last->receivedAtNs) +
+                " presentation_gap_ticks=" + std::to_string(delta));
     }
+    m_segmentStart.reset();
     m_last = point;
     return Result::success(point.presentationTicks);
 }
