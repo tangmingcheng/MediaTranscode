@@ -5836,3 +5836,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两段 SSRC 32598001，各 19591 个 RTP、943 个 marker，转发与 FFmpeg 均 0。入口 39182 个 RTP、11 个 RTCP，抓包丢弃 0。首段结束报告与第二段第 360 个 marker 后重放的 60 字节复合包 SHA-256 均为 3e783354783868cfb1c609c991f457872bfd40868cbd7e778f48b9d1d8337764，相隔 14.201245 秒。
 - 13:34:33.856 排空首段 943 帧，42.103 新段首个 IDR 准入，42.117 返回首帧。restart_probes=2，confirmed_restarts=1，准入 1302，无损坏或抑制。48.034 重复 SR/SDES/BYE 抵达后，CLI 报 InvalidArgument: RTCP sender report NTP timestamp regressed 并自行退出 1。
 - A-2 提交 643 次，接收到提交均值 102.928 ms，P95 桶上界 164.626 ms，峰值 315.246 ms。128 次采样 RSS 13880 至 25528 KiB，进程累计 CPU 峰值 18.1%，末次 15.8%。无最终图报告，无音频。桌面恢复 4K30，未拔插。
+
+### 2026-12-30 RKMPP D115 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项紧邻离开交接诊断
+
+使用 3119b031 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。其余未改。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd115.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63115 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd115-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd115- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd115.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两次 FFmpeg、转发器均退出 0，入口 39182 RTP、10 RTCP，入口和出口抓包无内核丢弃。旧 SSRC 4194827240 的 SR/SDES/BYE 与新 SSRC 4128173627 首包抓包时间同为 1798609191483745 µs，无法据此证明工作线程的先后顺序。13:39:51.517 首段排空 943，51.518 新关键帧准入，51.524 首帧返回。总准入与 DRM PRIME 解码均 1886，损坏、抑制、重启探测均 0。
+- A-2 提交 931，全部缺入口时间。硬编输入 1847，软件帧 0，分发压力和恢复 IDR 各 2 次。TS 1841 访问单元，36439 RTP 报，RTP 和 TS 连续，PTS 有四处非 1500 步长，最大 18266。离线解码 1841 帧退出 0。VLC 13 张场景帧抽查 6 张有运动，迟到 9 次 11–84 ms，另有纹理及缩略图告警。
+- 单核均值/峰值 43.43%/88.40%，RSS 200 点 13484→32044 KiB，stalledIntervals=3。源结束后等待输入，主动停止时接收取消，CLI 退出 0。桌面恢复 4K30，未拔插。仅作交接诊断，未证明跨线程乱序不会发生。
