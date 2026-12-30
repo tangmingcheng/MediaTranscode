@@ -5336,3 +5336,16 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i $RUN.ts -map 0:v:0 -map 0:a:0 
 - 16:54:27.932 报 H264 reserved type interrupted FU-A，损坏 1，抑制 7 包。27.955 收齐相邻 IDR，27.956 清引用，27.966 硬解首帧。准入、解码、两个 RGA 分支、编码均 942 帧，软件帧 0。A-1 等待 884 次，A-2 提交 450 次，均值 63.952 ms、P95 上界 76.022 ms、峰值 795.920 ms。两口 sealed_drops 均 0。显示帧边 37/38 分别丢弃 58/492 帧。
 - 网络 TS/RTP 18271 报、RTCP 5，RTP 和 TS 连续。视频 942 帧，940 次步长 1500、仅损坏处一次 3000，最大间隔 33.395 ms。AAC 736 个 PES，735 次步长均 1920，最大间隔 40.542 ms。PCR 最长 88.762 ms。late_audio_head、格点跳过、未发布过期及发送超期均 0。离线解码 942 帧退出 0。VLC 7 张抽帧显示动作在故障前后变化，迟显 5 次 17–84 ms，有 SetThumbNailClip 提示，退出 0。
 - 漂移 15 点，原始 11763 至 30471 ns、滤波 20087 至 30187 ns，伸缩 −2 至 0 ppm。停源后清退确认 7 项并等待下一代，调用方停止时两路 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 48.14%/222.68%，RSS 138 点 13288→38296 KiB，图载荷峰 156114113 字节，23362 次预约释放平衡，压力失败、workerErrors 均 0，stalledIntervals=3。保留 MPP client 12 与 cleaning misc group 提示。桌面恢复 4K30。
+
+### 2026-12-29 RKMPP D87 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 2 帧缺包后恢复，收尾观测中断
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 earlygap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 第 2 帧中段 FU 序号 2372、时间戳 3189670205、SSRC 1936490982 未转发。原始负载开头 62 01 01。943 帧，视频 19590 报、RTCP 5，转发和两端 SHA-256 均一致，仅缺该包，内核丢弃均 0，FFmpeg 与转发退出 0。第 247 帧前有 6248145 字节。
+- 16:59:56.814 在 65 个待排序报超过 64 槽时识别缺口，记录 HEVC FU continuation without start。56.832 首次快照 321 报、1 处不连续，仅提交完整 IDR，prefix_drain_accepted=1、first_frame=1。17:00:00.730 由下一 CRA 清参考，00.832 硬解首帧。最后观测 HDMI 提交 347 次，均值 115.623 ms、P95 上界 165.675 ms、峰值 432.688 ms。
+- 17:00:24.473 等待新输入。单核均值/峰值 10.59%/41.24%，RSS 152 点 3328→25508 KiB，最后观测压力失败、workerErrors 均 0，stalledIntervals=4。直显无音频漂移。监控连接中断，日志止于 17:00:33.507，无 end_reason 或 CLI 退出码。次日核查进程均已退出，桌面恢复 4K30。只证明启动和运行恢复，收尾未验，保留原 MPP client 12 提示。
