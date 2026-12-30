@@ -6233,3 +6233,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 新源 2381627387 首 RTP 16:24:54.505128、SR 54.508321、旧 BYE 54.516471。54.537 排空并发布 generation=1 时钟证据，age_ms=28，54.548 恢复解码。仅证明 RTP 先到，D140 同时到达仍有反例。
 - 边 11/19 容量 7/12，边 10 峰值 1，压力 0。准入、硬编、离线解码均 1886，RTP 37266 包无序号或 TS CC 缺口，CLI caller_stop 和解码退出 0。
 - A-2 提交 939，平均 115.965 ms，P95 桶上界 165.675 ms，峰值 330.274 ms。VLC 运动，迟到 5 次 10–77 ms，缩略图报错。单核平均/峰值 43.93/400%，203 次 RSS 首/峰 12052/32592 KiB，末样本为 0。桌面恢复 4K30，未拔插，不计整体验收通过。
+
+### 2026-12-30 RKMPP D142 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项SR 早于 RTP 丢失复现
+
+同一 CLI 两次发流，保留旧 BYE，新源先发 SR，3 ms 后首 RTP，再过 8 ms 发旧 BYE。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd142.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63142 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd142-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd142- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd142.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 16:28:33.423313 新 SR，33.426400 首 RTP，33.434532 旧 BYE。33.454 排空，33.466 恢复解码，38.432 才建立新时钟，首报告丢失。
+- 准入、硬编、离线解码均 1886，压力 0，RTP 37289 包无序号或 TS CC 缺口，CLI caller_stop 和解码退出 0。
+- A-2 提交 941，平均 113.207 ms，P95 桶上界 164.626 ms，峰值 328.287 ms。VLC 运动，迟到 5 次 11–78 ms，缩略图报错。单核平均/峰值 42.90/320%，206 次 RSS 首/峰/末 12044/32628/32628 KiB。桌面恢复 4K30，未拔插，不计通过。
