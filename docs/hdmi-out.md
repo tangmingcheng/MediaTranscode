@@ -5375,3 +5375,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 仅将第 2 帧的 1120 延至 1121 后发送，SSRC 1174624957、时间戳 3809334729。转发还原与原序 SHA-256 一致。收发两端均见 1119→1121→1120→1122，共 943 帧、视频 19591 包、RTCP 5，转发与两端线上摘要一致，内核与套接字丢弃均 0。FFmpeg、转发退出 0。
 - 11:07:39.080 首次探测 259 报，提交 5 个单元，discontinuities=0、prefix_drain_accepted=0、first_frame=1。39.326 硬解首帧。重排缺口 0。末次观测提交 462 次，均值 100.562 ms、P95 上界 158.335 ms、峰值 342.205 ms。边 6 丢弃 479。无音频漂移。
 - 11:08:03.414 之后两台主机的控制连接均关闭，未获得 CLI 退出记录。末次单核均值/峰值 18.95%/41.88%，RSS 110 点 13680→26328 KiB，压力失败、workerErrors 均 0，stalledIntervals=1。保留 MPP client 12 提示。重连核实本轮进程已退出并恢复 4K30 桌面，未计完整验收。
+
+### 2026-12-30 RKMPP D88A RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，相邻 FU 乱序准入 943 帧及 BYE 后硬解尾差
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 swap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 第 2 帧序号 3572 延至 3573 之后发送，SSRC 2052053554，时间戳 2714708820。源端还原摘要与原序一致。转发及两端线上摘要一致，视频 19591 包、943 帧、RTCP 5，未缺包。抓包与套接字丢弃均 0，FFmpeg、转发退出 0。
+- 11:10:39.813 首次快照 259 报、提交 5 个单元，discontinuities=0、prefix_drain_accepted=0、first_frame=1。40.065 硬解首帧，PTS 2714701320。准入 943，损坏、弃置、抑制、重排缺口均 0。硬解、RGA 各 941，软件帧 0。HDMI 接受 462 次，均值 114.489 ms、P95 上界 163.578 ms、峰值 348.232 ms，边 6 丢弃 479。
+- 最后一个 RTP 后 20.299 ms 收到同 SSRC 的 RTCP BYE。按显示顺序末三帧 PTS 为 2716111320、2716112820、2716114320。解码最后输出为其中第一帧，drain_requests=0。两帧尾差在无缺包时仍存在，需核查单路直显的代际排空。
+- 停源后等待新输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 11.53%/34.04%，RSS 149 点 3244→25664 KiB，图载荷峰 9674350 字节、11001 次预约释放平衡，压力失败与 workerErrors 均 0，stalledIntervals=4。无音频漂移。保留 MPP client 12 提示，桌面恢复 4K30。
