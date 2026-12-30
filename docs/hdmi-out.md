@@ -5968,3 +5968,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 14:27:35.241 节点 1 RawRtpInputNode 报 Unsupported: RTP source identity changed; shared playback session requires replanning。只准入 943，未见排空记录。35.293 节点 15 MediaVideoOutputSchedulerNode 被取消，边 19 峰值 6/7，无分发压力事件。CLI 自行退出 1，workerErrors=3（含两处取消）。本次不能据此归因 D124 的队列满。
 - A-2 中止时提交 458，全部可测，平均 107.613 ms，P95 桶上界 160.432 ms，峰值 461.542 ms。TS 902 帧、17450 RTP 报，RTP 和 TS 序号连续，901 个 PTS 间隔均 1500，离线解码 902 帧退出 0。VLC 9 张抽查 6 张仅可见首段运动，迟到 5 次 11–78 ms，保留纹理及缩略图告警。
 - 单核均值/峰值 67.47%/87.43%，RSS 81 点 13368→32132 KiB，峰 32184 KiB。三处抓包无内核丢弃，CLI 退出后无法再读套接字丢弃计数。桌面恢复 4K30，未拔插。
+
+### 2026-12-30 14:33:49 RKMPP 18f7df4c 构建
+
+为复核 D125 旧 BYE 交接与候选先达，将 codex/hdmi-out 18f7df4c 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 845268，29/29 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 8df723cd48f737066fbc465a3af88faf960bca3e78dcd3462f0e01c4418e6ca9，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。候选期控制报告、单个外源包及时钟过期仍待复核。
