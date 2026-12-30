@@ -111,7 +111,10 @@ public:
     ::media::Status discardReplayMedia();
     ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
-    ::media::Result<std::size_t> discardSuccessorDatagrams(std::uint64_t generation);
+    ::media::Result<bool> followsRetainedPacket(std::uint64_t generation, std::uint32_t ssrc,
+        std::uint16_t sequence) const;
+    ::media::Result<std::size_t> discardSuccessorDatagrams(std::uint64_t generation,
+        std::optional<std::uint32_t> retiring, std::optional<std::uint32_t> selected);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
         int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs, bool reorderPending);

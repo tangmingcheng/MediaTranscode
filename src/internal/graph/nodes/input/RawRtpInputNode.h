@@ -111,7 +111,6 @@ private:
         std::uint64_t generation;
         std::uint32_t source;
         std::int64_t deadlineNs;
-        std::optional<std::uint16_t> lastSequence;
         bool confirmed;
     };
     std::uint64_t m_discardedCandidateDatagrams = 0;

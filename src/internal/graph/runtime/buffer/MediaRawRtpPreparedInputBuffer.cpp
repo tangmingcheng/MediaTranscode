@@ -428,23 +428,61 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
     }
 }
 
-::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(std::uint64_t generation)
+::media::Result<bool> MediaRawRtpPreparedInputBuffer::followsRetainedPacket(
+    std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence) const
+{
+    using Result = ::media::Result<bool>;
+    std::scoped_lock lock(m_mutex);
+    if (!m_retainedSuffix) return Result::success(false);
+    if (!m_prepared || m_retainedSuffix->closingGeneration != generation ||
+        m_retainedSuffix->count > m_prepared->datagrams.size())
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP probation generation"));
+    // The suffix is in observation order until release, even across ring wrap.
+    const auto& queue = m_prepared->datagrams;
+    for (auto i = queue.size(); i > queue.size() - m_retainedSuffix->count; --i) {
+        const auto& datagram = queue[i - 1]->datagram;
+        if (datagram.channel != MediaRtpUdpChannel::Rtp) continue;
+        auto packet = MediaRtpPacketParser::parse(datagram.bytes);
+        if (!packet) return Result::failure(packet.error());
+        if (packet.value().ssrc == ssrc)
+            return Result::success(sequence == static_cast<std::uint16_t>(packet.value().sequenceNumber + 1));
+    }
+    return Result::success(false);
+}
+
+::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(
+    std::uint64_t generation, std::optional<std::uint32_t> retiring, std::optional<std::uint32_t> selected)
 {
     using Result = ::media::Result<std::size_t>;
     std::scoped_lock lock(m_mutex);
+    if (retiring && !m_retainedSuffix) return Result::success(0);
     if (!m_retainedSuffix || m_retainedSuffix->closingGeneration != generation || !m_prepared ||
         m_retainedSuffix->count > m_prepared->datagrams.size())
         return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP candidate discard generation"));
     const auto count = m_retainedSuffix->count;
     const auto prefix = m_prepared->datagrams.size() - count;
     std::size_t index = 0;
+    std::size_t discarded = 0;
+    std::optional<::media::ErrorInfo> error;
     m_prepared->datagrams.eraseIf([&](const auto& entry) {
-        if (index++ < prefix) return false;
+        if (index++ < prefix || error) return false;
+        if (retiring) {
+            if (entry->datagram.channel != MediaRtpUdpChannel::Rtp) return false;
+            auto packet = MediaRtpPacketParser::parse(entry->datagram.bytes);
+            if (!packet) {
+                error = packet.error();
+                return false;
+            }
+            if (packet.value().ssrc == retiring || packet.value().ssrc == selected) return false;
+        }
+        ++discarded;
         m_bufferedBytes -= entry->datagram.bytes.size();
         return true;
     });
-    m_retainedSuffix.reset();
-    return Result::success(count);
+    m_retainedSuffix->count -= discarded;
+    if (!m_retainedSuffix->count) m_retainedSuffix.reset();
+    if (error) return Result::failure(*error);
+    return Result::success(discarded);
 }
 
 ::media::Status MediaRawRtpPreparedInputBuffer::releaseSuccessorDatagrams(std::uint64_t retiredGeneration)

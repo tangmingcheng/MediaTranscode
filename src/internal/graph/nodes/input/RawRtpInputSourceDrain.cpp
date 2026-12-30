@@ -67,23 +67,24 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         m_plannedReorderDelayNs <= 0 ||
         entry.observedAtNanoseconds > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid RTP departure wait bounds"));
-    if (m_closingSuccessorSsrc && *m_closingSuccessorSsrc != successor)
-        return ::media::Status::failure(::media::ErrorInfo::unsupported("Multiple candidate RTP successors"));
+    // RFC 3550 A.1: a single foreign RTP packet cannot claim a sender.
+    bool confirmed = false;
+    if (sequence && (!m_departureWait || !m_departureWait->confirmed || m_closingSuccessorSsrc != successor)) {
+        auto pair = m_preparedReceiver->followsRetainedPacket(generation + 1, successor, *sequence);
+        if (!pair) return ::media::Status::failure(pair.error());
+        confirmed = pair.value();
+    }
+    if ((!sequence || confirmed) && m_closingSuccessorSsrc && *m_closingSuccessorSsrc != successor)
+        return ::media::Status::failure(::media::ErrorInfo::unsupported("Multiple confirmed RTP successors"));
     std::optional<MediaPreparedRawRtpReplayDatagram> owner;
     if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, entry.observedAtNanoseconds});
     auto status = m_preparedReceiver->retainSuccessorDatagram(generation + 1, entry, owner ? &*owner : nullptr);
     if (!status) return status;
+    if (!sequence || confirmed) m_closingSuccessorSsrc = successor;
     if (m_departureWait) {
-        // RFC 3550 A.1: a consecutive pair establishes a competing sender.
-        auto& wait = *m_departureWait;
-        if (sequence) {
-            if (wait.lastSequence)
-                wait.confirmed |= *sequence == static_cast<std::uint16_t>(*wait.lastSequence + 1);
-            wait.lastSequence = sequence;
-        }
+        m_departureWait->confirmed |= confirmed;
     } else {
-        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, sequence, false});
-        m_closingSuccessorSsrc = successor;
+        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, confirmed});
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
             "rtp_source_drain stage=await_departure ssrc=" + std::to_string(source) +
             " successor=" + std::to_string(successor) + " observed_ns=" + std::to_string(entry.observedAtNanoseconds));
@@ -103,7 +104,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
             if (!boundary.value() || *boundary.value() < wait.deadlineNs) return ::media::Status::success();
         }
         if (!wait.confirmed) {
-            auto discarded = m_preparedReceiver->discardSuccessorDatagrams(wait.generation + 1);
+            auto discarded = m_preparedReceiver->discardSuccessorDatagrams(wait.generation + 1, std::nullopt, std::nullopt);
             if (!discarded) return ::media::Status::failure(discarded.error());
             m_discardedCandidateDatagrams += discarded.value();
             m_departureWait.reset();
@@ -266,7 +267,19 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         if (packet.value().payloadType != m_config.payloadType) return Result::success(IngressDisposition::Process);
         if (m_protocol->discardRetiredDuplicate(packet.value()))
             return Result::success(IngressDisposition::Consumed);
-        if (auto selected = selectSender(packet.value().ssrc); !selected) return Result::failure(selected.error());
+        if (packet.value().ssrc != member.ssrc && successor != packet.value().ssrc) {
+            bool select = true;
+            if (m_decoderDrain) {
+                auto pair = m_preparedReceiver->followsRetainedPacket(retentionKey,
+                    packet.value().ssrc, packet.value().sequenceNumber);
+                if (!pair) return Result::failure(pair.error());
+                select = pair.value();
+            }
+            if (select) {
+                auto selected = selectSender(packet.value().ssrc);
+                if (!selected) return Result::failure(selected.error());
+            }
+        }
         retain = retain || packet.value().ssrc != member.ssrc;
     } else if (entry.channel == MediaRtpUdpChannel::Rtcp) {
         if (!retain) {
@@ -392,6 +405,10 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!watermark) return Result::failure(watermark.error());
     if (!watermark.value()) return Result::success(false);
 
+    auto discarded = m_preparedReceiver->discardSuccessorDatagrams(
+        m_decoderDrain->retentionKey, member.ssrc, m_closingSuccessorSsrc);
+    if (!discarded) return Result::failure(discarded.error());
+    m_discardedCandidateDatagrams += discarded.value();
     auto marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::DrainDecoder,
         member.ingressGeneration);
     if (auto status = retireMember(context, member); !status) return Result::failure(status.error());
