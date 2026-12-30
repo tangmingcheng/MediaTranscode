@@ -5738,3 +5738,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次原视频各 19591 个 RTP、943 个 marker、5 个 RTCP，FFmpeg 与转发均退出 0。两路发送、接收和转发摘要一致，抓包丢弃均 0。SSRC 2866892884 末包序号 23226、时间戳 1550029404，20.100 ms 后 BYE。首代正常排空 943 帧，重排时限 20.154127 ms。BYE 后 4152.023 ms 重放该包，12:53:41.028 却被识别为第二代并报 HEVC FU continuation without start。再过 4094.162 ms SSRC 1501004747 新源完整首个 IDR 的第一个包抵达，立即触发 Unsupported: RTP source identity changed; shared playback session requires replanning，CLI 退出 1。重放的旧包提前认领了空闲身份。
 - 准入 943，损坏和抑制各 1。A-1 等待，A-2 提交 460 次均缺入口时间，边 16/17 丢弃 69/483。TS/RTP 发出 17743 报、RTCP 6，RTP/TS 连续，PES 904 帧且 PTS 步长均为 1500，PCR 最大间隔 94.242 ms。停机后 FFmpeg 解码 904 帧退出 0。VLC 20 张场景帧抽查可见运动，迟到 5 次 11–78 ms，保留纹理及缩略图告警。
 - 单核均值/峰值 44.69%/88.89%，RSS 104 点 3392→32592 KiB，峰 32640 KiB。图载荷峰 15270154 字节，17111 次预约与释放平衡，压力失败、发送超时均 0，workerErrors=3，stalledIntervals=1。桌面恢复 4K30，未拔插，复现失败路径。
+
+### 2026-12-30 RKMPP D108 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项已离开成员超窗尾部丢包触发重复退场
+
+使用 e940575d 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 tailgap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。首段仅删去倒数第 66 至倒数第 2 共 65 个连续 RTP 包，保留最后一包到 BYE 后发出，第二段不修改。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两次 FFmpeg 和转发均退出 0。SSRC 499430270 仅删除序号 23228–23292，收到 19526 包、933 个 marker，尾包 23293 在 BYE 后 2.109 ms 到达。第二段 SSRC 2808969766 完整 19591 包、943 个 marker。每段各 5 个 RTCP，逐源仅有注入的缺口，转发与两端摘要相同，抓包丢弃 0。
+- 12:59:18.983 重排截止，记录 first_missing=23228、resumed=23293、pending=1、window=64。缺口超窗触发 generation_before=0 generation_after=1。18.984 仍尝试封存冻结的旧代，RawRtpInputNode 报 InvalidArgument: RTP member retirement requires its exact frozen member and closing reason，CLI 自行退出 1，第二段不能播放。准入 932，抑制 1，损坏和弃置计数 0。
+- 中止时 A-2 接受 458 次，入口至提交均值 99.206 ms、P95 桶上界 157.287 ms、最大 323.478 ms。RSS 78 点 13940→26736 KiB，进程累计单核最高 18.3%，无音频，未获得最终图报告及退出后的套接字丢弃。桌面恢复 4K30，复现失败路径。
