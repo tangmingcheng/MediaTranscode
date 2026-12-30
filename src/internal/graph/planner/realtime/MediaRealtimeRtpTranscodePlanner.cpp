@@ -657,10 +657,16 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
         }
     }
 
-    if (control && audioPlan && MediaDecoderOpaqueRetentionAdapter::supportsDecoder(
+    const bool measureIngress = !audioPlan && !options.hdmiPortIds.empty() &&
+        videoPlan.branchMode == MediaBranchMode::TranscodeFrame &&
+        rawInput.has_value();
+    if (measureIngress && !control)
+        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ErrorInfo::notInitialized("Display ingress requires decoder preparation"));
+    if (control && (audioPlan || measureIngress) && MediaDecoderOpaqueRetentionAdapter::supportsDecoder(
             videoPlan.selected.decoder.ffmpegName, videoPlan.selected.decoder.hwaccelName)) {
-        // Bind synchronized pictures to their access units even at fixed cadence.
-        // The opened decoder must prove its retention bound before graph construction.
+        // Both products require the opened decoder's retention bound. Only
+        // synchronized input also binds the picture to a playback timeline.
         videoPlan.selected.decoderLineagePropagation = MediaVideoLineagePropagation::CodecCopyOpaque;
         auto& decoder = videoPlan.selected.decoder;
         std::unique_ptr<FFmpegFormatContextBuffer> rawDescriptor;
@@ -673,22 +679,26 @@ static ::media::Result<MediaRealtimeRtpTranscodePlan> planOutputBranchImpl(
             ? rawDescriptor->inputStreamSnapshot(videoPlan.sourceStreamIndex)
             : preparedResource ? preparedResource->inputStreamSnapshot(videoPlan.sourceStreamIndex) : nullptr;
         if (!snapshot) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            ::media::ErrorInfo::notInitialized("Synchronized video decoder requires a prepared stream snapshot"));
+            ::media::ErrorInfo::notInitialized("Video lineage requires a prepared stream snapshot"));
         auto parameters = snapshot->cloneCodecParameters();
         if (!parameters) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(parameters.error());
         auto decoderOptions = MediaVideoDecoderPlanOptionCodec::encode(decoder);
         if (!decoderOptions) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(decoderOptions.error());
-        if (auto status = control->check("synchronized decoder preparation"); !status)
+        if (auto status = control->check("video lineage decoder preparation"); !status)
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
         auto opened = CodecResolverDecoderContextBuilder::build({parameters.value().get(), snapshot->time,
             &decoderOptions.value(), nullptr, videoPlan.selected.decoderLineagePropagation, *control});
         if (!opened) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(opened.error());
-        if (auto status = control->check("synchronized decoder preparation"); !status)
+        if (auto status = control->check("video lineage decoder preparation"); !status)
             return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(status.error());
         decoder.preparedOpaqueRetention = MediaDecoderOpaqueRetentionAdapter::readAfterOpen(
             *opened.value().context, decoder.hwaccelName);
         if (!decoder.preparedOpaqueRetention) return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
-            ::media::ErrorInfo::unsupported("Synchronized decoder has no verified opaque retention contract"));
+            ::media::ErrorInfo::unsupported("Decoder has no verified opaque retention contract"));
+        if (measureIngress) videoPlan.presentationDecoderProduct = MediaVideoDecodeLineageProduct::Ingress;
+    } else if (measureIngress) {
+        return ::media::Result<MediaRealtimeRtpTranscodePlan>::failure(
+            ErrorInfo::unsupported("Display ingress requires verified decoder opaque propagation"));
     }
 
     if (!rawInput && !preparedInput)

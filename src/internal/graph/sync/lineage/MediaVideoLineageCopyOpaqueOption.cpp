@@ -1,4 +1,5 @@
 #include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
+#include "internal/graph/model/MediaVideoDecodeLineageProduct.h"
 
 #include <charconv>
 #include <cstddef>
@@ -18,6 +19,16 @@ namespace media::ffmpeg::graph {
     const bool hasIdentity = options->has("video.lineage.identity");
     const std::string copyOpaqueOption(optionName);
     const bool hasCopyOpaque = options->has(copyOpaqueOption);
+    // A combined resolver can carry a decoder-only ingress registry.
+    // Its capacity is not an encoder lineage contract.
+    if (optionName == "video.lineage.encoder_copy_opaque" && !hasIdentity &&
+        options->value("video.lineage.decoder_product") ==
+            mediaVideoDecodeLineageProductName(MediaVideoDecodeLineageProduct::Ingress)) {
+        if (!hasCapacity || hasCopyOpaque || options->value("video.lineage.decoder_copy_opaque") != "1")
+            return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
+                "Ingress-only resolver requires decoder COPY_OPAQUE without encoder lineage"));
+        return ::media::Result<bool>::success(false);
+    }
     if (!hasCapacity && !hasIdentity && !hasCopyOpaque) {
         return ::media::Result<bool>::success(false);
     }

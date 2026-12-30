@@ -484,11 +484,20 @@ static ::media::Result<MediaEncodedBranchEndpoints> buildVideoSegment(
                 return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
         }
     }
-    if (auto status = configureVideoLineage(graph, options, nodes,
-            options.plan.selected.decoderLineagePropagation,
-            options.plan.selected.encoderLineagePropagation, options.plan.displayGrid
+    const auto& selected = options.plan.selected;
+    const auto* retention = selected.decoder.preparedOpaqueRetention ? &*selected.decoder.preparedOpaqueRetention : nullptr;
+    if (options.plan.presentationDecoderProduct && !options.sharedDecode) {
+        if (*options.plan.presentationDecoderProduct != MediaVideoDecodeLineageProduct::Ingress ||
+            options.canonicalLineageCapacity || options.plan.displayGrid || !retention || !nodes.videoDecode.isValid())
+            return ::media::Result<MediaEncodedBranchEndpoints>::failure(::media::ErrorInfo::invalidArgument(
+                "Presentation ingress requires a standalone decoder with verified retention"));
+        if (auto status = configureDecoderLineage(graph, nodes, selected.decoderLineagePropagation,
+                *options.plan.presentationDecoderProduct, retention, std::nullopt); !status)
+            return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
+    } else if (auto status = configureVideoLineage(graph, options, nodes,
+            selected.decoderLineagePropagation, selected.encoderLineagePropagation, options.plan.displayGrid
                 ? MediaVideoDecodeLineageProduct::SourceAccessUnit : MediaVideoDecodeLineageProduct::Canonical,
-            options.plan.selected.decoder.preparedOpaqueRetention ? &*options.plan.selected.decoder.preparedOpaqueRetention : nullptr); !status)
+            retention); !status)
         return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = MediaVideoTranscodeOptionApplier::applyUserOptions(graph, nodes, options.parameters); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());
     if (auto status = MediaVideoPlanOptionApplier::applySelectedPlan(graph, nodes, options.plan); !status) return ::media::Result<MediaEncodedBranchEndpoints>::failure(status.error());

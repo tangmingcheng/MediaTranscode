@@ -5,6 +5,7 @@
 #include "internal/graph/model/MediaPreparedVideoRandomAccessEnvelope.h"
 #include "internal/graph/model/MediaVideoSharedSourcePlan.h"
 #include "internal/graph/model/MediaVideoDisplayGridPlan.h"
+#include "internal/graph/model/MediaVideoDecodeLineageProduct.h"
 
 #include "internal/graph/model/MediaVideoEncodingRequestContract.h"
 
@@ -111,6 +112,7 @@ struct MediaPipelinePlan {
     MediaPipelineChainPlan selected;
     std::optional<MediaRational> maximumFrameDuplicationGap;
     std::optional<MediaVideoDisplayGridPlan> displayGrid;
+    std::optional<MediaVideoDecodeLineageProduct> presentationDecoderProduct;
     std::vector<MediaPipelineChainPlan> candidates;
     std::optional<MediaVideoEncodingRequestContract> encodingRequest;
 };
