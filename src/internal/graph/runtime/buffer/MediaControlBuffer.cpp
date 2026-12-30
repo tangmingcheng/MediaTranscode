@@ -69,6 +69,10 @@ MediaControlBuffer::flow() const noexcept
         return !isEof() && !isFlush() && m_generation && *m_generation != 0
             ? std::optional(MediaControlBufferFlow::Continue)
             : std::nullopt;
+    case MediaControlBufferKind::DrainDecoder:
+        return !isEof() && !isFlush() && m_generation
+            ? std::optional(MediaControlBufferFlow::Continue)
+            : std::nullopt;
     case MediaControlBufferKind::Unknown:
         return std::nullopt;
     }
@@ -102,6 +106,13 @@ classifyMediaControlBuffer(const MediaBufferRef& buffer)
     }
     return Result::success(MediaControlBufferClassification{
         control, control->controlKind(), *flow});
+}
+
+const MediaControlBuffer* mediaDecoderDrain(const MediaBufferRef& buffer) noexcept
+{
+    const auto* control = dynamic_cast<const MediaControlBuffer*>(buffer.get());
+    return control && control->controlKind() == MediaControlBufferKind::DrainDecoder
+        ? control : nullptr;
 }
 
 ::media::Result<std::optional<std::uint64_t>> mediaEndGeneration(const MediaBufferRef& buffer)

@@ -3,6 +3,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/buffer/MediaBuffer.h"
+#include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 
 namespace media::ffmpeg::graph {
 namespace {
@@ -40,6 +41,11 @@ MediaNodeKind PacketStartGateNode::staticKind() noexcept
     if (buffer->isEof() || buffer->isFlush()) {
         auto status = emitOutput(context, "packet", buffer);
         return buffer->isEof() ? processFinished(status) : processProgress(status);
+    }
+
+    if (mediaDecoderDrain(buffer)) {
+        m_open = !m_requireKeyFrame;
+        return processProgress(emitOutput(context, "packet", buffer));
     }
 
     if (!m_open && m_requireKeyFrame && !buffer->isKeyFrame()) {

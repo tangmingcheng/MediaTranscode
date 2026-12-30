@@ -305,7 +305,13 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         if (disposition.value() == MediaVideoLineageGenerationDisposition::DropStale)
             return processProgress();
     }
-    if (buffer->isEof() || buffer->isFlush() || endGeneration.value()) {
+    const auto* localDrain = mediaDecoderDrain(buffer);
+    if (localDrain && (m_lineageState->synchronized() ||
+                       localDrain->flow() != MediaControlBufferFlow::Continue)) {
+        return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Decoder drain requires an ingress generation outside a synchronized group")));
+    }
+    if (buffer->isEof() || buffer->isFlush() || endGeneration.value() || localDrain) {
         const bool eof = buffer->isEof();
         if (eof && m_lineageState->eofEmitted) {
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
@@ -678,6 +684,19 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     m_lineageState->flushPending = false;
     m_lineageState->flushIsEof = false;
     m_lineageState->flushSent = endGeneration.value().has_value();
+    if (const auto* localDrain = mediaDecoderDrain(terminal)) {
+        // The source clock and the downstream presentation and encoder sessions
+        // outlive this sender. Only release decoder references to the old GOP.
+        m_lineageState->releaseSubmittedPictures();
+        m_lineageState->awaitingRecoveryFrame = true;
+        std::ostringstream out;
+        out << "video_decode.member_drained ingress_generation=" << *localDrain->generation()
+            << " accepted_packets=" << m_acceptedPackets
+            << " last_received_pts=" << m_lastReceivedPts;
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                                MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+        return processProgress();
+    }
     if (eof) {
         m_lineageState->terminals.markEof("packet");
         m_lineageState->eofEmitted = true;

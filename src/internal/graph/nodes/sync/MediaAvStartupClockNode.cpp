@@ -182,6 +182,7 @@ MediaNodeKind MediaAvStartupClockNode::staticKind() noexcept
                 return ::media::Result<MediaNodeProcessResult>::failure(
                     ::media::ErrorInfo::cancelled(
                         "A/V startup clock received source-clock abort"));
+            case MediaControlBufferKind::DrainDecoder:
             case MediaControlBufferKind::Unknown:
                 return ::media::Result<MediaNodeProcessResult>::failure(
                     ::media::ErrorInfo::invalidArgument(

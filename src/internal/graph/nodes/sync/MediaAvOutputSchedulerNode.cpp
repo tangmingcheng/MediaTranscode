@@ -657,6 +657,7 @@ MediaAvOutputSchedulerNode::arbitrateControlHeads()
         case MediaControlBufferKind::Flush: return 2;
         case MediaControlBufferKind::EndGeneration:
         case MediaControlBufferKind::Eof: return 1;
+        case MediaControlBufferKind::DrainDecoder:
         case MediaControlBufferKind::Unknown: return std::nullopt;
         }
         return std::nullopt;

@@ -228,6 +228,11 @@ bool isStreamCompatibleControlBuffer(
     case MediaControlBufferKind::Flush:
     case MediaControlBufferKind::Abort:
         return true;
+    case MediaControlBufferKind::DrainDecoder:
+        if (channel.binding().streamKind != MediaStreamKind::Video ||
+            channel.binding().payloadKind != MediaPayloadKind::Packet)
+            return false;
+        [[fallthrough]];
     case MediaControlBufferKind::EndGeneration:
         return buffer->type() == MediaBufferType::Control &&
                buffer->streamKind() == MediaStreamKind::Control &&
@@ -244,7 +249,8 @@ bool isControlBroadcastBuffer(const MediaBufferRef& buffer) noexcept
         return false;
     }
     const auto* control = dynamic_cast<const MediaControlBuffer*>(buffer.get());
-    return control && control->controlKind() != MediaControlBufferKind::Unknown;
+    return control && control->controlKind() != MediaControlBufferKind::Unknown &&
+           control->controlKind() != MediaControlBufferKind::DrainDecoder;
 }
 
 ::media::Status validateChannelBufferType(const MediaChannel& channel,
