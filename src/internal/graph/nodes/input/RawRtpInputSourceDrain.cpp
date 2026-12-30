@@ -59,7 +59,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 // Separate receive workers may publish a new sender before the old BYE.
 // Keep the candidate out of the active clock and reorder state. The existing
 // prepared suffix owns its packets until a verified retirement releases them.
-::media::Status RawRtpInputNode::retainBeforeDeparture(std::uint32_t source, std::uint32_t successor,
+::media::Status RawRtpInputNode::retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::uint16_t sequence,
     const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay)
 {
     const auto generation = m_protocol->generation();
@@ -73,8 +73,13 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, entry.observedAtNanoseconds});
     auto status = m_preparedReceiver->retainSuccessorDatagram(generation + 1, entry, owner ? &*owner : nullptr);
     if (!status) return status;
-    if (!m_departureWait) {
-        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs});
+    if (m_departureWait) {
+        // RFC 3550 A.1: a consecutive pair establishes a competing sender.
+        auto& wait = *m_departureWait;
+        wait.confirmed |= sequence == static_cast<std::uint16_t>(wait.lastSequence + 1);
+        wait.lastSequence = sequence;
+    } else {
+        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, sequence, false});
         m_closingSuccessorSsrc = successor;
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
             "rtp_source_drain stage=await_departure ssrc=" + std::to_string(source) +
@@ -83,7 +88,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     return ::media::Status::success();
 }
 
-::media::Status RawRtpInputNode::checkDepartureWait(std::int64_t atNs, bool idle) const
+::media::Status RawRtpInputNode::checkDepartureWait(std::int64_t atNs, bool idle)
 {
     if (!m_departureWait) return ::media::Status::success();
     const auto& wait = *m_departureWait;
@@ -93,6 +98,14 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
             auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
             if (!boundary) return ::media::Status::failure(boundary.error());
             if (!boundary.value() || *boundary.value() < wait.deadlineNs) return ::media::Status::success();
+        }
+        if (!wait.confirmed) {
+            auto discarded = m_preparedReceiver->discardSuccessorDatagrams(wait.generation + 1);
+            if (!discarded) return ::media::Status::failure(discarded.error());
+            m_discardedCandidateDatagrams += discarded.value();
+            m_departureWait.reset();
+            m_closingSuccessorSsrc.reset();
+            return ::media::Status::success();
         }
     }
     return ::media::Status::failure(::media::ErrorInfo::unsupported(

@@ -752,7 +752,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (m_decoderFrameTicks && m_replanOnIdentityChange && !m_decoderDrain && !m_awaitingSuccessor) {
         const auto source = m_protocol->sourceSsrc();
         if (source && *source != parsed.value().ssrc)
-            return retainBeforeDeparture(*source, parsed.value().ssrc,
+            return retainBeforeDeparture(*source, parsed.value().ssrc, parsed.value().sequenceNumber,
                 {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, replay);
     }
     if (m_awaitingSuccessor) {
@@ -1137,6 +1137,7 @@ void RawRtpInputNode::resetState() noexcept
     m_plannedReorderDelayNs = 0;
     m_reportedDeparture.clear();
     m_duplicateDepartures = 0;
+    m_discardedCandidateDatagrams = 0;
     m_config = {};
     m_accessUnitEnvelope = {};
     m_pendingPayloadReservations.clear();
@@ -1197,7 +1198,8 @@ void RawRtpInputNode::logIngressBatchTelemetry() const
         "rtp_ingress_batch stream=" +
             std::string(m_config.streamKind == MediaStreamKind::Video
                 ? "video" : "audio") +
-            " duplicate_reported_departures=" + std::to_string(m_duplicateDepartures) +
+            " discarded_candidate_datagrams=" + std::to_string(m_discardedCandidateDatagrams) +
+        " duplicate_reported_departures=" + std::to_string(m_duplicateDepartures) +
             " batches=" + std::to_string(m_runtimeIngressBatches) +
             " datagrams=" + std::to_string(m_runtimeIngressDatagrams) +
             " bytes=" + std::to_string(m_runtimeIngressBytes) +

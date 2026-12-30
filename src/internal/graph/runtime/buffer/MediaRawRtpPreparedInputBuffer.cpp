@@ -428,6 +428,25 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
     }
 }
 
+::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(std::uint64_t generation)
+{
+    using Result = ::media::Result<std::size_t>;
+    std::scoped_lock lock(m_mutex);
+    if (!m_retainedSuffix || m_retainedSuffix->closingGeneration != generation || !m_prepared ||
+        m_retainedSuffix->count > m_prepared->datagrams.size())
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP candidate discard generation"));
+    const auto count = m_retainedSuffix->count;
+    const auto prefix = m_prepared->datagrams.size() - count;
+    std::size_t index = 0;
+    m_prepared->datagrams.eraseIf([&](const auto& entry) {
+        if (index++ < prefix) return false;
+        m_bufferedBytes -= entry->datagram.bytes.size();
+        return true;
+    });
+    m_retainedSuffix.reset();
+    return Result::success(count);
+}
+
 ::media::Status MediaRawRtpPreparedInputBuffer::releaseSuccessorDatagrams(std::uint64_t retiredGeneration)
 {
     std::scoped_lock lock(m_mutex);
