@@ -6219,3 +6219,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 新源 788331755 首 RTP 和 SR 抓包均为 16:21:13.494201，旧 BYE 13.502328，排空 13.522，解码恢复 13.537。generation=1 首条时钟证据仍在 18.495，首报告未证实生效，需区分双 socket 处理顺序。
 - 边 11/19 容量 7/12，边 10 峰值 2，压力 0。准入、硬编、离线解码均 1886，RTP 37330 包无序号或 TS CC 缺口，CLI caller_stop 和解码退出 0。
 - A-2 提交 940，平均 103.037 ms，P95 桶上界 159.384 ms，峰值 359.155 ms。VLC 运动，迟到 5 次 9–76 ms，缩略图报错。单核平均/峰值 40.16/160%，224 次 RSS 首/峰/末 12096/32392/32392 KiB。桌面恢复 4K30，未拔插，不计通过。
+
+### 2026-12-30 RKMPP D141 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项早到首报告分离时序
+
+使用 d01002a0 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 新首包先到。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发第二段首包和首个 SR，再等待 0.008 秒后发旧 BYE。其余未改。 转发器第二段先读 RTCP 后读 RTP，再按上述顺序转发。 在新首 RTP 与 SR 之间再间隔 3 ms。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd141.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63141 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd141-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd141- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd141.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 新源 2381627387 首 RTP 16:24:54.505128、SR 54.508321、旧 BYE 54.516471。54.537 排空并发布 generation=1 时钟证据，age_ms=28，54.548 恢复解码。仅证明 RTP 先到，D140 同时到达仍有反例。
+- 边 11/19 容量 7/12，边 10 峰值 1，压力 0。准入、硬编、离线解码均 1886，RTP 37266 包无序号或 TS CC 缺口，CLI caller_stop 和解码退出 0。
+- A-2 提交 939，平均 115.965 ms，P95 桶上界 165.675 ms，峰值 330.274 ms。VLC 运动，迟到 5 次 10–77 ms，缩略图报错。单核平均/峰值 43.93/400%，203 次 RSS 首/峰 12052/32592 KiB，末样本为 0。桌面恢复 4K30，未拔插，不计整体验收通过。
