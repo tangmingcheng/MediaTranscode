@@ -5934,3 +5934,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 14:14:27 RKMPP d246b745 构建
 
 为验证单视频 RTP 并行 HDMI 的解码入口时间传递，将 codex/hdmi-out d246b745 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 769772，138/138 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 69f58a1ea2d841a7e9996d1d57772f900b017acc71166a84cafa201dd079089c，未发现 RPATH 或 RUNPATH。有 AVCodec::pix_fmts 弃用警告。再次 wait 核对退出码，8 核增量复核 PID 791416 无待构建项，退出 0。两名独立审查者均指出共享 RGA 复制尚未转交时间，本版仅编译，不作为验收。
+
+### 2026-12-30 14:20:55 RKMPP 0fc8bf50 构建
+
+为验证并行 HDMI 经共享 RGA 复制后的入口时间，将 codex/hdmi-out 0fc8bf50 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 795962，9/9 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 9cba2ed7572474659e24883f9bf4f64051f6ecbcc7ee3ae1d7682588f9fb71d3，未发现 RPATH 或 RUNPATH。板端 ffmpeg-rkmpp-92aec19-pps-cbr/src/libavfilter/vf_vpp_rkrga.c:425 每次输入调用一次，rkrga_common.c:1436–1447 在 async_depth=0 时写入后立即出队，运行期逐次检查单输出。仅在 RKMPP 编译。
