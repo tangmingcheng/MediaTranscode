@@ -5678,3 +5678,7 @@ D97、D98、D103 在完整原包、匹配 BYE 下每段少两帧，换源还跳�
 - [RFC 3550 §6.2.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2.1) 提及 BYE 后的迟到数据。复用 [附录 A.1](https://www.rfc-editor.org/rfc/rfc3550.html#appendix-A.1) 和 [GStreamer RTPSource](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-good/gst/rtpmanager/rtpsource.c#L1272-L1315) 的连续序号验证，单个旧包不能抢占后继。同一 SSRC 合法重启时保留首包。证据、候选存储与控制等待有界。
 - 旧尾部超窗缺口。[GStreamer jitterbuffer](https://gstreamer.freedesktop.org/documentation/rtpmanager/rtpjitterbuffer.html) 对迟到与丢失作有限等待。BYE 已由协议确认时，旧代缺口仍需报告，残缺单元不能交付，成员只允许退场一次。保留错误类型与发送方身份校验。
 - Linux 同次接收可共用观测时刻，Windows 每项单独记录。两端复用接收水位与批次交接，需防较晚批次越过另一通道已观测、尚未发布的 BYE。D103 并行显示缺少入口时间另查。
+
+### 2026-12-30 12:35:16 RKMPP e940575d 构建
+
+为复核 D97、D98、D103 单视频成员离开时的接收、排空和换源，将 codex/hdmi-out e940575d 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 399715，211/211 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 79cad6bf5519c7c3f3bd327b0e2a65aaa8d6f2082199a4c0b2299492b61cd9ef，未发现 RPATH 或 RUNPATH。12 条告警来自 AudioCodecResolverNode 读取弃用的 FFmpeg 音频能力字段。本次仅构建 RKMPP。
