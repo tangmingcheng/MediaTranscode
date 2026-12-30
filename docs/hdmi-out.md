@@ -5362,3 +5362,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 复跑 D87。第 2 帧首个中段 FU 序列 1883、SSRC 2462510252、时间戳 695801755 未转发。原片派生流 943 帧，视频 19590 报、RTCP 5，转发与两端载荷摘要一致，仅缺该包，抓包与套接字无丢弃，FFmpeg、转发均退出 0。首个缺口在 4.312 ms，第 247 帧前 6248145 字节。
 - 11:04:53.269 记录 window_exceeded，pending=65、window=64，HEVC FU continuation without start。53.287 首次快照 321 报、1 处不连续，提交完整首帧，prefix_drain_accepted=1、first_frame=1。53.520 运行图确认同一缺口，57.170 完整 CRA 清参考，57.287 硬解首帧。等待关键帧 244、跳过 RASL 4。未扩大 5000000 字节限额。
 - 准入 694、硬解和 RGA 各 692，软件帧 0，drain_requests=0，尾差 2 帧仍待查。HDMI 接受 347 次，均值 100.808 ms、P95 上界 158.335 ms、峰值 475.822 ms，边 6 丢弃 345。无音频漂移。单核均值/峰值 10.46%/37.70%，RSS 143 点 13560→25236 KiB，图载荷峰 9670036 字节，8698 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=3。停源后等待新输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。保留 MPP client 12 提示，桌面恢复 4K30。
+
+### 2026-12-30 RKMPP D88 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，相邻 FU 乱序未误报丢包，退出观测中断
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 swap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 仅将第 2 帧的 1120 延至 1121 后发送，SSRC 1174624957、时间戳 3809334729。转发还原与原序 SHA-256 一致。收发两端均见 1119→1121→1120→1122，共 943 帧、视频 19591 包、RTCP 5，转发与两端线上摘要一致，内核与套接字丢弃均 0。FFmpeg、转发退出 0。
+- 11:07:39.080 首次探测 259 报，提交 5 个单元，discontinuities=0、prefix_drain_accepted=0、first_frame=1。39.326 硬解首帧。重排缺口 0。末次观测提交 462 次，均值 100.562 ms、P95 上界 158.335 ms、峰值 342.205 ms。边 6 丢弃 479。无音频漂移。
+- 11:08:03.414 之后两台主机的控制连接均关闭，未获得 CLI 退出记录。末次单核均值/峰值 18.95%/41.88%，RSS 110 点 13680→26328 KiB，压力失败、workerErrors 均 0，stalledIntervals=1。保留 MPP client 12 提示。重连核实本轮进程已退出并恢复 4K30 桌面，未计完整验收。
