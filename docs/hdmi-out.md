@@ -5518,3 +5518,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 未改包，SSRC 304772365，19591 个 RTP 序号连续、943 个 marker、943 个独立时间戳、RTCP 5，转发与两端双路摘要一致，抓包与套接字丢弃 0。FFmpeg、转发均退出 0。11:39:48.691 首次探测 259 报，提交 5 个单元，首帧可用。
 - 最后一个视频包后 20.197 ms 收到匹配的 RTCP BYE。显示顺序末三个 PTS 为 1138210080、1138211580、1138213080。准入与送解均 943，损坏、抑制、乱序缺口均 0，最后送解 1138211580、最后交付 1138210080，drain_requests=0，硬解及 RGA 各 941 帧，软件 0。与 D88A 相同，未注入乱序仍少两帧。A-2 提交 462 次，均值 107.920 ms、P50/P95/P99 上界 105.906/159.384/161.481 ms、峰值 327.799 ms，边 6 丢弃 479，显示边计数只能解释 941 帧。
 - 11:40:16.529 等待输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 12.46%/34.41%，RSS 143 点 3244→26748 KiB，图载荷峰 9674350 字节，10805 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=3。纯视频无 A/V 漂移。已恢复桌面 4K30。
+
+### 2026-12-30 RKMPP D98 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，同进程两次无损输入仍跳过第二段完整 IDR
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 clean，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令，首段结束后等待 8 秒，第二段不修改。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两次发送与转发均退出 0。SSRC 1211503916、1357634936 各 19591 个 RTP，逐源无断号，各 943 个 marker 和 943 个独立时间戳，各 5 个 RTCP，匹配 BYE 在末包后 10.201/20.169 ms。转发与两端双路摘要相同。板机入口 captured 39192、received by filter 39193，内核丢弃 0。按端口的 20317→3079 跨 SSRC，源抓包与套接字丢弃 0。
+- 首段 11:42:06.133 交付首帧，停源后 A-2 提交停在 462。第二段首个 SR 与首个 RTP 抓包时间相同，11:42:29.761 记录 generation=1 的时钟依据。IDR 时间戳 3964302029，序号 3079–3329，4.161 ms 内收齐。33.819 才从第 247 帧 CRA（3964677029）接入，距新源首包 4057.846 ms。33.820 清旧参考，33.932 交付恢复首帧，34.003 显示恢复。
+- 时钟等待 1 包、抑制 250 包、关键帧等待 245 个单元、跳过 4 个 RASL，损坏和弃置均 0。准入与送解 1636，硬解和 RGA 各 1632，软件帧 0，drain_requests=0。A-2 累计提交 808 次，均值 115.664 ms、P50/P95/P99 上界 112.198/165.675/167.772 ms、峰值 332.419 ms，边 6 丢弃 824。两段累计仍差 4 帧，不能归结为网络丢包。
+- 11:42:57.600 等待输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 13.68%/38.71%，RSS 220 点 13484→25112 KiB，图载荷峰 9674350 字节，18928 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=5。纯视频无 A/V 漂移，已恢复桌面 4K30。
