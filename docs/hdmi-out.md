@@ -6183,3 +6183,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 抓包纠正上述预期：新 SSRC 3614336965 首 RTP 为 1798617798286920 µs，旧 BYE 289120 µs（秒内），新 SR 289241 µs，比旧 BYE 晚 121 µs。转发器先读到 RTP，初始 SR 尚未缓存。未覆盖新 SR 早到。16:03:18.309 新源证据 age_ms=20，18.321 解码恢复。
 - 边 11/19 容量 7/12，从首帧接纳，边 10 峰值 2，推取 1886，无队列压力。准入、硬件编码、离线解码各 1886，出口 RTP 37164 无序号或 TS CC 缺口。CLI caller_stop 与离线解码退出 0。
 - A-2 提交 940，均值 111.540 ms，P95 桶上界 163.578 ms，峰值 327.540 ms。VLC 抽帧可见运动，迟到 5 次 11–78 ms，缩略图告警。单核平均/峰值 44.74/184.62%，193 次 RSS 首/峰/末 11904/32040/32040 KiB。桌面恢复 4K30，未拔插，不计目标场景通过。
+
+### 2026-12-30 16:07:48 RKMPP b5142f0d 构建
+
+为核对 D137 调度入口全局编码账户及首报顺序，将 codex/hdmi-out b5142f0d 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1226726，105/105 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 4c724ce10c109161040ad890f168528bcaf28edb12952b7e0199e1daa42c5517，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
