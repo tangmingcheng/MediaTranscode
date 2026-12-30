@@ -5645,3 +5645,18 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd102b.h265 -map 0:v:0 -
 - 发布/转发抓包 19667/28413 个 TCP 包，重组后 122229/119628 个 RTP 包，抓包内核丢弃和 RTP 断号均 0，最大间隔 50.453/78.236 ms。发布 9289 帧、相邻时间戳差均为 1500，最大 NAL 142819 字节。发布离线解码 9289 帧退出 0，保留 MPP client 12 driver is not ready 提示。
 - 12:15:26 发布、12:15:34 加入。MediaMTX 把 1472 字节 RTP 包重新分包至不超过 1452 字节并换 SSRC。按 RTP 时间戳、VCL NAL 类型、大小及 SHA-256 核对，转发 8794 帧对应发布帧 496–9289，无内容变化或中间缺帧。发布末包到对应转发首包的抓包时间差中位 0.492 ms、P95 1.358 ms、峰值 45.422 ms。本轮服务器未报丢弃，此前的 51 次丢弃仍保留。
 - VLC 49 张抽帧确认水扇动作变化，播放中迟到 10/13 ms，buffer deadlock prevented 2 次，另有 D3D11 纹理、表面及缩略图告警。停源提示 10 秒无数据后另有 5 次迟到 9373–9439 ms。CLI 单核均值/峰值 24.61%/34.22%，RSS 522 点 3300→25728 KiB，图载荷峰 20770643 字节，37922 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。主动停止时 VideoEncodeNode 报载荷等待取消，caller_stop 退出 0，桌面恢复 4K30。未做现场热插拔。
+
+### 2026-12-30 RKMPP D103 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项双段无损对照复现换源首帧和排空缺口
+
+使用 173a8107 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 clean + clean。 同一 CLI 下执行两次下列 FFmpeg 命令，间隔 8 秒，第二段无注入。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd103.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63103 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd103-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd103- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd103.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 水扇 HEVC 两次发送，SSRC 2112093402、3821912870 各 19591 个 RTP、943 个 marker 和独立时间戳、5 个 RTCP，分别在尾包后 20.188/20.237 ms 收到 BYE。无注入、逐源无断号，转发器和两端双路摘要相同，两次 FFmpeg 和转发退出 0，三处抓包及套接字丢弃均 0。
+- 第二段首包与 SR 同时，IDR 序号 1721–1971、时间戳 2793985265，17.603 ms 收齐。等待时钟证据 1 包、抑制 250 包、等关键帧 245 单元、跳过 4 个 RASL，损坏和弃置均 0。12:23:21.947 从第 247 帧 CRA（2794360265）接入，距新源首包 4058.950 ms，22.057 交付恢复首帧。准入 1636、硬解及源 RGA 各 1632，drain_requests=0，软件帧 0。A-1 离线，A-2 接受 805 次且全部缺接收时间，无法量化显示延迟，边 16/17 丢弃 96/827。
+- 编码支路 RGA、硬编、离线解码各 1593，分段 902/691，首段起始帧差与解码器尾差另核。TS/RTP 31717 报、RTCP 15，序号及 TS 连续，PCR 最大间隔 91.518 ms，超期 0。PTS 1591 次差 1500、一次差 1114500，恢复 PES 为非 IDR，发送间隔 12382.191 ms。离线 FFmpeg 报时间戳跳变 12366666 µs 及 MPP client 12 driver is not ready，退出 0。VLC 13 张抽帧可见运动，迟到 11 次 8–11407 ms，另有纹理及缩略图告警。
+- 12:23:45.826 等待输入，主动停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 32.22%/86.60%，RSS 235 点 6192→31940 KiB，图载荷峰 15238650 字节，31672 次预约释放平衡，压力失败、workerErrors 均 0，stalledIntervals=5。已恢复桌面 4K30，本轮不计通过。
