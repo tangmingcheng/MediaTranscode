@@ -1149,6 +1149,7 @@ void RawRtpInputNode::logIngressBatchTelemetry() const
                 " suppressed_packets=" + std::to_string(admission->suppressedPackets) +
                 " skipped_rasl=" + std::to_string(admission->skippedLeadingPictures) +
                 " damage_recoveries=" + std::to_string(admission->recoveries) +
+                " retired_duplicates=" + std::to_string(admission->retiredDuplicates) +
                 " restart_probes=" + std::to_string(admission->restartProbes) +
                 " confirmed_restarts=" + std::to_string(admission->confirmedRestarts) +
                 " closing_gap_packets=" + std::to_string(admission->closingGapPackets));

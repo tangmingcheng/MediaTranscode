@@ -54,7 +54,10 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
       // polymorphic_allocator::new_object injects the same resource into the
       // PMR deque constructor through uses_allocator construction.
       m_pending(makeMediaLineageUnique<std::pmr::deque<PendingItem>>(m_allocation)),
-      m_pendingCapacity(2 * (reorder.windowPackets + 1)) {}
+      m_pendingCapacity(2 * (reorder.windowPackets + 1))
+{
+    m_recent.reserve(reorder.windowPackets);
+}
 
 ::media::Result<bool> MediaRtpInputProtocolSession::confirmRestart(
     MediaRtpPacket& packet, std::int64_t observedAtNs)
@@ -62,6 +65,12 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
     if (hasPending() || observedAtNs <= 0 || !packet.receivedAtNs || *packet.receivedAtNs <= 0)
         return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "RTP restart requires a timed packet and drained pending items"));
+    // Sequence probation verifies continuity, not novelty. Exclude packets
+    // already consumed before the retirement fence, including a replayed run.
+    if (std::find(m_recent.begin(), m_recent.end(), PacketIdentity{packet}) != m_recent.end()) {
+        if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.retiredDuplicates;
+        return ::media::Result<bool>::success(false);
+    }
     // A valid packet interval (especially for audio) can exceed the jitter
     // budget. Bound membership probation by the planned sender timeout.
     auto confirmed = m_reorder->confirmRestart(packet,
@@ -124,8 +133,13 @@ const MediaRtpInputProtocolSession::PendingItem& MediaRtpInputProtocolSession::p
 void MediaRtpInputProtocolSession::consumeFront()
 {
     // Count once at ordered consumption, never on a preparation retry.
-    if (const auto* packet = std::get_if<MediaRtpPacket>(&m_pending->front());
-        packet && m_config.streamKind == MediaStreamKind::Video) {
+    const auto* packet = std::get_if<MediaRtpPacket>(&m_pending->front());
+    if (packet) {
+        if (m_historyCursor == m_recent.size()) m_recent.emplace_back(*packet);
+        else m_recent[m_historyCursor] = PacketIdentity{*packet};
+        if (++m_historyCursor == m_reorder->windowPackets()) m_historyCursor = 0;
+    }
+    if (packet && m_config.streamKind == MediaStreamKind::Video) {
         if (m_waitingForClockEvidence) ++m_videoAdmission.clockWaitPackets;
         else if (m_depacketizer->suppressesTimestamp(packet->timestamp)) {
             ++m_videoAdmission.suppressedPackets;

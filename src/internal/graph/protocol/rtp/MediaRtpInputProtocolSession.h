@@ -11,6 +11,7 @@
 #include <deque>
 #include <memory>
 #include <variant>
+#include <vector>
 
 namespace media::ffmpeg::graph {
 struct MediaRtpInputDrainSnapshot final {
@@ -29,6 +30,7 @@ struct MediaRtpVideoAdmission final {
     std::uint64_t suppressedPackets = 0;
     std::uint64_t skippedLeadingPictures = 0;
     std::uint64_t recoveries = 0;
+    std::uint64_t retiredDuplicates = 0;
     std::uint64_t restartProbes = 0;
     std::uint64_t confirmedRestarts = 0;
     std::uint64_t closingGapPackets = 0;
@@ -57,6 +59,14 @@ struct MediaRtpAccessUnitAdmission final {
 // transport belong to the caller. A pending front survives payload backpressure.
 class MediaRtpInputProtocolSession final {
 public:
+    struct PacketIdentity final {
+        std::uint32_t ssrc;
+        std::uint32_t timestamp;
+        std::uint16_t sequence;
+        explicit PacketIdentity(const MediaRtpPacket& packet) noexcept
+            : ssrc(packet.ssrc), timestamp(packet.timestamp), sequence(packet.sequenceNumber) {}
+        bool operator==(const PacketIdentity&) const = default;
+    };
     using PendingItem = std::variant<MediaRtpPacket,
         std::pair<MediaRtpDiscontinuity, std::uint64_t>>;
     static ::media::Result<MediaRtpInputProtocolSession> create(
@@ -128,6 +138,8 @@ private:
     MediaLineageAllocationScope m_allocation;
     MediaLineageUniquePtr<std::pmr::deque<PendingItem>> m_pending;
     std::size_t m_pendingCapacity;
+    std::vector<PacketIdentity> m_recent;
+    std::size_t m_historyCursor = 0;
     struct ReservedAccessUnit final {
         std::uint32_t timestamp;
         std::int64_t firstReceivedAtNs;

@@ -55,7 +55,8 @@ MediaSourcePreparationStoragePlanner::protocolWorkingSet(
     const auto packetHeaders = multiply(packets,
         2 * sizeof(MediaRtpPacket) + sizeof(std::chrono::steady_clock::time_point) +
         sizeof(std::uint16_t) + sizeof(MediaRtpDiscontinuity));
-    const auto parser = add(packetPayload, packetHeaders);
+    const auto history = multiply(reorder.windowPackets, sizeof(MediaRtpInputProtocolSession::PacketIdentity));
+    const auto parser = add(add(packetPayload, packetHeaders), history);
     // enqueueReordered moves packet payloads but retains result descriptors
     // until return. PendingItem is a variant, not a MediaRtpPacket header.
     // At most N packets and N discontinuities can be produced by one push

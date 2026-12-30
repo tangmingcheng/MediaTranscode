@@ -61,6 +61,7 @@ public:
         return gap.reason == MediaRtpDiscontinuityReason::SequenceGap && missing > 0 && missing <= m_config.windowPackets;
     }
     void reset() noexcept;
+    std::size_t windowPackets() const noexcept { return m_config.windowPackets; }
     std::size_t bufferedPackets() const noexcept { return m_pending.size(); }
     std::optional<uint32_t> sourceSsrc() const noexcept { return m_ssrc; }
 
