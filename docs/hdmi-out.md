@@ -6115,3 +6115,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 15:31:02.724 codec_resolver.decoder.runtime 至 02.875 compile.begin 间隔 151 ms，D133 为 309 ms。02.735582 主线程采到 rockchip_drm_lastclose，02.794169、02.856317 采到 drm_get_edid，非调用次数。02.900 解码首帧，03.137 分支首帧相隔 237 ms；03.163 边 19 首次接纳。两边首包 offered=1。
 - 边 10 峰值 7，推取 1886 无丢弃。编码 1886，末次恢复 offered=1019 blocked=18 waiting_for_access=27 accepted_media=974。出口 RTP 36250 无序号或 TS CC 缺口，离线解码 1841 帧退出 0。CLI caller_stop 退出 0。
 - A-2 提交 933，均值 107.246 ms，P95 桶上界 167.772 ms，峰值 472.639 ms。VLC 抽帧可见运动，迟到 5 次 10–77 ms，缩略图告警。单核平均/峰值 44.04/89.36%，282 次 RSS 首/峰/末 6308/31808/31808 KiB。桌面恢复 4K30，未拔插，未计完整验收。
+
+### 2026-12-30 15:37:05 RKMPP 277c0511 构建
+
+为验证 D134 首帧就绪至初始订阅的等待，将 codex/hdmi-out 277c0511 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1098341，12/12 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 f044858b0ed94975933d76681361904b8a95506a15c009082fd29f516fd9fa84，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
