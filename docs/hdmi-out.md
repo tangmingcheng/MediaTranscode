@@ -5682,3 +5682,17 @@ D97、D98、D103 在完整原包、匹配 BYE 下每段少两帧，换源还跳�
 ### 2026-12-30 12:35:16 RKMPP e940575d 构建
 
 为复核 D97、D98、D103 单视频成员离开时的接收、排空和换源，将 codex/hdmi-out e940575d 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 399715，211/211 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 79cad6bf5519c7c3f3bd327b0e2a65aaa8d6f2082199a4c0b2299492b61cd9ef，未发现 RPATH 或 RUNPATH。12 条告警来自 AudioCodecResolverNode 读取弃用的 FFmpeg 音频能力字段。本次仅构建 RKMPP。
+
+### 2026-12-30 RKMPP D104 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项双段换源首个 IDR 接入且两次排空
+
+使用 e940575d 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 clean，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令，首段结束后等待 8 秒，第二段不修改。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- FFmpeg 两次及转发均退出 0。SSRC 1543939974、3092544599 各 19591 包、943 个 marker、5 个 RTCP，逐源序号连续。双端抓包与转发器摘要一致，抓包与套接字丢弃为 0。BYE 分别滞后尾包 20.311/9.926 ms，重排时限 20.21056 ms，水位越过截止 0.105/0.115 ms。
+- 12:43:27.432、51.364 分别在准入 943/1886 后排空，drain_requests=2。第二段 IDR 序号 1705–1955，时间戳 2560167169，首末包相距 4.219 ms。35.683 准入，35.696 解码器返回首帧。接收间隔 8293.005214 ms，PTS 2630216812→2630963183。等待时钟、等待关键帧、抑制、损坏及弃置均 0。硬解和 RGA 均 1886 帧，无软件帧。D98 的迟至 CRA 才接入与尾部缺帧均未复现。
+- A-2 提交 935 次，边 6 丢弃 951。从接收到屏幕提交均值 114.324 ms，P50/P95/P99 上界 111.673/165.675/168.821 ms，峰值 335.763 ms。12:44:03.552 等待输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。保留 MPP client 12 driver is not ready 提示。
+- 单核均值/峰值 15.15%/38.30%，RSS 227 点 2464→25116 KiB，图载荷峰 9674350 字节，21028 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=4。无音频，已恢复 4K30 桌面。额外观察命令首次误传数字已重查，停机后一轮辅助抓包解析的 PID 输出被截断，已重跑并核对无残留。仅作诊断，未目视，不计整项通过。
