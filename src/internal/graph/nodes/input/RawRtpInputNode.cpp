@@ -279,9 +279,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     const auto now = std::chrono::steady_clock::now();
     const std::int64_t nowNs = mediaSteadyClockNowNs();
-    // An unconsumed replay owner is already outside the ring. Do not
-    // advance idle time or seal past it while a preceding event is pending.
-    if (!m_pendingReplay) {
+    // Replay and partially consumed leases are no longer visible to the
+    // capture watermarks. Their entries must advance timers in arrival order.
+    if (!m_pendingReplay && (!m_runtimeIngressBatch || !orderedRtpDrainEnabled())) {
         auto status = advanceRtpTimers(context, nowNs, std::nullopt);
         if (!status) return processProgress(status);
     }
@@ -302,10 +302,10 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         return processProgress(emitOutput(context, "packet", packet));
     }
 
-    if (!m_pendingReplay && sharedRtpDrainEnabled()) {
-        auto sealed = sealSharedRtpInput(context);
+    if (!m_pendingReplay && (m_decoderDrain || sharedRtpDrainEnabled())) {
+        auto sealed = m_decoderDrain ? sealDecoderInput(context) : sealSharedRtpInput(context);
         if (!sealed) return processProgress(::media::Status::failure(sealed.error()));
-        if (sealed.value()) return processWaiting();
+        if (sealed.value()) return m_drainDecoderOnDeparture ? processProgress() : processWaiting();
     }
     auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, closedClockMember());
     if (!timeout) return processProgress(::media::Status::failure(timeout.error()));
@@ -945,12 +945,13 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             m_closingSuccessorSsrc = successor;
         }
     }
+    const bool ordered = orderedRtpDrainEnabled();
     auto observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs,
-        sharedRtpDrainEnabled() ? MediaRtpByeHandling::PreserveMemberForDrain : MediaRtpByeHandling::InvalidateMember);
+        ordered ? MediaRtpByeHandling::PreserveMemberForDrain : MediaRtpByeHandling::InvalidateMember);
     if (!observation) return ::media::Status::failure(observation.error());
-    if (sharedRtpDrainEnabled() && observation.value().tracker.senderDeparture &&
+    if (ordered && observation.value().tracker.senderDeparture &&
         !observation.value().tracker.rejection && !observation.value().tracker.invalidated && !observation.value().retireAssembly) {
-        auto begun = m_syncGroup->beginSharedRtpDeparture(m_config.streamKind, *observation.value().tracker.senderDeparture);
+        auto begun = beginRtpDeparture(*observation.value().tracker.senderDeparture);
         if (!begun) return ::media::Status::failure(begun.error());
         if (!begun.value()) {
             observation = m_protocol->prepareRtcp(datagram, observedAtNs, evaluationAtNs, MediaRtpByeHandling::InvalidateMember);
@@ -1091,6 +1092,7 @@ void RawRtpInputNode::resetState() noexcept
     m_protocol.reset();
     m_videoTimeline.reset();
     m_drainDecoderOnDeparture = false;
+    m_decoderDrain.reset();
     m_plannedReorderDelayNs = 0;
     m_config = {};
     m_accessUnitEnvelope = {};

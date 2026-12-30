@@ -8,6 +8,7 @@
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <string>
 
 namespace media::ffmpeg::graph {
@@ -42,12 +43,38 @@ namespace media::ffmpeg::graph {
     return Result::success(MediaOutputCommitReservation::hold(
         std::move(authority).value().retainPublicationAuthority()));
 }
+bool RawRtpInputNode::orderedRtpDrainEnabled() const noexcept
+{
+    return m_drainDecoderOnDeparture || sharedRtpDrainEnabled();
+}
+
 bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 {
     return !m_preparedSource && m_syncGroup &&
         m_syncGroup->plan().domainRole == MediaAvSyncDomainRole::SharedSourceOutput &&
         m_syncGroup->plan().members == MediaTranscodeStreamSet::AudioVideo &&
         m_syncGroup->plan().projectMpegTsOutput.has_value();
+}
+
+::media::Result<bool> RawRtpInputNode::beginRtpDeparture(const MediaRtpSenderDeparture& departure)
+{
+    using Result = ::media::Result<bool>;
+    if (!m_drainDecoderOnDeparture)
+        return m_syncGroup->beginSharedRtpDeparture(m_config.streamKind, departure);
+    if (m_decoderDrain) {
+        const auto& member = m_decoderDrain->member;
+        if (member.ingressGeneration != departure.ingressGeneration || member.ssrc != departure.ssrc)
+            return Result::failure(::media::ErrorInfo::invalidArgument("RTP departure changed its closing member"));
+        return Result::success(true); // A repeated BYE cannot extend the original cutoff.
+    }
+    if (departure.ingressGeneration == (std::numeric_limits<std::uint64_t>::max)())
+        return Result::failure(::media::ErrorInfo::invalidArgument("RTP ingress generation exhausted"));
+    auto member = makeMediaAvSourceDrainMember(departure.ingressGeneration, departure.ssrc,
+        MediaAvSourceCloseReason::SenderLeft, departure.observedAtNs, m_plannedReorderDelayNs);
+    if (!member) return Result::failure(member.error());
+    // The prepared ring uses a nonzero key. The first RTP generation is zero.
+    m_decoderDrain.emplace(DecoderDrain{member.value(), departure.ingressGeneration + 1});
+    return Result::success(true);
 }
 
 ::media::Status RawRtpInputNode::retireMember(
@@ -78,7 +105,8 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     const MediaPreparedRawRtpReplayDatagram* replay)
 {
     using Result = ::media::Result<IngressDisposition>;
-    if (!sharedRtpDrainEnabled()) return Result::success(IngressDisposition::Process);
+    if (!orderedRtpDrainEnabled())
+        return Result::success(IngressDisposition::Process);
     // Only reorder scheduling uses the replay epoch. Membership and the
     // close deadline always refer to the datagram's original observation.
     const auto throughNs = replay ? replay->observedAtNs : entry.observedAtNanoseconds;
@@ -88,6 +116,10 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         return Result::success(IngressDisposition::Retry);
     if (!m_preparedReceiver) return Result::failure(::media::ErrorInfo::notInitialized(
         "RTP successor retention requires its bounded capture receiver"));
+    if (m_drainDecoderOnDeparture) {
+        if (!m_decoderDrain) return Result::success(IngressDisposition::Process);
+        return routeClosingIngress(entry, replay, m_decoderDrain->member, m_decoderDrain->retentionKey);
+    }
     auto authority = m_syncGroup->reserveGenerationArbitration();
     if (!authority) return Result::failure(authority.error());
     const auto drain = m_syncGroup->sourceDrainSnapshot();
@@ -164,6 +196,10 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 
 std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() const
 {
+    if (m_decoderDrain) {
+        const auto& member = m_decoderDrain->member;
+        return MediaRtpClosedClockMember{member.ingressGeneration, member.ssrc, member.closeDeadlineNs};
+    }
     if (!sharedRtpDrainEnabled()) return std::nullopt;
     const auto drain = m_syncGroup->sourceDrainSnapshot();
     if (!drain) return std::nullopt;
@@ -177,7 +213,7 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     std::int64_t throughNs, std::optional<MediaRtpUdpChannel> observedChannel)
 {
     const auto now = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(throughNs));
-    if (!sharedRtpDrainEnabled()) {
+    if (!orderedRtpDrainEnabled()) {
         auto status = queueClockTransition(context, throughNs);
         if (!status || !m_events.empty()) return status;
         return m_protocol->expire(now);
@@ -237,6 +273,33 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
         return Result::success(std::nullopt);
     if (tail.assembly == MediaRtpAssemblyState::Incomplete) discardUnassembledPackets();
     return watermark;
+}
+
+::media::Result<bool> RawRtpInputNode::sealDecoderInput(MediaGraphExecutionContext& context)
+{
+    using Result = ::media::Result<bool>;
+    const auto& member = m_decoderDrain->member;
+    auto watermark = sealingWatermark(member);
+    if (!watermark) return Result::failure(watermark.error());
+    if (!watermark.value()) return Result::success(false);
+
+    auto marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::DrainDecoder,
+        member.ingressGeneration);
+    if (auto status = retireMember(context, member); !status) return Result::failure(status.error());
+    if (auto status = releaseSuccessor(m_decoderDrain->retentionKey); !status)
+        return Result::failure(status.error());
+    if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+            "rtp_source_drain stage=decoder_boundary ingress_generation=" + std::to_string(member.ingressGeneration) +
+            " ssrc=" + std::to_string(member.ssrc) +
+            " reorder_ns=" + std::to_string(member.closeDeadlineNs - member.observedAtNs) +
+            " watermark_after_cutoff_ns=" + std::to_string(*watermark.value() - member.closeDeadlineNs) +
+            " accepted_frontier=" + std::to_string(m_nextIngressSequence - 1));
+    // A deferred transfer is retried by FFmpegNodeRuntime before this node
+    // can read any successor. Do not broadcast a graph-wide flush or EOF.
+    m_decoderDrain.reset();
+    if (auto status = emitOutput(context, "packet", marker); !status) return Result::failure(status.error());
+    return Result::success(true);
 }
 
 ::media::Result<bool> RawRtpInputNode::sealSharedRtpInput(MediaGraphExecutionContext& context)

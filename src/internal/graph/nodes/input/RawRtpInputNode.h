@@ -71,6 +71,7 @@ private:
                                          std::int64_t observedAtNs);
     void discardUnassembledPackets() noexcept;
     bool sharedRtpDrainEnabled() const noexcept;
+    bool orderedRtpDrainEnabled() const noexcept;
     ::media::Status retireMember(MediaGraphExecutionContext& context, const MediaAvSourceDrainMember& member);
     ::media::Status releaseSuccessor(std::uint64_t retentionKey);
     ::media::Result<std::optional<std::int64_t>> sealingWatermark(const MediaAvSourceDrainMember& member);
@@ -78,6 +79,8 @@ private:
         std::optional<MediaRtpUdpChannel> observedChannel);
     std::optional<MediaRtpClosedClockMember> closedClockMember() const;
     ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
+    ::media::Result<bool> beginRtpDeparture(const MediaRtpSenderDeparture& departure);
+    ::media::Result<bool> sealDecoderInput(MediaGraphExecutionContext& context);
     enum class IngressDisposition { Process, Retained, Retry };
     ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
@@ -99,6 +102,11 @@ private:
     MediaBufferRef m_preparedPendingPacket;
     bool m_generationEnded = false;
     std::optional<MediaAvSourceDrainMember> m_sealedSharedMember;
+    struct DecoderDrain {
+        MediaAvSourceDrainMember member;
+        std::uint64_t retentionKey;
+    };
+    std::optional<DecoderDrain> m_decoderDrain;
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSsrc;
     bool m_awaitingSuccessor = false;
