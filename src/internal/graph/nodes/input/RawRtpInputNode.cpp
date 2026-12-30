@@ -996,7 +996,10 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         }
     }
     auto status = publishClockObservation(context, std::move(observation).value(), evaluationAtNs, nullptr);
-    if (status && rememberDeparture) m_reportedDeparture.assign(datagram.begin(), datagram.end());
+    if (status && rememberDeparture) {
+        m_reportedDeparture.assign(datagram.begin(), datagram.end());
+        m_reportedDepartureObservedNs = observedAtNs;
+    }
     return status;
 }
 

@@ -85,7 +85,7 @@ private:
     ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
     ::media::Result<IngressDisposition> routeClosingIngress(const MediaRtpIngressBatchEntry& entry,
-        const MediaPreparedRawRtpReplayDatagram* replay, const MediaAvSourceDrainMember& member,
+        const MediaPreparedRawRtpReplayDatagram* replay, const MediaRtpClosedClockMember& member,
         std::uint64_t retentionKey);
     std::int64_t m_plannedReorderDelayNs = 0;
     void resetState() noexcept;
@@ -123,6 +123,7 @@ private:
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSsrc;
     std::vector<std::uint8_t> m_reportedDeparture;
+    std::int64_t m_reportedDepartureObservedNs = 0;
     std::uint64_t m_duplicateDepartures = 0;
     bool m_awaitingSuccessor = false;
     std::optional<MediaPreparedRawRtpReplayDatagram> m_pendingReplay;
