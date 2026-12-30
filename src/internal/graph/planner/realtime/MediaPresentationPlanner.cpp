@@ -7,6 +7,7 @@ extern "C" {
 #include "internal/graph/planner/realtime/MediaRealtimeEdgePolicyPlanner.h"
 #ifdef MT_HAVE_DRM_PRESENTATION
 #include "internal/display/drm/DrmPresentationTarget.h"
+#include "internal/display/drm/DrmScanoutLease.h"
 #elif defined(_WIN32)
 #include "internal/display/windows/WindowsPresentationTarget.h"
 #endif
@@ -47,6 +48,10 @@ Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
 #if defined(MT_HAVE_DRM_PRESENTATION) || defined(_WIN32)
     MediaPresentationBranches branches{{}, edges.metadata, edges.videoFrame, total.value()};
     branches.targets.reserve(ports.size());
+#ifdef MT_HAVE_DRM_PRESENTATION
+    auto planningCards = media::display::DrmScanoutLease::PlanningCards::acquire(ports);
+    if (!planningCards) return Plan::failure(planningCards.error());
+#endif
     for (const auto& port : ports) {
 #ifdef MT_HAVE_DRM_PRESENTATION
         auto target = media::display::planDrmPresentation(port, width, height, surfaceFormat);
