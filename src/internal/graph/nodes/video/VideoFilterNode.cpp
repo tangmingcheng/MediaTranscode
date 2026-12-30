@@ -1,4 +1,5 @@
 #include "internal/graph/nodes/video/MediaVideoFrameReadinessBinding.h"
+#include "internal/graph/nodes/video/MediaVideoFrameReadinessPlanCodec.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 
@@ -180,6 +181,14 @@ bool VideoFilterNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
         "VideoFilterNode requires planned execution options"));
     auto execution = MediaVideoFilterExecutionPlanCodec::decode(*options);
     if (!execution) return ::media::Status::failure(execution.error());
+    auto readiness = MediaVideoFrameReadinessPlanCodec::decode(*options);
+    if (!readiness) return ::media::Status::failure(readiness.error());
+    // Only a readiness producer publishes ownership of consumed allocations.
+    // Input/output cardinality is independently enforced for ingress timing.
+    m_captureInputReferences = execution.value().inputConsumption.has_value() && readiness.value().has_value();
+    if (m_captureInputReferences && !sourceReferenceResource())
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "Immediate readiness producer requires a planned input reference resource"));
     if (m_lineageRegistry && m_lineageIdentity != mediaVideoFilterLineageIdentity(execution.value().timing))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Video filter execution differs from its registered lineage role"));
@@ -655,9 +664,11 @@ void VideoFilterNode::resetRuntimeState() noexcept
         auto reserved = context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
         if (!reserved) return ::media::Status::failure(reserved.error());
         firstOutput.emplace(std::move(reserved).value());
-        auto references = MediaFfmpegPayloadReferences::capture(*m_lineageState->pendingFrame, sourceReferenceResource());
-        if (!references) return ::media::Status::failure(references.error());
-        m_lineageState->pendingInputAllocations = std::move(references).value();
+        if (m_captureInputReferences) {
+            auto references = MediaFfmpegPayloadReferences::capture(*m_lineageState->pendingFrame, sourceReferenceResource());
+            if (!references) return ::media::Status::failure(references.error());
+            m_lineageState->pendingInputAllocations = std::move(references).value();
+        }
     }
     auto failure = MediaVideoFrameReadinessBinding::guard(nodeOptions(context));
     if (!failure) return ::media::Status::failure(failure.error());
@@ -750,7 +761,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
         if (m_executionPlan->inputConsumption) {
             if (!m_lineageState->acceptedInputOutputCount ||
                 *m_lineageState->acceptedInputOutputCount != 0 ||
-                !m_lineageState->pendingInputAllocations)
+                (m_captureInputReferences && !m_lineageState->pendingInputAllocations))
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Immediate filter produced output outside its admitted single-input consumption"));
             ++*m_lineageState->acceptedInputOutputCount;
         }

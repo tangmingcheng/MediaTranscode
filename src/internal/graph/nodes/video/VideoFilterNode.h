@@ -121,6 +121,7 @@ private:
     bool m_firstInputDiagnosticEmitted = false;
     bool m_firstOutputDiagnosticEmitted = false;
     std::optional<MediaVideoFilterExecutionPlan> m_executionPlan;
+    bool m_captureInputReferences = false;
     std::optional<MediaHardwareDescriptor> m_inputContract;
     std::optional<MediaHardwareDescriptor> m_outputContract;
     std::uint64_t m_drmPrimeInputFrames = 0;
