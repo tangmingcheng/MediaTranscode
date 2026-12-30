@@ -5611,3 +5611,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd102.h265 -map 0:v:0 -f
 - 预检仅保留末 1254 个字符，进程号被截为 94，未通过身份核对。已按启动时完整 PID 297294 核对程序后停止，桌面恢复 4K30。保留校验并扩大观测窗口后再试。
 - V4L2 连续 1773 帧，A-1 离线，A-2 提交 886 次，均值 55.318 ms、P95 上界 56.623 ms、峰值 73.370 ms。边 9/10 丢弃 242/886。编码 DRM PRIME 1773 帧、软件帧 0。发布/转发 14429/10394 个 RTP，序号连续，抓包内核丢弃均 0，服务器从 1472 重新分包至 1452 字节。转发 1274 帧逐 VCL 对齐发布帧 500–1773。发布端离线解码 1773 帧退出 0，保留 MPP client 12 driver is not ready 提示。
 - VLC 7 张抽帧仅见桌面，buffer deadlock prevented 2 次，D3D11 纹理、表面及缩略图告警，停源提示 10 秒无数据后 5 次迟到 9367–9432 ms。CLI 单核均值/峰值 23.89%/29.95%，RSS 102 点 13284→26984 KiB，图载荷峰 20774885 字节，7334 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。caller_stop 退出 0，本轮不计通过。
+
+### 2026-12-30 RKMPP D102A HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + RTSP Publish HEVC 1920×1080p60 CBR 12000 kb/s，第 63 项接收进程核对中止
+
+使用 173a8107 与 D67 的 ffenv 默认库 560734e83-mt-async-reencode-thread-a8865b46、92aec19-mt-pps-cbr-0bba7904。仅采集信号源桌面 1080p60，接收安全检查误用已退出的旧进程号，未启动水扇播放器。CLI 仅视频，A/V 漂移不适用。VLC 通过 MediaMTX v1.22.1 接收，核对发布及播放连接。FFmpeg 仅读取停机后按序重组的发送数据。
+
+```sh
+/usr/bin/v4l2-ctl -d /dev/video11 --query-dv-timings --get-dv-timings -C power_present
+$MTX/mediamtx $MTX/hdmi.yml
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtsp --progress-timeout-ms 12000 --output rtsp://127.0.0.1:8554/hdmi --video-codec hevc --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63102 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd102a-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd102a- --scene-path=$OUT --rtsp-tcp rtsp://$BOARD:8554/hdmi
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd102a.h265 -map 0:v:0 -f null -
+```
+
+- VLC 被上轮预检命令中的旧 PID 误判为未就绪。事后按实际 PID、命令行与控制端口核对退出，桌面恢复 4K30。后续只从新进程取 PID，并独立检查停止与桌面恢复结果。
+- V4L2 连续 1593 帧，A-1 离线，A-2 提交 796 次，均值 55.503 ms、P95 上界 56.623 ms、峰值 74.149 ms。边 9/10 丢弃 254/795。编码 DRM PRIME 1592 帧、软件帧 0。发布/转发 RTP 13383/9272，序号连续，两侧抓包内核丢弃均 0，网卡抓包 2511、过滤器接收 2513。重新分包后 1074 帧逐 VCL 对齐发布帧 519–1592。发布离线解码 1592 帧退出 0，保留 MPP client 12 driver is not ready 提示。
+- VLC 6 张抽帧仅见桌面，buffer deadlock prevented 2 次，D3D11 纹理、表面及缩略图告警，停源提示 10 秒无数据后 5 次迟到 9361–9426 ms。CLI 单核均值/峰值 24.11%/29.79%，RSS 92 点 13280→26896 KiB，图载荷峰 20757810 字节，6410 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。主动停止时 CaptureInputNode 报输出通道关闭，caller_stop 退出 0，不计通过。
