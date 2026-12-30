@@ -6001,3 +6001,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 每段 FFmpeg 各 19591 RTP、943 marker，两次和转发器均退出 0，转发共 39183 RTP、10 RTCP。首段第 360 marker 序号 10633、时间戳 2319479432，复制一份仅将 SSRC 3608215079 换成 3608215078。入口仍有原源，抓包内核丢弃 0。
 - 14:41:22.636 await_departure，22.656 节点 1 报 Unsupported: RTP source identity changed; shared playback session requires replanning。准入 360、损坏 0，节点 15、5 随后取消。CLI 自行退出 1。A-2 提交 166，均值 109.824 ms，P95 桶上界 160.432 ms，峰值 462.295 ms。网络 TS 317 帧，6163 RTP 无序号缺口，离线解码 317 退出 0，VLC 抽帧可见首段运动、迟到 12 次 11–93 ms，另有纹理及缩略图告警。
 - 单核平均/峰值 70.70/86.49%，45 次 RSS 首/峰/末 13260/31592/31468 KiB。桌面恢复 4K30，未拔插。
+
+### 2026-12-30 14:47:27 RKMPP 25dae8c5 构建
+
+为复核 D127 外源单包隔离及重排清空后身份跟踪，将 codex/hdmi-out 25dae8c5 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 897329，159/159 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 8117b574fdbefae6653e2538094200507ed0a0f94db874fae4da94033922dd45，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
