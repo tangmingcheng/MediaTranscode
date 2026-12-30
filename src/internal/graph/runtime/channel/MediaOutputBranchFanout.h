@@ -37,11 +37,17 @@ private:
         bool awaitingControl = false;
         bool underPressure = false;
         bool requestedRecovery = false;
+        std::uint64_t beforeSubscription = 0;
+        std::uint64_t inactive = 0;
+        std::uint64_t waitingForAccess = 0;
+        std::uint64_t blocked = 0;
+        std::uint64_t accepted = 0;
     };
     MediaChannelPushResult deliver(Subscription& subscription, MediaBufferRef buffer,
                  MediaBranchPublicationBoundary boundary);
     MediaNodeProcessResult controlResultLocked();
 
+    std::uint64_t m_mediaOffered = 0;
     bool m_eofPublished = false;
     MediaBufferRef m_pendingControl;
     std::shared_ptr<MediaNodeWakeup> m_controlWakeup;

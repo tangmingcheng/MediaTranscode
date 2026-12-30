@@ -35,6 +35,7 @@ namespace media::ffmpeg::graph {
     m_subscriptions.push_back({std::move(branch), edge, std::move(channel), gate,
                               gate == MediaBranchStartGate::RandomAccessUnit,
                               ::media::ErrorInfo::allocationFailed("Output branch replica allocation failed")});
+    m_subscriptions.back().beforeSubscription = m_mediaOffered;
     return ::media::Status::success();
 }
 
@@ -58,10 +59,17 @@ MediaChannelPushResult MediaOutputBranchFanout::deliver(
         return " output_id=" + std::to_string(subscription.branch->id()) +
             " edge=" + std::to_string(subscription.edge.value) +
             " capacity=" + std::to_string(publication.capacity) +
-            " queued=" + std::to_string(publication.queued);
+            " queued=" + std::to_string(publication.queued) +
+            " offered=" + std::to_string(m_mediaOffered) +
+            " before_subscription=" + std::to_string(subscription.beforeSubscription) +
+            " inactive=" + std::to_string(subscription.inactive) +
+            " waiting_for_access=" + std::to_string(subscription.waitingForAccess) +
+            " blocked=" + std::to_string(subscription.blocked) +
+            " accepted_media=" + std::to_string(subscription.accepted);
     };
     switch (publication.outcome) {
     case MediaQueuePushOutcome::WouldBlock:
+        if (!control) ++subscription.blocked;
         if (!control && subscription.gate == MediaBranchStartGate::RandomAccessUnit)
             subscription.awaitingRandomAccess = true;
         if (!subscription.underPressure) {
@@ -73,10 +81,14 @@ MediaChannelPushResult MediaOutputBranchFanout::deliver(
     case MediaQueuePushOutcome::Accepted:
         if (boundary == MediaBranchPublicationBoundary::RandomAccessUnit)
             subscription.awaitingRandomAccess = false;
-        if (!control && subscription.underPressure) {
-            subscription.underPressure = false;
-            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
-                                    "fanout.recovered" + detail());
+        if (!control) {
+            ++subscription.accepted;
+            if (subscription.underPressure || subscription.accepted == 1) {
+                const auto event = subscription.underPressure ? "fanout.recovered" : "fanout.first_media";
+                subscription.underPressure = false;
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeChannel,
+                                        event + detail());
+            }
         }
         break;
     case MediaQueuePushOutcome::Dropped:
@@ -130,8 +142,12 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
         "fanout cannot overtake a pending control"));
     const bool control = boundary == MediaBranchPublicationBoundary::Control;
     if (control && source->isEof()) m_eofPublished = true;
+    if (!control) ++m_mediaOffered;
     for (auto& subscription : m_subscriptions) {
-        if (subscription.branch->state() != MediaRuntimeBranchState::Running) continue;
+        if (subscription.branch->state() != MediaRuntimeBranchState::Running) {
+            if (!control) ++subscription.inactive;
+            continue;
+        }
         if (source->isFlush() && subscription.gate == MediaBranchStartGate::RandomAccessUnit)
             subscription.awaitingRandomAccess = true;
         if (control) {
@@ -139,6 +155,7 @@ MediaOutputBranchFanout::ProcessResult MediaOutputBranchFanout::publish(
             continue;
         }
         if (subscription.awaitingRandomAccess && boundary == MediaBranchPublicationBoundary::Ordinary) {
+            ++subscription.waitingForAccess;
             // Wait for the consumer to make room before asking the encoder.
             // Actual admission remains authoritative when the IDR arrives.
             if (recoveryRequest && subscription.underPressure && !subscription.requestedRecovery &&
