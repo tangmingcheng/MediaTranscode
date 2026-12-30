@@ -5938,3 +5938,18 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 14:20:55 RKMPP 0fc8bf50 构建
 
 为验证并行 HDMI 经共享 RGA 复制后的入口时间，将 codex/hdmi-out 0fc8bf50 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 795962，9/9 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 9cba2ed7572474659e24883f9bf4f64051f6ecbcc7ee3ae1d7682588f9fb71d3，未发现 RPATH 或 RUNPATH。板端 ffmpeg-rkmpp-92aec19-pps-cbr/src/libavfilter/vf_vpp_rkrga.c:425 每次输入调用一次，rkrga_common.c:1436–1447 在 async_depth=0 时写入后立即出队，运行期逐次检查单输出。仅在 RKMPP 编译。
+
+### 2026-12-30 RKMPP D124 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项紧邻交接并行显示入口时间复核
+
+使用 0fc8bf50 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。其余未改。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd124.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63124 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd124-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd124- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd124.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两段各 19591 RTP、943 帧，另有 10 RTCP。两次 FFmpeg、转发器退出 0，三处抓包和入口套接字丢弃 0。旧 SSRC 1188858816 复合 BYE 与新 SSRC 1583882241 首包抓包时间均为 1798611773269773 µs。14:22:53.293 首段排空 943，53.297 新关键帧准入，53.304 首帧返回，累计硬解 1886。
+- A-2 提交 930、延迟样本 930，accepted_unmeasured、sink_unmeasured、invalid_time 均 0，接收到提交平均 106.661 ms，P50/P95/P99 桶上界 104.333/162.529/166.724 ms，最大 465.765 ms。D119 同样 930 次提交均无入口时间。该指标不含外部屏幕显示耗时。两名独立审查者均对 0fc8bf50 入口时间传递静态复审通过。
+- 边 16/17 丢弃 154/956。硬编输入 1845，输出 2 边 19 出现 7 次 7/7 未接纳，前 6 次各有一次恢复 IDR 接纳，最后一次在 14:23:08.939，未观察到后继恢复。TS 交付 1827，差额 18 帧尚不能逐帧归因。36066 RTP 报，RTP 与 TS 连续，PTS 有 8 处步长偏离 1500，最大 17616。离线解码 1827 帧退出 0。VLC 13 张场景帧抽查 6 张可见运动，迟到 5 次 11–78 ms，另有纹理及缩略图告警。
+- 单核均值/峰值 42.94%/86.02%，RSS 201 点 3196→32372 KiB，35392 次载荷预约释放平衡，压力失败与 workerErrors 为 0，stalledIntervals=3。14:23:21.214 等待输入，主动停止取消接收，CLI 退出 0。桌面恢复 4K30，未拔插，仅确认本次入口计时修复。
