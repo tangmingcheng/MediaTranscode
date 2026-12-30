@@ -5532,3 +5532,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 首段 11:42:06.133 交付首帧，停源后 A-2 提交停在 462。第二段首个 SR 与首个 RTP 抓包时间相同，11:42:29.761 记录 generation=1 的时钟依据。IDR 时间戳 3964302029，序号 3079–3329，4.161 ms 内收齐。33.819 才从第 247 帧 CRA（3964677029）接入，距新源首包 4057.846 ms。33.820 清旧参考，33.932 交付恢复首帧，34.003 显示恢复。
 - 时钟等待 1 包、抑制 250 包、关键帧等待 245 个单元、跳过 4 个 RASL，损坏和弃置均 0。准入与送解 1636，硬解和 RGA 各 1632，软件帧 0，drain_requests=0。A-2 累计提交 808 次，均值 115.664 ms、P50/P95/P99 上界 112.198/165.675/167.772 ms、峰值 332.419 ms，边 6 丢弃 824。两段累计仍差 4 帧，不能归结为网络丢包。
 - 11:42:57.600 等待输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 13.68%/38.71%，RSS 220 点 13484→25112 KiB，图载荷峰 9674350 字节，18928 次预约释放平衡，压力失败和 workerErrors 均 0，stalledIntervals=5。纯视频无 A/V 漂移，已恢复桌面 4K30。
+
+### 2026-12-30 RKMPP D99 HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + RTP H.264 1920×1080p60 CBR 12000 kb/s，第 56 项接收准备中止
+
+使用 173a8107 与 D67 默认配套库。SSH 终端在 SDP 校验值首行折行，接收准备中止，未启动 VLC 或水扇播放，只捕获源电脑桌面。事后按两行各 32 位传回摘要，已核对原文件和本地副本 SHA-256 相同。
+
+```sh
+/usr/bin/v4l2-ctl -d /dev/video11 --query-dv-timings --get-dv-timings -C power_present
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd99.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd99.h264 -map 0:v:0 -f null -
+```
+
+- 入口 1080p60、A-1 离线、A-2 4K30。V4L2 采集 838 帧，0–837 连续。A-1 等待 703 次，A-2 提交 419 次，均值 54.321 ms、P95 上界 59.507 ms、峰值 60.076 ms。边 10/11 丢弃 134/417。硬件编码 769，软件帧 0。出口 RTP 8994 报，收发两端均无断号，最大发送间隔 26.601 ms，最大 NAL 66959 字节，提交报文合计 8999，发送超期 0。离线解码 769 帧退出 0，保留 MPP client 12 driver is not ready 提示。
+- CLI 单核均值/峰值 35.48%/47.57%，RSS 50 点 3372→28888 KiB，图载荷峰 20795183 字节，3264 次预约释放平衡，工作线程错误、压力失败及 stalledIntervals 均 0，纯视频无 A/V 漂移。调用方中止，CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，桌面恢复 4K30。接收抓包按命令行与 PID 定向停止，退出 −1。
