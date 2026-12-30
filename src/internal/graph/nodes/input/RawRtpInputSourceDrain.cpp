@@ -59,7 +59,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 // Separate receive workers may publish a new sender before the old BYE.
 // Keep the candidate out of the active clock and reorder state. The existing
 // prepared suffix owns its packets until a verified retirement releases them.
-::media::Status RawRtpInputNode::retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::uint16_t sequence,
+::media::Status RawRtpInputNode::retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::optional<std::uint16_t> sequence,
     const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay)
 {
     const auto generation = m_protocol->generation();
@@ -76,8 +76,11 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     if (m_departureWait) {
         // RFC 3550 A.1: a consecutive pair establishes a competing sender.
         auto& wait = *m_departureWait;
-        wait.confirmed |= sequence == static_cast<std::uint16_t>(wait.lastSequence + 1);
-        wait.lastSequence = sequence;
+        if (sequence) {
+            if (wait.lastSequence)
+                wait.confirmed |= *sequence == static_cast<std::uint16_t>(*wait.lastSequence + 1);
+            wait.lastSequence = sequence;
+        }
     } else {
         m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, sequence, false});
         m_closingSuccessorSsrc = successor;
@@ -194,7 +197,30 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
             return routeClosingIngress(entry, replay, {wait.generation, wait.source, wait.deadlineNs},
                 wait.generation + 1);
         }
-        if (!m_decoderDrain) return Result::success(IngressDisposition::Process);
+        if (!m_decoderDrain) {
+            const auto source = m_protocol->sourceSsrc();
+            if (!m_replanOnIdentityChange || m_awaitingSuccessor || !source ||
+                entry.channel != MediaRtpUdpChannel::Rtcp)
+                return Result::success(IngressDisposition::Process);
+            // Separate sockets can deliver a successor SR before its first RTP.
+            // No member is closing yet, so only a foreign SR can open probation.
+            const auto& config = m_protocol->clockConfig();
+            const auto bytes = std::span<const std::uint8_t>(
+                reinterpret_cast<const std::uint8_t*>(entry.bytes.data()), entry.bytes.size());
+            auto compound = MediaRtcpCompoundParser::parse(bytes, {config.compositionMode, config.tracker.requireCname});
+            if (!compound) return Result::failure(compound.error());
+            for (const auto packet : compound.value()) {
+                if (!packet.senderReport) continue;
+                const auto sender = packet.senderReport->ssrc;
+                if (sender == *source || sender == m_retiredSsrc) continue;
+                auto retained = retainBeforeDeparture(*source, sender, std::nullopt, entry,
+                    replay ? &replay->storage : nullptr);
+                if (!retained) return Result::failure(retained.error());
+                break;
+            }
+            // The current member still owns its part of a mixed compound.
+            return Result::success(IngressDisposition::Process);
+        }
         const auto& member = m_decoderDrain->member;
         return routeClosingIngress(entry, replay, {member.ingressGeneration, member.ssrc, member.closeDeadlineNs},
             m_decoderDrain->retentionKey);

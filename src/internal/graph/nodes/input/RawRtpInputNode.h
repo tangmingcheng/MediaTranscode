@@ -111,13 +111,13 @@ private:
         std::uint64_t generation;
         std::uint32_t source;
         std::int64_t deadlineNs;
-        std::uint16_t lastSequence;
+        std::optional<std::uint16_t> lastSequence;
         bool confirmed;
     };
     std::uint64_t m_discardedCandidateDatagrams = 0;
     bool m_replanOnIdentityChange = false;
     std::optional<DepartureWait> m_departureWait;
-    ::media::Status retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::uint16_t sequence,
+    ::media::Status retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::optional<std::uint16_t> sequence,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay);
     ::media::Status checkDepartureWait(std::int64_t atNs, bool idle);
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
