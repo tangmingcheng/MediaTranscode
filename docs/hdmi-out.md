@@ -6033,3 +6033,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 入口 39182 RTP、10 RTCP。新源 492590385 首包 1798613956369636 µs，比旧源 3641016793 BYE 早 2136 µs。14:59:16.369 await_departure，16.392 decoder_boundary，16.399 完整关键帧。隔离丢弃 0，准入、硬解均 1886，CLI 退出 0，未证明时钟过期分支实际执行。
 - 节点 11 VideoOutputFanout 的输入边 10 推取 1886，输出边 11 推取 1848（含控制的队列计数，clear_calls=1），两边 dropped=0。硬件传递、过滤、编码 1847，编码前差 39，与 D128 一致。编码提交最大间隔 9382.709 ms。边 19 在 14:59:16.509、17.424、21.291、21.840 满载 7/7，均恢复。TS/RTP 36526 包无序号或 CC 缺口，离线解码 1835 帧退出 0，编码后差 12。调度器序号 902→903 最大 PTS 间隔 9291.082 ms，不能将间隔全部归为丢帧。
 - A-2 提交 932，均值 114.397 ms，P95 桶上界 161.481 ms，峰值 9436.686 ms。VLC 抽帧见两段运动，迟到 17 次 11–8423 ms。单核平均/峰值 35.77/83.77%，225 次 RSS 首/峰/末 13316/32508/32508 KiB。恢复桌面 4K30，未拔插，未计完整验收。
+
+### 2026-12-30 15:03:42 RKMPP 8c335589 构建
+
+为逐分支核对 D128/D129 的原始帧与编码输出差额，将 codex/hdmi-out 8c335589 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 956068，10/10 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 4bce76d63bb86a0a078b209fce782c5f0f6f2df1735c815f92fc99822e669723，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
