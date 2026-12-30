@@ -5389,3 +5389,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 11:10:39.813 首次快照 259 报、提交 5 个单元，discontinuities=0、prefix_drain_accepted=0、first_frame=1。40.065 硬解首帧，PTS 2714701320。准入 943，损坏、弃置、抑制、重排缺口均 0。硬解、RGA 各 941，软件帧 0。HDMI 接受 462 次，均值 114.489 ms、P95 上界 163.578 ms、峰值 348.232 ms，边 6 丢弃 479。
 - 最后一个 RTP 后 20.299 ms 收到同 SSRC 的 RTCP BYE。按显示顺序末三帧 PTS 为 2716111320、2716112820、2716114320。解码最后输出为其中第一帧，drain_requests=0。两帧尾差在无缺包时仍存在，需核查单路直显的代际排空。
 - 停源后等待新输入，调用方停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 11.53%/34.04%，RSS 149 点 3244→25664 KiB，图载荷峰 9674350 字节、11001 次预约释放平衡，压力失败与 workerErrors 均 0，stalledIntervals=4。无音频漂移。保留 MPP client 12 提示，桌面恢复 4K30。
+
+### 2026-12-30 RKMPP D89 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，首个 IDR 损坏且限额内无下一随机访问点的拒绝记录
+
+使用 173a8107 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 preflight，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 第 1 帧中段 FU 从 62 01 14 改为 62 00 14，序号 201、SSRC 3778540842、时间戳 2235272774。943 帧、视频 19591 报、RTCP 5，转发与两端摘要相同，仅此一处非法头，序号连续，抓包内核丢弃均 0。FFmpeg 与转发退出 0。
+- 11:13:20.845 保留 HEVC RTP payload NAL header is invalid。首个快照 271 报，第 300 次 3873 报，均无完整随机访问点，未提交访问单元，未排空，无首帧。第 247 帧前已有 6249345 字节。11:13:24.171 触及容量保护，实收 4935137/5000000 字节，保留 85777556/1015116486 字节，原错 AllocationFailed: raw RTP capture exhausted shared storage while a probe snapshot was retained。
+- CLI 自行退出 1。41 次采样，累计单核峰值 20.8%，RSS 3240→25592 KiB，无运行图、HDMI 提交或漂移，未取得进程退出后的套接字丢弃计数。保留 MPP client 12 提示，桌面恢复 4K30。本负例证实损坏首帧未准入，不计为成功启动。
