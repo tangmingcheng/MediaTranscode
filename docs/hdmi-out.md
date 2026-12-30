@@ -5711,3 +5711,16 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次排空，准入、硬解及源 RGA 各 1886，等待时钟、等待关键帧、抑制、损坏和弃置均 0。D103 丢首个 IDR 与尾帧缺失均未复现。A-1 离线，A-2 提交 933 次，全部缺接收时间。边 16/17 丢弃 168/953。边 9/10 均收发 1886，分发后边 11 收发 1850，均未报队列丢弃。首次解码 PTS 694716392，编码支路首个硬件传递 PTS 694771892，差 37 个帧周期，首帧差异发生在该支路帧率转换之前。
 - 支路 RGA 与硬编均 1849，软件帧 0。TS/RTP 36646 报、RTCP 15，序号及 TS 连续，PCR 最大间隔 89.437 ms，超期和未发布超时为 0。PES 与离线解码各 1847 帧（906+941）。1844 次 PTS 增量 1500，907 号非 IDR 跨段增量 744000，发包间隔 8266.697 ms。915 号 IDR 增量 2699，间隔 30.040 ms。分发、编码与发送帧差待查。离线 FFmpeg 退出 0，保留 MPP client 12 driver is not ready 提示。VLC 14 张场景帧中抽查 6 张可见动作变化，迟到 10 次 11–7287 ms，另有纹理及缩略图告警。
 - 12:47:55.322 等待输入，停止时 RawRtpInputNode 报 Cancelled，caller_stop 退出 0。单核均值/峰值 36.35%/92.15%，RSS 230 点 13412→32024 KiB，图载荷峰 15284493 字节，36109 次预约与释放平衡，压力失败、workerErrors 均 0，stalledIntervals=4。桌面已恢复 4K30。未目视拔插，本轮不计整项通过。
+
+### 2026-12-30 RKMPP D106 RTP HEVC 2560×1440p60 11531 kb/s → HDMI OUT 3840×2160p30 直显，未重编码、RC 不适用，第 10 项换源交叠导致时间轴退出
+
+使用 e940575d 与 D67 ffenv 正式路径的 FFmpeg 92aec19-mt-pps-cbr-0bba7904 和 MPP 560734e83-mt-async-reencode-thread-a8865b46，D46 水扇 HEVC 输入。临时转发模式 overlap，源机回环 62384/62385 分别转到板机 61884/61885。直显无网络输出及 VLC，未要求现场操作。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段的最后一个 RTP 包和 BYE，第二段开始时先发首段 BYE，再发第二段原始 SR 与完整 IDR，紧接着释放首段尾包。两次 FFmpeg 之间不额外等待。
+
+```sh
+$CLI --media-id hdmi-rtp-reg --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --progress-timeout-ms 12000 --no-audio --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 保留 A 的末包 19997 与 BYE，发送顺序为 A 的 BYE、B 首个 IDR、A 末包。FFmpeg 两次及转发均 0，SSRC 3458641702、799574561 各 19591 报、943 marker、5 个 RTCP。逐源均不断号，转发与两端摘要相同，抓包丢弃 0。
+- 板机抓包中 B 首帧序号 3998–4248，时间戳 1351905542，末包在 BYE 后 19.415 ms。A 末包在 BYE 后 19.528 ms，晚于 B 首帧 113 µs，仍在 20.111804 ms 窗内。12:50:56.093 冻结边界，56.096 排空 943，最后 PTS 1095974635。56.099 准入 B 的完整关键帧，随后 RawRtpInputNode 及 worker 报 InvalidArgument: Video generation has no forward ingress interval，CLI 自行退出 1。准入计数 944，损坏、弃置及等待时钟均 0。
+- 中止时 A-2 接受 464 次，未取得最终图报告和退出后的套接字丢弃。RSS 80 点 3256→26440 KiB，进程累计单核最高 17.8%，无音频。保留 MPP client 12 driver is not ready，桌面恢复 4K30。该项失败。
