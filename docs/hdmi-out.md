@@ -5884,3 +5884,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两段 FFmpeg 各 943 marker、19591 RTP，均退出 0；转发器退出 0，共 39183 RTP、10 RTCP，入口抓包内核丢弃 0。首段尾包 (24590,1825987042,32598001) 与第二段序号 8541 后重放的 159 字节 RTP 间隔 14.215903 秒，SHA-256 均为 70978e1e2a76f723399a695938f9d2251606f1ec7b64a36ff95199b4673f278d。
 - 13:54:53.171 排空 943，13:55:01.434 返回新首帧，07.374 重排超时从 8546 跳到 24590（窗口 64）。17.102 仅累计排空 1304，少 582 帧。restart_probes=2，confirmed_restarts=1，retired_duplicates=0，抑制 1 包。进程仍在运行但媒体不再正常推进。
 - A-2 提交 645，均值 142.100 ms，P95 桶上界 162.529 ms，峰值 9842.399 ms。RSS 222 点 13680→25144 KiB，单核均值/峰值 11.20%/38.50%。13:55:29.216 等待输入，主动停止接收取消，caller_stop 退出 0。桌面恢复 4K30，无音频、未拔插。
+
+### 2026-12-30 13:57:59 RKMPP 5f9e446a 构建
+
+为复测 D121 同源重启后旧 RTP 尾包误跳，将 codex/hdmi-out 5f9e446a 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 704861，29/29 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 23c9552639fe64e292fa00330d65d09dd42016999be6b934057af46f901c832c，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。两名独立审查者对 5f9e446a 单源直接接收路径静态复审通过。多输入合成连续会话、窗口外旧包和 Windows 实流不在该结论内。
