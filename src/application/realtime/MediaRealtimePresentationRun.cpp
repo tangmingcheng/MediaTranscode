@@ -26,11 +26,13 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         return failure(ErrorInfo::unsupported("Direct display requires a single video input without network outputs"));
     auto prepare = [&]() -> Result<MediaPresentationGraph> {
         using Built = Result<MediaPresentationGraph>;
+        auto ports = MediaPresentationPlanner::preparePorts(request.hdmiPortIds);
+        if (!ports) return Built::failure(ports.error());
         if (request.input.type != RealtimeInputType::Hdmi) {
             auto source = MediaPacketPresentationSource::prepare(request, control.stopToken());
             if (!source) return Built::failure(source.error());
             const auto& video = source.value().stream;
-            auto display = MediaPresentationPlanner::planBranches(request.hdmiPortIds,
+            auto display = MediaPresentationPlanner::planBranches(*ports.value(),
                 video.width, video.height, source.value().surface.format, &source.value());
             if (!display) return Built::failure(display.error());
             control.setActiveStage(Stage::ExecutableGraphBuild);
@@ -40,7 +42,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::runPresentation(
         if (!input) return Built::failure(input.error());
         const auto* facts = input.value().captureFacts();
         if (!facts) return Built::failure(ErrorInfo::notInitialized("missing capture facts"));
-        auto plan = MediaPresentationPlanner::planCapture(*facts, request.hdmiPortIds);
+        auto plan = MediaPresentationPlanner::planCapture(*facts, *ports.value());
         if (!plan) return Built::failure(plan.error());
         control.setActiveStage(Stage::ExecutableGraphBuild);
         return MediaPresentationGraphBuilder::build(std::move(input).value(), std::move(plan).value());

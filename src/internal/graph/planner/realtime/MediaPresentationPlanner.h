@@ -7,6 +7,7 @@
 #include "internal/graph/model/MediaTranscodeStreamSet.h"
 #include "internal/graph/model/MediaRealtimeEdgePolicySet.h"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@ namespace media::ffmpeg::graph {
 
 struct MediaPipelinePlan;
 struct MediaPacketPresentationSource;
+struct MediaPreparedPresentationPorts;
 
 struct MediaPresentationEndpoint {
     std::string portId;
@@ -44,13 +46,14 @@ struct MediaPresentationPlan {
 class MediaPresentationPlanner final {
 public:
     static std::string sinkIdentity(std::size_t index);
+    static Result<std::shared_ptr<MediaPreparedPresentationPorts>> preparePorts(std::span<const std::string> ports);
     static Result<MediaPresentationBranches> planBranches(
-        std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
+        MediaPreparedPresentationPorts& prepared, int width, int height, AVPixelFormat surfaceFormat,
         const MediaPacketPresentationSource* packet);
     static Result<MediaSharedPresentationPlan> planShared(
         const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture,
-        MediaTranscodeStreamSet streams, std::span<const std::string> ports);
+        MediaTranscodeStreamSet streams, MediaPreparedPresentationPorts& prepared);
     static Result<MediaPresentationPlan> planCapture(
-        const MediaCaptureInputFacts& input, std::span<const std::string> ports);
+        const MediaCaptureInputFacts& input, MediaPreparedPresentationPorts& prepared);
 };
 } // namespace media::ffmpeg::graph

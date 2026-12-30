@@ -18,6 +18,23 @@ struct DrmScanoutLease::Master {
     Master& operator=(const Master&) = delete;
     ~Master() { if (fd >= 0) ::close(fd); }
 
+    Result<void, DrmScanoutFailure> activate()
+    {
+        using Activation = Result<void, DrmScanoutFailure>;
+        if (!reservations.empty()) return Activation::success();
+        // Authentication alone does not establish ownership on vendor kernels.
+        if (drmSetMaster(fd) != 0) {
+            const int error = errno;
+            return Activation::failure({ErrorInfo::ioFailure("dedicated HDMI requires DRM master", error),
+                error == EBUSY ? Wait::DisplayOwner : Wait::None});
+        }
+        if (drmSetClientCap(fd, DRM_CLIENT_CAP_ASPECT_RATIO, 1) != 0)
+            return Activation::failure({ErrorInfo::ioFailure("enable DRM mode aspect metadata", errno), Wait::None});
+        if (drmSetClientCap(fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0)
+            return Activation::failure({ErrorInfo::ioFailure("enable DRM atomic modesetting", errno), Wait::None});
+        return Activation::success();
+    }
+
     const std::string path;
     const int fd;
     std::mutex imports;
@@ -71,6 +88,23 @@ DrmScanoutLease::PlanningCards::acquire(std::span<const std::string> ports)
     return Batch::success(std::move(batch));
 }
 
+Status DrmScanoutLease::PlanningCards::probe(DrmPortLease& port)
+{
+    auto current = port.snapshot();
+    if (!current) return Status::failure(current.error());
+    if (current.value().connection == DRM_MODE_DISCONNECTED) return Status::success();
+    std::lock_guard lock(m_registry->mutex);
+    const auto found = std::ranges::find(m_cards, current.value().card, &Master::path);
+    // A connection after inventory is probed during the final scanout acquisition.
+    if (found == m_cards.end()) return Status::success();
+    auto& card = **found;
+    {
+        std::lock_guard access(drmPrimaryAccess());
+        if (auto active = card.activate(); !active) return Status::failure(active.error().error);
+    }
+    return port.probeModes(card.fd, current.value().connectorId);
+}
+
 DrmScanoutLease::PlanningCards::~PlanningCards()
 {
     std::lock_guard lock(m_registry->mutex);
@@ -98,18 +132,7 @@ Result<std::unique_ptr<DrmScanoutLease>, DrmScanoutFailure> DrmScanoutLease::acq
         if (opened->fd < 0) return Lease::failure({ErrorInfo::ioFailure("open KMS card", errno), Wait::None});
     }
     auto& master = opened ? *opened : *existing->second;
-    if (master.reservations.empty()) {
-        // Authentication alone does not establish ownership on vendor kernels.
-        if (drmSetMaster(master.fd) != 0) {
-            const int error = errno;
-            return Lease::failure({ErrorInfo::ioFailure("dedicated HDMI requires DRM master", error),
-                error == EBUSY ? Wait::DisplayOwner : Wait::None});
-        }
-        if (drmSetClientCap(master.fd, DRM_CLIENT_CAP_ASPECT_RATIO, 1) != 0)
-            return Lease::failure({ErrorInfo::ioFailure("enable DRM mode aspect metadata", errno), Wait::None});
-        if (drmSetClientCap(master.fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0)
-            return Lease::failure({ErrorInfo::ioFailure("enable DRM atomic modesetting", errno), Wait::None});
-    }
+    if (auto status = master.activate(); !status) return Lease::failure(status.error());
     access.unlock();
     if (auto refreshed = port.probeModes(master.fd, found.value().connectorId); !refreshed)
         return Lease::failure({refreshed.error(), Wait::None});

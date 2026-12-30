@@ -135,15 +135,14 @@ private:
 };
 } // namespace
 
-Planned planDrmPresentation(const std::string& portId, int width, int height, AVPixelFormat format)
+Planned planDrmPresentation(std::unique_ptr<DrmPortLease> lease, int width, int height, AVPixelFormat format)
 {
     if (format != AV_PIX_FMT_NV12 || width <= 0 || height <= 0)
         return Planned::failure(ErrorInfo::unsupported("unverified DRM presentation source layout"));
-    auto lease = DrmPortLease::acquire(portId);
-    if (!lease) return Planned::failure(lease.error());
-    auto route = planScanout(*lease.value(), width, height);
+    if (!lease) return Planned::failure(ErrorInfo::notInitialized("missing prepared DRM port"));
+    auto route = planScanout(*lease, width, height);
     if (!route) return Planned::failure(route.error().error);
-    return Planned::success(std::make_unique<DrmTarget>(std::move(lease).value(),
+    return Planned::success(std::make_unique<DrmTarget>(std::move(lease),
         std::move(route).value(), width, height));
 }
 } // namespace media::display

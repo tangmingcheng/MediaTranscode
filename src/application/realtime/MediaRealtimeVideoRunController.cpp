@@ -652,6 +652,12 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             preparedExecutable.emplace(std::move(composition.value().executable));
         } else {
             enterStage(MediaRealtimeVideoRunStage::Preflight);
+            std::shared_ptr<MediaPreparedPresentationPorts> ports;
+            if (!request.hdmiPortIds.empty()) {
+                auto preparedPorts = MediaPresentationPlanner::preparePorts(request.hdmiPortIds);
+                if (!preparedPorts) return returnFailure(preparedPorts.error(), MediaRealtimeVideoRunStage::Preflight);
+                ports = std::move(preparedPorts).value();
+            }
             auto preflightResult =
                 MediaRealtimeRtpTranscodePlanner::preflight(request, control.stopToken());
             if (!preflightResult) {
@@ -697,9 +703,9 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             }
 
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
-            if (!request.hdmiPortIds.empty()) {
+            if (ports) {
                 auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan,
-                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, prepared.streamSet, request.hdmiPortIds);
+                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, prepared.streamSet, *ports);
                 if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
                 display.emplace(MediaPresentationAttachment{std::move(branch).value(), {}});
             }

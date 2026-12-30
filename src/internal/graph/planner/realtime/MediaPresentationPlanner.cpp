@@ -8,6 +8,7 @@ extern "C" {
 #ifdef MT_HAVE_DRM_PRESENTATION
 #include "internal/display/drm/DrmPresentationTarget.h"
 #include "internal/display/drm/DrmScanoutLease.h"
+#include "internal/display/drm/DrmPortLease.h"
 #elif defined(_WIN32)
 #include "internal/display/windows/WindowsPresentationTarget.h"
 #endif
@@ -23,18 +24,53 @@ std::string MediaPresentationPlanner::sinkIdentity(std::size_t index)
     return "output.display." + std::to_string(index);
 }
 
-Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
-    std::span<const std::string> ports, int width, int height, AVPixelFormat surfaceFormat,
-    [[maybe_unused]] const MediaPacketPresentationSource* packet)
+struct MediaPreparedPresentationPorts {
+    std::vector<std::string> ids;
+#ifdef MT_HAVE_DRM_PRESENTATION
+    std::unique_ptr<media::display::DrmScanoutLease::PlanningCards> cards;
+    std::vector<std::unique_ptr<media::display::DrmPortLease>> leases;
+#endif
+};
+
+Result<std::shared_ptr<MediaPreparedPresentationPorts>> MediaPresentationPlanner::preparePorts(
+    std::span<const std::string> ports)
 {
-    using Plan = Result<MediaPresentationBranches>;
-    if (ports.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
-        return Plan::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
+    using Plan = Result<std::shared_ptr<MediaPreparedPresentationPorts>>;
+    if (ports.empty()) return Plan::failure(ErrorInfo::invalidArgument("missing presentation ports"));
     std::set<std::string_view> unique;
     for (const auto& id : ports) {
         if (id.empty() || !unique.insert(id).second)
             return Plan::failure(ErrorInfo::invalidArgument("HDMI outputs require distinct non-empty port_id values"));
     }
+    auto prepared = std::make_shared<MediaPreparedPresentationPorts>();
+    prepared->ids.assign(ports.begin(), ports.end());
+#ifdef MT_HAVE_DRM_PRESENTATION
+    auto cards = media::display::DrmScanoutLease::PlanningCards::acquire(ports);
+    if (!cards) return Plan::failure(cards.error());
+    prepared->cards = std::move(cards).value();
+    for (const auto& id : ports) {
+        auto lease = media::display::DrmPortLease::acquire(id);
+        auto failure = [&](ErrorInfo error) {
+            error.message = "HDMI port_id=" + id + " " + error.message;
+            return Plan::failure(std::move(error));
+        };
+        if (!lease) return failure(lease.error());
+        if (auto status = prepared->cards->probe(*lease.value()); !status)
+            return failure(status.error());
+        prepared->leases.push_back(std::move(lease).value());
+    }
+#endif
+    return Plan::success(std::move(prepared));
+}
+
+Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
+    MediaPreparedPresentationPorts& prepared, int width, int height, AVPixelFormat surfaceFormat,
+    [[maybe_unused]] const MediaPacketPresentationSource* packet)
+{
+    const auto& ports = prepared.ids;
+    using Plan = Result<MediaPresentationBranches>;
+    if (ports.empty() || width <= 0 || height <= 0 || surfaceFormat == AV_PIX_FMT_NONE)
+        return Plan::failure(ErrorInfo::invalidArgument("missing presentation surface or port facts"));
     MediaGraphQueueParameters queues{};
     queues.metadata = 1; // Single format publication.
     queues.frame = 1; // Only the newest pending frame is useful to this sink.
@@ -48,13 +84,10 @@ Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
 #if defined(MT_HAVE_DRM_PRESENTATION) || defined(_WIN32)
     MediaPresentationBranches branches{{}, edges.metadata, edges.videoFrame, total.value()};
     branches.targets.reserve(ports.size());
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        const auto& port = ports[i];
 #ifdef MT_HAVE_DRM_PRESENTATION
-    auto planningCards = media::display::DrmScanoutLease::PlanningCards::acquire(ports);
-    if (!planningCards) return Plan::failure(planningCards.error());
-#endif
-    for (const auto& port : ports) {
-#ifdef MT_HAVE_DRM_PRESENTATION
-        auto target = media::display::planDrmPresentation(port, width, height, surfaceFormat);
+        auto target = media::display::planDrmPresentation(std::move(prepared.leases.at(i)), width, height, surfaceFormat);
 #else
         if (!packet) return Plan::failure(ErrorInfo::unsupported("Windows display requires a prepared CUDA packet source"));
         auto target = media::display::planWindowsPresentation(port, *packet);
@@ -74,14 +107,14 @@ Result<MediaPresentationBranches> MediaPresentationPlanner::planBranches(
 
 Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
     const MediaPipelinePlan& video, const MediaCaptureInputFacts* capture,
-        MediaTranscodeStreamSet streams, std::span<const std::string> ports)
+        MediaTranscodeStreamSet streams, MediaPreparedPresentationPorts& prepared)
 {
     using Branch = Result<MediaSharedPresentationPlan>;
     const auto& shared = video.sharedSource;
     if (video.branchMode != MediaBranchMode::TranscodeFrame || !shared)
         return Branch::failure(ErrorInfo::unsupported("Display requires a planned shared video source"));
     const auto bind = [&](MediaVideoBranchRole producer, int width, int height, AVPixelFormat format) {
-        auto display = planBranches(ports, width, height, format, nullptr);
+        auto display = planBranches(prepared, width, height, format, nullptr);
         if (!display) return Branch::failure(display.error());
         return Branch::success({std::move(display).value(), producer});
     };
@@ -114,15 +147,16 @@ Result<MediaSharedPresentationPlan> MediaPresentationPlanner::planShared(
 }
 
 Result<MediaPresentationPlan> MediaPresentationPlanner::planCapture(
-    const MediaCaptureInputFacts& input, std::span<const std::string> ports)
+    const MediaCaptureInputFacts& input, MediaPreparedPresentationPorts& prepared)
 {
+    const auto& ports = prepared.ids;
     using Plan = Result<MediaPresentationPlan>;
     if (!input.videoImageBytes || !input.deviceResidentVideoBuffers ||
         input.frameRate.num <= 0 || input.frameRate.den <= 0)
         return Plan::failure(ErrorInfo::invalidArgument("missing capture buffer or timing facts"));
     if (!input.hardwareSurfaceFormat)
         return Plan::failure(ErrorInfo::unsupported("capture has no independent hardware surfaces"));
-    auto branch = planBranches(ports, input.width, input.height, *input.hardwareSurfaceFormat, nullptr);
+    auto branch = planBranches(prepared, input.width, input.height, *input.hardwareSurfaceFormat, nullptr);
     if (!branch) return Plan::failure(branch.error());
     // The receiver rotates its own buffers plus one dequeued and one completion.
     constexpr unsigned completion = 1;

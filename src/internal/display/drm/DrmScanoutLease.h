@@ -21,6 +21,7 @@ public:
     class PlanningCards final {
     public:
         static Result<std::unique_ptr<PlanningCards>> acquire(std::span<const std::string> ports);
+        Status probe(DrmPortLease& port);
         ~PlanningCards();
         PlanningCards(const PlanningCards&) = delete;
         PlanningCards& operator=(const PlanningCards&) = delete;
