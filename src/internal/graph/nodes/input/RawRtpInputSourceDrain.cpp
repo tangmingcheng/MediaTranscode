@@ -165,6 +165,8 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         // Contract violations belong to the existing protocol discontinuity
         // path, before any successor ownership or cutoff decision.
         if (packet.value().payloadType != m_config.payloadType) return Result::success(IngressDisposition::Process);
+        if (m_protocol->discardRetiredDuplicate(packet.value()))
+            return Result::success(IngressDisposition::Consumed);
         if (auto selected = selectSender(packet.value().ssrc); !selected) return Result::failure(selected.error());
         retain = retain || packet.value().ssrc != member.ssrc;
     } else if (entry.channel == MediaRtpUdpChannel::Rtcp) {

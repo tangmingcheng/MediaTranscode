@@ -55,7 +55,7 @@ MediaSourcePreparationStoragePlanner::protocolWorkingSet(
     const auto packetHeaders = multiply(packets,
         2 * sizeof(MediaRtpPacket) + sizeof(std::chrono::steady_clock::time_point) +
         sizeof(std::uint16_t) + sizeof(MediaRtpDiscontinuity));
-    const auto history = multiply(reorder.windowPackets, sizeof(MediaRtpInputProtocolSession::PacketIdentity));
+    const auto history = multiply(multiply(2, reorder.windowPackets), sizeof(MediaRtpInputProtocolSession::PacketIdentity));
     // Ordered raw receivers retain one validated SR/BYE compound across
     // retirement. It is control evidence, never compressed media payload.
     const auto parser = add(add(packetPayload, packetHeaders), add(history, maximumDatagramBytes));

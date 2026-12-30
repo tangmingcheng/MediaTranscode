@@ -38,7 +38,7 @@ namespace media::ffmpeg::graph {
     if (!proxy) return R::failure(proxy.error());
     const auto history = peak(MediaStandardContainerGeometry::vector<MediaRtpInputProtocolSession::PacketIdentity>(
         stream.reorder.windowPackets, false));
-    std::uint64_t bytes = add(tree.value(), history);
+    std::uint64_t bytes = add(tree.value(), mul(2, history));
     std::uint64_t compressed = 0;
     // push's accumulated result and expire's returned result coexist; inserting
     // the second range can retain the old and new first-result backing.

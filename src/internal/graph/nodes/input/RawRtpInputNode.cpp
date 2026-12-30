@@ -734,6 +734,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
         return drainPendingRtpItems(context);
     }
+    if (m_protocol->discardRetiredDuplicate(parsed.value())) return ::media::Status::success();
     if (m_retiredSsrc && (!m_awaitingSuccessor || m_closingSuccessorSsrc) &&
         parsed.value().ssrc == *m_retiredSsrc)
         return ::media::Status::success();

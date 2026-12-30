@@ -57,6 +57,15 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
       m_pendingCapacity(2 * (reorder.windowPackets + 1))
 {
     m_recent.reserve(reorder.windowPackets);
+    m_retired.reserve(reorder.windowPackets);
+}
+
+bool MediaRtpInputProtocolSession::discardRetiredDuplicate(const MediaRtpPacket& packet) noexcept
+{
+    if (std::find(m_retired.begin(), m_retired.end(), PacketIdentity{packet}) == m_retired.end())
+        return false;
+    if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.retiredDuplicates;
+    return true;
 }
 
 ::media::Result<bool> MediaRtpInputProtocolSession::confirmRestart(
@@ -65,12 +74,6 @@ MediaRtpInputProtocolSession::MediaRtpInputProtocolSession(
     if (hasPending() || observedAtNs <= 0 || !packet.receivedAtNs || *packet.receivedAtNs <= 0)
         return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
             "RTP restart requires a timed packet and drained pending items"));
-    // Sequence probation verifies continuity, not novelty. Exclude packets
-    // already consumed before the retirement fence, including a replayed run.
-    if (std::find(m_recent.begin(), m_recent.end(), PacketIdentity{packet}) != m_recent.end()) {
-        if (m_config.streamKind == MediaStreamKind::Video) ++m_videoAdmission.retiredDuplicates;
-        return ::media::Result<bool>::success(false);
-    }
     // A valid packet interval (especially for audio) can exceed the jitter
     // budget. Bound membership probation by the planned sender timeout.
     auto confirmed = m_reorder->confirmRestart(packet,
@@ -394,6 +397,13 @@ void MediaRtpInputProtocolSession::resetAssembly(MediaRtpAssemblyReset cause) no
     const bool evidence = prepared.publishesEvidence();
     const bool newMember = prepared.memberRetired;
     if (auto status = m_clock.commitClockObservation(std::move(prepared)); !status) return status;
+    if (newMember) {
+        // A confirmed restart does not prevent old packets arriving later.
+        // Rotate only at committed retirement, never on a gap or a retry.
+        m_retired.swap(m_recent);
+        m_recent.clear();
+        m_historyCursor = 0;
+    }
     if (invalidated) {
         // Only an ordered retirement has fenced the old member. Assemble
         // its successor like initial input. The bounded clock binder still

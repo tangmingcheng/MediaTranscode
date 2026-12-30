@@ -80,6 +80,7 @@ public:
     MediaRtpInputProtocolSession& operator=(MediaRtpInputProtocolSession&&) = default;
 
     ::media::Status selectPendingSource(std::uint32_t ssrc);
+    bool discardRetiredDuplicate(const MediaRtpPacket& packet) noexcept;
     ::media::Result<bool> confirmRestart(MediaRtpPacket& packet, std::int64_t observedAtNs);
     ::media::Status observeRtp(MediaRtpPacket packet, std::int64_t observedAtNs);
     ::media::Status expire(std::chrono::steady_clock::time_point now);
@@ -139,6 +140,7 @@ private:
     MediaLineageUniquePtr<std::pmr::deque<PendingItem>> m_pending;
     std::size_t m_pendingCapacity;
     std::vector<PacketIdentity> m_recent;
+    std::vector<PacketIdentity> m_retired;
     std::size_t m_historyCursor = 0;
     struct ReservedAccessUnit final {
         std::uint32_t timestamp;
