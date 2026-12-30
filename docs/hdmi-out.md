@@ -6005,3 +6005,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 14:47:27 RKMPP 25dae8c5 构建
 
 为复核 D127 外源单包隔离及重排清空后身份跟踪，将 codex/hdmi-out 25dae8c5 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 897329，159/159 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 8117b574fdbefae6653e2538094200507ed0a0f94db874fae4da94033922dd45，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
+
+### 2026-12-30 RKMPP D128 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项外源单包隔离复测
+
+使用 25dae8c5 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 BYE 紧邻新首包。 同一 CLI 执行两次下列 FFmpeg 命令。保留首段 BYE，第二段首个 RTP 报文到达时先转发旧 BYE，紧接着发第二段首包，再转发第二段首个 SR。第一段第 360 个 marker 后复制该包一次，仅将 SSRC 最低位取反，原包不改。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd128.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63128 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd128-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd128- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd128.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两段各 19591 RTP、943 marker，额外包序号 8967，SSRC 从 3424063611 改为 3424063610。入口 39183 RTP、10 RTCP，discarded_candidate_datagrams=1，准入 1886，损坏、放弃均 0。未重现 D127 退出，CLI caller_stop 退出 0，非自然 EOS。
+- A-2 提交 931，均值 112.240 ms，P95 桶上界 162.529 ms，峰值 462.826 ms。网络 36442 RTP，无序号缺口或 TS 连续计数错误，离线解码 1841 帧退出 0。VLC 抽帧见两段画面变化，迟到 7 次 8–83 ms。准入与网络解码差 45 帧待查，未拔插，不计完整验收。
+- 单核平均/峰值 42.84/84.21%，200 次 RSS 首/峰/末 13312/32128/32128 KiB。桌面恢复 4K30。
