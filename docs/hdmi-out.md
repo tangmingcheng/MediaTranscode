@@ -5759,3 +5759,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 乱序跨套接字。沿用 [FFmpeg framesync](https://ffmpeg.org/doxygen/trunk/framesync_8c_source.html) 的最早时间优先和[多输入水位](https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/)的最小边界。采集线程可在标记到达后、持锁发布前被抢占。Linux 同批同戳，Windows 在单批内也可能跨过另一路的 BYE。按对侧已发布与在途最早观测交付批次前缀，限时等待且停止可唤醒。保留原接收区和背压，前缀和余段均释放后才能复用。
 - 同 SSRC 连续旧尾包。按 [RFC 3550 §6.2.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.2.1)、[GStreamer 已输出序号检查](https://github.com/GStreamer/gstreamer/blob/main/subprojects/gst-plugins-good/gst/rtpmanager/gstrtpjitterbuffer.c#L3355-L3379) 和 [WebRTC PacketBuffer](https://webrtc.googlesource.com/src/+/refs/heads/main/modules/video_coding/packet_buffer.cc#81) 分开验证重复与重启。保留重排窗口内的报文标识，按已规划容量计费，候选首包复用重排所有权。时限沿用发送报告超时，允许音频包间隔长于乱序容限。
 - 复合 BYE 与新旧同源时间交叠。按 [RFC 3550 §6.4.1](https://www.rfc-editor.org/rfc/rfc3550.html#section-6.4.1) 对照发送报告 NTP、RTP 时间戳与累计报文和字节数。核验旧 BYE 的重复证据、新报告的计数起点及旧尾帧的组装归属。无充分区分证据时不推测重启，不放宽时钟回退或 PT 冲突检查。
+
+### 2026-12-30 13:03:27 RKMPP b7b3c752 构建
+
+为复核 D106 交叠时间轴、D107 重复尾包与 D108 已退场成员的超窗尾部缺口，将 codex/hdmi-out b7b3c752 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 495545，179/179 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 a313254032f5b875cfec4cc05185c351bb587c1f4a037f2dfcaa147854928109，未发现 RPATH 或 RUNPATH。3 条弃用告警来自 FFmpegCodecPixelFormatCapability.h 读取 AVCodec::pix_fmts。仅在 RKMPP 编译。
