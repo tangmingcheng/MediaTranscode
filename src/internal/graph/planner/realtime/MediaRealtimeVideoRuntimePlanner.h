@@ -12,6 +12,9 @@ struct MediaRealtimeOutputPlanningDraft;
 
 class MediaRealtimeVideoRuntimePlanner final {
 public:
+    static ::media::Result<MediaEdgePolicy> planSchedulerInput(
+        MediaGraphQueueParameters queues, const MediaRealtimeVideoStartupPlan& startup,
+        const MediaRealtimeVideoTimingPlan& timing, const MediaRealtimeVideoSchedulingPlan& schedule);
     static ::media::Result<MediaRealtimeVideoRuntimePlan> plan(
         MediaRealtimeRtpTranscodePlanningDraft& outer,
         MediaRealtimeOutputPlanningDraft output,

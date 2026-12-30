@@ -365,9 +365,9 @@ const MediaEdge* exactEdge(
     const MediaAvSyncGraphShape shape(graph);
     const auto distributors = shape.nodes(MediaNodeKind::EncodedVideoOutputFanout);
     const auto encoders = shape.nodes(MediaNodeKind::VideoEncode);
-    if (distributors.size() != 1 || encoders.size() != 1 ||
+    if (!runtime.scheduling.inputPolicy || distributors.size() != 1 || encoders.size() != 1 ||
         !exactEdge(graph, *encoders.front(), "packet", *distributors.front(), "packet", runtime.edgePolicies.synchronizedPacket) ||
-        !exactEdge(graph, *distributors.front(), "packet", scheduler, "video", runtime.edgePolicies.synchronizedPacket) ||
+        !exactEdge(graph, *distributors.front(), "packet", scheduler, "video", *runtime.scheduling.inputPolicy) ||
         distributors.front()->options.value("fanout.zero_outputs") != "consume" ||
         distributors.front()->options.value("fanout.overflow") != "recover_at_media_boundary")
         return invalid("encoded group distributor or scheduler edge contract");
@@ -378,7 +378,7 @@ const MediaEdge* exactEdge(
         }
     }
     if (!schedulerInput ||
-        schedulerInput->policy != runtime.edgePolicies.synchronizedPacket) {
+        schedulerInput->policy != *runtime.scheduling.inputPolicy) {
         return invalid("scheduler input edge policy");
     }
     auto requireKeyFrame = requiredBoolNodeOption(

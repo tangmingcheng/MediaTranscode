@@ -5,6 +5,7 @@
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
 #include "internal/graph/model/MediaAtomicOutputPolicyContract.h"
 
+#include "internal/graph/planner/realtime/MediaRealtimeVideoRuntimePlanner.h"
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -62,7 +63,7 @@ namespace media::ffmpeg::graph {
     if (publication) {
         if (outer.outputTransport != MediaOutputTransportKind::RtspPublish ||
             outer.outputLayout != RealtimeOutputStreamLayout::SeparateStreams ||
-            !publication->valid() || runtime.datagramTransport || runtime.scheduling.pacingEnabled ||
+            !publication->valid() || runtime.datagramTransport || runtime.scheduling.pacingEnabled || runtime.scheduling.inputPolicy ||
             !runtime.sessionKey.valid() || !runtime.scheduling.initialGeneration)
             return invalid("RTSP publication contract");
     } else {
@@ -82,6 +83,10 @@ namespace media::ffmpeg::graph {
             !runtime.sessionKey.valid()) {
             return invalid("scheduling policy");
         }
+        auto input = MediaRealtimeVideoRuntimePlanner::planSchedulerInput(
+            runtime.queues, runtime.startup, runtime.timing, runtime.scheduling);
+        if (!input || !runtime.scheduling.inputPolicy || *runtime.scheduling.inputPolicy != input.value())
+            return invalid("scheduler activation and steady input bounds");
         if (!runtime.datagramTransport) return invalid("missing datagram deployment");
         auto activatedTransport = runtime.datagramTransport->activate(
             runtime.scheduling.initialGeneration);
