@@ -6251,3 +6251,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 16:31:43 RKMPP 1affd89d 构建
 
 为验证 D142 首 SR 早于 RTP，将 codex/hdmi-out 1affd89d 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1330548，8/8 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 48ae5e53bae1a57498653e8e79913fcc9e0725211ebd66bce2ee306681d39821，未发现 RPATH 或 RUNPATH。仅在 RKMPP 编译。
+
+### 2026-12-30 RKMPP D143 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项SR 早于 RTP 生效但启动少三帧
+
+同一 CLI 两次发流，保留旧 BYE，新源先发 SR，3 ms 后首 RTP，再过 8 ms 发旧 BYE。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd143.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63143 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd143-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd143- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd143.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 16:33:34.326780 新 SR，34.329922 首 RTP，34.338035 旧 BYE。34.361 排空并发布 generation=1 时钟，age_ms=34，34.375 恢复解码。首报告生效。
+- 18.703 输出 2 边 19 queued=12 capacity=12 offered=19 blocked=1 accepted_media=18。准入、硬编各 1886，离线解码 1883，出口 RTP 37078 包无序号或 TS CC 缺口，CLI caller_stop 与解码退出 0。启动压力未消除。
+- A-2 提交 940，平均 111.172 ms，P95 桶上界 166.724 ms，峰值 329.909 ms。VLC 运动，迟到 5 次 11–78 ms，缩略图报错。单核平均/峰值 45.24/123.08%，190 次 RSS 首/峰/末 12032/32284/32284 KiB。桌面恢复 4K30，未拔插，不计通过。
