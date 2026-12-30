@@ -107,16 +107,9 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
         status = m_preparedSource->activateStream(m_config.streamKind,
             context.sharedNodeWakeup(nodeId()), context.inputActivity());
     if (status && m_ingressBinding) {
-        m_syncGroup = context.findAvSyncGroup(m_ingressBinding->group);
-        if (!m_syncGroup || !m_syncGroup->rtpIngressFrontiers() ||
-            m_ingressBinding->stream != m_config.streamKind) {
-            status = ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                "RTP ingress purge requires its exact planned source and stream"));
-        } else {
-            status = m_ownerPurge->start(context.sharedNodeWakeup(nodeId()));
-            if (status && sharedRtpDrainEnabled())
-                status = m_syncGroup->bindSharedRtpIngress(m_config.streamKind, m_plannedReorderDelayNs, m_preparedReceiver);
-        }
+        status = m_ownerPurge->start(context.sharedNodeWakeup(nodeId()));
+        if (status && sharedRtpDrainEnabled())
+            status = m_syncGroup->bindSharedRtpIngress(m_config.streamKind, m_plannedReorderDelayNs, m_preparedReceiver);
     }
     if (!status) {
         m_transport.close();
@@ -535,6 +528,14 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         streamKind.value(), codec.value(), fmtp.value(),
         static_cast<uint8_t>(payloadType.value()), clockRate.value(), channels.value(),
         accessUnitDuration.value(), waitForKeyFrame.value()};
+    if (m_ingressBinding) {
+        m_syncGroup = context.findAvSyncGroup(m_ingressBinding->group);
+        if (!m_syncGroup || !m_syncGroup->rtpIngressFrontiers() ||
+            m_ingressBinding->stream != m_config.streamKind) {
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "RTP ingress purge requires its exact planned source and stream"));
+        }
+    }
     m_accessUnitEnvelope = MediaPreparedRtpAccessUnitEnvelope{
         m_config.streamKind, m_config.codecName,
         static_cast<std::uint64_t>(maximumAccessUnitBytes.value()),
@@ -699,8 +700,14 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     if (!protocol) return ::media::Status::failure(protocol.error());
     m_protocol = std::make_unique<MediaRtpInputProtocolSession>(std::move(protocol).value());
     m_plannedReorderDelayNs = reorderConfig.maximumDelay.count();
-    if (orderedRtpDrainEnabled())
-        m_reportedDeparture.reserve(static_cast<std::size_t>(datagramBytes.value()));
+    if (orderedRtpDrainEnabled()) {
+        try {
+            m_reportedDeparture.reserve(static_cast<std::size_t>(datagramBytes.value()));
+        } catch (const std::bad_alloc&) {
+            return ::media::Status::failure(::media::ErrorInfo::allocationFailed(
+                "Could not reserve planned RTCP departure storage"));
+        }
+    }
     m_streamSnapshot = MediaBufferRef(std::move(snapshot).value());
     m_cancellableReadTimeoutMs = readTimeout.value();
     m_initialized = true;
