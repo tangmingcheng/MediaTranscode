@@ -5545,3 +5545,19 @@ ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd99.h264 -map 0:v:0 -f 
 
 - 入口 1080p60、A-1 离线、A-2 4K30。V4L2 采集 838 帧，0–837 连续。A-1 等待 703 次，A-2 提交 419 次，均值 54.321 ms、P95 上界 59.507 ms、峰值 60.076 ms。边 10/11 丢弃 134/417。硬件编码 769，软件帧 0。出口 RTP 8994 报，收发两端均无断号，最大发送间隔 26.601 ms，最大 NAL 66959 字节，提交报文合计 8999，发送超期 0。离线解码 769 帧退出 0，保留 MPP client 12 driver is not ready 提示。
 - CLI 单核均值/峰值 35.48%/47.57%，RSS 50 点 3372→28888 KiB，图载荷峰 20795183 字节，3264 次预约释放平衡，工作线程错误、压力失败及 stalledIntervals 均 0，纯视频无 A/V 漂移。调用方中止，CaptureInputNode 报 Cancelled: FFmpegNodeRuntime output channel closed，caller_stop 退出 0，桌面恢复 4K30。接收抓包按命令行与 PID 定向停止，退出 −1。
+
+### 2026-12-30 RKMPP D99A HDMI IN 1920×1080p60 → HDMI OUT 3840×2160p30 + RTP H.264 1920×1080p60 CBR 12000 kb/s，第 56 项双端发送及接收复核
+
+使用 173a8107 与 D67 的 ffenv 默认库 560734e83-mt-async-reencode-thread-a8865b46、92aec19-mt-pps-cbr-0bba7904。独立电脑以 1080p60 桌面 HDMI 输出，水扇原片 5 次独立播放，每次结束后间隔 8 秒。CLI 仅视频，A/V 漂移不适用。VLC 打开板机生成且核对摘要的 SDP。FFmpeg 仅读取停机后按序重组的发送数据。
+
+```sh
+/usr/bin/v4l2-ctl -d /dev/video11 --query-dv-timings --get-dv-timings -C power_present
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type hdmi --input /dev/video11 --output-layout separate --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd99a.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 1920 --height 1080 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63099 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd99a-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd99a- --scene-path=$OUT file:///$OUT/mtd99a.sdp
+runuser -u firefly -- env DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u firefly) mpv --no-config --fs --hwdec=auto --no-terminal --no-osc --osd-level=0 --no-audio $WATERFAN
+ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd99a.h264 -map 0:v:0 -f null -
+```
+
+- 水扇五次播放退出均 0，播放器报告 VDPAU 后端库不可用。V4L2 采集 17361 帧无断序，A-1 离线，A-2 提交 8625 次，均值 54.368 ms、P95 上界 60.817 ms、峰值 477.644 ms，边 10/11 丢弃 1815/8735。编码 DRM PRIME 17291 帧、软件帧 0。播放结束后测试控制延迟，桌面保护先行触发，11:52:13 已见 LightDM 启动，11:53:38 CLI 才结束，最终桌面 4K30。不能据提交数断言后段可见，也不把峰值归因于桌面。
+- 发送抓包 288.211 秒内 RTP 224811 报，序号连续，最大间隔 50.071 ms，17291 个时间戳及 marker，最大 NAL 148179 字节。提交合计 224879 报，would_block、超期及取消积压均 0。Windows 仅覆盖前 180.762 秒，153094 报无断号，两端捕获内核丢包数均 0。离线解码 17291 帧退出 0，保留 MPP client 12 driver is not ready 提示。
+- VLC 留下 89 张抽帧，可见水扇运动与桌面，迟到 11 次 10–33 ms、buffer deadlock prevented 2 次，另有 D3D11 纹理切片与缩略图告警。CLI 单核均值/峰值 37.25%/55.32%，RSS 975 点 11700→28992 KiB，图载荷峰 20906715 字节，89725 次预约释放平衡，压力失败、workerErrors、stalledIntervals 均 0。caller_stop 退出 0。未做现场热插拔。
