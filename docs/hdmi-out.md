@@ -6265,3 +6265,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 16:33:34.326780 新 SR，34.329922 首 RTP，34.338035 旧 BYE。34.361 排空并发布 generation=1 时钟，age_ms=34，34.375 恢复解码。首报告生效。
 - 18.703 输出 2 边 19 queued=12 capacity=12 offered=19 blocked=1 accepted_media=18。准入、硬编各 1886，离线解码 1883，出口 RTP 37078 包无序号或 TS CC 缺口，CLI caller_stop 与解码退出 0。启动压力未消除。
 - A-2 提交 940，平均 111.172 ms，P95 桶上界 166.724 ms，峰值 329.909 ms。VLC 运动，迟到 5 次 11–78 ms，缩略图报错。单核平均/峰值 45.24/123.08%，190 次 RSS 首/峰/末 12032/32284/32284 KiB。桌面恢复 4K30，未拔插，不计通过。
+
+### 2026-12-30 16:42:10 RKMPP 942dbff3 构建
+
+为验证 D143 启动突发容量，将 codex/hdmi-out 942dbff3 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1372099，48/48 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 d0667b38b044717c3f6db60e07cc5efa8929b9e51b10d536edcb6e6c49f09d6c，未发现 RPATH 或 RUNPATH。同日 16:39:16 同工程、同目录与依赖，分支 56c4796e 同步后 8 核 PID 1356775 退出 1，MediaRealtimeVideoRuntimePlanner.cpp:410 的 RTSP 初始化缺字段，无新交付物，本次已修复。
