@@ -5804,3 +5804,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两次 FFmpeg 各 19591 个视频包、943 个 marker，转发重放 SSRC 3062081841 的 21461、21462 两包，时间戳均为 767178272。入口 39184 个 RTP、10 个 RTCP，抓包丢弃 0。首段排空 943 帧，restart_probes=2、confirmed_restarts=1。13:20:30.802 新源到达后报 Unsupported: RTP source identity changed; shared playback session requires replanning，CLI 退出 1。连续旧包误通过重启检查。
 - A-2 提交 461 次，均缺入口时间。边 16/17 丢弃 69/482。TS/RTP 17741 报，RTP 与 TS 连续，PCR 最大间隔 86.123 ms，PES 和离线 FFmpeg 解码均为 904 帧，退出 0。VLC 9 张场景帧抽查 6 张可见首段运动，迟到 5 次 11–78 ms，另有纹理和缩略图告警。
 - 单核均值/峰值 41.90%/85.56%，RSS 114 点 13372→31976 KiB，峰 32672 KiB，图载荷峰 15283168 字节，17225 次预约释放平衡，压力失败 0，workerErrors=3，stalledIntervals=1。桌面恢复 4K30。未拔插，本次复现失败。
+
+### 2026-12-30 13:22:58 RKMPP 3119b031 构建
+
+为复核 D112 连续两个已交付 RTP 尾包重放误判重启，将 codex/hdmi-out 3119b031 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 574351，178/178 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 672c45e2b03ef18ac6e3f33874b74e5df6bac67477c541faadfbd3ef49f32ee2，未发现 RPATH 或 RUNPATH。3 条告警均为 FFmpegCodecPixelFormatCapability.h 使用已弃用 AVCodec::pix_fmts。仅在 RKMPP 编译。
