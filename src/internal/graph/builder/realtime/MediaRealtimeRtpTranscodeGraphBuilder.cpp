@@ -1,3 +1,4 @@
+#include "internal/graph/planner/realtime/MediaRealtimeMediaCapacityPlanner.h"
 #include "internal/graph/planner/realtime/MediaTsFinalGraphStoragePlanner.h"
 #include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
 #include "internal/graph/builder/realtime/MediaRealtimeGraphResourceBinding.h"
@@ -545,6 +546,9 @@ MediaRealtimeRtpTranscodeGraphBuilder::appendProtocolOutput(
             return strategy.nodeId == producer && strategy.streamKind == MediaStreamKind::Video &&
                 strategy.payloadKind == MediaPayloadKind::Packet;
         })) return Result::failure(::media::ErrorInfo::notInitialized("Encoded fanout has no packet allocation producer"));
+    auto schedulerBytes = MediaRealtimeMediaCapacityPlanner::schedulerRetentionBytes(
+        graph, encoded.packet.node, nodes, *plan.resourceLedger);
+    if (!schedulerBytes) return Result::failure(schedulerBytes.error());
     std::uint64_t references = 0;
     std::vector<MediaNodeId> packetConsumers;
     for (const auto& edge : graph.edges()) {
@@ -566,7 +570,7 @@ MediaRealtimeRtpTranscodeGraphBuilder::appendProtocolOutput(
     threading.maxWorkerThreads = nodes.size();
     return Result::success({std::make_shared<const MediaGraph>(std::move(graph)),
         std::move(nodes), threading, storage.value().reservedStorageBytes,
-        {{producer, MediaStreamKind::Video, MediaPayloadKind::Packet}, plan.resourceLedger->media.videoBytes, count.value()}, joinWaitPlan, reclamationPlan});
+        {{producer, MediaStreamKind::Video, MediaPayloadKind::Packet}, schedulerBytes.value(), count.value()}, joinWaitPlan, reclamationPlan});
 }
 
 ::media::Result<MediaRealtimeInitialVideoOutputTopology>
