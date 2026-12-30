@@ -5790,3 +5790,17 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 - 两段各 19591 个 RTP 包、943 个 marker、5 个 RTCP，另重放 SSRC 1564134952 末包 23678 一次，后继 SSRC 14485367。两次 FFmpeg 和转发均 0，三处摘要一致，抓包及套接字丢弃均 0。restart_probes=1、confirmed_restarts=0，两次排空，准入、硬解、源 RGA 均 1886，无损坏、抑制、关键帧等待。13:16:41.767 新 IDR 准入，41.784 返回首帧，D107 的身份变更失败未复现。
 - A-1 离线，A-2 提交 933，均缺入口时间。边 16/17 丢弃 179/953。支路 RGA 和硬编各 1849，软件帧 0。TS/RTP 36726 报，RTP 与 TS 序号连续，PCR 最大间隔 88.824 ms。PES 与离线解码 1844 帧（906+938），FFmpeg 退出 0。907、915、932 号帧 PTS 增量 745500、5413、3535，其他 1840 次为 1500。VLC 14 张场景帧抽查 6 张可见动作变化，迟到 10 次 15–7301 ms，保留纹理与缩略图告警。
 - 单核均值/峰值 36.07%/89.84%，RSS 237 点 13508→32288 KiB，图载荷峰 15324704 字节，36027 次预约释放平衡，压力失败、workerErrors、发送超期均 0，stalledIntervals=5。13:17:09.728 等待输入，停止时接收取消，caller_stop 退出 0，桌面恢复 4K30。未拔插，编码与发送帧差仍待核对。
+
+### 2026-12-30 RKMPP D112 RTP HEVC 11531 kb/s 2560×1440p60 → HDMI OUT 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s，第 15 项连续旧尾包重放误判重启
+
+使用 b7b3c752 与 D67 的 ffenv 默认配套库 560734e83-mt-async-reencode-thread-a8865b46 和 92aec19-mt-pps-cbr-0bba7904。临时转发器仅绑定本机回环输入，62384/62385 各减 500 发往板机，模式 stale + clean。 同一 CLI 执行两次下列 FFmpeg 命令。首段 BYE 后等 4 秒重复发送首段最后两个连续 RTP 包各一次，再等 4 秒开始第二段。 仅视频，A/V 漂移不适用。停机后重组 TS 并执行 ffmpeg -hide_banner -nostdin -v warning -stats -i /tmp/mtd112.ts -map 0:v:0 -f null -。
+
+```sh
+vlc.exe --extraintf=rc --rc-host=127.0.0.1:63112 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd112-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd112- --scene-path=$OUT rtp://@:62020
+$CLI --media-id hdmi-rtp-reg --egress-capacity-bps 50000000 --maximum-wire-residence-ms 100 --input-type rtp --open-timeout-ms 30000 --read-timeout-ms 2000 --analyze-duration-us 5000000 --probe-size 5000000 --video-rtp-url rtp://$BOARD:61884 --video-rtp-codec hevc --video-rtp-payload-type 96 --video-rtp-clock-rate 90000 --output-layout mpegts --output-transport rtp --progress-timeout-ms 12000 --rtp-host $PLAYER --rtp-port 62020 --sdp /tmp/mtd112.sdp --video-codec h264 --rc cbr --bitrate 12000 --width 2560 --height 1440 --fps 60 --gop 120 --no-audio --hdmi-out $PORT_1 --hdmi-out $PORT_2
+ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4toannexb -f rtp -payload_type 96 -cname hdmi-source -rtpflags send_bye 'rtp://127.0.0.1:62384?rtcpport=62385&pkt_size=1200'
+```
+
+- 两次 FFmpeg 各 19591 个视频包、943 个 marker，转发重放 SSRC 3062081841 的 21461、21462 两包，时间戳均为 767178272。入口 39184 个 RTP、10 个 RTCP，抓包丢弃 0。首段排空 943 帧，restart_probes=2、confirmed_restarts=1。13:20:30.802 新源到达后报 Unsupported: RTP source identity changed; shared playback session requires replanning，CLI 退出 1。连续旧包误通过重启检查。
+- A-2 提交 461 次，均缺入口时间。边 16/17 丢弃 69/482。TS/RTP 17741 报，RTP 与 TS 连续，PCR 最大间隔 86.123 ms，PES 和离线 FFmpeg 解码均为 904 帧，退出 0。VLC 9 张场景帧抽查 6 张可见首段运动，迟到 5 次 11–78 ms，另有纹理和缩略图告警。
+- 单核均值/峰值 41.90%/85.56%，RSS 114 点 13372→31976 KiB，峰 32672 KiB，图载荷峰 15283168 字节，17225 次预约释放平衡，压力失败 0，workerErrors=3，stalledIntervals=1。桌面恢复 4K30。未拔插，本次复现失败。
