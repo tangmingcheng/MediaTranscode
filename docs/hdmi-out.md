@@ -6465,3 +6465,7 @@ bc861fd4，沿用 D161 三段水扇命令，编号 164，控制端口 63164。10
 
 - 准入 1895/2829，损坏 0，离线解码 1886，出口 RTP 36613 包无序号或 TS CC 缺口。解码、VLC 退出 0。A-2 中止前提交 943，平均 108.119 ms，P95 桶上界 163.578 ms，峰值 346.449 ms。VLC 可见运动，5 次迟到 10–77 ms。
 - 单核 CPU 平均/峰值 66.08/266.67%，138 次 RSS 首/峰/末 11904/32664/32560 KiB。无音频不测漂移，桌面恢复 4K30，未拔插。
+
+### 2026-12-31 10:49:20 RKMPP 6987b76d 构建
+
+为复测 D164，将 codex/hdmi-out 6987b76d 的文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1057547 完成 5/5，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 cffe8569d6ce003b051acc784ee6cd18b02d05e54ccdec047633eab6f13d1860，未见 RPATH/RUNPATH。
