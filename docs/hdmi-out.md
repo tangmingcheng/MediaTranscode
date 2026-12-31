@@ -6651,3 +6651,11 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 ### 2026-12-31 RKMPP D182 静态 SDK 归档遗漏 DRM
 
 12:12:01，.229 /home/tang/MediaTranscode，040d7a38 对应的 47077dc4 产物，out/build/rk-release，mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。按 package_release.py 既有三库 MRI 合并规则临时生成 /tmp/mtd182/old.a，用 8 核 LTO 编译链接 C11 枚举调用方（PID 1382712）。链接退出 1，MediaHdmiInventory.cpp.o 缺失 inspectHdmiConnectors 与 modeRefreshRatio。尚未运行程序，未出正式包。按 [GNU ar ADDLIB](https://sourceware.org/binutils/docs/binutils/ar-scripts.html) 逐个纳入构建启用的归档，再按 CMake 缓存链接平台动态库。
+
+### 2026-12-31 RKMPP D183 静态 SDK 四库链接及无权限查询
+
+12:13:51，.229 /home/tang/MediaTranscode，codex/hdmi-out 5cbe422f 脚本与 47077dc4 构建产物，out/build/rk-release，mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。PID 1389401 调用 package_release.merge_archives 合并 beta、realtime_application、core、drm，/tmp/mtd183/merged.a 含 MediaHdmiInventory.cpp.o 与 DrmConnectorSnapshot.cpp.o。D182 同一 C11 调用方，追加缓存指定的 libdrm，8 核 LTO PID 1389499 链接退出 0。readelf 显示 libdrm.so.2，无 RPATH/RUNPATH。
+
+- /tmp/mtd183/enum（1390407）返回两个物理端口、零错误，保留 MPP client 12 driver is not ready，退出 0。
+- runuser -u nobody -- /tmp/mtd183/enum（1390411）快照构造成功，端口数 0、错误数 2，card1 和 card0 均报告 open errno=13 Permission denied。调用方核对后退出 0。未改变权限。
+- 仅验证静态合并、链接和设备查询。未执行正式发布、便携包或无 DRM 构建。
