@@ -359,14 +359,14 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 const auto bytes = std::span<const std::uint8_t>(
                     reinterpret_cast<const std::uint8_t*>(entry.bytes.data()),
                     entry.bytes.size());
+                const bool wasAwaiting = m_awaitingSuccessor;
                 auto status = entry.channel == MediaRtpUdpChannel::Rtp
                     ? processRtp(context, bytes, entry.observedAtNanoseconds, nullptr)
                     : processRtcp(context, bytes,
                                   entry.observedAtNanoseconds);
                 if (!status) return processProgress(status);
                 // Confirmation can make earlier candidates readable mid-batch.
-                if (m_awaitingSuccessor && m_closingSuccessorSsrc &&
-                    !m_preparedReceiver->preparedReplayDrained()) break;
+                if (wasAwaiting && !m_preparedReceiver->preparedReplayDrained()) break;
             }
             if (m_runtimeIngressBatchIndex == entries.size()) {
                 m_runtimeIngressBatch.reset();
@@ -772,15 +772,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             if (!pair) return ::media::Status::failure(pair.error());
             std::optional<MediaPreparedRawRtpReplayDatagram> owner;
             if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, observedAtNs});
-            auto retained = m_preparedReceiver->retainSuccessorDatagram(key,
+            auto retained = retainProbationDatagram(
                 {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, owner ? &*owner : nullptr);
-            if (!retained) return retained;
-            if (!pair.value()) {
-                if (receivedAtNs > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
-                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP probation deadline overflow"));
-                if (!m_successorDeadline) m_successorDeadline = receivedAtNs + m_plannedReorderDelayNs;
-                return retained;
-            }
+            if (!retained || !pair.value()) return retained;
             m_closingSuccessorSsrc = parsed.value().ssrc;
             return releaseSuccessor(key);
         }
@@ -793,7 +787,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             if (!confirmed) return ::media::Status::failure(confirmed.error());
             if (!confirmed.value()) return ::media::Status::success();
             if (m_decoderFrameTicks && m_replanOnIdentityChange) {
-                if (auto status = filterCandidates(m_protocol->generation(), *m_retiredSsrc); !status) return status;
+                m_closingSuccessorSsrc = *m_retiredSsrc;
+                if (auto status = releaseSuccessor(m_protocol->generation()); !status) return status;
             }
             m_retiredSsrc.reset();
         }
@@ -991,7 +986,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     }
     const auto closed = closedClockMember();
     const auto evaluationAtNs = closed ? closed->evaluationTime(mediaSteadyClockNowNs()) : mediaSteadyClockNowNs();
-    if (m_awaitingSuccessor && m_retiredSsrc) {
+    // The decoder selects a member only from RTP. Its tracker filters all
+    // replayed SRs by that selection, including unrelated compound members.
+    if (m_awaitingSuccessor && m_retiredSsrc && !(m_decoderFrameTicks && m_replanOnIdentityChange)) {
         const auto& config = m_protocol->clockConfig();
         auto packets = MediaRtcpCompoundParser::parse(datagram, {config.compositionMode, config.tracker.requireCname});
         if (!packets) return ::media::Status::failure(packets.error());
@@ -1003,9 +1000,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
             successor = packet.senderReport->ssrc;
         }
-        // The tracker stages SR/CNAME until media selection. An SR alone
-        // cannot validate the sequence number of a retained RTP datagram.
-        if (successor && !m_closingSuccessorSsrc && !(m_decoderFrameTicks && m_replanOnIdentityChange)) {
+        if (successor && !m_closingSuccessorSsrc) {
             if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
             m_closingSuccessorSsrc = successor;
         }

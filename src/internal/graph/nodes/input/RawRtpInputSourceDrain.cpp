@@ -183,6 +183,17 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
     return ::media::Status::success();
 }
 
+::media::Status RawRtpInputNode::retainProbationDatagram(const MediaRtpIngressBatchEntry& entry,
+    const MediaPreparedRawRtpReplayDatagram* replay)
+{
+    if (entry.observedAtNanoseconds > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP probation deadline overflow"));
+    auto status = m_preparedReceiver->retainSuccessorDatagram(m_protocol->generation(), entry, replay);
+    if (status && !m_successorDeadline)
+        m_successorDeadline = entry.observedAtNanoseconds + m_plannedReorderDelayNs;
+    return status;
+}
+
 ::media::Status RawRtpInputNode::releaseSuccessor(std::uint64_t retentionKey)
 {
     m_successorDeadline.reset();
@@ -233,7 +244,7 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
         }
         if (!m_decoderDrain) {
             const auto source = m_protocol->sourceSsrc();
-            if (!m_replanOnIdentityChange || m_awaitingSuccessor || !source ||
+            if (!m_replanOnIdentityChange || (m_awaitingSuccessor ? m_closingSuccessorSsrc.has_value() : !source) ||
                 entry.channel != MediaRtpUdpChannel::Rtcp)
                 return Result::success(IngressDisposition::Process);
             // Separate sockets can deliver a successor SR before its first RTP.
@@ -246,7 +257,14 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
             for (const auto packet : compound.value()) {
                 if (!packet.senderReport) continue;
                 const auto sender = packet.senderReport->ssrc;
-                if (sender == *source || sender == m_retiredSsrc || sender == m_retiredBeforeDrain) continue;
+                if (sender == source || sender == m_retiredSsrc || sender == m_retiredBeforeDrain) continue;
+                if (m_awaitingSuccessor) {
+                    // Keep mixed compounds intact until the tracker can select
+                    // the report belonging to the validated RTP sequence.
+                    auto status = retainProbationDatagram(entry, replay);
+                    if (!status) return Result::failure(status.error());
+                    return Result::success(IngressDisposition::Consumed);
+                }
                 auto retained = retainBeforeDeparture(*source, sender, std::nullopt, entry,
                     replay ? &replay->storage : nullptr);
                 if (!retained) return Result::failure(retained.error());
