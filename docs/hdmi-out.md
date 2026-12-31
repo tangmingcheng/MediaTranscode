@@ -6647,3 +6647,7 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 
 - 12:09:46 同一源码与库，临时 C11 调用方 /tmp/mtd181.c，PID 1368600，8 核 LTO，链接 Beta 与 DRM 静态库、系统 libdrm，退出 0。运行 /tmp/mtd181（1369129）退出 0。空参数与非空槽拒绝，100 轮双快照交替释放并重复释放空槽，检查余下快照、端口名称、模式数量和非整数时序。/proc/self/fd 目录项计数 6→6（含目录遍历自身和点目录），未做长期泄漏判定。
 - out/build/rk-release/media_transcode_hdmi_devices（1369130）退出 0，保留 MPP client 12 driver is not ready。A-1 断开，A-2 活动 3840×2160 30/1 Hz、19 项候选模式，桌面保持运行。未测试 Windows、无 DRM 构建、热插拔及部分探测失败。仅设备查询，未做媒体验收。
+
+### 2026-12-31 RKMPP D182 静态 SDK 归档遗漏 DRM
+
+12:12:01，.229 /home/tang/MediaTranscode，040d7a38 对应的 47077dc4 产物，out/build/rk-release，mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。按 package_release.py 既有三库 MRI 合并规则临时生成 /tmp/mtd182/old.a，用 8 核 LTO 编译链接 C11 枚举调用方（PID 1382712）。链接退出 1，MediaHdmiInventory.cpp.o 缺失 inspectHdmiConnectors 与 modeRefreshRatio。尚未运行程序，未出正式包。按 [GNU ar ADDLIB](https://sourceware.org/binutils/docs/binutils/ar-scripts.html) 逐个纳入构建启用的归档，再按 CMake 缓存链接平台动态库。
