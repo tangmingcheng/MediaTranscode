@@ -6433,3 +6433,10 @@ c4a1a918，沿用 D155 三段水扇命令，编号 160，控制端口 63160。10
 ### 2026-12-31 10:31:13 RKMPP 16422e3e 构建
 
 为复测 D160，将 codex/hdmi-out 16422e3e 的文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 992637 完成 4/4，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 4bcefe7625b1004ed7f236812306f4b9fc5750965832200f2acef3f40b1f3d91，未见 RPATH/RUNPATH。
+
+### 2026-12-31 RKMPP D161 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+16422e3e，沿用 D160 三段水扇命令，编号 161，控制端口 63161。10:33:31.047974 B BYE，.108188 回送 A 首两个 RTP 包，.111362 C 首包，.135 恢复解码。首次停止因沿用前轮 PID 被核验拦截，抓包尚未闭合时解析断言失败，再读同名 TS 触发 FileExistsError。按当轮 PID 收尾，改用独立 .closed.ts 重新读取完整抓包。
+
+- 准入和完整离线解码各 2829，损坏 0，出口 RTP 57855 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 1412，平均 112.057 ms，P95 桶上界 166.724 ms，峰值 351.189 ms。VLC 可见运动，6 次迟到 15–82 ms。
+- 单核 CPU 平均/峰值 26.02/177.78%，495 次 RSS 首/峰/末 11728/31864/31864 KiB，含停源等待期。无音频不测漂移，桌面恢复 4K30，未拔插。仅覆盖 C 到达前的迟到包，不计完整验收通过。
