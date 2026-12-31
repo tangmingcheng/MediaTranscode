@@ -6676,3 +6676,9 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 ### 2026-12-31 12:21:58 RKMPP bc0c4eb6 构建
 
 D185 复现后，从 codex/hdmi-out bc0c4eb6 同步刷新与帧提交分离的文件到 .229 /home/tang/MediaTranscode，校验变更前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1417321 完成 13 项退出 0。实时 CLI SHA-256 为 9001e3e59466e6e6ee4d7d9b0fd178e90fa7b9a32bed739c3c2943f6af03dd52，无 RPATH/RUNPATH。两名审查者指出空闲查询错误升级及重接后等待状态不准确，先修正再实测。
+
+### 2026-12-31 12:24:12 RKMPP 38349120 构建
+
+为复测 D185，将 codex/hdmi-out 38349120 的刷新修订同步至 .229 /home/tang/MediaTranscode，校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1424551 完成 20 项退出 0。实时 CLI SHA-256 为 8ad53016bb8af1feb72856113770aeb3938f6e736a8837fce1088ba00d4f4392，无 RPATH/RUNPATH。
+
+遵循 [GStreamer 任务线程](https://gstreamer.freedesktop.org/documentation/gstreamer/gsttask.html)、[DRM 拓扑探测](https://docs.kernel.org/gpu/drm-uapi.html#drm-mode-get-connector) 与 [Windows 显示配置查询](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 的线程及状态边界。每个节点使用原有唤醒序号和一个合并请求位，显示线程优先完成代际清理。空闲探测不新增帧引用，不上报媒体进度。空闲错误保留绑定，记录首次失败和恢复时累计次数，等待下一轮。断开后重接等待有效帧再激活。两名审查者均通过该增量，未涵盖有帧时的同卡错误隔离。
