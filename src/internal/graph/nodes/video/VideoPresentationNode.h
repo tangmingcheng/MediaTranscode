@@ -16,7 +16,8 @@ class VideoPresentationTarget {
 public:
     enum class Reset { Flush, Stop };
     virtual ~VideoPresentationTarget() = default;
-    virtual Status refresh() = 0;
+    enum class Refresh { Idle, Frame };
+    virtual Status refresh(Refresh reason) = 0;
     virtual Status submit(const MediaBufferRef& buffer, MediaPresentationReceipt& receipt) = 0;
     virtual MediaPresentationWait waitReason() const noexcept = 0;
     virtual Status clear(Reset reason) = 0;
@@ -50,7 +51,8 @@ private:
     Result<bool> acceptGeneration(std::uint64_t generation) const;
     Result<bool> discardExpiredFrame(const MediaBufferRef& buffer, std::uint64_t generation);
     Status flushTarget();
-    Status refreshTarget();
+    Status refreshTarget(VideoPresentationTarget::Refresh reason);
+    std::uint64_t m_idleProbeFailures{};
 
     const std::string m_portId;
     MediaPresentationLatency m_latency;

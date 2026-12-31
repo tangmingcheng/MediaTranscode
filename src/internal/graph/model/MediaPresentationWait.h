@@ -12,7 +12,8 @@ enum class MediaPresentationWait : std::uint8_t {
     Controller,
     Plane,
     Topology,
-    Retirement
+    Retirement,
+    Media
 };
 
 inline const char* mediaPresentationWaitName(MediaPresentationWait reason) noexcept
@@ -25,6 +26,7 @@ inline const char* mediaPresentationWaitName(MediaPresentationWait reason) noexc
     case MediaPresentationWait::Controller: return "controller";
     case MediaPresentationWait::Plane: return "plane";
     case MediaPresentationWait::Topology: return "topology";
+    case MediaPresentationWait::Media: return "media";
     case MediaPresentationWait::Retirement: return "retirement";
     }
     return "unknown";

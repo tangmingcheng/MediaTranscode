@@ -27,7 +27,7 @@ public:
         return Status::success();
     }
 
-    Status refreshDesktop(bool initial)
+    Status refreshDesktop(bool initial, Refresh reason)
     {
         auto snapshot = m_plan.lease->snapshot();
         if (!snapshot) return Status::failure(snapshot.error());
@@ -40,6 +40,7 @@ public:
             return Status::failure(ErrorInfo::hardwareUnavailable("HDMI adapter changed after preparation"));
         if (!initial && port.active->cloned) return suspend(MediaPresentationWait::Controller);
         if (m_chain && !m_chain->invalidated() && m_mode == port.active) return Status::success();
+        if (reason == Refresh::Idle) return suspend(MediaPresentationWait::Media);
         if (auto status = suspend(MediaPresentationWait::Topology); !status) return status;
         auto opened = m_plan.openDesktop(*port.active);
         if (!opened) return Status::failure(opened.error());
@@ -50,12 +51,12 @@ public:
         return Status::success();
     }
 
-    Status refresh() override { return refreshDesktop(false); }
+    Status refresh(Refresh reason) override { return refreshDesktop(false, reason); }
 
     Status submit(const MediaBufferRef& buffer, MediaPresentationReceipt& receipt) override
     {
         if (m_chain && m_chain->invalidated()) {
-            if (auto status = refreshDesktop(false); !status) return status;
+            if (auto status = refreshDesktop(false, Refresh::Frame); !status) return status;
         }
         if (!m_chain) return Status::success();
         const auto* frame = FFmpegFrameView::frame(buffer);
@@ -91,7 +92,7 @@ Planned planWindowsPresentation(const std::string& port, const ffmpeg::graph::Me
     if (!plan) return Planned::failure(plan.error());
     const auto aspect = (double(stream.width) * sar.num) / (double(stream.height) * sar.den);
     auto target = std::make_unique<WindowsTarget>(std::move(plan).value(), aspect);
-    if (auto status = target->refreshDesktop(true); !status) return Planned::failure(status.error());
+    if (auto status = target->refreshDesktop(true, VideoPresentationTarget::Refresh::Frame); !status) return Planned::failure(status.error());
     return Planned::success(std::move(target));
 }
 } // namespace media::display

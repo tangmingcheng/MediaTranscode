@@ -31,7 +31,7 @@ public:
 
     Wait waitReason() const noexcept override { return m_wait; }
 
-    Status refresh() override
+    Status refresh(Refresh reason) override
     {
         // Keep the pinned buffers and route until detachment succeeds.
         if (m_wait == Wait::Retirement) {
@@ -45,6 +45,10 @@ public:
             return Status::success();
         }
         if (!m_scanout) {
+            if (reason == Refresh::Idle) {
+                m_wait = current.value().connection == DRM_MODE_CONNECTED ? Wait::Media : Wait::Topology;
+                return Status::success();
+            }
             auto planned = planScanout(*m_lease, m_width, m_height);
             if (!planned) {
                 const auto& failure = planned.error();

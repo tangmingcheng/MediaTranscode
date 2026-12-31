@@ -1,6 +1,8 @@
 #include "VideoPresentationNode.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <utility>
+#include <stdexcept>
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/runtime/threading/MediaNodeWakeup.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
@@ -39,6 +41,7 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
         if (auto started = m_purge->start(m_ownerWakeup); !started) return started;
     }
     m_minimumGeneration = 0;
+    m_idleProbeFailures = 0;
     m_generationDrops = 0;
     m_generationPurges = 0;
     m_formatPending = context.findInputChannel(nodeId(), "format") != nullptr;
@@ -54,11 +57,31 @@ void VideoPresentationNode::requestRefresh() noexcept
     if (!m_refresh.exchange(true)) m_ownerWakeup->notify();
 }
 
-Status VideoPresentationNode::refreshTarget()
+Status VideoPresentationNode::refreshTarget(VideoPresentationTarget::Refresh reason)
 {
-    if (!m_refresh.exchange(false)) return Status::success();
-    auto status = m_target->refresh();
+    const bool idle = reason == VideoPresentationTarget::Refresh::Idle;
+    if (!m_refresh.exchange(false) && (idle || m_wait != MediaPresentationWait::Media))
+        return Status::success();
+    auto probe = [&]() -> Status {
+        try {
+            return m_target->refresh(reason);
+        } catch (const std::runtime_error& error) {
+            return Status::failure(ErrorInfo::hardwareUnavailable(error.what()));
+        }
+    };
+    auto status = probe();
     m_wait = m_target->waitReason();
+    if (!status && idle) {
+        if (++m_idleProbeFailures == 1)
+            mediaGraphDiagnosticLog(m_observing, MediaGraphDiagnosticPhase::RuntimeNode,
+                "idle display probe failed port_id=" + m_portId + " error=" + status.error().describe());
+        return Status::success();
+    }
+    if (status && m_idleProbeFailures) {
+        mediaGraphDiagnosticLog(m_observing, MediaGraphDiagnosticPhase::RuntimeNode,
+            "display probe recovered port_id=" + m_portId + " failures=" + std::to_string(m_idleProbeFailures));
+        m_idleProbeFailures = 0;
+    }
     return status;
 }
 
@@ -141,7 +164,7 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
         if (context.findInputChannel(nodeId(), port)->drained())
             return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
         // A topology poll is not a frame and must not advance media progress.
-        if (auto status = refreshTarget(); !status) return Step::failure(status.error());
+        if (auto status = refreshTarget(VideoPresentationTarget::Refresh::Idle); !status) return Step::failure(status.error());
         return Step::success(MediaNodeProcessResult::waiting());
     }
     const auto& buffer = *popped.value();
@@ -176,7 +199,7 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (generationEnd.value()) return processProgress(flushTarget());
     MediaPresentationReceipt receipt;
     const auto atSink = mediaSteadyClockNowNs();
-    if (auto status = refreshTarget(); !status) return Step::failure(status.error());
+    if (auto status = refreshTarget(VideoPresentationTarget::Refresh::Frame); !status) return Step::failure(status.error());
     auto result = m_target->submit(buffer, receipt);
     if (m_observing) m_latency.observe(FFmpegFrameView::videoIngressNs(buffer), atSink, receipt);
     if (!result) return Step::failure(result.error());
