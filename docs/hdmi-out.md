@@ -12,6 +12,8 @@
 
 找到目标接口所在行。复制 port_id= 之后、下一个空格之前的完整字符串。state=connected 表示已接屏。多个端口同时连接时，先核对物理接线。该字符串标识本机接口，无需打开对应文件。不要填 connector 数字、显卡设备、采集设备、显示器型号或 IP。换主机、换口或驱动拓扑变化后重新枚举。
 
+Linux 枚举中的 refresh_hz 是驱动报告的整数刷新率。timing_hz 按像素时钟、行场总数和扫描方式计算，时序不全时显示 unknown。它描述显示模式，实际提交帧率须另看运行统计。
+
 RKMPP 实时 CLI 支持 HDMI IN、RTP、TS/UDP 和 RTSP 的视频直显，也可与硬件视频转码并行。每个显示口分别写一次 `--hdmi-out`，同一物理口不能重复。下例在 .229 指定 A-2，最后一行示例同时使用两个端口。示例择一追加。仅直显时使用 `--no-audio`。单源并行网络硬件转码时可为网络输出保留音频，HDMI 分支当前只显示视频。D6 已在 TS/UDP 输入、两口断开时验证网络音视频运行，双屏实际显示仍待验。SDK 和 JSON 尚未接入。
 
 Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已知接口断开时仍保留跨进程独占，日志中按 port_id 查看 wait_reason、skipped_waiting、completed_commits。设备接入后依赖新视频帧刷新。无活动路由时可按驱动声明的首选逐行模式规划空闲控制器，双口冷接入仍待实屏验证。
@@ -6598,3 +6600,10 @@ cd7a1fb4，沿用 D177 命令与水扇 HEVC 副本，编号 mtd178、控制端�
 - .229 同机抓包，入口 156728、出口 127032 个 RTP 包，各 7544 个 marker，无序号缺口。入口末包后 20.210 ms 收到 SSRC 1221104120 的 SR+BYE，之后 202.274 ms 才发完出口媒体。出口末包后 2131.087 ms 仍发 SR+SDES，3675.225 ms 发 SR+SDES+BYE，SSRC 617519022 与视频一致。差值包含主动等待和控制开销，不是引擎排空耗时。最大 FU-A NAL 67757 B，准入 7544，损坏 0。
 - VLC 8 图首图偏暗，后续画面变化，记录 track Close 和 EOF，未报截断、10 秒无数据或迟显，仍报两次 buffer deadlock prevented 和 SetThumbNailClip 0x800706F4。与 D177 的输出包数、最大 NAL 和提交数相同，接收加入时刻不同。符合 [VLC BYE 回调](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L1167) 与[无数据超时](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L1439-L1444) 的区别。未证明所有迟显同因。入口 BYE 后仍需交付排队帧并允许源重入，不能直接终止输出。
 - A-2 提交 3769 次，平均 115.42 ms，P95 上界 164.63 ms，峰值 177.97 ms。单核 CPU 平均/峰值 52.63/133.33%，453 次 RSS 首/峰/末 11916/32160/32160 KiB。无音频不测漂移。FFmpeg、CLI、VLC 退出 0，workerErrors 和 stalledIntervals 均 0。已恢复 4K30 桌面，预拼接且未拔插，不计整项通过。
+
+### 2026-12-31 11:57:44 RKMPP 95d134a7 HDMI 枚举工具构建与实机核对
+
+将 codex/hdmi-out 95d134a7 的 tools/hdmi_devices/main.cpp 同步到 .229 /home/tang/MediaTranscode，校验变更前后文件。为核对非整数时序，沿用 mtenv、ffenv，基础库前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。复用 out/build/rk-release，8 核 PID 1321920 增量编译链接退出 0。该目录 media_transcode_hdmi_devices SHA-256 为 111d2c2ca0fec6467de4fe54c9a596764d9a31bbb5ca2348d3bb344047afcb10，未见 RPATH/RUNPATH。
+
+- 运行 out/build/rk-release/media_transcode_hdmi_devices，PID 1323730 退出 0。仍有 MPP client 12 driver is not ready 提示。A-1 断开，A-2 活动 3840×2160 为 30/1 Hz。对 19 个候选模式及 1 个活动模式用 Python Fraction 独立复算（PID 1324400），20 项一致。1280×1024、1024×768、800×600 各有一项非整数时序，分别约为 60.020、70.069、72.188 Hz。
+- [Linux DRM 时序公式](https://github.com/torvalds/linux/blob/v5.10/drivers/gpu/drm/drm_modes.c#L719-L735) 在取整前保留分数。板端未覆盖隔行、双扫描、多扫描及缺失时序。Windows 保持系统分数值，未编译。两名独立审查者对 c049fec3..95d134a7 源码均判 PASS，仅覆盖枚举增量。
