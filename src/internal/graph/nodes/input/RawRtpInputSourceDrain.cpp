@@ -170,6 +170,7 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
     if (status) {
         if (m_decoderFrameTicks) m_retiredBeforeDrain = m_retiredSsrc;
         m_retiredSsrc = member.ssrc;
+        m_retiredCutoffNs = member.closeDeadlineNs;
         m_awaitingSuccessor = true;
     }
     return status;
@@ -196,6 +197,14 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
 
 ::media::Status RawRtpInputNode::releaseSuccessor(std::uint64_t retentionKey)
 {
+    // The closing member already consumed its part of every compound
+    // before the exclusive cutoff. Only a distinct successor can still
+    // own evidence in that prefix. A repeated BYE cannot move the cutoff.
+    if (m_successorDeadline && m_retiredSsrc && m_closingSuccessorSsrc == m_retiredSsrc) {
+        auto expired = m_preparedReceiver->expireCandidates(retentionKey, m_retiredCutoffNs - 1);
+        if (!expired) return ::media::Status::failure(expired.error());
+        m_discardedCandidateDatagrams += expired.value().discarded;
+    }
     m_successorDeadline.reset();
     // With no confirmed sender yet, replay the whole suffix through probation.
     // An IDR fragment just before the cutoff may be confirmed after retirement.

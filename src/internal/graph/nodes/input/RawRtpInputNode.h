@@ -126,6 +126,7 @@ private:
     ::media::Status checkDepartureWait(std::int64_t atNs, bool idle);
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
     std::optional<std::uint32_t> m_retiredSsrc;
+    std::int64_t m_retiredCutoffNs = 0;
     // A retained compound can still name the predecessor of the closing member.
     std::optional<std::uint32_t> m_retiredBeforeDrain;
     std::vector<std::uint8_t> m_reportedDeparture;
