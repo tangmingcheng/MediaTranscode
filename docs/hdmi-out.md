@@ -6689,3 +6689,9 @@ D185 复现后，从 codex/hdmi-out bc0c4eb6 同步刷新与帧提交分离的�
 
 - 第一段 A-2 提交 455 次，12:26:00.938 报 idle_ms=17329。12:25:45 至 12:26:01 左闭右开 16 秒，card0 每秒 7–8 次 IN_OPEN，共 127 次。与 D185 同样无物理操作；inotify 事件不带 PID，不能据此证明实拔恢复。第二段同一 CLI 提交从 455 增至 543，最终 925。A-1 持续 disconnected，跳过 1799 次。空闲探测失败日志 0。
 - A-2 平均 95.47 ms、P95 上界 114.82 ms、最大 156.21 ms。单核均值/峰值 13.85/34.04%，RSS 256 点首/峰/末 2960/54284/35640 KiB。workerErrors=0，stalledIntervals=7，含停流观察期。停源后仍监听，caller_stop、inotify 均退出 0。桌面已恢复 4K30。未验证物理热插拔、异常探测、Windows 或内容画面，不计矩阵通过。
+
+### 2026-12-31 RKMPP D187 TS/UDP H.264 2560×1440p60 8111 kb/s → 双口 HDMI 直显（A-2 3840×2160p30，A-1 等待，无重编码、RC 不适用）
+
+38349120，沿用 D185 命令改 mtd187。CLI 1444193，监控 1444194，水扇 FFmpeg 36513 原片 943 帧，退出 0。A-2 提交 455 次、平均 90.63 ms、P95 上界 111.15 ms、最大 123.40 ms。A-1 等待 882 次。CPU 单核均值/峰值 12.09/34.22%，160 点 RSS 首/峰/末 11952/39492/35052 KiB，workerErrors=0、stalledIntervals=4，末次空闲 24616 ms。caller_stop 退出 0。无音频、无网络输出，桌面恢复 4K30。
+
+- inotify 1444133 退出 0。播放和停流均见 card0、card1 反复打开。12:29:26–12:29:38 共 13 个整秒每卡每秒各 8 次，端口 status 无打开事件。inotify 不区分 PID，代码中 snapshot 调用 inspectHdmiConnectors 遍历全部卡。card1 实为 fdab0000.npu。5.10.110 板端实测 openat 持锁目录下的 status 可分别读取 disconnected、connected（1442411）。按 [Linux status_show](https://github.com/torvalds/linux/blob/v5.10/drivers/gpu/drm/drm_sysfs.c#L139-L150) 读取单口当前状态，完整模式和资源仍在规划时探测。未实拔，不计完整验收。
