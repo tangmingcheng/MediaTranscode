@@ -304,9 +304,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
     auto timeout = m_protocol->receiveTimeoutMs(now, nowNs, m_cancellableReadTimeoutMs, closedClockMember());
     if (!timeout) return processProgress(::media::Status::failure(timeout.error()));
     int receiveTimeoutMs = timeout.value();
-    if (m_departureWait && nowNs < m_departureWait->deadlineNs) {
+    if (auto deadline = candidateDeadline(); deadline && nowNs < *deadline) {
         const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
-            std::chrono::nanoseconds(m_departureWait->deadlineNs - nowNs));
+            std::chrono::nanoseconds(*deadline - nowNs));
         receiveTimeoutMs = static_cast<int>((std::min<std::int64_t>)(receiveTimeoutMs, remaining.count()));
     }
     ::media::Result<MediaRtpUdpDatagram> datagram =
@@ -769,7 +769,13 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, observedAtNs});
             auto retained = m_preparedReceiver->retainSuccessorDatagram(key,
                 {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, owner ? &*owner : nullptr);
-            if (!retained || !pair.value()) return retained;
+            if (!retained) return retained;
+            if (!pair.value()) {
+                if (receivedAtNs > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
+                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP probation deadline overflow"));
+                if (!m_successorDeadline) m_successorDeadline = receivedAtNs + m_plannedReorderDelayNs;
+                return retained;
+            }
             m_closingSuccessorSsrc = parsed.value().ssrc;
             return releaseSuccessor(key);
         }
@@ -787,6 +793,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             m_retiredSsrc.reset();
         }
         m_awaitingSuccessor = false;
+        m_successorDeadline.reset();
         m_retiredBeforeDrain.reset();
         m_closingSuccessorSsrc.reset();
     }
@@ -1160,6 +1167,7 @@ void RawRtpInputNode::resetState() noexcept
     m_decoderFrameTicks.reset();
     m_decoderDrain.reset();
     m_departureWait.reset();
+    m_successorDeadline.reset();
     m_replanOnIdentityChange = false;
     m_plannedReorderDelayNs = 0;
     m_reportedDeparture.clear();

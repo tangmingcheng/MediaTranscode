@@ -117,6 +117,8 @@ private:
     std::uint64_t m_discardedCandidateDatagrams = 0;
     bool m_replanOnIdentityChange = false;
     std::optional<DepartureWait> m_departureWait;
+    std::optional<std::int64_t> m_successorDeadline;
+    std::optional<std::int64_t> candidateDeadline() const noexcept;
     ::media::Status retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::optional<std::uint16_t> sequence,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay);
     ::media::Status checkDepartureWait(std::int64_t atNs, bool idle);

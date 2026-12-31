@@ -388,8 +388,9 @@ std::size_t MediaRawRtpPreparedInputBuffer::replaySizeLocked() const noexcept
         (!replay && replaySizeLocked()))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid RTP successor retention state"));
     auto& queue = m_prepared->datagrams;
-    if (queue.size() == queue.capacity())
-        return ::media::Status::failure(::media::ErrorInfo::allocationFailed("RTP successor datagram slots exhausted"));
+    const auto wire = m_prepared->byteBudget->snapshot().wireCapacity;
+    if (m_bufferedBytes > wire || entry.bytes.size() > wire - m_bufferedBytes || queue.size() == queue.capacity())
+        return ::media::Status::failure(::media::ErrorInfo::allocationFailed("RTP successor retention budget exhausted"));
     if (replay) {
         const auto& owner = replay->storage;
         if (!owner || owner->observedAtNs != entry.observedAtNanoseconds ||
@@ -440,6 +441,9 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
     auto& index = m_retainedSuffix->candidates;
     try {
         if (!index) index.emplace(&m_prepared->byteBudget->storageResource());
+        const auto limit = m_prepared->byteBudget->snapshot().wireCapacity / MediaRtpPacketParser::FixedHeaderSize;
+        if (index->size() >= limit && !index->contains(ssrc))
+            return Result::failure(::media::ErrorInfo::allocationFailed("RTP candidate count exceeds wire capacity"));
         auto [it, first] = index->try_emplace(ssrc, CandidateSequence{observedNs, sequence});
         auto& candidate = it->second;
         const bool consecutive = !first && sequence == static_cast<std::uint16_t>(candidate.lastSequence + 1);
@@ -449,6 +453,51 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed("RTP candidate index exhausted"));
     }
+}
+
+::media::Result<MediaRawRtpPreparedInputBuffer::CandidateExpiry>
+MediaRawRtpPreparedInputBuffer::expireCandidates(std::uint64_t key, std::int64_t throughNs)
+{
+    using Result = ::media::Result<CandidateExpiry>;
+    std::scoped_lock lock(m_mutex);
+    if (!m_prepared || !m_retainedSuffix || m_retainedSuffix->closingGeneration != key ||
+        m_retainedSuffix->count > m_prepared->datagrams.size())
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP candidate expiry"));
+    auto& queue = m_prepared->datagrams;
+    auto& suffix = *m_retainedSuffix;
+    const auto prefix = queue.size() - suffix.count;
+    CandidateExpiry expired{0, std::nullopt};
+    // Only the retained suffix belongs to probation. A replay prefix can
+    // still own unread media and must not advance with this timer.
+    for (auto i = prefix; i < queue.size(); ++i) {
+        const auto& entry = *queue[i];
+        if (entry.observedAtNs > throughNs) {
+            expired.oldestRemainingNs = entry.observedAtNs;
+            break;
+        }
+        if (suffix.candidates && entry.datagram.channel == MediaRtpUdpChannel::Rtp) {
+            auto packet = MediaRtpPacketParser::parse(entry.datagram.bytes);
+            if (!packet) return Result::failure(packet.error());
+            auto it = suffix.candidates->find(packet.value().ssrc);
+            if (it != suffix.candidates->end() && it->second.firstObservedNs <= throughNs)
+                suffix.candidates->erase(it);
+        }
+        ++expired.discarded;
+    }
+    for (std::size_t i = 0; i < expired.discarded; ++i)
+        m_bufferedBytes -= queue[prefix + i]->datagram.bytes.size();
+    if (!prefix) {
+        for (std::size_t i = 0; i < expired.discarded; ++i) queue.pop_front();
+    } else if (expired.discarded) {
+        std::size_t pos = 0;
+        queue.eraseIf([&](const auto&) {
+            const auto index = pos++;
+            return index >= prefix && index - prefix < expired.discarded;
+        });
+    }
+    suffix.count -= expired.discarded;
+    if (!suffix.count) m_retainedSuffix.reset();
+    return Result::success(expired);
 }
 
 ::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(

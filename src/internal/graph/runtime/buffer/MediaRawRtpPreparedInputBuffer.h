@@ -119,6 +119,11 @@ public:
     using CandidateIndex = std::pmr::map<std::uint32_t, CandidateSequence>;
     ::media::Result<std::optional<std::int64_t>> observeCandidateSequence(
         std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs);
+    struct CandidateExpiry {
+        std::size_t discarded;
+        std::optional<std::int64_t> oldestRemainingNs;
+    };
+    ::media::Result<CandidateExpiry> expireCandidates(std::uint64_t key, std::int64_t throughNs);
     ::media::Result<std::size_t> discardSuccessorDatagrams(std::uint64_t generation,
         std::optional<std::uint32_t> retiring, std::optional<std::uint32_t> selected);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);

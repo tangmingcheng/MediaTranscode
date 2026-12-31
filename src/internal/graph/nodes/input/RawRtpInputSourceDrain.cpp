@@ -96,28 +96,41 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     return ::media::Status::success();
 }
 
+std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
+{
+    return m_departureWait ? std::optional{m_departureWait->deadlineNs} : m_successorDeadline;
+}
+
 ::media::Status RawRtpInputNode::checkDepartureWait(std::int64_t atNs, bool idle)
 {
-    if (!m_departureWait) return ::media::Status::success();
-    const auto& wait = *m_departureWait;
-    if (wait.generation == m_protocol->generation() && wait.source == m_protocol->sourceSsrc()) {
-        if (atNs < wait.deadlineNs) return ::media::Status::success();
-        if (idle) {
-            auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
-            if (!boundary) return ::media::Status::failure(boundary.error());
-            if (!boundary.value() || *boundary.value() < wait.deadlineNs) return ::media::Status::success();
-        }
-        if (!wait.confirmed) {
-            auto discarded = m_preparedReceiver->discardSuccessorDatagrams(wait.generation + 1, std::nullopt, std::nullopt);
-            if (!discarded) return ::media::Status::failure(discarded.error());
-            m_discardedCandidateDatagrams += discarded.value();
-            m_departureWait.reset();
-            m_closingSuccessorSsrc.reset();
-            return ::media::Status::success();
-        }
+    const auto deadline = candidateDeadline();
+    if (!deadline || atNs < *deadline) return ::media::Status::success();
+    if (idle) {
+        auto boundary = m_preparedReceiver->captureExclusiveBeforeNs(std::nullopt);
+        if (!boundary) return ::media::Status::failure(boundary.error());
+        if (!boundary.value() || *boundary.value() < *deadline) return ::media::Status::success();
+        atNs = (std::min)(atNs, *boundary.value());
     }
-    return ::media::Status::failure(::media::ErrorInfo::unsupported(
-        "RTP source identity changed; shared playback session requires replanning"));
+    if (m_departureWait && (m_departureWait->confirmed ||
+        m_departureWait->generation != m_protocol->generation() ||
+        m_departureWait->source != m_protocol->sourceSsrc()))
+        return ::media::Status::failure(::media::ErrorInfo::unsupported(
+            "RTP source identity changed; shared playback session requires replanning"));
+    const auto key = m_departureWait ? m_departureWait->generation + 1 : m_protocol->generation();
+    auto expired = m_preparedReceiver->expireCandidates(key, atNs - m_plannedReorderDelayNs);
+    if (!expired) return ::media::Status::failure(expired.error());
+    m_discardedCandidateDatagrams += expired.value().discarded;
+    m_closingSuccessorSsrc.reset();
+    if (const auto next = expired.value().oldestRemainingNs) {
+        if (*next > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP candidate expiry overflow"));
+        if (m_departureWait) m_departureWait->deadlineNs = *next + m_plannedReorderDelayNs;
+        else m_successorDeadline = *next + m_plannedReorderDelayNs;
+    } else {
+        m_departureWait.reset();
+        m_successorDeadline.reset();
+    }
+    return ::media::Status::success();
 }
 
 ::media::Result<bool> RawRtpInputNode::beginRtpDeparture(const MediaRtpSenderDeparture& departure)
@@ -171,6 +184,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
 
 ::media::Status RawRtpInputNode::releaseSuccessor(std::uint64_t retentionKey)
 {
+    m_successorDeadline.reset();
     // With no confirmed sender yet, replay the whole suffix through probation.
     // An IDR fragment just before the cutoff may be confirmed after retirement.
     if (m_decoderFrameTicks && m_retiredSsrc && m_closingSuccessorSsrc) {
