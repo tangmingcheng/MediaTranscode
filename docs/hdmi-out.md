@@ -6307,3 +6307,13 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 07db57bf，VLC PID 39632。启动监听后本机检查进程退出 -1073741502，VLC 宿主退出 1073807364，未确认监听就绪。未启动 CLI 和 FFmpeg，无媒体指标，不计通过。复核两台设备均无本轮临时文件，板机 lightdm active，VLC 已退出。
 
 `vlc.exe --extraintf=rc --rc-host=127.0.0.1:63146 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd146-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd146- --scene-path=$OUT rtp://@:62020`
+
+### 2026-12-31 RKMPP D147 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+07db57bf 重放 D145。水扇 HEVC 派生文件 SHA-256 66beb2df495a6cf949ffed2ef7f00f79443a22ce5f3959704ac13886116b92fe。两次发流，旧 BYE 前约 2 ms 插入旧源末包副本，仅翻转 SSRC 最低位。未拔插，无音频，未测 A/V 漂移。
+
+- 09:11:43.595 异源 2352785691 到达，43.618 旧源排空，43.627 解出新源首帧，09:11:59.285 第二段排空。丢弃候选包 1，准入 1886，队列压力 0。出口 RTP 37529 包无序号或 TS CC 缺口，离线解码 1886 帧退出 0。PTS 步长 1500 共 1883 次，切换附近另有 7914 和 11100。CLI 源结束后仍运行，主动停止 caller_stop 退出 0。
+- HDMI-A-2 提交 941，平均 109.088 ms，P95 桶上界 163.578 ms，峰值 333.864 ms。A-1 无提交。VLC 可见运动，19 次迟到 11–513 ms，未确认原因。单核 CPU 平均/峰值 38.20/266.67%，233 次 RSS 首/峰/末 2676/32356/32356 KiB。桌面恢复 4K30。本次未复现退出，未通过整体验收。
+
+命令与 D145 同，编号 147，VLC 控制端口 63147。离线解码在结束抓包后执行。完整命令与转发器保存在本机 out/build/hdmi-evidence/D147.md。
+
