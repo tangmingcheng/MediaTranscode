@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <condition_variable>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -111,8 +112,13 @@ public:
     ::media::Status discardReplayMedia();
     ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration,
         const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
-    ::media::Result<bool> followsRetainedPacket(std::uint64_t generation, std::uint32_t ssrc,
-        std::uint16_t sequence) const;
+    struct CandidateSequence {
+        std::int64_t firstObservedNs;
+        std::uint16_t lastSequence;
+    };
+    using CandidateIndex = std::pmr::map<std::uint32_t, CandidateSequence>;
+    ::media::Result<std::optional<std::int64_t>> observeCandidateSequence(
+        std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs);
     ::media::Result<std::size_t> discardSuccessorDatagrams(std::uint64_t generation,
         std::optional<std::uint32_t> retiring, std::optional<std::uint32_t> selected);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
@@ -166,6 +172,7 @@ private:
     struct RetainedSuffix {
         std::uint64_t closingGeneration;
         std::size_t count;
+        std::optional<CandidateIndex> candidates;
     };
     std::optional<RetainedSuffix> m_retainedSuffix;
     std::size_t replaySizeLocked() const noexcept;

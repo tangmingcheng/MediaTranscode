@@ -403,7 +403,7 @@ std::size_t MediaRawRtpPreparedInputBuffer::replaySizeLocked() const noexcept
         queue.push_back(std::move(copied).value());
     }
     m_bufferedBytes += entry.bytes.size();
-    if (!m_retainedSuffix) m_retainedSuffix = RetainedSuffix{closingGeneration, 0};
+    if (!m_retainedSuffix) m_retainedSuffix = RetainedSuffix{closingGeneration, 0, std::nullopt};
     ++m_retainedSuffix->count;
     return ::media::Status::success();
 }
@@ -428,26 +428,27 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
     }
 }
 
-::media::Result<bool> MediaRawRtpPreparedInputBuffer::followsRetainedPacket(
-    std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence) const
+::media::Result<std::optional<std::int64_t>> MediaRawRtpPreparedInputBuffer::observeCandidateSequence(
+    std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs)
 {
-    using Result = ::media::Result<bool>;
+    using Result = ::media::Result<std::optional<std::int64_t>>;
     std::scoped_lock lock(m_mutex);
-    if (!m_retainedSuffix) return Result::success(false);
-    if (!m_prepared || m_retainedSuffix->closingGeneration != generation ||
-        m_retainedSuffix->count > m_prepared->datagrams.size())
+    if (!generation || !m_prepared || observedNs <= 0 ||
+        (m_retainedSuffix && m_retainedSuffix->closingGeneration != generation))
         return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP probation generation"));
-    // The suffix is in observation order until release, even across ring wrap.
-    const auto& queue = m_prepared->datagrams;
-    for (auto i = queue.size(); i > queue.size() - m_retainedSuffix->count; --i) {
-        const auto& datagram = queue[i - 1]->datagram;
-        if (datagram.channel != MediaRtpUdpChannel::Rtp) continue;
-        auto packet = MediaRtpPacketParser::parse(datagram.bytes);
-        if (!packet) return Result::failure(packet.error());
-        if (packet.value().ssrc == ssrc)
-            return Result::success(sequence == static_cast<std::uint16_t>(packet.value().sequenceNumber + 1));
+    if (!m_retainedSuffix) m_retainedSuffix.emplace(RetainedSuffix{generation, 0, std::nullopt});
+    auto& index = m_retainedSuffix->candidates;
+    try {
+        if (!index) index.emplace(&m_prepared->byteBudget->storageResource());
+        auto [it, first] = index->try_emplace(ssrc, CandidateSequence{observedNs, sequence});
+        auto& candidate = it->second;
+        const bool consecutive = !first && sequence == static_cast<std::uint16_t>(candidate.lastSequence + 1);
+        candidate.lastSequence = sequence;
+        if (consecutive) return Result::success(candidate.firstObservedNs);
+        return Result::success(std::nullopt);
+    } catch (const std::bad_alloc&) {
+        return Result::failure(::media::ErrorInfo::allocationFailed("RTP candidate index exhausted"));
     }
-    return Result::success(false);
 }
 
 ::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(

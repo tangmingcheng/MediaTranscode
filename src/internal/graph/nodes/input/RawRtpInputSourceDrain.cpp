@@ -68,9 +68,9 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         entry.observedAtNanoseconds > (std::numeric_limits<std::int64_t>::max)() - m_plannedReorderDelayNs)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid RTP departure wait bounds"));
     // RFC 3550 A.1: a single foreign RTP packet cannot claim a sender.
-    bool confirmed = false;
+    std::optional<std::int64_t> confirmed;
     if (sequence && (!m_departureWait || !m_departureWait->confirmed || m_closingSuccessorSsrc != successor)) {
-        auto pair = m_preparedReceiver->followsRetainedPacket(generation + 1, successor, *sequence);
+        auto pair = m_preparedReceiver->observeCandidateSequence(generation + 1, successor, *sequence, entry.observedAtNanoseconds);
         if (!pair) return ::media::Status::failure(pair.error());
         confirmed = pair.value();
     }
@@ -82,9 +82,13 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     if (!status) return status;
     if (!sequence || confirmed) m_closingSuccessorSsrc = successor;
     if (m_departureWait) {
-        m_departureWait->confirmed |= confirmed;
+        // A stray sender must neither start nor renew the confirmed sender's deadline.
+        if (confirmed && !m_departureWait->confirmed) {
+            m_departureWait->deadlineNs = *confirmed + m_plannedReorderDelayNs;
+            m_departureWait->confirmed = true;
+        }
     } else {
-        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, confirmed});
+        m_departureWait.emplace(DepartureWait{generation, source, entry.observedAtNanoseconds + m_plannedReorderDelayNs, confirmed.has_value()});
         mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
             "rtp_source_drain stage=await_departure ssrc=" + std::to_string(source) +
             " successor=" + std::to_string(successor) + " observed_ns=" + std::to_string(entry.observedAtNanoseconds));
@@ -270,10 +274,10 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         if (packet.value().ssrc != member.ssrc && successor != packet.value().ssrc) {
             bool select = true;
             if (m_decoderDrain) {
-                auto pair = m_preparedReceiver->followsRetainedPacket(retentionKey,
-                    packet.value().ssrc, packet.value().sequenceNumber);
+                auto pair = m_preparedReceiver->observeCandidateSequence(retentionKey,
+                    packet.value().ssrc, packet.value().sequenceNumber, entry.observedAtNanoseconds);
                 if (!pair) return Result::failure(pair.error());
-                select = pair.value();
+                select = pair.value().has_value();
             }
             if (select) {
                 auto selected = selectSender(packet.value().ssrc);

@@ -28,7 +28,6 @@ uint32_t readU32(std::span<const uint8_t> bytes, std::size_t offset)
 
 ::media::Result<MediaRtpPacket> MediaRtpPacketParser::parse(std::span<const uint8_t> datagram)
 {
-    constexpr std::size_t FixedHeaderSize = 12;
     if (datagram.size() < FixedHeaderSize) return malformed("RTP datagram is shorter than fixed header");
 
     const uint8_t first = datagram[0];
