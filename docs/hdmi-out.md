@@ -6615,3 +6615,10 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 - A（1336282）在未接线 A-1 保持 FLOCK，inode 29674。B（1337223）申请 A-2 后在 A-1 报 WouldBlock: HDMI port already reserved，预检退出 1，启动 1 秒后未观察到 UDP 监听，后发的源不用于证明 B 收流。此时仅 A 的锁存在。C（1338054）随即绑定 A-2，inode 29694，A 的锁仍在。A 停止后仅 C 持锁，D（1340357）重新取得 A-1，C 的锁未变。C、D 停止后两锁均消失。此项验证进程退出后的回收，未验证同进程连续重试。
 - A/D 等待跳过 895/911 次。C 提交 455 次，平均 88.70 ms、P95 上界 106.95 ms、最大 142.37 ms。A/C/D 停源后仍监听，caller_stop 退出 0，workerErrors 均 0，stalledIntervals 分别 11/10/5，含停源观察期。四进程均报 MPP client 12 driver is not ready。
 - A/C/D 单核均值和峰值分别 6.70/30.43%、6.27/29.95%、11.21/25.95%。RSS 首/峰/末 KiB 分别 210 点 11776/38860/35960、248 点 11940/53944/34752、131 点 9072/38936/35168。B 仅一条 4172 KiB 样本，无法评估 CPU 趋势。桌面恢复 4K30。无目视或物理拔插，不计矩阵通过。
+
+### 2026-12-31 RKMPP D180 同进程多端口预检回收诊断
+
+12:05:30 从 codex/hdmi-out 8f21aa0b 对应的 .229 /home/tang/MediaTranscode 取头文件，链接 out/build/rk-release 中已有的 core、drm 静态库。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46。临时调用程序 /tmp/mtd180.cpp → /tmp/mtd180，LTO 采用全部 8 核，编译 PID 1354075 退出 0。未改生产代码或库选择。
+
+- 临时停桌面后运行 /tmp/mtd180，PID 1355428。按 [flock 独立打开语义](https://man7.org/linux/man-pages/man2/flock.2.html) 复用 MediaPresentationPlanner::preparePorts。先保留未接屏的 A-1。连续 10 轮先申请 A-2、A-1，均被拒，首轮明确为 A-1 WouldBlock。每轮失败对象仍在作用域内时，进程指向 /dev/dri/card0 的 FD 为 0。随即单独申请 A-2 成功，FD 为 1，再申请 A-2 返回 WouldBlock。释放后每轮均回到 0。
+- 释放 A-1 后同一 PID 成功同时预留两口，card0 FD 为 1，销毁后为 0，退出 0。保留 MPP client 12 driver is not ready 提示。退出后无对应目录锁，桌面恢复 4K30。本项补充 D179 的进程内回收证据，仅覆盖预检，未执行 Session、媒体提交或热插拔。
