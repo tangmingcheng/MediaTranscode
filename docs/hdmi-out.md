@@ -6659,3 +6659,10 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 - /tmp/mtd183/enum（1390407）返回两个物理端口、零错误，保留 MPP client 12 driver is not ready，退出 0。
 - runuser -u nobody -- /tmp/mtd183/enum（1390411）快照构造成功，端口数 0、错误数 2，card1 和 card0 均报告 open errno=13 Permission denied。调用方核对后退出 0。未改变权限。
 - 仅验证静态合并、链接和设备查询。未执行正式发布、便携包或无 DRM 构建。
+
+### 2026-12-31 RKMPP D184 HDMI 运行库来源及复制校验
+
+.229 使用 codex/hdmi-out a5fad793 打包模块、/home/tang/MediaTranscode/out/build/rk-release 的 CMake 缓存与 47077dc4 产物。python3 -B（PID 1400899）连续两次 record_runtime，设备枚举工具和实时 CLI 的 dependencies 均解析到 /usr/lib/aarch64-linux-gnu/libdrm.so.2.4.0，SONAME libdrm.so.2，SHA-256 45ecf019c7e65eee02ba15711743db52de18ab870b53eb060a0c177587bf19a7。按 [ld.so 搜索规则](https://man7.org/linux/man-pages/man8/ld.so.8.html)，核验系统 DRM 库时不将其所在目录提前。
+
+- 临时副本末尾附加字节后 SONAME 不变，record_runtime 拒绝摘要不一致；指向原库的临时符号链接因未使用已解析路径被拒。仅将异常副本交给 assemble 的复制环节，报 Copied runtime differs from the SDK provenance，副本仍与异常输入逐字节一致，未进入 ELF 改写。诊断退出 0。未加载异常副本，未更改系统库，未生成发布包。
+- 缺少 drm_library 记录的旧 SDK 无法凭现有元数据追溯并补锁，需从对应构建重新生成。两名审查者对 459b9323..a5fad793 复审均通过。
