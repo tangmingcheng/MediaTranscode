@@ -6537,3 +6537,18 @@ cd7a1fb4，沿用 D171 两段水扇命令，编号 172，控制端口 63172。11
 
 - 准入和离线解码各 1886，损坏和等待关键帧均为 0，出口 RTP 36758 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 941，平均 107.634 ms，P95 桶上界 161.481 ms，峰值 322.466 ms。VLC 可见运动，5 次迟到 15–82 ms。
 - 单核 CPU 平均/峰值 58.33/240%，149 次 RSS 首/峰/末 11940/33084/33084 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
+
+### 2026-12-31 RKMPP 同卡显示拓扑与故障隔离验证方案
+
+在桌面运行时执行 `out/build/rk-release/media_transcode_hdmi_devices`，与 `/sys/kernel/debug/dri/0/{state,summary}` 交叉核对。内核 5.10.110，libdrm 2.4.101。以下对象号只用于定位本次观测，不能作为部署参数。
+
+|物理口|连接器|候选 CRTC|状态|
+|---|---|---|---|
+|HDMI-A-1|197|68|未接线|
+|HDMI-A-2|211|88|3840×2160p30，平面 74 占用，XR24|
+
+两口都列出平面 54、74、94、114 支持 NV12/NV15，134、148、162、176 未列出这两种格式。当前控制器集合不重叠，不能复现可选控制器与唯一控制器相争的静态反例。平面掩码与格式只用于筛选，实际配置仍需原子测试。参考 [wlroots DRM 分配](https://github.com/swaywm/wlroots/blob/master/backend/drm/drm.c#L986-L1023)。
+
+- 按 [DRM UAPI](https://docs.kernel.org/gpu/drm-uapi.html#drm-mode-get-connector) 和 [KMS link-status](https://docs.kernel.org/gpu/drm-kms.html)，验证停流期间换屏、重新探测与 BAD 链路恢复。板端有 libudev.so.1，缺开发头。未改 EDID、force 或系统依赖。
+- 同卡隔离先验证未接线口的瞬态查询失败对正常显示及网络输出的影响。运行中的单口状态查询应与新路由所需的完整资源快照分离。沿用显示工作线程、端口租约及现有有界帧队列，资源不全时禁止新分配。核对失败端口、系统错误、提交数、网络连续性及停止原因。
+- Windows 交换链失效由桌面适配器处理，不使用 DRM 连接器。上述 Linux 风险未作现场复现，本次只读枚举不计入矩阵。
