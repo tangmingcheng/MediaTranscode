@@ -6397,3 +6397,10 @@ fee59a65，沿用 D150 水扇命令，编号 156，控制端口 63156。09:58:56
 ### 2026-12-31 10:02:33 RKMPP 2d269734 构建
 
 为复测 D156，将 codex/hdmi-out 2d269734 的五个文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 878522 完成 155/155，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 61a5fc21f268153f2ce581ce778ed097a61af497c62b66a40a761156c68c21be，未见 RPATH/RUNPATH。
+
+### 2026-12-31 RKMPP D157 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+2d269734，沿用 D156 水扇命令，编号 157，控制端口 63157。10:10:06.880884 孤立包，.897014 新首包，.905214 次包，.907259 旧 BYE 和新 SR。窗口 21.154 ms，一次进入等待，仅丢弃 1 个候选包。未复现 D156 误删。未施加预算峰值负载。
+
+- 准入和离线解码各 1886，损坏 0，出口 RTP 37314 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 939，平均 105.795 ms，P95 桶上界 164.626 ms，峰值 336.037 ms。VLC 可见运动，5 次迟到 12–79 ms。
+- 单核 CPU 平均/峰值 42.99/200%，210 次 RSS 首/峰/末 7804/32212/32212 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
