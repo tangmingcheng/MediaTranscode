@@ -6526,3 +6526,7 @@ d0623cb0，沿用 D169 两段水扇命令，编号 171，控制端口 63171。11
 
 - 准入和离线解码各 1636/1886，损坏 1，等待关键帧 245，出口 RTP 31845 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 816，平均 112.028 ms，P95 桶上界 164.626 ms，峰值 355.757 ms。VLC 可见运动，11 次迟到 10–3341 ms。
 - 单核 CPU 平均/峰值 53.70/400%，153 次 RSS 首/峰/末 11948/32124/32124 KiB。无音频不测漂移，桌面恢复 4K30，未拔插。
+
+### 2026-12-31 11:16:39 RKMPP cd7a1fb4 构建
+
+为复测 D171，将 codex/hdmi-out cd7a1fb4 的文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1155302 完成 8/8，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 a6cb283f256766d9b914c952aa30a8f35c2d5cdf9b77ee323f9ec72890feba60，未见 RPATH/RUNPATH。
