@@ -6317,3 +6317,4 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 
 命令与 D145 同，编号 147，VLC 控制端口 63147。离线解码在结束抓包后执行。完整命令与转发器保存在本机 out/build/hdmi-evidence/D147.md。
 
+复核 CLI、监控、收发端抓包、转发及编解码 PID 无残留，VLC 退出 0。两台设备与本机 D147 临时产物已清理。离线解码仍提示 MPP client 12 driver is not ready，未据此认定驱动状态正常。
