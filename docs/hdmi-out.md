@@ -16,7 +16,7 @@ Linux 枚举中的 refresh_hz 是驱动报告的整数刷新率。timing_hz 按�
 
 RKMPP 实时 CLI 支持 HDMI IN、RTP、TS/UDP 和 RTSP 的视频直显，也可与硬件视频转码并行。每个显示口分别写一次 `--hdmi-out`，同一物理口不能重复。下例在 .229 指定 A-2，最后一行示例同时使用两个端口。示例择一追加。仅直显时使用 `--no-audio`。单源并行网络硬件转码时可为网络输出保留音频，HDMI 分支当前只显示视频。D6 已在 TS/UDP 输入、两口断开时验证网络音视频运行，双屏实际显示仍待验。SDK 已支持设备查询，HDMI 输出配置尚未接入 SDK 和 JSON。
 
-Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已知接口断开时仍保留跨进程独占，日志中按 port_id 查看 wait_reason、skipped_waiting、completed_commits。设备接入后依赖新视频帧刷新。无活动路由时可按驱动声明的首选逐行模式规划空闲控制器，双口冷接入仍待实屏验证。
+Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已知接口断开时仍保留跨进程独占，日志中按 port_id 查看 wait_reason、skipped_waiting、completed_commits。停流期间显示线程继续探测端口。空闲重接时 wait_reason=media 表示等待下一帧激活，尚未实际出图。无活动路由时可按驱动声明的首选逐行模式规划空闲控制器，双口冷接入仍待实屏验证。
 
 ```text
 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-2
