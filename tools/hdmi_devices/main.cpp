@@ -4,6 +4,7 @@
 #include "internal/display/drm/DrmConnectorSnapshot.h"
 #endif
 #include <iostream>
+#include <numeric>
 
 namespace {
 #if defined(_WIN32)
@@ -45,6 +46,20 @@ void printMode(const drmModeModeInfo& mode)
               << " refresh_hz=" << mode.vrefresh << " clock_khz=" << mode.clock
               << " totals=" << mode.htotal << 'x' << mode.vtotal
               << " flags=" << mode.flags;
+    // Keep the DRM timing ratio before drm_mode_vrefresh rounds to integer Hz.
+    std::uint64_t numerator = std::uint64_t{mode.clock} * 1000;
+    std::uint64_t denominator = std::uint64_t{mode.htotal} * mode.vtotal;
+    if (mode.flags & DRM_MODE_FLAG_INTERLACE) numerator *= 2;
+    if (mode.flags & DRM_MODE_FLAG_DBLSCAN) denominator *= 2;
+    if (mode.vscan > 1) denominator *= mode.vscan;
+
+    std::cout << " timing_hz=";
+    if (numerator && denominator) {
+        const auto divisor = std::gcd(numerator, denominator);
+        std::cout << numerator / divisor << '/' << denominator / divisor;
+    } else {
+        std::cout << "unknown";
+    }
 }
 
 void printConnector(const media::display::DrmConnectorSnapshot& port)
