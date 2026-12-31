@@ -7,6 +7,7 @@
 #include <memory>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <system_error>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -163,6 +164,20 @@ void inspectCard(const std::filesystem::path& device, DrmInventory& inventory)
     }
 }
 } // namespace
+
+std::pair<std::uint64_t, std::uint64_t> modeRefreshRatio(const drmModeModeInfo& mode) noexcept
+{
+    // Keep the DRM timing ratio before drm_mode_vrefresh rounds to integer Hz.
+    std::uint64_t numerator = std::uint64_t{mode.clock} * 1000;
+    std::uint64_t denominator = std::uint64_t{mode.htotal} * mode.vtotal;
+    if (mode.flags & DRM_MODE_FLAG_INTERLACE) numerator *= 2;
+    if (mode.flags & DRM_MODE_FLAG_DBLSCAN) denominator *= 2;
+    if (mode.vscan > 1) denominator *= mode.vscan;
+
+    if (!numerator || !denominator) return {};
+    const auto divisor = std::gcd(numerator, denominator);
+    return {numerator / divisor, denominator / divisor};
+}
 
 std::mutex& drmPrimaryAccess()
 {

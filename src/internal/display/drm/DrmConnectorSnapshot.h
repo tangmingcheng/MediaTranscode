@@ -2,12 +2,15 @@
 
 #include <xf86drmMode.h>
 #include <optional>
+#include <utility>
 #include <mutex>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace media::display {
+
+std::pair<std::uint64_t, std::uint64_t> modeRefreshRatio(const drmModeModeInfo& mode) noexcept;
 
 struct DrmPlaneRoute {
     unsigned crtcId;
