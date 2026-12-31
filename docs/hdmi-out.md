@@ -6672,3 +6672,7 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 47077dc4 实时 CLI，沿用 D179 C 命令改 mtd185，再追加 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1。水扇原片 FFmpeg 4188769 发送 943 帧后退出 0。CLI 1406521，监控 1406522。A-2 提交 454 次，平均 88.94 ms，P95 上界 108.01 ms，峰值 153.13 ms。A-1 等待 845 次。单核 CPU 均值/峰值 10.76/34.22%，RSS 160 点首/峰/末 4136/39688/35704 KiB。无音频输出，漂移不适用。workerErrors=0、stalledIntervals=4。停源后仍监听，caller_stop，未留存 CLI 数值退出码。桌面恢复 4K30。
 
 - python3 inotify 1406518 只读观察 /dev/dri/card0 的 IN_OPEN，退出 0。最后一次打开为 12:19:19.366，12:19:35.163 检查时 CLI 仍在轮询，最近一条 A-2 idle_ms=15319，期间没有新的打开记录。当前 snapshot 每次都重新打开卡，节点只在 submit 消费刷新请求，停流后无法轮询端口。此观察不能归属每次打开的 PID，未实拔，未验证拓扑变化。指标采集额外查询不存在的 .mode，双口统计来自 .cli。
+
+### 2026-12-31 12:21:58 RKMPP bc0c4eb6 构建
+
+D185 复现后，从 codex/hdmi-out bc0c4eb6 同步刷新与帧提交分离的文件到 .229 /home/tang/MediaTranscode，校验变更前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1417321 完成 13 项退出 0。实时 CLI SHA-256 为 9001e3e59466e6e6ee4d7d9b0fd178e90fa7b9a32bed739c3c2943f6af03dd52，无 RPATH/RUNPATH。两名审查者指出空闲查询错误升级及重接后等待状态不准确，先修正再实测。
