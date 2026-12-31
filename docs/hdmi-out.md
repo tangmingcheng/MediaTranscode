@@ -6411,3 +6411,7 @@ fee59a65，沿用 D150 水扇命令，编号 156，控制端口 63156。09:58:56
 
 - 准入和离线解码各 943/1886，损坏 0，出口 RTP 18958 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 470，平均 116.256 ms，P95 桶上界 164.626 ms，峰值 365.947 ms。VLC 第一段可见运动，5 次迟到 10–77 ms。
 - 单核 CPU 平均/峰值 33.12/320%，167 次 RSS 首/峰/末 11884/32728/32728 KiB。无音频不测漂移，桌面恢复 4K30，未拔插。
+
+### 2026-12-31 10:18:11 RKMPP c4a1a918 构建
+
+为复测 D158，将 codex/hdmi-out c4a1a918 的文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 937499 完成 155/155，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 5d700c6a8e3c63bebd335cc721e403e094ed0bcd2028257af6d7f260e566913b，未见 RPATH/RUNPATH。
