@@ -6567,3 +6567,11 @@ cd7a1fb4，沿用 D173 水扇原片命令，编号 174、控制端口 63174。�
 - MediaRealtimeVideoRunController 采样 encodedPacketsPushed，MediaRuntimeAcceptanceCollector 按 5 秒无进展区间计数。板端最后 RTP 于 11:31:39.383578 发出。三次计数增加对应的相邻 HDMI 观测为 11:31:44.570、49.597、54.627，空闲 5528、10555、15586 ms，编码包推入均为 7458，最终弹出 7458。三次均在停源后，不能据此归因 D173 每次停滞。workerErrors=0。
 - 视频准入和离线解码各 943，损坏 0，视频 PTS 942 步均为 1500，AAC 736 单元、735 步均为 1920。出口 RTP 18304 包无序号或 TS CC 缺口，最大间隔 72.939 ms。板端视频 PES 起始包间隔最大 23.325 ms，相对第一帧的出包时间增量减 PTS 增量范围 −0.139 至 6.611 ms。CLI caller_stop、双轨离线解码、VLC 退出 0。VLC 可见运动，20 次迟到 12–1149 ms，27 条解码丢帧告警，6 条 buffer too late。未同步抓接收端，不能区分网络和播放器影响。
 - 单核 CPU 平均/峰值 50.35/175.92%，137 次 RSS 首/峰/末 3432/36652/36652 KiB。15 个内部漂移样本，滤波相位 20087–30187 ns，末值 20227 ns，频差 −12 至 0 ppm，末值 −12 ppm。未测内容级同步。桌面恢复 4K30，未拔插，不计完整验收通过。
+
+### 2026-12-31 RKMPP D175 H.264 RTP 8111 kb/s + AAC 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s + AAC CBR 192 kb/s
+
+cd7a1fb4，沿用 D174 水扇原片命令，编号 175、控制端口 63175。接收端 dumpcap -i 6 -f "udp and src host $BOARD and dst host $PLAYER and dst port 62020" -a duration:85 -w $OUT/mtd175-rx.pcapng -q。tshark -n -r $OUT/mtd175-rx.pcapng -T fields 分别取 -e udp.payload 和 -e frame.time_delta。原导出末尾附加插件提示，排除非十六进制提示行后重新核对。
+
+- 两端各 18304 个 UDP 载荷，按捕获顺序逐包小写十六进制加 CRLF 的 SHA-256 均为 fac108af6e3e84cc0282fa9bf9c95e33b2648668ad59c85db3f36a21cd831414，无 RTP 序号或 TS CC 缺口。首末包跨度发送端 15.786419 s、接收端 15.7865724 s。18303 个接收间隔均值 0.863 ms，最大 79.0331 ms，发送端最大 78.708 ms。未同步时钟，不作单向延迟推断。VLC 可见运动，5 次迟到 12–79 ms，未复现 D174 秒级迟显，不能追溯其原因。
+- 视频准入和双轨离线解码视频各 943，损坏 0，AAC 736 单元。A-1 未接线等待 877 次，A-2 提交 457 次，平均 63.807 ms，P95 桶上界 74.449 ms，峰值 555.428 ms。CLI caller_stop、解码、VLC 退出 0，workerErrors=0、stalledIntervals=3，末次 A-2 空闲 17107 ms。
+- 单核 CPU 平均/峰值 54.67/175.92%，136 次 RSS 首/峰/末 12076/36864/36864 KiB。15 个内部漂移样本，滤波相位 20087–30187 ns，末值 20227 ns，频差 −12 至 0 ppm，末值 −12 ppm。未测内容级同步，桌面恢复 4K30，未拔插，不计完整验收通过。
