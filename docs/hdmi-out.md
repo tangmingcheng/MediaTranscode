@@ -6607,3 +6607,11 @@ cd7a1fb4，沿用 D177 命令与水扇 HEVC 副本，编号 mtd178、控制端�
 
 - 运行 out/build/rk-release/media_transcode_hdmi_devices，PID 1323730 退出 0。仍有 MPP client 12 driver is not ready 提示。A-1 断开，A-2 活动 3840×2160 为 30/1 Hz。对 19 个候选模式及 1 个活动模式用 Python Fraction 独立复算（PID 1324400），20 项一致。1280×1024、1024×768、800×600 各有一项非整数时序，分别约为 60.020、70.069、72.188 Hz。
 - [Linux DRM 时序公式](https://github.com/torvalds/linux/blob/v5.10/drivers/gpu/drm/drm_modes.c#L719-L735) 在取整前保留分数。板端未覆盖隔行、双扫描、多扫描及缺失时序。Windows 保持系统分数值，未编译。两名独立审查者对 c049fec3..95d134a7 源码均判 PASS，仅覆盖枚举增量。
+
+### 2026-12-31 D179 RKMPP TS/UDP H.264 2560×1440p60 8111 kb/s → HDMI 3840×2160p30 直显（无重编码，RC 不适用）跨进程多口回收
+
+b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显与 FFmpeg 命令，media-id 分别为 mtd179a/b/c/d，UDP 端口 61884/61890/61892/61894，--hdmi-out 顺序 A-1、A-2 再 A-1、A-2、A-1。四次水扇原片各 943 帧、TS 9171 kb/s，FFmpeg 均退出 0。仅直显，无 VLC 网络分支、无音频漂移。
+
+- A（1336282）在未接线 A-1 保持 FLOCK，inode 29674。B（1337223）申请 A-2 后在 A-1 报 WouldBlock: HDMI port already reserved，预检退出 1，未建立 UDP 监听，后发的源不用于证明 B 收流。此时仅 A 的锁存在。C（1338054）随即绑定 A-2，inode 29694，A 的锁仍在。A 停止后仅 C 持锁，D（1340357）重新取得 A-1，C 的锁未变。C、D 停止后两锁均消失。此项验证进程退出后的回收，未验证同进程连续重试。
+- A/D 等待跳过 895/911 次。C 提交 455 次，平均 88.70 ms、P95 上界 106.95 ms、最大 142.37 ms。A/C/D 停源后仍监听，caller_stop 退出 0，workerErrors 均 0，stalledIntervals 分别 11/10/5，含停源观察期。四进程均报 MPP client 12 driver is not ready。
+- A/C/D 单核均值和峰值分别 6.70/30.43%、6.27/29.95%、11.21/25.95%。RSS 首/峰/末 KiB 分别 210 点 11776/38860/35960、248 点 11940/53944/34752、131 点 9072/38936/35168。B 仅一条 4172 KiB 样本，无法评估 CPU 趋势。桌面恢复 4K30。无目视或物理拔插，不计矩阵通过。
