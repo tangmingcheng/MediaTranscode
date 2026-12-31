@@ -363,6 +363,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                     : processRtcp(context, bytes,
                                   entry.observedAtNanoseconds);
                 if (!status) return processProgress(status);
+                // Confirmation can make earlier candidates readable mid-batch.
+                if (m_awaitingSuccessor && m_closingSuccessorSsrc &&
+                    !m_preparedReceiver->preparedReplayDrained()) break;
             }
             if (m_runtimeIngressBatchIndex == entries.size()) {
                 m_runtimeIngressBatch.reset();
@@ -756,6 +759,20 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, replay);
     }
     if (m_awaitingSuccessor) {
+        if (m_decoderFrameTicks && m_replanOnIdentityChange && m_retiredSsrc &&
+            !m_closingSuccessorSsrc && parsed.value().ssrc != *m_retiredSsrc) {
+            const auto key = m_protocol->generation();
+            auto pair = m_preparedReceiver->observeCandidateSequence(key, parsed.value().ssrc,
+                parsed.value().sequenceNumber, receivedAtNs);
+            if (!pair) return ::media::Status::failure(pair.error());
+            std::optional<MediaPreparedRawRtpReplayDatagram> owner;
+            if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, observedAtNs});
+            auto retained = m_preparedReceiver->retainSuccessorDatagram(key,
+                {MediaRtpUdpChannel::Rtp, std::as_bytes(datagram), receivedAtNs}, owner ? &*owner : nullptr);
+            if (!retained || !pair.value()) return retained;
+            m_closingSuccessorSsrc = parsed.value().ssrc;
+            return releaseSuccessor(key);
+        }
         if (m_closingSuccessorSsrc && parsed.value().ssrc != *m_closingSuccessorSsrc)
             return ::media::Status::failure(::media::ErrorInfo::unsupported("RTP replay has multiple successor members"));
         // A delayed packet must not establish media/clock ownership. A
@@ -764,6 +781,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             auto confirmed = m_protocol->confirmRestart(parsed.value(), observedAtNs);
             if (!confirmed) return ::media::Status::failure(confirmed.error());
             if (!confirmed.value()) return ::media::Status::success();
+            if (m_decoderFrameTicks && m_replanOnIdentityChange) {
+                if (auto status = filterCandidates(m_protocol->generation(), *m_retiredSsrc); !status) return status;
+            }
             m_retiredSsrc.reset();
         }
         m_awaitingSuccessor = false;
@@ -970,9 +990,11 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
             successor = packet.senderReport->ssrc;
         }
-        if (successor) {
-            if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
+        if (successor && !m_closingSuccessorSsrc) {
             m_closingSuccessorSsrc = successor;
+            if (m_decoderFrameTicks && m_replanOnIdentityChange) {
+                if (auto status = releaseSuccessor(m_protocol->generation()); !status) return status;
+            } else if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
         }
     }
     const bool ordered = orderedRtpDrainEnabled();

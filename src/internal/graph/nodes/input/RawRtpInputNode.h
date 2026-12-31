@@ -73,6 +73,7 @@ private:
     bool sharedRtpDrainEnabled() const noexcept;
     bool orderedRtpDrainEnabled() const noexcept;
     ::media::Status retireMember(MediaGraphExecutionContext& context, const MediaAvSourceDrainMember& member);
+    ::media::Status filterCandidates(std::uint64_t key, std::uint32_t previous);
     ::media::Status releaseSuccessor(std::uint64_t retentionKey);
     ::media::Result<std::optional<std::int64_t>> sealingWatermark(const MediaAvSourceDrainMember& member);
     ::media::Status advanceRtpTimers(MediaGraphExecutionContext& context, std::int64_t throughNs,

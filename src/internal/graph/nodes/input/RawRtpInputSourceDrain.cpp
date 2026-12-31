@@ -160,8 +160,21 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     return status;
 }
 
+::media::Status RawRtpInputNode::filterCandidates(std::uint64_t key, std::uint32_t previous)
+{
+    auto discarded = m_preparedReceiver->discardSuccessorDatagrams(key, previous, m_closingSuccessorSsrc);
+    if (!discarded) return ::media::Status::failure(discarded.error());
+    m_discardedCandidateDatagrams += discarded.value();
+    return ::media::Status::success();
+}
+
 ::media::Status RawRtpInputNode::releaseSuccessor(std::uint64_t retentionKey)
 {
+    // With no confirmed sender yet, replay the whole suffix through probation.
+    // An IDR fragment just before the cutoff may be confirmed after retirement.
+    if (m_decoderFrameTicks && m_retiredSsrc && m_closingSuccessorSsrc) {
+        if (auto status = filterCandidates(retentionKey, *m_retiredSsrc); !status) return status;
+    }
     if (m_closingSuccessorSsrc) {
         if (auto status = m_protocol->selectPendingSource(*m_closingSuccessorSsrc); !status) return status;
     }
@@ -409,10 +422,6 @@ std::optional<MediaRtpClosedClockMember> RawRtpInputNode::closedClockMember() co
     if (!watermark) return Result::failure(watermark.error());
     if (!watermark.value()) return Result::success(false);
 
-    auto discarded = m_preparedReceiver->discardSuccessorDatagrams(
-        m_decoderDrain->retentionKey, member.ssrc, m_closingSuccessorSsrc);
-    if (!discarded) return Result::failure(discarded.error());
-    m_discardedCandidateDatagrams += discarded.value();
     auto marker = makeMediaBufferRef<MediaControlBuffer>(MediaControlBufferKind::DrainDecoder,
         member.ingressGeneration);
     if (auto status = retireMember(context, member); !status) return Result::failure(status.error());
