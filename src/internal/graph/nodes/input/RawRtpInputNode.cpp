@@ -748,6 +748,10 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
         return drainPendingRtpItems(context);
     }
+    // Keep the pre-drain exclusion across the generation boundary, as for
+    // sender reports. A delayed RTP pair must not win successor probation.
+    if (m_awaitingSuccessor && parsed.value().ssrc == m_retiredBeforeDrain)
+        return ::media::Status::success();
     if (m_protocol->discardRetiredDuplicate(parsed.value())) return ::media::Status::success();
     if (m_retiredSsrc && (!m_awaitingSuccessor || m_closingSuccessorSsrc) &&
         parsed.value().ssrc == *m_retiredSsrc)
