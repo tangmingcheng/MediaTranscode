@@ -73,10 +73,8 @@ def record_runtime(metadata):
     pinned = {}
     paths = [runtime] + [prefix / ("lib" + component + ".so") for component in
                          ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]
-    if "drm_library" in metadata:
-        drm = Path(metadata["drm_library"])
-        if not drm.is_absolute() or digest(drm) != metadata["input_sha256"].get(str(drm)):
-            raise ValueError("DRM runtime differs from the SDK build input")
+    drm = Path(metadata["drm_library"]) if "drm_library" in metadata else None
+    if drm is not None:
         paths.append(drm)
     for path in paths:
         origin = path.resolve(strict=True)
@@ -84,7 +82,10 @@ def record_runtime(metadata):
         name = run(["patchelf", "--print-soname", origin])
         if not name or name in pinned:
             raise ValueError("Missing or duplicate SDK SONAME: " + str(origin))
-        pinned[name] = {"path": str(origin), "sha256": digest(origin)}
+        checksum = digest(origin)
+        if path == drm and (origin != drm or checksum != metadata["input_sha256"].get(str(origin))):
+            raise ValueError("DRM runtime differs from the SDK build input")
+        pinned[name] = {"path": str(origin), "sha256": checksum}
     if metadata.get("pinned_runtime", pinned) != pinned:
         raise ValueError("SDK runtime changed since release")
     metadata["pinned_runtime"] = pinned
