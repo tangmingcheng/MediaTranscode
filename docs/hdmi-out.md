@@ -6354,3 +6354,10 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-31 09:41:46 RKMPP eb3644ef 构建
 
 为复测 D151，将 codex/hdmi-out eb3644ef 的三个变更文件同步至 .229 /home/tang/MediaTranscode，校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 803016 完成 8/8，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 319d99403e7f8cc3df4d99b42fa1ed5fef609d76828b2a352ec7603aebed447e，未见 RPATH/RUNPATH。
+
+### 2026-12-31 RKMPP D152 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+eb3644ef，沿用 D151 水扇命令，编号 152，控制端口 63152。09:43:43.446435 旧 BYE，.466 旧源排空，.506659 孤立包，.509829 真源首 RTP，.509968 SR，.510145 第二包，.535 解出首帧。丢弃 1 个候选，未复现 D151 身份抢占。仍需验证跨排空首包及迟到旧源 SR。
+
+- 出口 RTP 37077 包无序号或 TS CC 缺口，离线解码 1886 帧。CLI caller_stop、解码、VLC 退出 0。A-2 提交 939，平均 98.555 ms，P95 桶上界 158.335 ms，峰值 357.414 ms。VLC 可见运动，5 次迟到 14–81 ms。
+- 单核 CPU 平均/峰值 48.30/246.15%，186 次 RSS 首/峰/末 11932/32936/32936 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
