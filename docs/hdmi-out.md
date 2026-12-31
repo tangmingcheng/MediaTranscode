@@ -14,7 +14,7 @@
 
 Linux 枚举中的 refresh_hz 是驱动报告的整数刷新率。timing_hz 按像素时钟、行场总数和扫描方式计算，时序不全时显示 unknown。它描述显示模式，实际提交帧率须另看运行统计。
 
-RKMPP 实时 CLI 支持 HDMI IN、RTP、TS/UDP 和 RTSP 的视频直显，也可与硬件视频转码并行。每个显示口分别写一次 `--hdmi-out`，同一物理口不能重复。下例在 .229 指定 A-2，最后一行示例同时使用两个端口。示例择一追加。仅直显时使用 `--no-audio`。单源并行网络硬件转码时可为网络输出保留音频，HDMI 分支当前只显示视频。D6 已在 TS/UDP 输入、两口断开时验证网络音视频运行，双屏实际显示仍待验。SDK 和 JSON 尚未接入。
+RKMPP 实时 CLI 支持 HDMI IN、RTP、TS/UDP 和 RTSP 的视频直显，也可与硬件视频转码并行。每个显示口分别写一次 `--hdmi-out`，同一物理口不能重复。下例在 .229 指定 A-2，最后一行示例同时使用两个端口。示例择一追加。仅直显时使用 `--no-audio`。单源并行网络硬件转码时可为网络输出保留音频，HDMI 分支当前只显示视频。D6 已在 TS/UDP 输入、两口断开时验证网络音视频运行，双屏实际显示仍待验。SDK 已支持设备查询，HDMI 输出配置尚未接入 SDK 和 JSON。
 
 Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已知接口断开时仍保留跨进程独占，日志中按 port_id 查看 wait_reason、skipped_waiting、completed_commits。设备接入后依赖新视频帧刷新。无活动路由时可按驱动声明的首选逐行模式规划空闲控制器，双口冷接入仍待实屏验证。
 
@@ -32,6 +32,24 @@ Linux 专用屏需要可用的 DRM master 权限与匹配的 NV12 平面。已�
 复制 `port_id=win-hdmi-...` 等号右侧完整值，保留所有 `~` 转义。前段数字是 HDMI 实例，余下是显卡设备路径。不能只填接口序号。按 [Microsoft 接口实例定义](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_target_device_name)，同类接口仅一个时实例可为 0。显卡、驱动或拓扑变化后需重新枚举。
 
 `state=connected` 表示驱动报告目标可用，`desktop=active` 表示该路径正在输出。刷新率以分数表示。工具按 [QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 枚举候选路径，按显卡和目标去重，优先活动路径。与 [Chromium](https://github.com/chromium/chromium/blob/main/ui/display/win/display_config_helper.cc) 相同，拓扑变化导致缓冲不足时重新查询。仅列出明确标识为 HDMI 的目标。未列出接口不能证明机器没有物理插座，驱动可能只在接屏后提供目标。标识冲突时不输出有歧义的端口。
+
+## Beta SDK 查询 HDMI 设备
+
+包含 `media_transcode_beta/realtime.h`，无需启动 Session。查询同步执行，返回的字符串和数组由各自快照持有。调用方需先结束所有读取，再释放原指针。后续绑定前请复制完整 port_id。
+
+```c
+const mt_beta_hdmi_inventory *info = NULL;
+mt_beta_status status = mt_beta_hdmi_enumerate(&info);
+if (status == MT_BETA_STATUS_OK) {
+    for (size_t i = 0; i < info->error_count; ++i)
+        fprintf(stderr, "%s\n", info->errors[i]);
+    for (size_t i = 0; i < info->port_count; ++i)
+        printf("%s\n", info->ports[i].port_id);
+    mt_beta_hdmi_inventory_release(&info);
+}
+```
+
+OK 仅表示快照构造成功。error_count 非零时列表可能不完整，不可据此判断接口不存在。active 为空表示未报告活动模式。Linux 提供驱动候选时序，重复时序可能对应不同模式，不能据此承诺可扫描输出。Windows 目前仅提供活动时序，modes_available 为 0。refresh_num 和 refresh_den 同为 0 表示时序未知。
 
 ## 顺序与边界
 
@@ -6622,3 +6640,10 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 
 - 临时停桌面后运行 /tmp/mtd180，PID 1355428。按 [flock 独立打开语义](https://man7.org/linux/man-pages/man2/flock.2.html) 复用 MediaPresentationPlanner::preparePorts。先保留未接屏的 A-1。连续 10 轮先申请 A-2、A-1，均被拒，首轮明确为 A-1 WouldBlock。每轮失败对象仍在作用域内时，进程指向 /dev/dri/card0 的 FD 为 0。随即单独申请 A-2 成功，FD 为 1，再申请 A-2 返回 WouldBlock。释放后每轮均回到 0。
 - 释放 A-1 后同一 PID 成功同时预留两口，card0 FD 为 1，销毁后为 0，退出 0。保留 MPP client 12 driver is not ready 提示。退出后无对应目录锁，桌面恢复 4K30。本项补充 D179 的进程内回收证据，仅覆盖预检，未执行 Session、媒体提交或热插拔。
+
+### 2026-12-31 RKMPP D181 Beta HDMI 枚举与快照生命周期
+
+12:08:48 为接入独立枚举，将 codex/hdmi-out 47077dc4 变更同步到 .229 /home/tang/MediaTranscode，逐文件校验。git apply 对新增文件的 CRLF 发出空白提示，源文件确认 CRLF。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1365299 完成 24 项，退出 0。该目录 libmedia_transcode_beta.a SHA-256 为 9a890af908f6b1f95b3eb05849391d366658c95b53c5a8b326410b4052a728b6，实时 CLI 为 056e5b281c132b77d05c115fde954e4e9786df783184207724f07b78896abf27，实时 CLI 无 RPATH/RUNPATH。
+
+- 12:09:46 同一源码与库，临时 C11 调用方 /tmp/mtd181.c，PID 1368600，8 核 LTO，链接 Beta 与 DRM 静态库、系统 libdrm，退出 0。运行 /tmp/mtd181（1369129）退出 0。空参数与非空槽拒绝，100 轮双快照交替释放并重复释放空槽，检查余下快照、端口名称、模式数量和非整数时序。/proc/self/fd 目录项计数 6→6（含目录遍历自身和点目录），未做长期泄漏判定。
+- out/build/rk-release/media_transcode_hdmi_devices（1369130）退出 0，保留 MPP client 12 driver is not ready。A-1 断开，A-2 活动 3840×2160 30/1 Hz、19 项候选模式，桌面保持运行。未测试 Windows、无 DRM 构建、热插拔及部分探测失败。仅设备查询，未做媒体验收。
