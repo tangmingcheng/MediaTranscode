@@ -6350,3 +6350,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 
 - 候选丢弃 0，损坏 1，准入和离线解码各 943，出口 RTP 18216 包无序号或 TS CC 缺口。解码、VLC 退出 0。A-2 提交 471，平均 114.399 ms，P95 桶上界 168.821 ms，峰值 387.382 ms。VLC 首段有运动，7 次迟到 9–77 ms。
 - 单核 CPU 平均/峰值 69.74/200%，81 次 RSS 首/峰/末 12020/32372/32268 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，失败。
+
+### 2026-12-31 09:41:46 RKMPP eb3644ef 构建
+
+为复测 D151，将 codex/hdmi-out eb3644ef 的三个变更文件同步至 .229 /home/tang/MediaTranscode，校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 803016 完成 8/8，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 319d99403e7f8cc3df4d99b42fa1ed5fef609d76828b2a352ec7603aebed447e，未见 RPATH/RUNPATH。
