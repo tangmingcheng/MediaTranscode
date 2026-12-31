@@ -6582,3 +6582,11 @@ cd7a1fb4，沿用 D173 水扇原片命令，编号 176、控制端口 63176，�
 
 - 准入和离线解码各 943 帧，损坏 0，出口 RTP 18473 包无序号或 TS CC 缺口，AAC 736 单元。CLI caller_stop 退出 0，workerErrors=0，stalledIntervals=1，离线解码退出 0。VLC 抽帧可见运动，5 次迟到 10–77 ms。
 - 单核 CPU 平均/峰值 65.12/154.31%，110 次 RSS 首/峰/末 11964/37000/37000 KiB。漂移 15 次，相位 20087–30187 ns、频偏 −12–0 ppm。桌面恢复 4K30，未拔插，不计完整验收通过。
+
+### 2026-12-31 D177 RKMPP RTP HEVC → HDMI 3840×2160p30 + RTP H.264 2560×1440p60 CBR 12000 kb/s 第 11 项接收缓冲对照
+
+cd7a1fb4，沿用第 11 项命令，编号 mtd177，SDP 在 /tmp，VLC 增加 --rtsp-frame-buffer-size=500000 --extraintf=rc --rc-host=127.0.0.1:63177 --rc-quiet。用 D46 水扇 HEVC 副本（66beb2df…92fe）预拼 8 段单发 125.68 秒。沿用旧副本每帧 256 tick 校验报 6601 处差异，按本片 1/60000 时间基每帧 1000 tick 重核，7544 包哈希、PTS 和 DTS 全部一致。终端换行导致 SDP 转存失败，重取后两端 SHA-256 一致，VLC 中途加入。
+
+- .229 出口 127032 个 RTP 包无序号缺口，7544 个 marker，准入 7544，损坏 0。按 [RFC 6184 §5.8](https://www.rfc-editor.org/rfc/rfc6184#section-5.8) 重组的最大 FU-A NAL 仅 67757 B，未触发 [VLC 默认 250000 B 边界](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L88)。未报截断，不能据此归功于接收扩容或证明旧问题消失，未改产品参数。
+- VLC 6 图首图偏暗、后续画面变化。迟显 14 ms，另报 buffer deadlock prevented，10 秒无数据 EOF 后 5 次迟显 9388–9440 ms，退出 SetThumbNailClip 0x800706F4。即使无大 NAL 截断也有尾部迟显。A-2 提交 3769 次，平均 116.67 ms，P95 上界 166.72 ms，峰值 178.18 ms。
+- 单核 CPU 平均/峰值 48.82/184.62%，510 次 RSS 首/峰/末 3392/32652/32652 KiB。无音频不测漂移。源退出后 CLI 仍监听，caller_stop 退出 0，workerErrors=0，stalledIntervals=3。FFmpeg 和 VLC 退出 0，桌面恢复 4K30。未拔插，预拼接仅作诊断，未通过完整门禁。
