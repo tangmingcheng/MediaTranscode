@@ -6343,3 +6343,10 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 
 - 准入和离线解码各 1886，出口 RTP 37330 包无序号或 TS CC 缺口。CLI caller_stop、解码及 VLC 退出 0。A-2 提交 940，平均 114.747 ms，P95 桶上界 164.626 ms，峰值 377.114 ms。VLC 可见运动，5 次迟到 20–87 ms。
 - 单核 CPU 平均/峰值 38.91/240%，209 次 RSS 首/峰/末 9012/31920/31920 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
+
+### 2026-12-31 RKMPP D151 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+65662e7a，D147 水扇命令编号改 151，控制端口 63151。入口抓包 09:38:02.429434 旧 BYE，60.136 ms 后插入孤立异源末包，3.060 ms 后真实新源首 RTP，随后 SR 和第二包。排空窗口 20.113 ms。节点将孤立包 3987412762 当作当前源，等待其退出，.513 报 Unsupported: RTP source identity changed; shared playback session requires replanning。CLI 退出 1。
+
+- 候选丢弃 0，损坏 1，准入和离线解码各 943，出口 RTP 18216 包无序号或 TS CC 缺口。解码、VLC 退出 0。A-2 提交 471，平均 114.399 ms，P95 桶上界 168.821 ms，峰值 387.382 ms。VLC 首段有运动，7 次迟到 9–77 ms。
+- 单核 CPU 平均/峰值 69.74/200%，81 次 RSS 首/峰/末 12020/32372/32268 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，失败。
