@@ -6682,3 +6682,10 @@ D185 复现后，从 codex/hdmi-out bc0c4eb6 同步刷新与帧提交分离的�
 为复测 D185，将 codex/hdmi-out 38349120 的刷新修订同步至 .229 /home/tang/MediaTranscode，校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1424551 完成 20 项退出 0。实时 CLI SHA-256 为 8ad53016bb8af1feb72856113770aeb3938f6e736a8837fce1088ba00d4f4392，无 RPATH/RUNPATH。
 
 遵循 [GStreamer 任务线程](https://gstreamer.freedesktop.org/documentation/gstreamer/gsttask.html)、[DRM 拓扑探测](https://docs.kernel.org/gpu/drm-uapi.html#drm-mode-get-connector) 与 [Windows 显示配置查询](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) 的线程及状态边界。每个节点使用原有唤醒序号和一个合并请求位，显示线程优先完成代际清理。空闲探测不新增帧引用，不上报媒体进度。空闲错误保留绑定，记录首次失败和恢复时累计次数，等待下一轮。断开后重接等待有效帧再激活。两名审查者均通过该增量，未涵盖有帧时的同卡错误隔离。
+
+### 2026-12-31 RKMPP D186 TS/UDP H.264 2560×1440p60 8111 kb/s → 双口 HDMI 直显（A-2 3840×2160p30，A-1 等待，无重编码、RC 不适用）
+
+38349120，沿用 D185 命令改 mtd186。同一 CLI 1431661，监控 1431662，inotify 1431624。水扇原片两次独立发流（FFmpeg 21744、24684），各 943 帧，TS 9171 kb/s，均退出 0。无音频输出和网络接收分支。
+
+- 第一段 A-2 提交 455 次，12:26:00.938 报 idle_ms=17329。12:25:45 至 12:26:01 左闭右开 16 秒，card0 每秒 7–8 次 IN_OPEN，共 127 次。与 D185 同样无物理操作；inotify 事件不带 PID，不能据此证明实拔恢复。第二段同一 CLI 提交从 455 增至 543，最终 925。A-1 持续 disconnected，跳过 1799 次。空闲探测失败日志 0。
+- A-2 平均 95.47 ms、P95 上界 114.82 ms、最大 156.21 ms。单核均值/峰值 13.85/34.04%，RSS 256 点首/峰/末 2960/54284/35640 KiB。workerErrors=0，stalledIntervals=7，含停流观察期。停源后仍监听，caller_stop、inotify 均退出 0。桌面已恢复 4K30。未验证物理热插拔、异常探测、Windows 或内容画面，不计矩阵通过。
