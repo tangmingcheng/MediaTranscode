@@ -6325,3 +6325,7 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 
 - 准入 943，出口 18172 RTP 包无序号或 TS CC 缺口，离线解码 941 帧退出 0。A-2 提交 468，平均 115.170 ms，P95 桶上界 165.675 ms，最大 178.365 ms。VLC 首段有画面，5 次迟到 16–83 ms。无音频，不测漂移。
 - 单核 CPU 平均/峰值 68.96/160%，79 次 RSS 首/峰/末 12032/33028/32332 KiB。桌面恢复 4K30，未拔插。此前 udevadm monitor --kernel --subsystem-match=drm --property（PID 701729）未收到事件，已停止。两名审查者对 8ca434ec 均判 FAIL，仍需处理跨排空验证、迟到 SR 和候选检索开销。
+
+### 2026-12-31 09:23:09 RKMPP 65662e7a 构建
+
+为复测 D148，将 codex/hdmi-out 65662e7a 的六个变更文件同步至 .229 /home/tang/MediaTranscode，逐文件校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 727062 完成 180/180，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 4cfbd31c8e936bf080e905fbdb94addee878cc896b9866387a735af6b51f1392，未见 RPATH/RUNPATH。
