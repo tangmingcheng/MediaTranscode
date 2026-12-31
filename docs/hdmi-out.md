@@ -6590,3 +6590,11 @@ cd7a1fb4，沿用第 11 项命令，编号 mtd177，SDP 在 /tmp，VLC 增加 --
 - .229 出口 127032 个 RTP 包无序号缺口，7544 个 marker，准入 7544，损坏 0。按 [RFC 6184 §5.8](https://www.rfc-editor.org/rfc/rfc6184#section-5.8) 重组的最大 FU-A NAL 仅 67757 B，未触发 [VLC 默认 250000 B 边界](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L88)。未报截断，不能据此归功于接收扩容或证明旧问题消失，未改产品参数。
 - VLC 6 图首图偏暗、后续画面变化。迟显 14 ms，另报 buffer deadlock prevented，10 秒无数据 EOF 后 5 次迟显 9388–9440 ms，退出 SetThumbNailClip 0x800706F4。即使无大 NAL 截断也有尾部迟显。A-2 提交 3769 次，平均 116.67 ms，P95 上界 166.72 ms，峰值 178.18 ms。
 - 单核 CPU 平均/峰值 48.82/184.62%，510 次 RSS 首/峰/末 3392/32652/32652 KiB。无音频不测漂移。源退出后 CLI 仍监听，caller_stop 退出 0，workerErrors=0，stalledIntervals=3。FFmpeg 和 VLC 退出 0，桌面恢复 4K30。未拔插，预拼接仅作诊断，未通过完整门禁。
+
+### 2026-12-31 D178 RKMPP RTP HEVC → HDMI 3840×2160p30 + RTP H.264 2560×1440p60 CBR 12000 kb/s 第 11 项终止时序对照
+
+cd7a1fb4，沿用 D177 命令与水扇 HEVC 副本，编号 mtd178、控制端口 63178。7544 包哈希与 PTS/DTS 校验一致。SDP 终端换行重取后两端 SHA-256 一致。源自然结束后确认 CLI 仍在运行，11:54:53.567 开始收尾，按 PID 请求 caller_stop。
+
+- .229 同机抓包，入口 156728、出口 127032 个 RTP 包，各 7544 个 marker，无序号缺口。入口末包后 20.210 ms 收到 SSRC 1221104120 的 SR+BYE，之后 202.274 ms 才发完出口媒体。出口末包后 2131.087 ms 仍发 SR+SDES，3675.225 ms 发 SR+SDES+BYE，SSRC 617519022 与视频一致。差值包含主动等待和控制开销，不是引擎排空耗时。最大 FU-A NAL 67757 B，准入 7544，损坏 0。
+- VLC 8 图首图偏暗，后续画面变化，记录 track Close 和 EOF，未报截断、10 秒无数据或迟显，仍报两次 buffer deadlock prevented 和 SetThumbNailClip 0x800706F4。与 D177 的输出包数、最大 NAL 和提交数相同，接收加入时刻不同。符合 [VLC BYE 回调](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L1167) 与[无数据超时](https://github.com/videolan/vlc/blob/3.0.24/modules/access/live555.cpp#L1439-L1444) 的区别。未证明所有迟显同因。入口 BYE 后仍需交付排队帧并允许源重入，不能直接终止输出。
+- A-2 提交 3769 次，平均 115.42 ms，P95 上界 164.63 ms，峰值 177.97 ms。单核 CPU 平均/峰值 52.63/133.33%，453 次 RSS 首/峰/末 11916/32160/32160 KiB。无音频不测漂移。FFmpeg、CLI、VLC 退出 0，workerErrors 和 stalledIntervals 均 0。已恢复 4K30 桌面，预拼接且未拔插，不计整项通过。
