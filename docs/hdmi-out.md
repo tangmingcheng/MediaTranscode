@@ -6301,3 +6301,9 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-30 16:53:44 RKMPP 07db57bf 构建
 
 为复测 D145 孤立异源报文，将 codex/hdmi-out 07db57bf 的变更同步至 .229 原工程 /home/tang/MediaTranscode，逐文件校对同步前后 SHA-256。使用 mtenv、ffenv 及 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1412142，155/155 退出 0。该目录 media_transcode_realtime_video_cli 的 SHA-256 为 48efaa545f39b16aff746722e7d59c050720e34e83d48c060f598307f2b5155d，未发现 RPATH 或 RUNPATH。有 FFmpeg pix_fmts 弃用警告。
+
+### RKMPP D146 异源包复测准备中断
+
+07db57bf，VLC PID 39632。启动监听后本机检查进程退出 -1073741502，VLC 宿主退出 1073807364，未确认监听就绪。未启动 CLI 和 FFmpeg，无媒体指标，不计通过。复核两台设备均无本轮临时文件，板机 lightdm active，VLC 已退出。
+
+`vlc.exe --extraintf=rc --rc-host=127.0.0.1:63146 --rc-quiet --no-one-instance --network-caching=1000 --verbose=2 --file-logging --logfile=$OUT/mtd146-vlc.log --video-filter=scene --scene-ratio=180 --scene-width=384 --scene-height=216 --scene-format=png --scene-prefix=mtd146- --scene-path=$OUT rtp://@:62020`
