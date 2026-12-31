@@ -16,7 +16,8 @@ class VideoPresentationTarget {
 public:
     enum class Reset { Flush, Stop };
     virtual ~VideoPresentationTarget() = default;
-    virtual Status submit(const MediaBufferRef& buffer, bool refresh, MediaPresentationReceipt& receipt) = 0;
+    virtual Status refresh() = 0;
+    virtual Status submit(const MediaBufferRef& buffer, MediaPresentationReceipt& receipt) = 0;
     virtual MediaPresentationWait waitReason() const noexcept = 0;
     virtual Status clear(Reset reason) = 0;
 };
@@ -39,7 +40,7 @@ public:
     std::uint64_t skippedWaiting() const noexcept { return m_skippedWaiting.load(); }
     std::uint64_t generationDrops() const noexcept { return m_generationDrops.load(); }
     std::uint64_t generationPurges() const noexcept { return m_generationPurges.load(); }
-    void requestRefresh() noexcept { m_refresh.store(true); }
+    void requestRefresh() noexcept;
     MediaPresentationWait waitReason() const noexcept { return m_wait.load(); }
 
 protected:
@@ -49,6 +50,7 @@ private:
     Result<bool> acceptGeneration(std::uint64_t generation) const;
     Result<bool> discardExpiredFrame(const MediaBufferRef& buffer, std::uint64_t generation);
     Status flushTarget();
+    Status refreshTarget();
 
     const std::string m_portId;
     MediaPresentationLatency m_latency;
@@ -64,6 +66,7 @@ private:
     std::atomic<std::uint64_t> m_presented{0};
     std::atomic<std::uint64_t> m_skipped{0};
     std::atomic<std::uint64_t> m_skippedWaiting{0};
+    std::shared_ptr<MediaNodeWakeup> m_ownerWakeup;
     std::atomic<bool> m_refresh{false};
     std::atomic<MediaPresentationWait> m_wait{MediaPresentationWait::None};
     bool m_formatPending = false;

@@ -50,9 +50,11 @@ public:
         return Status::success();
     }
 
-    Status submit(const MediaBufferRef& buffer, bool refresh, MediaPresentationReceipt& receipt) override
+    Status refresh() override { return refreshDesktop(false); }
+
+    Status submit(const MediaBufferRef& buffer, MediaPresentationReceipt& receipt) override
     {
-        if (refresh || (m_chain && m_chain->invalidated())) {
+        if (m_chain && m_chain->invalidated()) {
             if (auto status = refreshDesktop(false); !status) return status;
         }
         if (!m_chain) return Status::success();

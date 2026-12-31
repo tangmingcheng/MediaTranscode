@@ -1,6 +1,7 @@
 #include "VideoPresentationNode.h"
 #include "internal/graph/time/MediaSteadyClock.h"
 #include <utility>
+#include "internal/graph/runtime/threading/MediaNodeWakeup.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
@@ -33,8 +34,9 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     m_bindingFrozen = true;
     m_observing = context.diagnosticsEnabled();
     if (m_observing) m_latency.reset();
+    m_ownerWakeup = context.sharedNodeWakeup(nodeId());
     if (m_purge) {
-        if (auto started = m_purge->start(context.sharedNodeWakeup(nodeId())); !started) return started;
+        if (auto started = m_purge->start(m_ownerWakeup); !started) return started;
     }
     m_minimumGeneration = 0;
     m_generationDrops = 0;
@@ -45,6 +47,19 @@ Status VideoPresentationNode::start(MediaGraphExecutionContext& context)
     m_skipped = 0;
     m_skippedWaiting = 0;
     return FFmpegNodeRuntime::start(context);
+}
+
+void VideoPresentationNode::requestRefresh() noexcept
+{
+    if (!m_refresh.exchange(true)) m_ownerWakeup->notify();
+}
+
+Status VideoPresentationNode::refreshTarget()
+{
+    if (!m_refresh.exchange(false)) return Status::success();
+    auto status = m_target->refresh();
+    m_wait = m_target->waitReason();
+    return status;
 }
 
 Status VideoPresentationNode::flushTarget()
@@ -125,6 +140,8 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (!popped.value()) {
         if (context.findInputChannel(nodeId(), port)->drained())
             return processFinished(m_target->clear(VideoPresentationTarget::Reset::Stop));
+        // A topology poll is not a frame and must not advance media progress.
+        if (auto status = refreshTarget(); !status) return Step::failure(status.error());
         return Step::success(MediaNodeProcessResult::waiting());
     }
     const auto& buffer = *popped.value();
@@ -159,7 +176,8 @@ Result<MediaNodeProcessResult> VideoPresentationNode::onProcess(MediaGraphExecut
     if (generationEnd.value()) return processProgress(flushTarget());
     MediaPresentationReceipt receipt;
     const auto atSink = mediaSteadyClockNowNs();
-    auto result = m_target->submit(buffer, m_refresh.exchange(false), receipt);
+    if (auto status = refreshTarget(); !status) return Step::failure(status.error());
+    auto result = m_target->submit(buffer, receipt);
     if (m_observing) m_latency.observe(FFmpegFrameView::videoIngressNs(buffer), atSink, receipt);
     if (!result) return Step::failure(result.error());
     if (receipt.completed && !receipt.acceptedAtNs)

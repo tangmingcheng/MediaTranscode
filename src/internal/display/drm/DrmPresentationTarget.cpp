@@ -31,34 +31,37 @@ public:
 
     Wait waitReason() const noexcept override { return m_wait; }
 
-    Status submit(const ffmpeg::graph::MediaBufferRef& frame, bool refresh,
-                  ffmpeg::graph::MediaPresentationReceipt& receipt) override
+    Status refresh() override
     {
-        // Keep the two pinned buffers and their route until detachment succeeds.
+        // Keep the pinned buffers and route until detachment succeeds.
         if (m_wait == Wait::Retirement) {
-            if (refresh) disconnect();
+            disconnect();
             if (m_wait == Wait::Retirement) return Status::success();
         }
-        if (refresh) {
-            auto current = m_lease->snapshot();
-            if (!current) return Status::failure(current.error());
-            if (current.value().connection == DRM_MODE_DISCONNECTED) {
-                disconnect();
+        auto current = m_lease->snapshot();
+        if (!current) return Status::failure(current.error());
+        if (current.value().connection == DRM_MODE_DISCONNECTED) {
+            disconnect();
+            return Status::success();
+        }
+        if (!m_scanout) {
+            auto planned = planScanout(*m_lease, m_width, m_height);
+            if (!planned) {
+                const auto& failure = planned.error();
+                if (failure.wait == Wait::None) return Status::failure(failure.error);
+                defer(failure.wait, failure.error);
                 return Status::success();
             }
-            if (!m_scanout) {
-                auto planned = planScanout(*m_lease, m_width, m_height);
-                if (!planned) {
-                    const auto& failure = planned.error();
-                    if (failure.wait == Wait::None) return Status::failure(failure.error);
-                    defer(failure.wait, failure.error);
-                    return Status::success();
-                }
-                m_scanout = std::move(planned).value();
-                if (!m_scanout) m_wait = Wait::Disconnected;
-            }
+            m_scanout = std::move(planned).value();
+            if (!m_scanout) m_wait = Wait::Disconnected;
         }
-        if (!m_scanout) return Status::success();
+        return Status::success();
+    }
+
+    Status submit(const ffmpeg::graph::MediaBufferRef& frame,
+                  ffmpeg::graph::MediaPresentationReceipt& receipt) override
+    {
+        if (!m_scanout || m_wait == Wait::Retirement) return Status::success();
         auto status = m_scanout->present(frame, receipt);
         if (status) {
             receipt.completed = true;
