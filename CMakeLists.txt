@@ -246,6 +246,7 @@ if(MSVC)
 endif()
 
 add_library(${TARGET_BETA} STATIC
+    src/media_transcode_beta/MediaHdmiInventory.cpp
     src/media_transcode_beta/MediaRealtimeBetaApi.cpp
     src/media_transcode_beta/MediaRealtimeBetaFixedProfile.cpp
     src/media_transcode_beta/MediaRealtimeBetaOwnedConfig.cpp
@@ -307,6 +308,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             src/internal/display/drm/DrmFramePresenter.cpp
             src/internal/display/drm/DrmPresentationTarget.cpp)
         target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_drm)
+        target_link_libraries(${TARGET_BETA} PRIVATE media_transcode_drm)
+        target_compile_definitions(${TARGET_BETA} PRIVATE MT_HAVE_DRM_PRESENTATION=1)
     else()
         message(STATUS "HDMI DRM backend unavailable: libdrm development package missing")
     endif()
@@ -346,6 +349,7 @@ if(WIN32)
         src/internal/display/windows/WindowsPresentationTarget.cpp
         src/internal/display/windows/WindowsPortLease.cpp)
     target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_windows_display)
+    target_link_libraries(${TARGET_BETA} PRIVATE media_transcode_windows_display)
 endif()
 
 if(MEDIA_TRANSCODE_BUILD_GRAPH_TOOLS)
