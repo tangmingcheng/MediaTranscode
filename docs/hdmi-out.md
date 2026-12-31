@@ -6375,3 +6375,7 @@ eb3644ef，D147 水扇命令编号 154，控制端口 63154，连续发流三次
 
 - 准入 1886，出口 RTP 36581 包无序号或 TS CC 缺口，离线解码 1884，第三段缺失。解码、VLC 退出 0。A-2 提交 939，平均 110.172 ms，P95 桶上界 165.675 ms，峰值 315.597 ms。VLC 可见运动，5 次迟到 9–76 ms。
 - 单核 CPU 平均/峰值 69.66/266.67%，134 次 RSS 首/峰/末 3368/32716/32612 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，失败。
+
+### 2026-12-31 09:53:24 RKMPP fee59a65 构建
+
+为复测 D154，将 codex/hdmi-out fee59a65 的三个文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 845360 完成 8/8，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 3546c0b9ed2aea74eab905ff67f7594455e41f57c839ded988a0ba94b0ba805c，未见 RPATH/RUNPATH。
