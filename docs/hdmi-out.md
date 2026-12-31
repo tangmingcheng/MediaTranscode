@@ -6451,3 +6451,10 @@ c4a1a918，沿用 D155 三段水扇命令，编号 160，控制端口 63160。10
 ### 2026-12-31 10:41:18 RKMPP bc861fd4 构建
 
 为复测 D162，将 codex/hdmi-out bc861fd4 的文件同步至 .229 /home/tang/MediaTranscode，核对同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 1029027 完成 5/5，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 e3fb48aefa1b162768fe65500c17b5d9e907b93da3249b6bc12f25bbad6c0eac，未见 RPATH/RUNPATH。
+
+### 2026-12-31 RKMPP D163 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+bc861fd4，沿用 D162 水扇命令，编号 163，控制端口 63163。10:43:15.601978 旧 BYE，.662280 新源首包副本序号加 30000，.663456 新 SR，.665626、.665940 连续合法包。丢弃候选 1，.691 解码恢复首帧。
+
+- 准入和离线解码各 1886，损坏 0，出口 RTP 36959 包无序号或 TS CC 缺口。CLI caller_stop、解码、VLC 退出 0。A-2 提交 940，平均 113.460 ms，P95 桶上界 168.821 ms，峰值 385.187 ms。VLC 可见运动，6 次迟到 11–78 ms。
+- 单核 CPU 平均/峰值 51.64/160%，172 次 RSS 首/峰/末 11908/32428/32428 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
