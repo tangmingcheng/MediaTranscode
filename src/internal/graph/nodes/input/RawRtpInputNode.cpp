@@ -763,7 +763,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             !m_closingSuccessorSsrc && parsed.value().ssrc != *m_retiredSsrc) {
             const auto key = m_protocol->generation();
             auto pair = m_preparedReceiver->observeCandidateSequence(key, parsed.value().ssrc,
-                parsed.value().sequenceNumber, receivedAtNs);
+                parsed.value().sequenceNumber, receivedAtNs, replay);
             if (!pair) return ::media::Status::failure(pair.error());
             std::optional<MediaPreparedRawRtpReplayDatagram> owner;
             if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, observedAtNs});

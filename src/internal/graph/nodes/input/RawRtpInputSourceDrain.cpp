@@ -70,7 +70,8 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     // RFC 3550 A.1: a single foreign RTP packet cannot claim a sender.
     std::optional<std::int64_t> confirmed;
     if (sequence && (!m_departureWait || !m_departureWait->confirmed || m_closingSuccessorSsrc != successor)) {
-        auto pair = m_preparedReceiver->observeCandidateSequence(generation + 1, successor, *sequence, entry.observedAtNanoseconds);
+        auto pair = m_preparedReceiver->observeCandidateSequence(generation + 1, successor, *sequence,
+            entry.observedAtNanoseconds, replay);
         if (!pair) return ::media::Status::failure(pair.error());
         confirmed = pair.value();
     }
@@ -304,7 +305,8 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
             bool select = true;
             if (m_decoderDrain) {
                 auto pair = m_preparedReceiver->observeCandidateSequence(retentionKey,
-                    packet.value().ssrc, packet.value().sequenceNumber, entry.observedAtNanoseconds);
+                    packet.value().ssrc, packet.value().sequenceNumber, entry.observedAtNanoseconds,
+                    replay ? &replay->storage : nullptr);
                 if (!pair) return Result::failure(pair.error());
                 select = pair.value().has_value();
             }

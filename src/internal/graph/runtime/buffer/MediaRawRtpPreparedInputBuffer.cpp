@@ -430,7 +430,8 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
 }
 
 ::media::Result<std::optional<std::int64_t>> MediaRawRtpPreparedInputBuffer::observeCandidateSequence(
-    std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs)
+    std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs,
+    const MediaPreparedRtpDatagramOwner* replay)
 {
     using Result = ::media::Result<std::optional<std::int64_t>>;
     std::scoped_lock lock(m_mutex);
@@ -444,11 +445,18 @@ MediaRawRtpPreparedInputBuffer::copyRuntimeEntryLocked(const MediaRtpIngressBatc
         const auto limit = m_prepared->byteBudget->snapshot().wireCapacity / MediaRtpPacketParser::FixedHeaderSize;
         if (index->size() >= limit && !index->contains(ssrc))
             return Result::failure(::media::ErrorInfo::allocationFailed("RTP candidate count exceeds wire capacity"));
-        auto [it, first] = index->try_emplace(ssrc, CandidateSequence{observedNs, sequence});
+        // A replay keeps its capture identity. Live ingress receives the next
+        // ordinal when the owning input node retains this packet.
+        const CandidateSequence start{replay ? (*replay)->ordinal : m_prepared->ingressFrontier + 1,
+            observedNs, sequence};
+        auto [it, first] = index->try_emplace(ssrc, start);
         auto& candidate = it->second;
         const bool consecutive = !first && sequence == static_cast<std::uint16_t>(candidate.lastSequence + 1);
-        candidate.lastSequence = sequence;
-        if (consecutive) return Result::success(candidate.firstObservedNs);
+        if (consecutive) {
+            candidate.lastSequence = sequence;
+            return Result::success(candidate.firstObservedNs);
+        }
+        candidate = start;
         return Result::success(std::nullopt);
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed("RTP candidate index exhausted"));
@@ -501,12 +509,12 @@ MediaRawRtpPreparedInputBuffer::expireCandidates(std::uint64_t key, std::int64_t
 }
 
 ::media::Result<std::size_t> MediaRawRtpPreparedInputBuffer::discardSuccessorDatagrams(
-    std::uint64_t generation, std::optional<std::uint32_t> retiring, std::optional<std::uint32_t> selected)
+    std::uint64_t generation, std::uint32_t retiring, std::optional<std::uint32_t> selected)
 {
     using Result = ::media::Result<std::size_t>;
     std::scoped_lock lock(m_mutex);
-    if (retiring && !m_retainedSuffix) return Result::success(0);
-    if (!m_retainedSuffix || m_retainedSuffix->closingGeneration != generation || !m_prepared ||
+    if (!m_retainedSuffix) return Result::success(0);
+    if (m_retainedSuffix->closingGeneration != generation || !m_prepared ||
         m_retainedSuffix->count > m_prepared->datagrams.size())
         return Result::failure(::media::ErrorInfo::invalidArgument("Invalid RTP candidate discard generation"));
     const auto count = m_retainedSuffix->count;
@@ -516,14 +524,19 @@ MediaRawRtpPreparedInputBuffer::expireCandidates(std::uint64_t key, std::int64_t
     std::optional<::media::ErrorInfo> error;
     m_prepared->datagrams.eraseIf([&](const auto& entry) {
         if (index++ < prefix || error) return false;
-        if (retiring) {
-            if (entry->datagram.channel != MediaRtpUdpChannel::Rtp) return false;
-            auto packet = MediaRtpPacketParser::parse(entry->datagram.bytes);
-            if (!packet) {
-                error = packet.error();
-                return false;
-            }
-            if (packet.value().ssrc == retiring || packet.value().ssrc == selected) return false;
+        if (entry->datagram.channel != MediaRtpUdpChannel::Rtp) return false;
+        auto packet = MediaRtpPacketParser::parse(entry->datagram.bytes);
+        if (!packet) {
+            error = packet.error();
+            return false;
+        }
+        const auto source = packet.value().ssrc;
+        if (source == retiring) return false;
+        if (source == selected) {
+            const auto& candidates = m_retainedSuffix->candidates;
+            if (!candidates) return false;
+            const auto it = candidates->find(source);
+            if (it == candidates->end() || entry->ordinal >= it->second.firstOrdinal) return false;
         }
         ++discarded;
         m_bufferedBytes -= entry->datagram.bytes.size();
