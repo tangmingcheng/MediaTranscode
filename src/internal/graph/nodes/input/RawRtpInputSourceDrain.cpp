@@ -75,13 +75,13 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         if (!pair) return ::media::Status::failure(pair.error());
         confirmed = pair.value();
     }
-    if ((!sequence || confirmed) && m_closingSuccessorSsrc && *m_closingSuccessorSsrc != successor)
+    if (confirmed && m_closingSuccessorSsrc && *m_closingSuccessorSsrc != successor)
         return ::media::Status::failure(::media::ErrorInfo::unsupported("Multiple confirmed RTP successors"));
     std::optional<MediaPreparedRawRtpReplayDatagram> owner;
     if (replay) owner.emplace(MediaPreparedRawRtpReplayDatagram{*replay, entry.observedAtNanoseconds});
     auto status = m_preparedReceiver->retainSuccessorDatagram(generation + 1, entry, owner ? &*owner : nullptr);
     if (!status) return status;
-    if (!sequence || confirmed) m_closingSuccessorSsrc = successor;
+    if (confirmed) m_closingSuccessorSsrc = successor;
     if (m_departureWait) {
         // A stray sender must neither start nor renew the confirmed sender's deadline.
         if (confirmed && !m_departureWait->confirmed) {
@@ -339,7 +339,12 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
         };
         for (const auto packet : compound.value()) {
             if (packet.senderReport && !retired(packet.senderReport->ssrc)) {
-                if (auto selected = selectSender(packet.senderReport->ssrc); !selected) return Result::failure(selected.error());
+                // Decoder handover requires RTP probation even if an SR
+                // precedes the first valid sequence. Keep the compound for replay.
+                if (!m_decoderFrameTicks) {
+                    if (auto selected = selectSender(packet.senderReport->ssrc); !selected)
+                        return Result::failure(selected.error());
+                }
                 memberId(packet.senderReport->ssrc);
             }
             if (packet.receiverReportSsrc) memberId(*packet.receiverReportSsrc);

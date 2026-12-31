@@ -1003,11 +1003,11 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
                 return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
             successor = packet.senderReport->ssrc;
         }
-        if (successor && !m_closingSuccessorSsrc) {
+        // The tracker stages SR/CNAME until media selection. An SR alone
+        // cannot validate the sequence number of a retained RTP datagram.
+        if (successor && !m_closingSuccessorSsrc && !(m_decoderFrameTicks && m_replanOnIdentityChange)) {
+            if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
             m_closingSuccessorSsrc = successor;
-            if (m_decoderFrameTicks && m_replanOnIdentityChange) {
-                if (auto status = releaseSuccessor(m_protocol->generation()); !status) return status;
-            } else if (auto selected = m_protocol->selectPendingSource(*successor); !selected) return selected;
         }
     }
     const bool ordered = orderedRtpDrainEnabled();
