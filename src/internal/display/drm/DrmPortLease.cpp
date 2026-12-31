@@ -60,7 +60,34 @@ Result<std::unique_ptr<DrmPortLease>> DrmPortLease::acquire(std::string_view por
     }
     auto verified = lease->snapshot();
     if (!verified) return Lease::failure(verified.error());
+    if (auto state = lease->connection(); !state) return Lease::failure(state.error());
     return Lease::success(std::move(lease));
+}
+
+Result<drmModeConnection> DrmPortLease::connection()
+{
+    using State = Result<drmModeConnection>;
+    // Read the kernel's cached connector status through the locked directory.
+    // A replacement directory with the same name must not inherit this lease.
+    struct StatusFile {
+        int fd;
+        ~StatusFile() { if (fd >= 0) ::close(fd); }
+    } file{::openat(m_directory, "status", O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    if (file.fd < 0) return State::failure(ErrorInfo::ioFailure("open HDMI connector status", errno));
+    char buffer[sizeof("disconnected\n")];
+    ssize_t length;
+    do {
+        length = ::read(file.fd, buffer, sizeof(buffer));
+    } while (length < 0 && errno == EINTR);
+    if (length < 0) return State::failure(ErrorInfo::ioFailure("read HDMI connector status", errno));
+    const std::string_view status(buffer, static_cast<std::size_t>(length));
+    if (status == "connected\n") return State::success(DRM_MODE_CONNECTED);
+    if (status == "disconnected\n") {
+        m_probePending = true;
+        return State::success(DRM_MODE_DISCONNECTED);
+    }
+    if (status == "unknown\n") return State::success(DRM_MODE_UNKNOWNCONNECTION);
+    return State::failure(ErrorInfo::hardwareUnavailable("invalid HDMI connector status"));
 }
 
 Snapshot DrmPortLease::snapshot()

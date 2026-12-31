@@ -38,15 +38,21 @@ public:
             disconnect();
             if (m_wait == Wait::Retirement) return Status::success();
         }
-        auto current = m_lease->snapshot();
-        if (!current) return Status::failure(current.error());
-        if (current.value().connection == DRM_MODE_DISCONNECTED) {
+        auto current = m_lease->connection();
+        if (!current || current.value() == DRM_MODE_UNKNOWNCONNECTION) {
+            defer(Wait::Topology, current ? ErrorInfo::hardwareUnavailable("HDMI connection unknown")
+                                          : current.error());
+            return Status::success();
+        }
+        if (current.value() == DRM_MODE_DISCONNECTED) {
             disconnect();
             return Status::success();
         }
+        if (m_scanout && m_wait == Wait::Topology)
+            m_wait = m_scanout->active() ? Wait::None : Wait::Media;
         if (!m_scanout) {
             if (reason == Refresh::Idle) {
-                m_wait = current.value().connection == DRM_MODE_CONNECTED ? Wait::Media : Wait::Topology;
+                m_wait = Wait::Media;
                 return Status::success();
             }
             auto planned = planScanout(*m_lease, m_width, m_height);
@@ -65,7 +71,7 @@ public:
     Status submit(const ffmpeg::graph::MediaBufferRef& frame,
                   ffmpeg::graph::MediaPresentationReceipt& receipt) override
     {
-        if (!m_scanout || m_wait == Wait::Retirement) return Status::success();
+        if (!m_scanout || m_wait == Wait::Retirement || m_wait == Wait::Topology) return Status::success();
         auto status = m_scanout->present(frame, receipt);
         if (status) {
             receipt.completed = true;
@@ -74,8 +80,8 @@ public:
         }
         const auto& failure = status.error();
         if (failure.error.code == ErrorCode::IoFailure) {
-            auto current = m_lease->snapshot();
-            if (current && current.value().connection == DRM_MODE_DISCONNECTED) {
+            auto current = m_lease->connection();
+            if (current && current.value() == DRM_MODE_DISCONNECTED) {
                 disconnect();
                 return Status::success();
             }
@@ -100,8 +106,8 @@ public:
         if (reason == Reset::Stop) return status;
         if (m_wait != Wait::Retirement) {
             if (status || status.error().code != ErrorCode::IoFailure) return status;
-            auto current = m_lease->snapshot();
-            if (!current || current.value().connection != DRM_MODE_DISCONNECTED) return status;
+            auto current = m_lease->connection();
+            if (!current || current.value() != DRM_MODE_DISCONNECTED) return status;
         }
         finishRetirement(std::move(status));
         return Status::success();

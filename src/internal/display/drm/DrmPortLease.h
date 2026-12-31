@@ -17,6 +17,8 @@ public:
     DrmPortLease(const DrmPortLease&) = delete;
     DrmPortLease& operator=(const DrmPortLease&) = delete;
 
+    // Poll only the leased connector. Route planning still needs a full snapshot.
+    Result<drmModeConnection> connection();
     Result<DrmConnectorSnapshot> snapshot();
     Status probeModes(int masterFd, unsigned connector);
     const std::string& portId() const noexcept { return m_port; }
