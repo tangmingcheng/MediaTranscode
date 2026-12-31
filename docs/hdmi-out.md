@@ -6329,3 +6329,10 @@ ffmpeg -hide_banner -nostdin -re -i $HEVC -map 0:v:0 -c:v copy -bsf:v hevc_mp4to
 ### 2026-12-31 09:23:09 RKMPP 65662e7a 构建
 
 为复测 D148，将 codex/hdmi-out 65662e7a 的六个变更文件同步至 .229 /home/tang/MediaTranscode，逐文件校验同步前后内容。mtenv、ffenv 前缀 /home/tang/ffmpeg-rkmpp-92aec19-pps-cbr-thread-a8865b46，复用 out/build/rk-release，8 核 PID 727062 完成 180/180，退出 0。该目录 media_transcode_realtime_video_cli SHA-256 为 4cfbd31c8e936bf080e905fbdb94addee878cc896b9866387a735af6b51f1392，未见 RPATH/RUNPATH。
+
+### 2026-12-31 RKMPP D149 HEVC RTP 11531 kb/s 2560×1440p60 → HDMI 3840×2160p30 + TS/RTP H.264 2560×1440p60 CBR 12000 kb/s
+
+65662e7a 复用 D148 水扇源及转发逻辑，编号 149，控制端口 63149。入口抓包 09:31:10.749349 孤立包，.765485 新源 RTP 及 SR，.765639 次包，.774731 旧 BYE。孤立包到 BYE 25.382 ms 超过窗口 20.132 ms，新源仅等 9.246 ms。丢弃候选 1，.795 排空，.810 解出新帧。与 D148 不同，本轮 SR 随首包到达，仍需明确延后 SR 复测。
+
+- 准入和离线解码各 1886，出口 RTP 37341 包无序号或 TS CC 缺口。CLI caller_stop、解码及 VLC 退出 0。A-2 提交 940，平均 105.492 ms，P95 桶上界 159.384 ms，峰值 376.801 ms。VLC 有运动，5 次迟到 9–76 ms。
+- 单核 CPU 平均/峰值 40.86/177.78%，211 次 RSS 首/峰/末 4696/32028/32028 KiB。无音频不测漂移，桌面恢复 4K30，未拔插，不计完整验收通过。
