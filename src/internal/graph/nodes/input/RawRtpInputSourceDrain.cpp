@@ -154,6 +154,7 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
     if (!retirement) return ::media::Status::failure(retirement.error());
     auto status = publishClockObservation(context, std::move(retirement).value(), mediaSteadyClockNowNs(), nullptr);
     if (status) {
+        if (m_decoderFrameTicks) m_retiredBeforeDrain = m_retiredSsrc;
         m_retiredSsrc = member.ssrc;
         m_awaitingSuccessor = true;
     }
@@ -282,7 +283,8 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         // Contract violations belong to the existing protocol discontinuity
         // path, before any successor ownership or cutoff decision.
         if (packet.value().payloadType != m_config.payloadType) return Result::success(IngressDisposition::Process);
-        if (m_protocol->discardRetiredDuplicate(packet.value()))
+        if ((m_decoderFrameTicks && packet.value().ssrc == m_retiredSsrc) ||
+            m_protocol->discardRetiredDuplicate(packet.value()))
             return Result::success(IngressDisposition::Consumed);
         if (packet.value().ssrc != member.ssrc && successor != packet.value().ssrc) {
             bool select = true;
@@ -309,12 +311,18 @@ bool RawRtpInputNode::sharedRtpDrainEnabled() const noexcept
         const auto& config = m_protocol->clockConfig();
         auto compound = MediaRtcpCompoundParser::parse(bytes, {config.compositionMode, config.tracker.requireCname});
         if (!compound) return Result::failure(compound.error());
+        // RFC 3550 6.2.1: delayed reports from a departed sender cannot
+        // establish membership again. Classify each member of a compound.
+        const auto retired = [&](std::uint32_t ssrc) {
+            return m_decoderFrameTicks && ssrc == m_retiredSsrc;
+        };
         const auto memberId = [&](std::uint32_t ssrc) {
+            if (retired(ssrc)) return;
             if (ssrc == member.ssrc && entry.observedAtNanoseconds < member.captureCutoffNs) processCurrent = true;
             else retain = true;
         };
         for (const auto packet : compound.value()) {
-            if (packet.senderReport) {
+            if (packet.senderReport && !retired(packet.senderReport->ssrc)) {
                 if (auto selected = selectSender(packet.senderReport->ssrc); !selected) return Result::failure(selected.error());
                 memberId(packet.senderReport->ssrc);
             }

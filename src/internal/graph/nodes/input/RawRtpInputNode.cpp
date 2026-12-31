@@ -787,6 +787,7 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
             m_retiredSsrc.reset();
         }
         m_awaitingSuccessor = false;
+        m_retiredBeforeDrain.reset();
         m_closingSuccessorSsrc.reset();
     }
     if (parsed.value().payloadType == m_config.payloadType) {
@@ -985,7 +986,8 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (!packets) return ::media::Status::failure(packets.error());
         auto successor = m_closingSuccessorSsrc;
         for (const auto packet : packets.value()) {
-            if (!packet.senderReport || packet.senderReport->ssrc == *m_retiredSsrc) continue;
+            if (!packet.senderReport || packet.senderReport->ssrc == *m_retiredSsrc ||
+                packet.senderReport->ssrc == m_retiredBeforeDrain) continue;
             if (successor && *successor != packet.senderReport->ssrc)
                 return ::media::Status::failure(::media::ErrorInfo::unsupported("RTCP replay has multiple successor senders"));
             successor = packet.senderReport->ssrc;
@@ -1176,6 +1178,7 @@ void RawRtpInputNode::resetState() noexcept
     m_sealedSharedMember.reset();
     m_closingSuccessorSsrc.reset();
     m_retiredSsrc.reset();
+    m_retiredBeforeDrain.reset();
     m_awaitingSuccessor = false;
     m_runtimeIngressBatch.reset();
     m_runtimeIngressBatchIndex = 0;
