@@ -257,14 +257,14 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
             for (const auto packet : compound.value()) {
                 if (!packet.senderReport) continue;
                 const auto sender = packet.senderReport->ssrc;
-                if (sender == source || sender == m_retiredSsrc || sender == m_retiredBeforeDrain) continue;
                 if (m_awaitingSuccessor) {
-                    // Keep mixed compounds intact until the tracker can select
-                    // the report belonging to the validated RTP sequence.
+                    // A restart may reuse the retired SSRC. Stage its standalone
+                    // reports in capture order with any earlier mixed compound.
                     auto status = retainProbationDatagram(entry, replay);
                     if (!status) return Result::failure(status.error());
                     return Result::success(IngressDisposition::Consumed);
                 }
+                if (sender == source || sender == m_retiredSsrc || sender == m_retiredBeforeDrain) continue;
                 auto retained = retainBeforeDeparture(*source, sender, std::nullopt, entry,
                     replay ? &replay->storage : nullptr);
                 if (!retained) return Result::failure(retained.error());
