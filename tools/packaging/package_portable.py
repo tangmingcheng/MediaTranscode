@@ -158,6 +158,9 @@ def main():
         if digest(origin) != item["sha256"]:
             raise ValueError("SDK runtime changed: " + str(origin))
         include(name, origin)
+        # Pin the system DRM library without prioritizing its entire directory.
+        if item["path"] == metadata.get("drm_library"):
+            continue
         directory = str(origin.parent)
         if ":" in directory or ";" in directory:
             raise ValueError("Invalid loader directory: " + directory)
@@ -259,6 +262,8 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
     progress(f"Copying {len(programs)} executables and {len(libraries)} libraries")
     for program in programs:
         shutil.copy2(program, out / "bin" / program.name)
+    expected = {libraries[name]: item["sha256"] for name, item in metadata["pinned_runtime"].items()}
+    expected[Path(metadata["device_library"]["path"])] = metadata["device_library"]["sha256"]
     materialized = {}
     for name, origin in sorted(libraries.items()):
         member = out / "lib" / name
@@ -266,9 +271,8 @@ def assemble(release, metadata, programs, libraries, destination, archive_reques
             os.link(materialized[origin], member)
         else:
             shutil.copy2(origin, member)
-            device = metadata["device_library"]
-            if str(origin) == device["path"] and digest(member) != device["sha256"]:
-                raise ValueError("Copied device library differs from the SDK provenance")
+            if origin in expected and digest(member) != expected[origin]:
+                raise ValueError("Copied runtime differs from the SDK provenance: " + name)
             run(["patchelf", "--set-rpath", "$ORIGIN", member])
             materialized[origin] = member
     for program in programs:

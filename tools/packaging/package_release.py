@@ -71,8 +71,14 @@ def record_runtime(metadata):
         raise ValueError("Cannot locate SDK C++ runtime")
     prefix = Path(metadata["device_library"]["path"]).parent
     pinned = {}
-    for path in [runtime] + [prefix / ("lib" + component + ".so") for component in
-                             ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]:
+    paths = [runtime] + [prefix / ("lib" + component + ".so") for component in
+                         ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]
+    if "drm_library" in metadata:
+        drm = Path(metadata["drm_library"])
+        if not drm.is_absolute() or digest(drm) != metadata["input_sha256"].get(str(drm)):
+            raise ValueError("DRM runtime differs from the SDK build input")
+        paths.append(drm)
+    for path in paths:
         origin = path.resolve(strict=True)
         require_elf(origin)
         name = run(["patchelf", "--print-soname", origin])
@@ -182,13 +188,15 @@ def main():
                 "libmedia_transcode_core.a"]
     programs = [build / "media_transcode_realtime_video_cli"]
     platform_libraries = [Path(cache["MEDIA_RGA_LIBRARY"]).resolve(strict=True)]
+    drm = None
     if cache.get("MT_DRM_FOUND") == "1":
         archives.append("libmedia_transcode_drm.a")
         programs.append(build / "media_transcode_hdmi_devices")
         drm = Path(cache.get("pkgcfg_lib_MT_DRM_drm", ""))
         if not drm.is_absolute():
             raise ValueError("DRM enabled without a resolved libdrm path in the build cache")
-        platform_libraries.append(drm.resolve(strict=True))
+        drm = drm.resolve(strict=True)
+        platform_libraries.append(drm)
     archive_paths = [build / name for name in archives]
     header = source / "include/media_transcode_beta/realtime.h"
     examples = [source / "examples" / (name + suffix)
@@ -246,6 +254,8 @@ def main():
                     "input_sha256": {str(p): digest(p) for p in inputs},
                     "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
+        if drm is not None:
+            metadata["drm_library"] = str(drm)
         record_runtime(metadata)
         (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         install_package_tools(out)
