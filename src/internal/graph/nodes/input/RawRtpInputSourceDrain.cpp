@@ -246,7 +246,7 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
             for (const auto packet : compound.value()) {
                 if (!packet.senderReport) continue;
                 const auto sender = packet.senderReport->ssrc;
-                if (sender == *source || sender == m_retiredSsrc) continue;
+                if (sender == *source || sender == m_retiredSsrc || sender == m_retiredBeforeDrain) continue;
                 auto retained = retainBeforeDeparture(*source, sender, std::nullopt, entry,
                     replay ? &replay->storage : nullptr);
                 if (!retained) return Result::failure(retained.error());
@@ -330,7 +330,7 @@ std::optional<std::int64_t> RawRtpInputNode::candidateDeadline() const noexcept
         // RFC 3550 6.2.1: delayed reports from a departed sender cannot
         // establish membership again. Classify each member of a compound.
         const auto retired = [&](std::uint32_t ssrc) {
-            return m_decoderFrameTicks && ssrc == m_retiredSsrc;
+            return m_decoderFrameTicks && (ssrc == m_retiredSsrc || (!m_decoderDrain && ssrc == m_retiredBeforeDrain));
         };
         const auto memberId = [&](std::uint32_t ssrc) {
             if (retired(ssrc)) return;

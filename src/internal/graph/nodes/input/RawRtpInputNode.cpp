@@ -159,6 +159,7 @@ MediaNodeKind RawRtpInputNode::staticKind() noexcept
             m_runtimeBatchMediaRetired = m_runtimeIngressBatch.has_value() && !m_sealedSharedMember;
             if (!m_sealedSharedMember) {
                 m_retiredSsrc.reset();
+                m_retiredBeforeDrain.reset();
                 m_closingSuccessorSsrc.reset();
                 m_awaitingSuccessor = false;
             }
@@ -748,9 +749,9 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         if (auto status = m_protocol->observeRtp(std::move(parsed).value(), observedAtNs); !status) return status;
         return drainPendingRtpItems(context);
     }
-    // Keep the pre-drain exclusion across the generation boundary, as for
-    // sender reports. A delayed RTP pair must not win successor probation.
-    if (m_awaitingSuccessor && parsed.value().ssrc == m_retiredBeforeDrain)
+    // A confirmed successor does not authorize an earlier sender to return.
+    // retireMember rotates both identities at the next generation boundary.
+    if (parsed.value().ssrc == m_retiredBeforeDrain)
         return ::media::Status::success();
     if (m_protocol->discardRetiredDuplicate(parsed.value())) return ::media::Status::success();
     if (m_retiredSsrc && (!m_awaitingSuccessor || m_closingSuccessorSsrc) &&
@@ -798,7 +799,6 @@ RawRtpInputNode::generationPurgeTarget() const noexcept
         }
         m_awaitingSuccessor = false;
         m_successorDeadline.reset();
-        m_retiredBeforeDrain.reset();
         m_closingSuccessorSsrc.reset();
     }
     if (parsed.value().payloadType == m_config.payloadType) {
