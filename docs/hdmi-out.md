@@ -6666,3 +6666,9 @@ b3fc9029 工作树，沿用 cd7a1fb4 实时 CLI。复用 D14 的 TS/UDP 直显�
 
 - 临时副本末尾附加字节后 SONAME 不变，record_runtime 拒绝摘要不一致；指向原库的临时符号链接因未使用已解析路径被拒。仅将异常副本交给 assemble 的复制环节，报 Copied runtime differs from the SDK provenance，副本仍与异常输入逐字节一致，未进入 ELF 改写。诊断退出 0。未加载异常副本，未更改系统库，未生成发布包。
 - 缺少 drm_library 记录的旧 SDK 无法凭现有元数据追溯并补锁，需从对应构建重新生成。两名审查者对 459b9323..a5fad793 复审均通过。
+
+### 2026-12-31 RKMPP D185 TS/UDP H.264 2560×1440p60 8111 kb/s → 双口 HDMI 直显（A-2 3840×2160p30，A-1 等待，无重编码、RC 不适用）
+
+47077dc4 实时 CLI，沿用 D179 C 命令改 mtd185，再追加 --hdmi-out /sys/devices/platform/display-subsystem/HDMI-A-1。水扇原片 FFmpeg 4188769 发送 943 帧后退出 0。CLI 1406521，监控 1406522。A-2 提交 454 次，平均 88.94 ms，P95 上界 108.01 ms，峰值 153.13 ms。A-1 等待 845 次。单核 CPU 均值/峰值 10.76/34.22%，RSS 160 点首/峰/末 4136/39688/35704 KiB。无音频输出，漂移不适用。workerErrors=0、stalledIntervals=4。停源后仍监听，caller_stop，未留存 CLI 数值退出码。桌面恢复 4K30。
+
+- python3 inotify 1406518 只读观察 /dev/dri/card0 的 IN_OPEN，退出 0。最后一次打开为 12:19:19.366，12:19:35.163 检查时 CLI 仍在轮询，最近一条 A-2 idle_ms=15319，期间没有新的打开记录。当前 snapshot 每次都重新打开卡，节点只在 submit 消费刷新请求，停流后无法轮询端口。此观察不能归属每次打开的 PID，未实拔，未验证拓扑变化。指标采集额外查询不存在的 .mode，双口统计来自 .cli。
