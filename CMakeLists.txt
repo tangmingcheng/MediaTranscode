@@ -217,6 +217,7 @@ if(WIN32)
 endif()
 
 add_library(${TARGET_REALTIME_APPLICATION} STATIC
+    src/application/realtime/MediaRealtimePresentationRun.cpp
     src/application/realtime/MediaRealtimeCompositionDecoderContract.cpp
     src/application/realtime/MediaRealtimeCompositionInputPreparer.cpp
     src/application/realtime/MediaRealtimeCompositionPreparationState.cpp
@@ -245,6 +246,7 @@ if(MSVC)
 endif()
 
 add_library(${TARGET_BETA} STATIC
+    src/media_transcode_beta/MediaHdmiInventory.cpp
     src/media_transcode_beta/MediaRealtimeBetaApi.cpp
     src/media_transcode_beta/MediaRealtimeBetaFixedProfile.cpp
     src/media_transcode_beta/MediaRealtimeBetaOwnedConfig.cpp
@@ -286,7 +288,78 @@ function(media_transcode_configure_app target_name linked_target)
     endif()
 endfunction()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    pkg_check_modules(MT_DRM QUIET IMPORTED_TARGET libdrm)
+    if(TARGET PkgConfig::MT_DRM)
+        add_library(media_transcode_drm STATIC
+            src/internal/display/drm/DrmConnectorSnapshot.cpp
+            src/internal/display/drm/DrmObjectProperties.cpp
+            src/internal/display/drm/DrmPrimeFramebuffer.cpp
+            src/internal/display/drm/DrmPlaneCommit.cpp
+            src/internal/display/drm/DrmScanoutPlanner.cpp
+            src/internal/display/drm/DrmScanoutLease.cpp
+            src/internal/display/drm/DrmPortLease.cpp)
+        target_compile_features(media_transcode_drm PUBLIC cxx_std_20)
+        target_include_directories(media_transcode_drm PUBLIC
+            "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(media_transcode_drm PUBLIC PkgConfig::MT_DRM thirdparty_ffmpeg)
+        target_compile_definitions(${TARGET_CORE} PRIVATE MT_HAVE_DRM_PRESENTATION=1)
+        target_sources(${TARGET_CORE} PRIVATE
+            src/internal/display/drm/DrmFramePresenter.cpp
+            src/internal/display/drm/DrmPresentationTarget.cpp)
+        target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_drm)
+        target_link_libraries(${TARGET_BETA} PRIVATE media_transcode_drm)
+        target_compile_definitions(${TARGET_BETA} PRIVATE MT_HAVE_DRM_PRESENTATION=1)
+    else()
+        message(STATUS "HDMI DRM backend unavailable: libdrm development package missing")
+    endif()
+endif()
+
+if(WIN32)
+    add_library(media_transcode_windows_display STATIC
+        src/internal/display/windows/D3D11Nv12Renderer.cpp
+        src/internal/display/windows/WindowsSwapChain.cpp
+        src/internal/display/windows/WindowsPresentationWindow.cpp
+        src/internal/display/windows/WindowsConnectorSnapshot.cpp
+        src/internal/display/windows/D3D11PresentationDevice.cpp)
+    find_program(MT_FXC_EXECUTABLE NAMES fxc REQUIRED)
+    set(mt_shader "${CMAKE_CURRENT_SOURCE_DIR}/src/internal/display/windows/Nv12Presentation.hlsl")
+    foreach(stage IN ITEMS vertex pixel)
+        if(stage STREQUAL "vertex")
+            set(profile vs_4_0)
+        else()
+            set(profile ps_4_0)
+        endif()
+        set(header "${CMAKE_CURRENT_BINARY_DIR}/Nv12Presentation_${stage}.h")
+        add_custom_command(OUTPUT "${header}"
+            COMMAND "${MT_FXC_EXECUTABLE}" /nologo /WX /T ${profile} /E ${stage}Main
+                /Vn mt_nv12_${stage} /Fh "${header}" "${mt_shader}"
+            DEPENDS "${mt_shader}" VERBATIM)
+        target_sources(media_transcode_windows_display PRIVATE "${header}")
+    endforeach()
+    target_include_directories(media_transcode_windows_display PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_features(media_transcode_windows_display PUBLIC cxx_std_20)
+    target_include_directories(media_transcode_windows_display PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        PRIVATE "${THIRD_PARTY_DIR}/include")
+    target_compile_definitions(media_transcode_windows_display PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(media_transcode_windows_display PUBLIC user32 d3d11 dxgi)
+    target_sources(${TARGET_CORE} PRIVATE
+        src/internal/display/windows/CudaD3D11Textures.cpp
+        src/internal/display/windows/WindowsPresentationTarget.cpp
+        src/internal/display/windows/WindowsPortLease.cpp)
+    target_link_libraries(${TARGET_CORE} PRIVATE media_transcode_windows_display)
+    target_link_libraries(${TARGET_BETA} PRIVATE media_transcode_windows_display)
+endif()
+
 if(MEDIA_TRANSCODE_BUILD_GRAPH_TOOLS)
+    if(TARGET media_transcode_windows_display)
+        add_executable(media_transcode_hdmi_devices tools/hdmi_devices/main.cpp)
+        target_link_libraries(media_transcode_hdmi_devices PRIVATE MediaTranscode::core media_transcode_windows_display)
+    elseif(TARGET media_transcode_drm)
+        add_executable(media_transcode_hdmi_devices tools/hdmi_devices/main.cpp)
+        target_link_libraries(media_transcode_hdmi_devices PRIVATE media_transcode_drm)
+    endif()
     add_executable(${TARGET_LOCAL_VIDEO_CLI}
         tools/local_video_cli/main.cpp
     )

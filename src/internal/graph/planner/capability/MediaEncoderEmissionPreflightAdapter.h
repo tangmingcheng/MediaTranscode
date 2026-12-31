@@ -13,6 +13,7 @@ namespace media::ffmpeg::graph {
 
 class MediaEncoderEmissionPreflightAdapter final {
 public:
+    static ::media::Result<bool> advertisesCbrReencode(const std::string& encoderName);
     static ::media::Result<int> planSuperFrameRetryBits(
         const MediaEncoderRateControlPlan& contract, MediaRational cadence);
     static ::media::Status applySuperFrameRetry(

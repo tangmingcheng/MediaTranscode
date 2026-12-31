@@ -143,6 +143,9 @@ MediaAvSyncResult<MediaAvStartupCoordinator> MediaAvStartupCoordinator::create(
          config.members != MediaTranscodeStreamSet::AudioVideo) ||
         (config.members == MediaTranscodeStreamSet::AudioVideo) != config.audio.has_value() ||
         !encodeMediaVideoStartupReadiness(config.videoReadiness) ||
+        (config.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) !=
+            config.accessUnitReach.has_value() ||
+        (config.accessUnitReach && (*config.accessUnitReach <= config.maximumGap || !config.audio)) ||
         (config.videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan) != (prepared != nullptr) ||
         (prepared && !prepared->resource) ||
         std::optional<bool>{config.requireVideoKeyFrame} !=
@@ -208,7 +211,9 @@ MediaAvStartupCoordinator::MediaAvStartupCoordinator(MediaAvStartupConfig config
     : m_allocation(allocation)
     , m_config(std::move(config))
     , m_state(m_config.sourceClockMode)
-    , m_video(makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation, m_config.maximumGap, std::move(videoIndex), allocation))
+    , m_video(makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation,
+          m_config.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+              ? *m_config.accessUnitReach : m_config.maximumGap, std::move(videoIndex), allocation))
     , m_audio(m_config.audio
           ? makeMediaLineageUnique<MediaAvStartupStreamStore>(allocation, m_config.maximumGap, std::move(*audioIndex), allocation)
           : MediaLineageUniquePtr<MediaAvStartupStreamStore>(nullptr,
@@ -235,17 +240,26 @@ MediaAvSyncStatus MediaAvStartupCoordinator::validateUnit(
         ? m_config.maximumVideoUnitBytes
         : m_config.audio->maximumUnitBytes;
     const auto* duration = std::get_if<MediaRunningTime>(&unit.timing);
-    const bool point = unit.stream == MediaAvStartupStream::Video &&
-        m_config.videoReadiness == MediaVideoStartupReadiness::DecodedPresentationSpan;
+    const auto* coded = std::get_if<MediaVideoAccessUnitPoint>(&unit.timing);
+    const auto readiness = unit.stream == MediaAvStartupStream::Video
+        ? m_config.videoReadiness : MediaVideoStartupReadiness::IntervalCoverage;
+    const bool plannedTiming =
+        (readiness == MediaVideoStartupReadiness::IntervalCoverage && duration && *duration > Zero) ||
+        (readiness == MediaVideoStartupReadiness::DecodedPresentationSpan &&
+            std::holds_alternative<MediaAvStartupDisplayPoint>(unit.timing)) ||
+        (readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan && coded &&
+            (*coded == MediaVideoAccessUnitPoint::Regular ||
+             (*coded == MediaVideoAccessUnitPoint::Recovery && unit.keyFrame) ||
+             (*coded == MediaVideoAccessUnitPoint::Rasl && !unit.keyFrame)));
     if (unit.sequence == 0 || unit.payloadBytes == 0 ||
         unit.payloadBytes > maximumUnitBytes ||
-        (point ? duration != nullptr : (!duration || *duration <= Zero))) {
+        !plannedTiming) {
         return MediaAvSyncStatus::failure(startupError(
             unit.payloadBytes > maximumUnitBytes
                 ? MediaAvSyncErrorCode::StartupCapacityExceeded
                 : MediaAvSyncErrorCode::InvalidDuration,
             "validate_startup_unit", &unit,
-            "startup unit requires bounded payload and its planned interval or display-point timing"));
+            "startup unit requires bounded payload and its planned interval, AU or display-point timing"));
     }
     const auto& expectedIdentity = unit.stream == MediaAvStartupStream::Video
         ? m_config.videoIdentity
@@ -395,6 +409,13 @@ try {
     if (m_state.state() == MediaAvSyncState::Running) {
         lastSequence = unit.sequence;
         if (displayPoint) m_lastVideoPresentation = unit.presentationTime;
+        if (const auto* point = std::get_if<MediaVideoAccessUnitPoint>(&unit.timing)) {
+            if (unit.keyFrame) m_skipRandomAccessLeading = *point == MediaVideoAccessUnitPoint::Recovery;
+            if (m_skipRandomAccessLeading && *point == MediaVideoAccessUnitPoint::Rasl)
+                return MediaAvSyncResult<MediaAvStartupDecision>::success(
+                    {m_allocation, MediaAvStartupDisposition::DroppedRandomAccessLeading,
+                     std::nullopt, std::move(purged)});
+        }
         return MediaAvSyncResult<MediaAvStartupDecision>::success(
             {m_allocation, MediaAvStartupDisposition::PassThrough, std::nullopt, std::move(purged)});
     }
@@ -546,27 +567,25 @@ MediaAvStartupCoordinator::tryRelease(MediaRunningTime observedAt, MediaAvStartu
             failed.error());
     }
 
-    auto videoPrefix = m_video->prefixCount(window.video, m_lastAttemptSelectionWork);
-    if (!videoPrefix) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
-        MediaAvSyncErrorCode::StartupInvalidTransition, "release_partition", nullptr, videoPrefix.error().message));
-    auto audioPrefix = m_audio ? m_audio->prefixCount(window.audio, m_lastAttemptSelectionWork)
+    auto videoDiscarded = m_video->discardCount(window.video, m_lastAttemptSelectionWork);
+    if (!videoDiscarded) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
+        MediaAvSyncErrorCode::StartupInvalidTransition, "release_partition", nullptr, videoDiscarded.error().message));
+    auto audioDiscarded = m_audio ? m_audio->discardCount(window.audio, m_lastAttemptSelectionWork)
         : ::media::Result<std::size_t>::success(0);
-    if (!audioPrefix) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
-        MediaAvSyncErrorCode::StartupInvalidTransition, "release_partition", nullptr, audioPrefix.error().message));
+    if (!audioDiscarded) return MediaAvSyncResult<MediaAvStartupDecision>::failure(startupError(
+        MediaAvSyncErrorCode::StartupInvalidTransition, "release_partition", nullptr, audioDiscarded.error().message));
     auto* resource = MediaLineageAllocator<MediaAvStartupUnitId>{m_allocation}.resource();
     MediaAvStartupRelease batch{
         m_allocation, MediaPlaybackEpoch{window.sourceStart, Zero, *m_state.generation(), Zero},
-        MediaAvStartupSelections(m_video->size() - videoPrefix.value(), *resource),
-        MediaAvStartupSelections(m_audio ? m_audio->size() - audioPrefix.value() : 0, *resource)};
-    MediaAvStartupIds purged(startupResultCapacity({prior.size(), videoPrefix.value(), audioPrefix.value()}), *resource);
+        MediaAvStartupSelections(m_video->size() - videoDiscarded.value(), *resource),
+        MediaAvStartupSelections(m_audio ? m_audio->size() - audioDiscarded.value() : 0, *resource)};
+    MediaAvStartupIds purged(startupResultCapacity({prior.size(), videoDiscarded.value(), audioDiscarded.value()}), *resource);
     for (const auto& id : prior) purged.push_back(id);
-    m_video->appendPrefixIds(window.video, purged, m_lastAttemptSelectionWork);
-    if (m_audio) m_audio->appendPrefixIds(window.audio, purged, m_lastAttemptSelectionWork);
     auto earliestPresentation = window.sourceStart;
-    m_video->appendSuffixSelections(window.video, 0, batch.video, earliestPresentation,
-                                    m_lastAttemptSelectionWork);
-    if (m_audio) m_audio->appendSuffixSelections(window.audio, trimLeadingSamples, batch.audio, earliestPresentation,
-                                    m_lastAttemptSelectionWork);
+    m_video->partition(window.video, 0, purged, batch.video, earliestPresentation,
+                       m_lastAttemptSelectionWork);
+    if (m_audio) m_audio->partition(window.audio, trimLeadingSamples, purged, batch.audio,
+                                    earliestPresentation, m_lastAttemptSelectionWork);
     auto releaseTime = observedAt.checkedAdd(m_config.outputLead);
     if (!releaseTime) {
         return MediaAvSyncResult<MediaAvStartupDecision>::failure(
@@ -594,6 +613,7 @@ MediaAvStartupCoordinator::tryRelease(MediaRunningTime observedAt, MediaAvStartu
                                          *m_state.generation()); !status) {
         return MediaAvSyncResult<MediaAvStartupDecision>::failure(status.error());
     }
+    m_skipRandomAccessLeading = m_video->startsAtLatestRandomAccess(window.video);
     m_video->clear();
     if (m_audio) m_audio->clear();
     m_videoBytes = 0;
@@ -810,6 +830,7 @@ void MediaAvStartupCoordinator::clearBufferedState() noexcept
 {
     m_video->clear();
     if (m_audio) m_audio->clear();
+    m_skipRandomAccessLeading = false;
     m_videoLocked = false;
     m_audioLocked = false;
     m_keyFrameWaitStartedAt.reset();

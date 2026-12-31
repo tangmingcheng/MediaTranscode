@@ -25,7 +25,7 @@ public:
     static ::media::Result<MediaVideoDecodeAllocationGeometry> allocationGeometry();
     static ::media::Result<MediaBufferRef> create(
         std::pmr::memory_resource& allocation, MediaBufferRef media, std::shared_ptr<const MediaVideoDecodeLineage> lineage,
-        std::optional<std::uint64_t> decodedSequence);
+        std::optional<std::uint64_t> decodedSequence, bool firstAfterRecovery);
     // Rebinds transformed pixels to the original display point; never projects
     // the transformed frame's timestamp as though it came from the decoder.
     static ::media::Result<MediaBufferRef> withDisplayLineage(

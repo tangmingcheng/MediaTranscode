@@ -118,17 +118,9 @@ void HardwareTransferNode::resetRuntimeState() noexcept
     return ::media::Status::success();
 }
 
-std::optional<std::uint64_t> HardwareTransferNode::generation(const MediaBufferRef& buffer) const noexcept
-{
-    if (const auto lineage = FFmpegFrameView::canonicalLineage(buffer)) return lineage->generation;
-    if (const auto display = FFmpegFrameView::displayLineage(buffer); display && display->accessUnit)
-        return display->accessUnit->generation;
-    return std::nullopt;
-}
-
 bool HardwareTransferNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const noexcept
 {
-    return !m_lineage || m_lineage->pendingOutputIsCurrent(buffer, generation(buffer));
+    return !m_lineage || m_lineage->pendingOutputIsCurrent(buffer, FFmpegFrameView::generation(buffer));
 }
 
 ::media::Result<MediaOutputCommitReservation> HardwareTransferNode::reserveOutputCommit(
@@ -142,13 +134,12 @@ bool HardwareTransferNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) 
         ::media::ErrorInfo::cancelled("Hardware transfer retires stale publication"));
     const auto end = mediaEndGeneration(buffer);
     if (!end) return Result::failure(end.error());
-    const auto mediaGeneration = generation(buffer);
+    const auto mediaGeneration = FFmpegFrameView::generation(buffer);
     const auto value = end.value() ? *end.value() : mediaGeneration.value_or(m_generation);
     const auto& transition = authority.value().reacquisition();
     const auto preparation = m_preparation->snapshot();
-    // Initial activation precedes ReleaseCommitted and does not take the reacquisition lock.
-    // Sample the epoch after preparation while retaining generation publication authority.
-    const auto epoch = m_group->epochTransitionSnapshot();
+    // Both initial activation and reacquisition share this reservation.
+    const auto& epoch = authority.value().epoch();
     const bool initial = transition.phase == MediaAvReacquisitionPhase::Inactive &&
         !transition.transition && !epoch.poisoned && !epoch.activation &&
         epoch.readiness == MediaAvGenerationReadiness::Acquiring &&
@@ -285,7 +276,7 @@ void HardwareTransferNode::logSummary() const
     }
 
     if (m_lineage) {
-        const auto frameGeneration = generation(buffer);
+        const auto frameGeneration = FFmpegFrameView::generation(buffer);
         if (!frameGeneration) return processProgress(::media::Status::failure(
             ::media::ErrorInfo::invalidArgument("Hardware transfer requires source frame lineage")));
         auto disposition = m_lineage->classifyObservation(*frameGeneration);
@@ -449,10 +440,10 @@ void HardwareTransferNode::logSummary() const
         if (!canonical) return ::media::Status::failure(canonical.error());
         transferred = std::move(canonical).value();
     } else if (const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get())) {
-        if (!sourceReferenceResource()) return ::media::Status::failure(
+        if (!sourceLineageResource()) return ::media::Status::failure(
             ::media::ErrorInfo::notInitialized("Display transfer has no source allocation owner"));
         auto display = MediaVideoDecodeBuffer::withDisplayLineage(
-            *sourceReferenceResource(), transferred, source->displayLineage());
+            *sourceLineageResource(), transferred, source->displayLineage());
         if (!display) return ::media::Status::failure(display.error());
         transferred = std::move(display).value();
     }

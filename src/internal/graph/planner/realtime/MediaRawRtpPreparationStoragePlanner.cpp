@@ -6,6 +6,7 @@
 #include "internal/graph/protocol/rtp/ingress/MediaRtpIngressAdapterFactory.h"
 #include "internal/graph/runtime/buffer/MediaRawRtpPreparedInputBuffer.h"
 #include "internal/graph/runtime/resource/MediaPreparedAllocationCost.h"
+#include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
 #include <limits>
 
 namespace media::ffmpeg::graph {
@@ -88,7 +89,14 @@ MediaRawRtpPreparationStoragePlanner::plan(std::size_t wireBytes,
             "RTP preparation stable entries and probe snapshot");
         if (!total) return Result::failure(total.error());
     }
+    // Each distinct probation entry requires at least one retained RTP header.
+    using Index = MediaRawRtpPreparedInputBuffer::CandidateIndex;
+    auto candidates = MediaPmrContainerGeometry::tree<Index::value_type>(
+        wireBytes / MediaRtpPacketParser::FixedHeaderSize);
+    if (!candidates) return Result::failure(candidates.error());
     for (const auto maximum : maximumDatagramBytes) {
+        total = MediaCheckedArithmetic::add(total.value(), candidates.value(), "RTP candidate sequence index");
+        if (!total) return Result::failure(total.error());
         if (!maximum) return Result::failure(::media::ErrorInfo::invalidArgument(
             "RTP preparation transport has no datagram bound"));
         auto ingress = MediaRtpIngressAdapterFactory::maximumPreparationStorageBytes(wireBytes, maximum);

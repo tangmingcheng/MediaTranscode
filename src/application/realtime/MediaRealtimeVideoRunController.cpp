@@ -1,4 +1,7 @@
 #include "application/realtime/MediaRealtimeVideoRunController.h"
+#include "internal/graph/builder/realtime/MediaPresentationGraphBuilder.h"
+#include "application/realtime/MediaRealtimeRecoveryWait.h"
+#include "application/realtime/MediaPresentationProgress.h"
 #include "application/realtime/MediaRealtimeOutputRunController.h"
 #include "application/realtime/MediaRealtimeFixedOutputLifecycle.h"
 #include "application/realtime/MediaRealtimeCompositionPreparer.h"
@@ -14,6 +17,7 @@
 #include "internal/graph/runtime/lifecycle/MediaRealtimeProgressTracker.h"
 #include "internal/graph/runtime/lifecycle/MediaRealtimeRuntimeCompletion.h"
 #include "internal/graph/runtime/lifecycle/MediaContinuousOutputDrain.h"
+#include "internal/graph/runtime/lifecycle/MediaOutputDrainMonitor.h"
 #include "internal/graph/planner/realtime/MediaRealtimeBranchDrainPlanner.h"
 
 #include <algorithm>
@@ -84,7 +88,7 @@ bool sameError(
 MediaRealtimeVideoRunOutcome makeCompletedRunOutcome(
     const MediaRealtimeVideoWaitOutcome& waitOutcome,
     const MediaRealtimeRuntimeCompletionOutcome& completion,
-    const std::optional<::media::ErrorInfo>& completionPrimaryFailure,
+    MediaRealtimeVideoRunEndReason completionFailureReason,
     const MediaGraphRuntimeReport& finalReport)
 {
     if (!waitOutcome.status) {
@@ -106,22 +110,10 @@ MediaRealtimeVideoRunOutcome makeCompletedRunOutcome(
         };
     }
 
-    const bool completionWorkerFailure =
-        completionPrimaryFailure &&
-        sameError(completion.status.error(), *completionPrimaryFailure);
-    if (completionWorkerFailure) {
-        return {
-            ::media::Status::failure(completion.status.error()),
-            MediaRealtimeVideoRunStage::RuntimeCompletion,
-            MediaRealtimeVideoRunEndReason::WorkerFailure,
-            waitOutcome.failureReport,
-            finalReport
-        };
-    }
     return {
         ::media::Status::failure(completion.status.error()),
         MediaRealtimeVideoRunStage::RuntimeCompletion,
-        MediaRealtimeVideoRunEndReason::Failure,
+        completionFailureReason,
         waitOutcome.failureReport,
         finalReport
     };
@@ -279,13 +271,12 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
     MediaRealtimeVideoRunControl& control,
     const MediaRealtimeVideoRunObserver& observer,
     MediaRealtimeOutputRunController* outputs,
-    MediaRealtimeFixedOutputLifecycle* fixedOutput)
+    MediaRealtimeFixedOutputLifecycle* fixedOutput, MediaPresentationProgress& displays)
 {
     using Clock = std::chrono::steady_clock;
     const auto startedAt = Clock::now();
     auto lastProgressAt = startedAt;
-    enum class RecoveryWait { None, Input, Output };
-    auto recoveryWait = RecoveryWait::None;
+    MediaRealtimeRecoveryWait recoveryWait;
     bool initialOutputRequired = true;
     MediaRealtimeProgressTracker progressTracker;
     const auto workerStartupGrace = std::min(
@@ -299,6 +290,7 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
             auto changed = outputs->poll();
             if (!changed) return {::media::Status::failure(changed.error()), MediaRealtimeVideoRunEndReason::Failure};
         }
+        displays.poll(runtime.diagnosticsEnabled());
         auto lifecycleStatus = runtime.synchronizeThreadedState();
         if (!lifecycleStatus) {
             return {
@@ -422,35 +414,12 @@ MediaRealtimeVideoWaitOutcome waitForRealtimeProgress(
                 MediaRealtimeVideoRunEndReason::MaximumDuration
             };
         }
-        const auto nowNanoseconds = std::chrono::duration_cast<
-            std::chrono::nanoseconds>(now.time_since_epoch()).count();
-        const auto inputWindowNanoseconds = std::chrono::duration_cast<
-            std::chrono::nanoseconds>(policy.progressTimeout()).count();
-        const bool inputActive = report.lastInputReceivedAtNanoseconds &&
-            nowNanoseconds >= *report.lastInputReceivedAtNanoseconds &&
-            nowNanoseconds - *report.lastInputReceivedAtNanoseconds <
-                inputWindowNanoseconds;
-        // A live input can resume after silence or an RTCP departure. The
-        // observation window changes diagnostics, never ownership of the graph.
-        auto nextWait = RecoveryWait::None;
-        if (!inputActive && now - startedAt >= policy.progressTimeout() &&
-            (consumingWithoutOutputs || now - lastProgressAt >= policy.progressTimeout())) {
-            nextWait = RecoveryWait::Input;
-        } else if (!consumingWithoutOutputs && now - lastProgressAt >= policy.progressTimeout()) {
-            nextWait = RecoveryWait::Output;
-        }
-        if (nextWait != recoveryWait) {
-            const char* message = "realtime_recovery state=media_resumed";
-            if (nextWait == RecoveryWait::Input)
-                message = "realtime_recovery state=waiting_for_input";
-            else if (nextWait == RecoveryWait::Output)
-                message = "realtime_recovery state=waiting_for_encoded_progress";
-            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
-                MediaGraphDiagnosticPhase::RuntimeNode, message);
-            recoveryWait = nextWait;
-        }
+        recoveryWait.observe(report, now, startedAt, lastProgressAt, policy.progressTimeout(),
+            consumingWithoutOutputs ? MediaRealtimeRecoveryWait::Output::Inactive
+                                    : MediaRealtimeRecoveryWait::Output::Encoded);
 
-        if (control.waitForStop(policy.pollInterval())) {
+        if (outputs ? outputs->waitForProgressOrStop(policy.pollInterval())
+                    : control.waitForStop(policy.pollInterval())) {
             return {
                 ::media::Status::success(),
                 MediaRealtimeVideoRunEndReason::CallerStop
@@ -653,15 +622,13 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
                 MediaRealtimeVideoRunEndReason::CallerStop);
         }
 
-        std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
-        if (request.composition) {
-            auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);
-            if (!silence) return returnFailure(silence.error(), MediaRealtimeVideoRunStage::PolicyValidation);
-            auto drain = MediaRealtimeBranchDrainPlanner::plan(silence.value());
-            if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::PolicyValidation);
-            continuousDrainPlan = drain.value();
-        }
+        std::optional<MediaPresentationAttachment> display;
+        if (!request.hdmiPortIds.empty() && !request.output.transport)
+            return runPresentation(runtime, request, policy, control, observer);
 
+        if (!request.hdmiPortIds.empty() && request.composition)
+            return returnFailure(::media::ErrorInfo::unsupported("Shared display requires a single video source"),
+                MediaRealtimeVideoRunStage::Preflight);
         bool rtspPublication = false;
         std::optional<MediaRealtimeVideoSessionFacts> sessionFacts;
         std::optional<MediaRealtimeInitialOutputProducts> initialProducts;
@@ -685,6 +652,12 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             preparedExecutable.emplace(std::move(composition.value().executable));
         } else {
             enterStage(MediaRealtimeVideoRunStage::Preflight);
+            std::shared_ptr<MediaPreparedPresentationPorts> ports;
+            if (!request.hdmiPortIds.empty()) {
+                auto preparedPorts = MediaPresentationPlanner::preparePorts(request.hdmiPortIds);
+                if (!preparedPorts) return returnFailure(preparedPorts.error(), MediaRealtimeVideoRunStage::Preflight);
+                ports = std::move(preparedPorts).value();
+            }
             auto preflightResult =
                 MediaRealtimeRtpTranscodePlanner::preflight(request, control.stopToken());
             if (!preflightResult) {
@@ -730,9 +703,15 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
             }
 
             enterStage(MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+            if (ports) {
+                auto branch = MediaPresentationPlanner::planShared(preflight.plan.videoPlan,
+                    preflight.prepared ? preflight.prepared->captureFacts() : nullptr, prepared.streamSet, *ports);
+                if (!branch) return returnFailure(branch.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                display.emplace(MediaPresentationAttachment{std::move(branch).value(), {}});
+            }
             auto executableResult =
                 MediaRealtimeRtpTranscodeGraphBuilder::buildExecutable(
-                    std::move(preflight));
+                    std::move(preflight), display ? &*display : nullptr);
             if (!executableResult) {
                 return returnFailure(
                     executableResult.error(),
@@ -746,6 +725,25 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
 
         }
         MediaRealtimeExecutableGraph executable = std::move(*preparedExecutable);
+        std::optional<MediaRuntimeBranchDrainPlan> continuousDrainPlan;
+        std::optional<MediaScheduledOutputDrainPlan> scheduledDrainPlan;
+        if (request.composition || (!rtspPublication && prepared.streamSet == MediaTranscodeStreamSet::AudioVideo)) {
+            auto silence = MediaRunningTime::checkedFromTicks(policy.progressTimeout().count(), 1, 1000);
+            if (!silence) return returnFailure(silence.error(), MediaRealtimeVideoRunStage::PolicyValidation);
+            if (request.composition) {
+                auto drain = MediaRealtimeBranchDrainPlanner::plan(silence.value());
+                if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::PolicyValidation);
+                continuousDrainPlan = drain.value();
+            } else {
+                const auto* binding = std::get_if<MediaAvSyncRuntimeBinding>(&executable.runtimeBinding);
+                if (!binding) return returnFailure(::media::ErrorInfo::notInitialized(
+                    "Fixed datagram output lacks its synchronized runtime binding"),
+                    MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                auto drain = MediaRealtimeBranchDrainPlanner::planScheduled(silence.value(), executable.graph, *binding);
+                if (!drain) return returnFailure(drain.error(), MediaRealtimeVideoRunStage::ExecutableGraphBuild);
+                scheduledDrainPlan.emplace(std::move(drain).value());
+            }
+        }
 
         if (rtspPublication || request.composition || prepared.streamSet == MediaTranscodeStreamSet::AudioVideo) {
             fixedOutput.emplace(0, prepared.outputDescription.path, control, observer, rtspPublication);
@@ -791,6 +789,11 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
 
         enterStage(MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
+        MediaPresentationProgress displays;
+        if (display) {
+            auto registered = displays.bind(runtime, std::move(display->sinks), request.hdmiPortIds);
+            if (!registered) return returnFailure(registered.error(), MediaRealtimeVideoRunStage::RuntimeNodeRegistration);
+        }
         auto registerStatus = runtime.registerDefaultRuntimeNodes();
         if (!registerStatus) {
             return returnFailure(
@@ -844,7 +847,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         enterStage(MediaRealtimeVideoRunStage::RuntimeProgress);
         const MediaRealtimeVideoWaitOutcome waitOutcome =
             waitForRealtimeProgress(runtime, policy, control, observer, outputs.get(),
-                fixedOutput ? &*fixedOutput : nullptr);
+                fixedOutput ? &*fixedOutput : nullptr, displays);
         if (!waitOutcome.status) {
             control.recordFirstFailureSignal(
                 waitOutcome.status.error(),
@@ -853,21 +856,29 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         }
         enterStage(MediaRealtimeVideoRunStage::RuntimeCompletion);
         auto outputCompletion = outputs ? outputs->finish(waitOutcome.status) : ::media::Status::success();
-        if (waitOutcome.status && outputCompletion && continuousDrainPlan && fixedOutput &&
-            fixedOutput->running() && waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop)
-            outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
+        if (waitOutcome.status && outputCompletion && fixedOutput &&
+            waitOutcome.endReason == MediaRealtimeVideoRunEndReason::CallerStop) {
+            if (continuousDrainPlan && fixedOutput->running())
+                outputCompletion = MediaContinuousOutputDrain::finish(runtime, *continuousDrainPlan, policy.pollInterval());
+            else if (scheduledDrainPlan)
+                outputCompletion = drainScheduledOutput(runtime, *scheduledDrainPlan, policy.pollInterval());
+            // An owner records its error before publishing exit. A drain
+            // observation (including a rejected request) can race that
+            // publication. Resolve it before stop cancels other workers.
+            if (const auto primary = runtime.threadedExecutor().primaryFailure())
+                outputCompletion = ::media::Status::failure(primary->error);
+        }
         const auto completion = MediaRealtimeRuntimeCompletion::complete(
             runtime, !waitOutcome.status ? waitOutcome.status : outputCompletion);
+        auto completionFailureReason = MediaRealtimeVideoRunEndReason::Failure;
         if (!completion.status) {
+            if (const auto primary = runtime.threadedExecutor().primaryFailure();
+                primary && sameError(completion.status.error(), primary->error))
+                completionFailureReason = MediaRealtimeVideoRunEndReason::WorkerFailure;
             control.recordFirstFailureSignal(
                 completion.status.error(),
                 MediaRealtimeVideoRunStage::RuntimeCompletion,
-                MediaRealtimeVideoRunEndReason::Failure);
-        }
-        std::optional<::media::ErrorInfo> completionPrimaryFailure;
-        if (const auto primaryFailure =
-                runtime.threadedExecutor().primaryFailure()) {
-            completionPrimaryFailure = primaryFailure->error;
+                completionFailureReason);
         }
         MediaGraphRuntimeReport finalReport = MediaGraphRuntimeReporter::capture(runtime);
         if (outputs) outputs->aggregate(finalReport);
@@ -875,7 +886,7 @@ MediaRealtimeVideoRunOutcome MediaRealtimeVideoRunController::run(
         return makeCompletedRunOutcome(
             waitOutcome,
             completion,
-            completionPrimaryFailure,
+            completionFailureReason,
             finalReport);
     } catch (const std::bad_alloc&) {
         return failureOutcome(

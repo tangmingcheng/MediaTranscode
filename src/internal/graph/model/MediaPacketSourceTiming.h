@@ -18,6 +18,8 @@ struct MediaPacketSourceTiming final {
     MediaSourceClockReadiness readiness;
     std::uint64_t generation;
     std::optional<std::int64_t> durationNs = std::nullopt;
+    // Local steady clock, independent of source PTS, PCR and playback epochs.
+    std::optional<std::int64_t> ingressNs = std::nullopt;
 
     bool operator==(const MediaPacketSourceTiming&) const = default;
 };

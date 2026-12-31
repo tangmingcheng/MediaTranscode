@@ -1,0 +1,123 @@
+--- a/libavcodec/rkmppenc.c
++++ b/libavcodec/rkmppenc.c
+@@ -353,16 +353,20 @@
+     if (r->super_frame_retry_bits) {
+         RK_U32 super_mode, i_bits, p_bits, attempts;
+         RK_S32 actual_rc;
++        RK_U32 priority;
+         if ((ret = mpp_enc_cfg_get_s32(actual, "rc:mode", &actual_rc)) ||
++            (ret = mpp_enc_cfg_get_u32(actual, "rc:priority", &priority)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_mode", &super_mode)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_i_thd", &i_bits)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:super_p_thd", &p_bits)) ||
+             (ret = mpp_enc_cfg_get_u32(actual, "rc:max_reenc_times", &attempts)))
+             goto done;
+         av_log(avctx, AV_LOG_INFO,
+-               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u\n",
+-               actual_rc, super_mode, i_bits, p_bits, attempts, mode, out, rc_drop_mode);
+-        if (actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
++               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u cbr_worker=%d priority=%u\n",
++               actual_rc, super_mode, i_bits, p_bits, attempts, mode, out, rc_drop_mode,
++               r->effective_cbr_reencode, priority);
++        if ((r->effective_cbr_reencode && priority != MPP_ENC_RC_BY_FRM_SIZE_FIRST) ||
++            actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
+             i_bits != r->super_frame_retry_bits || p_bits != r->super_frame_retry_bits ||
+             !attempts || mode || out || rc_drop_mode != MPP_ENC_RC_DROP_FRM_DISABLED) {
+             ret = MPP_NOK;
+@@ -493,6 +497,23 @@
+     return 0;
+ }
+
++/* Private MPP capability, absent on the upstream asynchronous worker. */
++extern MPP_RET mpp_init_async_reencode_v2(MppCtx ctx, MppCodingType coding)
++    __attribute__((weak));
++
++static RK_U32 rkmpp_resolve_rc_mode(const AVCodecContext *avctx)
++{
++    const RKMPPEncContext *r = avctx->priv_data;
++
++    if (avctx->codec_id == AV_CODEC_ID_MJPEG)
++        return MPP_ENC_RC_MODE_FIXQP;
++    if (r->rc_mode != MPP_ENC_RC_MODE_BUTT)
++        return r->rc_mode;
++    if (r->qp_init >= 0)
++        return MPP_ENC_RC_MODE_FIXQP;
++    return avctx->rc_max_rate > 0 ? MPP_ENC_RC_MODE_VBR : MPP_ENC_RC_MODE_CBR;
++}
++
+ static int rkmpp_set_enc_cfg(AVCodecContext *avctx)
+ {
+     RKMPPEncContext *r = avctx->priv_data;
+@@ -554,15 +575,7 @@
+
+     mpp_enc_cfg_set_s32(cfg, "rc:gop", FFMAX(avctx->gop_size, 1));
+
+-    rc_mode = avctx->codec_id == AV_CODEC_ID_MJPEG ? MPP_ENC_RC_MODE_FIXQP : r->rc_mode;
+-    if (rc_mode == MPP_ENC_RC_MODE_BUTT) {
+-        if (r->qp_init >= 0)
+-            rc_mode = MPP_ENC_RC_MODE_FIXQP;
+-        else if (max_bps > 0)
+-            rc_mode = MPP_ENC_RC_MODE_VBR;
+-        else
+-            rc_mode = MPP_ENC_RC_MODE_CBR;
+-    }
++    rc_mode = rkmpp_resolve_rc_mode(avctx);
+
+     switch (rc_mode) {
+     case MPP_ENC_RC_MODE_VBR:
+@@ -620,6 +633,15 @@
+     if (r->super_frame_retry_bits) {
+         if (rc_mode != MPP_ENC_RC_MODE_VBR && rc_mode != MPP_ENC_RC_MODE_CBR)
+             return AVERROR(EINVAL);
++        if ((rc_mode == MPP_ENC_RC_MODE_CBR) != r->effective_cbr_reencode)
++            return AVERROR(EINVAL);
++        /* The CBR retry threshold is a frame-size objective. With bitrate
++         * priority MPP can allocate an I-frame far above that threshold. */
++        if (r->effective_cbr_reencode &&
++            (ret = mpp_enc_cfg_set_u32(cfg, "rc:priority", MPP_ENC_RC_BY_FRM_SIZE_FIRST))) {
++            av_log(avctx, AV_LOG_ERROR, "Failed to select frame-size priority: %d\n", ret);
++            return AVERROR_EXTERNAL;
++        }
+         r->super_frame_rc_mode = rc_mode;
+         if ((ret = mpp_enc_cfg_set_u32(cfg, "rc:super_mode", MPP_ENC_RC_SUPER_FRM_REENC)) ||
+             (ret = mpp_enc_cfg_set_u32(cfg, "rc:super_i_thd", r->super_frame_retry_bits)) ||
+@@ -1316,7 +1338,19 @@
+         return AVERROR_EXTERNAL;
+     }
+
+-    if ((ret = mpp_init(r->mctx, MPP_CTX_ENC, coding_type)) != MPP_OK) {
++    r->effective_cbr_reencode = 0;
++    if (r->super_frame_retry_bits && rkmpp_resolve_rc_mode(avctx) == MPP_ENC_RC_MODE_CBR) {
++        if (!mpp_init_async_reencode_v2) {
++            av_log(avctx, AV_LOG_ERROR, "MPP lacks the asynchronous CBR re-encode worker\n");
++            ret = AVERROR(ENOSYS);
++            goto fail;
++        }
++        ret = mpp_init_async_reencode_v2(r->mctx, coding_type);
++        r->effective_cbr_reencode = ret == MPP_OK;
++    } else {
++        ret = mpp_init(r->mctx, MPP_CTX_ENC, coding_type);
++    }
++    if (ret != MPP_OK) {
+         av_log(avctx, AV_LOG_ERROR, "Failed to init MPP context: %d\n", ret);
+         ret = AVERROR_EXTERNAL;
+         goto fail;
+--- a/libavcodec/rkmppenc.h
++++ b/libavcodec/rkmppenc.h
+@@ -66,6 +66,7 @@
+     int                cfg_init;
+     int                super_frame_retry_bits;
+     int                super_frame_rc_mode;
++    int                effective_cbr_reencode;
+     int                split_state_known;
+     int64_t            effective_split_mode;
+     int64_t            effective_split_arg;
+@@ -145,6 +146,8 @@
+         { "CBR", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_CBR }, 0, 0, VE, .unit = "rc_mode" }, \
+         { "CQP", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_FIXQP }, 0, 0, VE, .unit = "rc_mode" }, \
+         { "AVBR", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_AVBR }, 0, 0, VE, .unit = "rc_mode" }, \
++    { "effective_cbr_reencode", "MPP asynchronous CBR re-encode worker active", OFFSET(effective_cbr_reencode), AV_OPT_TYPE_INT, \
++            { .i64 = 0 }, 0, 1, VE | AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY }, \
+     { "super_frame_retry_bits", "Retry oversized CBR or VBR frames (bits, zero disables)", OFFSET(super_frame_retry_bits), AV_OPT_TYPE_INT, \
+             { .i64 = 0 }, 0, INT_MAX, VE }, \
+     { "qp_init", "Set the initial QP value", OFFSET(qp_init), AV_OPT_TYPE_INT, \

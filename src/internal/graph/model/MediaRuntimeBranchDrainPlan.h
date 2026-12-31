@@ -1,5 +1,6 @@
 #pragma once
 
+#include "internal/graph/model/MediaPayloadKind.h"
 #include "internal/graph/time/MediaRunningTime.h"
 
 namespace media::ffmpeg::graph {
@@ -13,4 +14,22 @@ struct MediaRuntimeBranchDrainPlan final {
     MediaRunningTime maximumProgressSilence;
 };
 
+enum class MediaDrainPayload { Other, Media, Datagrams };
+
+constexpr MediaDrainPayload drainPayload(MediaPayloadKind kind) noexcept
+{
+    switch (kind) {
+    case MediaPayloadKind::Frame:
+    case MediaPayloadKind::Packet:
+    case MediaPayloadKind::TsAccessUnit:
+        return MediaDrainPayload::Media;
+    case MediaPayloadKind::ScheduledDatagramBatch:
+    case MediaPayloadKind::WireDatagramBatch:
+    case MediaPayloadKind::ScheduledWireDatagramBatch:
+    case MediaPayloadKind::MpegTsProtocolDatagramBatch:
+        return MediaDrainPayload::Datagrams;
+    default:
+        return MediaDrainPayload::Other;
+    }
+}
 } // namespace media::ffmpeg::graph

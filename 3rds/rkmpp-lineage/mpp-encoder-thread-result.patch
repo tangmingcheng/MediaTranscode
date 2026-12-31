@@ -1,0 +1,144 @@
+--- a/osal/mpp_thread.c
++++ b/osal/mpp_thread.c
+@@ -5,6 +5,7 @@
+
+ #define MODULE_TAG "mpp_thread"
+
++#include <errno.h>
+ #include <string.h>
+
+ #include "mpp_mem.h"
+@@ -69,24 +70,43 @@
+     return thread->func(thread->ctx);
+ }
+
+-void mpp_thread_start(MppThread *thread)
++int mpp_thread_start(MppThread *thread)
+ {
+     pthread_attr_t attr;
++    int ret;
++    int destroy_ret;
+
+-    pthread_attr_init(&attr);
+-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
++    if (!thread)
++        return EINVAL;
+
+-    if (mpp_thread_get_status(thread, THREAD_WORK) == MPP_THREAD_UNINITED) {
+-        mpp_thread_set_status(thread, MPP_THREAD_RUNNING, THREAD_WORK);
+-        if (0 == pthread_create(&thread->thd, &attr, mpp_thread_wrapper, thread)) {
+-            thread_dbg(THREAD_DBG_FUNC, "thread %s %p context %p create success\n",
+-                       thread->name, thread->func, thread->ctx);
++    ret = pthread_attr_init(&attr);
++    if (ret)
++        return ret;
++
++    ret = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
++    if (!ret) {
++        mpp_thread_lock(thread, THREAD_WORK);
++        if (mpp_thread_get_status(thread, THREAD_WORK) != MPP_THREAD_UNINITED) {
++            ret = EBUSY;
+         } else {
+-            mpp_thread_set_status(thread, MPP_THREAD_UNINITED, THREAD_WORK);
++            mpp_thread_set_status(thread, MPP_THREAD_RUNNING, THREAD_WORK);
++            ret = pthread_create(&thread->thd, &attr, mpp_thread_wrapper, thread);
++            if (ret) {
++                mpp_thread_set_status(thread, MPP_THREAD_UNINITED, THREAD_WORK);
++            } else {
++                thread_dbg(THREAD_DBG_FUNC, "thread %s %p context %p create success\n",
++                           thread->name, thread->func, thread->ctx);
++            }
+         }
++        mpp_thread_unlock(thread, THREAD_WORK);
+     }
+
+-    pthread_attr_destroy(&attr);
++    destroy_ret = pthread_attr_destroy(&attr);
++    if (destroy_ret)
++        mpp_err_f("pthread_attr_destroy failed: %d\n", destroy_ret);
++
++    /* A successful create remains successful if the worker is already waiting. */
++    return ret;
+ }
+
+ void mpp_thread_stop(MppThread *thread)
+--- a/osal/inc/mpp_thread.h
++++ b/osal/inc/mpp_thread.h
+@@ -106,5 +106,6 @@
+
+ MppThread *mpp_thread_create(MppThreadFunc func, void *ctx, const char *name);
+ void mpp_thread_destroy(MppThread *thread);
+-void mpp_thread_start(MppThread *thread);
++/* Returns zero or the POSIX error reported at thread creation. */
++int mpp_thread_start(MppThread *thread);
+ void mpp_thread_stop(MppThread *thread);
+--- a/mpp/codec/mpp_enc_v2.c
++++ b/mpp/codec/mpp_enc_v2.c
+@@ -247,49 +247,42 @@
+     return MPP_OK;
+ }
+
+-MPP_RET mpp_enc_start_v2(MppEnc ctx)
++static MPP_RET mpp_enc_start_worker(MppEnc ctx, MppThreadFunc worker)
+ {
+     MppEncImpl *enc = (MppEncImpl *)ctx;
+     char name[16];
++    int ret;
+
+     enc_dbg_func("%p in\n", enc);
+
+     snprintf(name, sizeof(name) - 1, "mpp_%se_%d",
+              strof_coding_type(enc->coding), getpid());
+
+-    enc->thread_enc = mpp_thread_create(mpp_enc_thread, enc->mpp, name);
+-    mpp_thread_start(enc->thread_enc);
+-
+-    enc_dbg_func("%p out\n", enc);
+-
+-    return MPP_OK;
+-}
+-
+-MPP_RET mpp_enc_start_async(MppEnc ctx)
+-{
+-    MppEncImpl *enc = (MppEncImpl *)ctx;
+-    char name[16];
+-
+-    enc_dbg_func("%p in\n", enc);
+-
+-    snprintf(name, sizeof(name) - 1, "mpp_%se_%d",
+-             strof_coding_type(enc->coding), getpid());
+-
+-    enc->thread_enc = mpp_thread_create(mpp_enc_async_thread, enc->mpp, name);
++    enc->thread_enc = mpp_thread_create(worker, enc->mpp, name);
+     if (!enc->thread_enc)
+         return MPP_ERR_MALLOC;
+
+-    mpp_thread_start(enc->thread_enc);
+-    /* A failed pthread_create restores UNINITED. Let mpp_clear release the
+-     * handle before the first synchronous control can wait on this worker. */
+-    if (mpp_thread_get_status(enc->thread_enc, THREAD_WORK) != MPP_THREAD_RUNNING) {
+-        mpp_err_f("failed to start asynchronous encoder worker\n");
++    ret = mpp_thread_start(enc->thread_enc);
++    if (ret) {
++        /* mpp_init releases the unstarted handle through mpp_clear. */
++        mpp_err_f("failed to start %s encoder worker: %d\n",
++                  worker == mpp_enc_async_thread ? "asynchronous" : "synchronous", ret);
+         return MPP_NOK;
+     }
+
+     enc_dbg_func("%p out\n", enc);
+
+     return MPP_OK;
++}
++
++MPP_RET mpp_enc_start_v2(MppEnc ctx)
++{
++    return mpp_enc_start_worker(ctx, mpp_enc_thread);
++}
++
++MPP_RET mpp_enc_start_async(MppEnc ctx)
++{
++    return mpp_enc_start_worker(ctx, mpp_enc_async_thread);
+ }
+
+ MPP_RET mpp_enc_stop_v2(MppEnc ctx)

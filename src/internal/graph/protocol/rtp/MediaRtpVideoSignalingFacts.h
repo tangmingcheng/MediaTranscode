@@ -1,5 +1,6 @@
 #pragma once
 
+#include "internal/graph/protocol/rtp/MediaRtpAccessUnitContinuity.h"
 #include "internal/graph/protocol/rtp/MediaRtpNalUnitParser.h"
 #include "media_transcode/Result.h"
 
@@ -43,9 +44,13 @@ struct MediaDetectedRtpVideoSignaling final {
     std::int64_t elapsedMilliseconds = 0;
 };
 
+enum class MediaRtpVideoSample { Continuous, AfterMissingMarker, Damaged, Ignored };
+
 struct MediaRtpVideoSignalingObservation final {
-    bool epochChanged = false;
-    bool complete = false;
+    bool epochChanged;
+    bool complete;
+    MediaRtpVideoSample sample;
+    std::optional<MediaRtpVideoDamage> damage;
 };
 
 struct MediaRtpVideoSignalingEvidence final {
@@ -89,6 +94,8 @@ private:
     std::uint8_t m_payloadType = 0;
     int m_clockRate = 0;
     NalParser m_parser;
+    MediaRtpAccessUnitContinuity m_continuity;
+    std::optional<std::uint32_t> m_assembling;
     std::size_t m_maximumNalUnitBytes;
     std::optional<std::uint32_t> m_ssrc;
     std::optional<std::vector<std::uint8_t>> m_vps;

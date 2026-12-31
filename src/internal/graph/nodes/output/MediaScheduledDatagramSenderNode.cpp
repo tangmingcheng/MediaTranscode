@@ -240,22 +240,9 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         MediaDatagramTransmitExecutionMode::UserspaceNonblocking,
         "common userspace nonblocking Datagram pacing baseline",
         std::nullopt};
-    auto shaping = plan.shaping.clone();
-    if (!shaping) return ::media::Status::failure(shaping.error());
-    if (auto valid = MediaDatagramTransmitSession::validateActivation(
-            shaping.value(), bindings, execution); !valid) {
-        return valid;
-    }
     if (!m_queuedWireBatches.empty() || m_pendingBatch) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "scheduled datagram sender cannot rebind with queued wire work"));
-    }
-    if (m_session) {
-        auto now = m_clock->now();
-        if (!now) return ::media::Status::failure(now.error());
-        auto closed = m_session->close(now.value());
-        if (!closed) return closed;
-        m_session.reset();
     }
     const auto& scope = m_scopeArbiter->contract();
     const auto& plannedScope = plan.shaping.serviceScope();
@@ -269,10 +256,17 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         if (!joined) return ::media::Status::failure(joined.error());
         m_scopeMember = std::move(joined).value();
     }
-    auto session = MediaDatagramTransmitSession::create(
-        shaping.value(), std::move(bindings), std::move(execution),
-        *m_portFactory);
-    if (!session) return ::media::Status::failure(session.error());
+    if (m_session) {
+        if (auto resumed = m_session->resume(plan.shaping, bindings, execution); !resumed) return resumed;
+    } else {
+        if (auto valid = MediaDatagramTransmitSession::validateActivation(
+                plan.shaping, bindings, execution); !valid) return valid;
+        auto session = MediaDatagramTransmitSession::create(
+            plan.shaping, std::move(bindings), std::move(execution), *m_portFactory);
+        if (!session) return ::media::Status::failure(session.error());
+        m_session = std::move(session).value();
+    }
+    m_diagnosticsEmitted = false;
     MediaDatagramPacingContract pacingContract{
         plan.shaping.sessionKey(), plan.shaping.serviceScope().scopeId,
         plan.shaping.generation(),
@@ -288,7 +282,6 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         if (!pacing) return ::media::Status::failure(pacing.error());
         m_pacingController = std::move(pacing).value();
     }
-    m_session = std::move(session).value();
     m_serviceLedger = planBuffer.globalSequence();
     m_generation = plan.shaping.generation();
     m_recoveryState = RecoveryState::Healthy;
@@ -439,14 +432,18 @@ MediaNodeKind MediaScheduledDatagramSenderNode::staticKind() noexcept
         else if (!activatedAt)
             ++m_expiryDecisions.reservationActivationTimeUnavailable;
         else {
-            auto& count = *activatedAt > *expiry
+            auto& category = *activatedAt > *expiry
                 ? m_expiryDecisions.reservationExpiredBeforeBatchActivation
                 : (m_batchObservedWouldBlock ? m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
                                              : m_expiryDecisions.reservationExpiredAfterBatchActivation);
-            if (++count == 1) {
-                m_completedBatchObservation.log("preceding_expiry");
-                m_reservationObservation.logExpiry(first, *expiry, m_nextDatagram,
-                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock);
+            ++category.count;
+            if (!category.first && mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+                category.first.emplace(MediaDatagramExpiryObservation{
+                    first.generation(), first.endpointId(), first.globalSequence(),
+                    first.canonicalRelease(), first.canonicalDeadline(), *expiry,
+                    first.protocolDeadlineObservation(), m_nextDatagram,
+                    m_pendingBatch->m_datagrams.size(), m_batchObservedWouldBlock,
+                    m_reservationObservation, m_completedBatchObservation, m_batchObservation});
             }
         }
         m_groupDeadline = *expiry;
@@ -940,6 +937,13 @@ MediaScheduledDatagramSenderNode::progressPendingBatch()
                 m_generationPurge->waitStopToken());
             if (m_generationPurge->pending()) return processWaiting();
             if (!waited) return failTerminal(waited.error());
+            if (waited.value() == MediaDatagramWritableWaitResult::EventsPending) {
+                auto observedAt = m_clock->now();
+                if (!observedAt) return failTerminal(observedAt.error());
+                auto drained = m_session->drainAvailableEvents(observedAt.value());
+                if (!drained) return failTerminal(drained.error());
+                continue;
+            }
             if (waited.value() == MediaDatagramWritableWaitResult::TimedOut) {
                 ++m_expiryDecisions.writable;
                 m_state = SubmitState::DiscardExpired;
@@ -1122,6 +1126,9 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
 {
     if (m_diagnosticsEmitted) return;
     m_diagnosticsEmitted = true;
+    m_expiryDecisions.reservationExpiredBeforeBatchActivation.emitPending();
+    m_expiryDecisions.reservationExpiredAfterBatchWouldBlock.emitPending();
+    m_expiryDecisions.reservationExpiredAfterBatchActivation.emitPending();
     m_completedBatchObservation.log("last_completed");
     m_batchObservation.log("active");
     if (m_worstSuccessfulSubmit && m_pacingController)
@@ -1145,9 +1152,9 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                    << " expired_unsubmitted_datagrams=" << (m_deadlineMisses - m_lateSubmittedDatagrams)
                    << " expiry_decisions_reservation=" << m_expiryDecisions.reservation
                    << " reservation_infeasible_at_release=" << m_expiryDecisions.reservationAlreadyInfeasibleAtRelease
-                   << " reservation_expired_before_batch_activation=" << m_expiryDecisions.reservationExpiredBeforeBatchActivation
-                   << " reservation_expired_after_batch_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchWouldBlock
-                   << " reservation_expired_after_batch_activation_without_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchActivation
+                   << " reservation_expired_before_batch_activation=" << m_expiryDecisions.reservationExpiredBeforeBatchActivation.count
+                   << " reservation_expired_after_batch_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchWouldBlock.count
+                   << " reservation_expired_after_batch_activation_without_would_block=" << m_expiryDecisions.reservationExpiredAfterBatchActivation.count
                    << " reservation_activation_time_unavailable=" << m_expiryDecisions.reservationActivationTimeUnavailable
                    << " expiry_decisions_writable=" << m_expiryDecisions.writable
                    << " expiry_decisions_before_arbitration=" << m_expiryDecisions.beforeArbitration
@@ -1260,6 +1267,9 @@ void MediaScheduledDatagramSenderNode::emitDiagnostics(
                        << " evidence_late=" << evidence.late
                        << " evidence_duplicate=" << evidence.duplicate
                        << " evidence_unmatched=" << evidence.unmatched
+                       << " evidence_retired_pending=" << evidence.retiredPending
+                       << " evidence_retired_drained=" << evidence.retiredDrained
+                       << " evidence_sequence_uncertain=" << evidence.sequentialIdsUncertain
                        << " evidence_coverage_complete="
                        << (evidence.transmitTimestampCoverageComplete ? 1 : 0)
                        << " aggregate_effective_socket_bytes="
@@ -1307,17 +1317,17 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
 ::media::Status MediaScheduledDatagramSenderNode::applyGenerationPurge(
     MediaGraphExecutionContext& context, const MediaAvGenerationPurge& purge)
 {
-    const bool supersedesUnpublished = !m_session && m_completedPurge &&
+    const bool supersedesUnpublished = (!m_session || m_session->suspended()) && m_completedPurge &&
         m_completedPurge->nextGeneration == purge.oldGeneration &&
         m_completedPurge->transitionSequence < purge.transitionSequence;
     if (m_generation && *m_generation != purge.oldGeneration && !supersedesUnpublished)
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "sender purge differs from bound generation"));
-    if (m_session) {
+    if (m_session && !m_session->suspended()) {
         auto now = m_clock->now();
         if (!now) return ::media::Status::failure(now.error());
-        auto closed = m_session->close(now.value());
-        if (!closed) return closed;
+        auto suspended = m_session->suspend(now.value());
+        if (!suspended) return suspended;
     }
     if (m_serviceLedger) {
         auto cancelled = m_serviceLedger->authorizeGenerationPurge(purge);
@@ -1378,12 +1388,11 @@ MediaScheduledDatagramSenderNode::failTerminal(::media::ErrorInfo error)
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument("sender queued batch is outside exact purge authorization"));
     }
     emitDiagnostics("generation_purged");
-    m_diagnosticsEmitted = false;
     m_batchObservation = {};
     m_completedBatchObservation = {};
     m_scopeMember.reset();
     m_serviceLedger.reset();
-    m_session.reset();
+    // The output retains its sockets while waiting for a new activation.
     m_pendingBatch.reset();
     m_queuedWireBatches.clear();
     m_queuedWireDatagrams = 0;
@@ -1440,7 +1449,7 @@ MediaScheduledDatagramSenderNode::onProcess(MediaGraphExecutionContext& context)
             if (!bound) return failTerminal(bound.error());
         }
     }
-    if (!m_session) {
+    if (!m_session || m_session->suspended()) {
         const auto* channel = context.findInputChannel(nodeId(), "plan");
         if (channel && channel->drained()) {
             return failTerminal(::media::ErrorInfo::notInitialized(

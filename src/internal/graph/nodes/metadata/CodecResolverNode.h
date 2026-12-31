@@ -1,5 +1,7 @@
 #pragma once
 
+#include "internal/graph/runtime/threading/MediaExecutionCompletionSignal.h"
+
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/planner/capability/MediaDecoderRuntimeFacts.h"
@@ -28,6 +30,7 @@ public:
     ::media::Result<MediaVideoEncoderReadback> encoderReadback() const;
     MediaBufferRef timestampSource() const;
     MediaBufferRef encoderParametersSnapshot() const;
+    void setEncoderReadySignal(std::shared_ptr<MediaExecutionCompletionSignal> ready);
     ::media::Result<MediaDecoderRuntimeFacts> decoderRuntimeFacts() const;
 
 protected:
@@ -39,10 +42,12 @@ private:
     ::media::Status prepareEncoder(MediaGraphExecutionContext& context, const FFmpegInputStreamSnapshot& stream);
 
 private:
+    void publishEncoderFacts(MediaVideoEncoderReadback readback, MediaBufferRef parameters);
     bool m_emitted = false;
     ::media::ffmpeg::BufferRefPtr m_decoderHardwareDevice;
     std::shared_ptr<MediaPreparedVideoDecoder> m_sourceDecoder;
     mutable std::mutex m_snapshotMutex;
+    std::shared_ptr<MediaExecutionCompletionSignal> m_encoderReady;
     MediaBufferRef m_inputSnapshot;
     MediaBufferRef m_timestampSource;
     MediaBufferRef m_preparedDecoder;

@@ -51,7 +51,10 @@ enum class MediaBufferFlag : uint32_t {
     Discontinuity = 1u << 3,
     Corrupt = 1u << 4,
     Dropped = 1u << 5,
-    HardwareBacked = 1u << 6
+    HardwareBacked = 1u << 6,
+    // An independently decodable picture following a broken reference chain.
+    // It preserves the clock group and does not end a source generation.
+    RandomAccessRecovery = 1u << 7
 };
 
 MediaBufferFlag operator|(MediaBufferFlag lhs, MediaBufferFlag rhs) noexcept;

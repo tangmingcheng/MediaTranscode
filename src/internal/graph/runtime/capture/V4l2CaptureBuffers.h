@@ -28,6 +28,7 @@ public:
     const v4l2_pix_format_mplane& layout() const noexcept;
     // Borrowed file descriptor remains valid through this frame lease.
     int dmaBufDescriptor(std::size_t plane) const;
+    std::int64_t receivedAtNs() const noexcept { return m_receivedAtNs; }
     timeval timestamp() const noexcept { return m_timestamp; }
     std::uint32_t flags() const noexcept { return m_flags; }
     std::uint32_t sequence() const noexcept { return m_sequence; }
@@ -37,6 +38,7 @@ private:
     V4l2CapturedFrame() = default;
     std::shared_ptr<V4l2CaptureBuffers> m_owner;
     std::uint32_t m_index{};
+    std::int64_t m_receivedAtNs{};
     timeval m_timestamp{};
     std::uint32_t m_flags{};
     std::uint32_t m_sequence{};

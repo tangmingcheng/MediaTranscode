@@ -6,6 +6,7 @@
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegFrameView.h"
+#include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 #include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageDerivation.h"
 
@@ -15,6 +16,7 @@ extern "C" {
 }
 
 #include <charconv>
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <optional>
@@ -63,9 +65,11 @@ MediaRational toMediaRational(AVRational rational) noexcept
     return ::media::Result<std::optional<int>>::success(parsed);
 }
 
-int64_t absoluteDistance(int64_t left, int64_t right) noexcept
+std::uint64_t absoluteDistance(std::int64_t left, std::int64_t right) noexcept
 {
-    return left >= right ? left - right : right - left;
+    const auto a = static_cast<std::uint64_t>(left);
+    const auto b = static_cast<std::uint64_t>(right);
+    return left >= right ? a - b : b - a;
 }
 
 std::string rationalText(AVRational rational)
@@ -87,7 +91,7 @@ void frameRateLog(MediaGraphDiagnosticLevel level, const std::string& message)
 
 VideoFrameRateNode::VideoFrameRateNode(MediaNodeId nodeId)
     : FFmpegNodeRuntime(nodeId, staticKind(), "VideoFrameRateNode")
-    , m_state(std::make_shared<MediaVideoFrameRateState>(false))
+    , m_state(std::make_shared<MediaVideoFrameRateState>(false, std::nullopt))
 {
 }
 
@@ -128,6 +132,12 @@ bool VideoFrameRateNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) co
 {
     auto guard = m_state->lock();
     resetRuntimeState();
+    if (const auto& grid = m_state->displayGrid()) {
+        m_gridGroup = context.findAvSyncGroup(MediaAvSyncGroupKey(grid->outputIdentity));
+        if (!m_gridGroup || m_gridGroup->plan().video.gapPolicy != MediaVideoGapPolicy::SealGridAtAudioRelease)
+            return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "Video display grid lacks its planned synchronization group"));
+    }
     return FFmpegNodeRuntime::start(context);
 }
 
@@ -148,6 +158,7 @@ void VideoFrameRateNode::abort(MediaGraphExecutionContext& context) noexcept
 
 void VideoFrameRateNode::resetRuntimeState() noexcept
 {
+    m_gridGroup.reset();
     m_state->resetLifecycle();
     m_firstInputDiagnosticEmitted = false;
     m_firstOutputDiagnosticEmitted = false;
@@ -223,15 +234,14 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         return continueTerminal(context);
     }
 
-    auto lineage = FFmpegFrameView::canonicalLineage(buffer);
-    if (m_state->requiresCanonicalLineage() && !lineage) {
+    const auto display = FFmpegFrameView::displayLineage(buffer);
+    const auto generation = FFmpegFrameView::generation(buffer);
+    if ((display && !display->accessUnit) || m_state->displayGrid().has_value() != static_cast<bool>(display) ||
+        (m_state->requiresLineage() && (!generation || (!display && !FFmpegFrameView::canonicalLineage(buffer)))))
         return ::media::Result<MediaNodeProcessResult>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "VideoFrameRateNode requires canonical lineage"));
-    }
-    if (lineage) {
-        auto activation =
-            m_state->activateGeneration(lineage->generation);
+            ::media::ErrorInfo::invalidArgument("VideoFrameRateNode input differs from its planned frame product"));
+    if (generation && m_state->requiresLineage()) {
+        auto activation = m_state->activateGeneration(*generation);
         if (!activation) {
             return ::media::Result<MediaNodeProcessResult>::failure(
                 activation.error());
@@ -327,6 +337,13 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         return ::media::Status::failure(fpsDenOption.error());
     }
 
+    if (const auto& grid = m_state->displayGrid()) {
+        if (!state.maximumDuplicationGap || !fpsNumOption.value() || *fpsNumOption.value() <= 0 ||
+            !fpsDenOption.value() || *fpsDenOption.value() <= 0 || inputTimeBase.num <= 0 ||
+            static_cast<std::int64_t>(inputTimeBase.num) * grid->inputClockRate != inputTimeBase.den)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video display grid requires the planned source clock, target rate and gap"));
+    }
     const int fpsNum = fpsNumOption.value().value_or(0);
     const int fpsDen = fpsDenOption.value().value_or(1);
     if (fpsNum < 0 || fpsDen <= 0) {
@@ -378,6 +395,11 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     }
 
     const int64_t currentPts = frame->pts;
+    const auto display = FFmpegFrameView::displayLineage(buffer);
+    if (display && (display->decodedPresentation != currentPts ||
+        buffer->timeDescriptor().timeBase != toMediaRational(state.inputTimeBase)))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Video display point does not match its decoded PTS and time base"));
     if (!state.started) {
         state.started = true;
         state.startPts = currentPts;
@@ -402,7 +424,18 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
             "VideoFrameRateNode output grid index overflow"));
         currentOutputIndex = index;
     }
-    if (currentOutputIndex && state.lastInputPts != AV_NOPTS_VALUE) {
+    if (display && display->firstAfterRecovery) {
+        if (!currentOutputIndex)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video recovery requires a planned grid index"));
+        // A decoder flush retires every old reference, even for a short hole.
+        // Keep the epoch's original lattice; never stretch across that hole.
+        state.lastInputFrame = {};
+        state.nextOutputIndex = (std::max)(state.nextOutputIndex, *currentOutputIndex);
+        frameRateLog(MediaGraphDiagnosticLevel::State,
+            "recovery state=first_display current_pts=" + std::to_string(currentPts) +
+            " output_index=" + std::to_string(state.nextOutputIndex));
+    } else if (currentOutputIndex && state.lastInputPts != AV_NOPTS_VALUE) {
         const auto maximumGap = av_rescale_q_rnd(1, *state.maximumDuplicationGap,
             state.inputTimeBase, AV_ROUND_UP);
         if (maximumGap <= 0) {
@@ -421,7 +454,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                 std::to_string(state.lastInputPts));
         }
     }
-    int64_t queued = 0;
+    const auto pendingBefore = state.pendingFrames.size();
     while (true) {
         auto target = targetPtsForIndex(state.nextOutputIndex);
         if (!target) return ::media::Status::failure(target.error());
@@ -431,17 +464,9 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         }
 
         const AVFrame* sourceFrame = chooseSourceFrameForTarget(frame, currentPts, targetPts);
-        if (!sourceFrame) {
-            sourceFrame = frame;
-        }
-
-        auto selectedLineage = sourceFrame == frame
-            ? FFmpegFrameView::canonicalLineage(buffer)
-            : FFmpegFrameView::canonicalLineage(state.lastInputFrame.buffer);
         const MediaBufferRef& sourceBuffer = sourceFrame == frame
             ? buffer : state.lastInputFrame.buffer;
-        auto queueStatus = queueFrameReference(sourceBuffer, targetPts,
-                                                std::move(selectedLineage));
+        auto queueStatus = queueFrameReference(sourceBuffer, targetPts);
         if (!queueStatus) {
             return queueStatus;
         }
@@ -452,7 +477,6 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
                     "VideoFrameRateNode output index overflow"));
         }
         ++state.nextOutputIndex;
-        ++queued;
     }
 
     auto rememberStatus = rememberLastInputFrame(buffer);
@@ -466,7 +490,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
         std::ostringstream out;
         out << "send_frame seq=" << decision.sequence
             << " input_pts=" << currentPts
-            << " queued=" << queued
+            << " queued=" << (state.pendingFrames.size() - pendingBefore)
             << " next_index=" << state.nextOutputIndex;
         frameRateLog(MediaGraphDiagnosticLevel::Flow, out.str());
     }
@@ -499,8 +523,7 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
 }
 
 ::media::Status VideoFrameRateNode::queueFrameReference(
-    const MediaBufferRef& sourceBuffer, int64_t outputPts,
-    std::shared_ptr<const MediaCanonicalLineage> lineage)
+    const MediaBufferRef& sourceBuffer, int64_t outputPts)
 {
     auto& state = m_state->data();
     const AVFrame* sourceFrame = FFmpegFrameView::frame(sourceBuffer);
@@ -512,6 +535,16 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     if (state.lastOutputPts != AV_NOPTS_VALUE && outputPts <= state.lastOutputPts) {
         return ::media::Status::success();
     }
+
+    const auto& grid = m_state->displayGrid();
+    const auto display = FFmpegFrameView::displayLineage(sourceBuffer);
+    const auto lineage = FFmpegFrameView::canonicalLineage(sourceBuffer);
+    if (grid.has_value() != static_cast<bool>(display))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Frame-rate history lost its planned display identity"));
+    if (grid && state.pendingFrames.size() >= grid->maximumPendingFrames)
+        return ::media::Status::failure(::media::ErrorInfo::allocationFailed(
+            "Video display grid exceeded its planned pending output slots"));
 
     auto cloned = FFmpegBufferFactory::cloneFrame(
         sourceBuffer, MediaStreamKind::Video);
@@ -526,7 +559,21 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     }
 
     outputFrame->pts = outputPts;
-    outputFrame->duration = targetFrameDuration();
+    std::optional<std::int64_t> next;
+    if (grid) {
+        if (state.nextOutputIndex == (std::numeric_limits<std::int64_t>::max)())
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Video display index overflow"));
+        auto boundary = targetPtsForIndex(state.nextOutputIndex + 1);
+        if (!boundary) return ::media::Status::failure(boundary.error());
+        if (boundary.value() <= outputPts)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video display interval cannot be represented in the source time base"));
+        next = boundary.value();
+        outputFrame->duration = *next - outputPts;
+        outputFrame->pkt_dts = AV_NOPTS_VALUE;
+    } else {
+        outputFrame->duration = targetFrameDuration();
+    }
 
     MediaTimeDescriptor timeDescriptor;
     timeDescriptor.timeBase = toMediaRational(state.inputTimeBase);
@@ -535,18 +582,47 @@ void VideoFrameRateNode::resetRuntimeState() noexcept
     cloned.value()->setTimeDescriptor(timeDescriptor);
     cloned.value()->setTimestamps(outputFrame->pts, outputFrame->pkt_dts, outputFrame->duration);
     MediaBufferRef output = cloned.value();
-    if (lineage) {
-        auto derived = deriveMediaVideoLineage(
-            *lineage, sourceFrame->pts, outputPts, outputFrame->duration,
-            toMediaRational(state.inputTimeBase));
+    if (display || lineage) {
+        std::optional<MediaVideoPresentationProgress> progress;
+        auto derived = display
+            ? deriveMediaVideoLineage(*display, outputPts, *next, timeDescriptor.timeBase,
+                state.previousEnd, grid->outputIdentity,
+                MediaOutputAccessUnitSequence(static_cast<std::uint64_t>(state.nextOutputIndex) + 1),
+                {0, 0, sourceFrame->width, sourceFrame->height})
+            : deriveMediaVideoLineage(*lineage, sourceFrame->pts, outputPts,
+                outputFrame->duration, timeDescriptor.timeBase);
         if (!derived) return ::media::Status::failure(derived.error());
+        if (display) {
+            const auto& interval = *derived.value();
+            auto end = interval.presentation.checkedAdd(interval.duration);
+            if (!end) return ::media::Status::failure(end.error());
+            auto sample = mediaGraphDiagnosticSample(MediaGraphDiagnosticLevel::Flow,
+                "video_framerate.display_interval");
+            if (sample.shouldLog) {
+                std::ostringstream out;
+                out << "display_interval generation=" << interval.generation
+                    << " index=" << state.nextOutputIndex
+                    << " sr_anchor=" << display->accessUnit->projection.tickAnchor
+                    << " start_ns=" << interval.presentation.nanoseconds()
+                    << " end_ns=" << end.value().nanoseconds();
+                if (state.previousEnd) out << " previous_end_ns=" << state.previousEnd->presentation.nanoseconds();
+                frameRateLog(MediaGraphDiagnosticLevel::Flow, out.str());
+            }
+            // deriveMediaVideoLineage checks this boundary against every
+            // successor, including the first grid point after a recovery.
+            state.previousEnd = MediaVideoGridBoundary{*next, end.value()};
+            auto admitted = m_gridGroup->admitVideoGridPoint(interval, display->accessUnit->identity.sourceSequence);
+            if (!admitted) return ::media::Status::failure(admitted.error());
+            if (!admitted.value()) return ::media::Status::success();
+            progress = MediaVideoPresentationProgress{end.value()};
+        }
         auto canonical = MediaCanonicalVideoFrameBuffer::create(
-            output, std::move(derived).value(), std::nullopt);
+            output, std::move(derived).value(), progress);
         if (!canonical) return ::media::Status::failure(canonical.error());
         output = std::move(canonical).value();
     }
     state.pendingFrames.push_back(
-        {std::move(output), lineage ? lineage->generation : 0});
+        {std::move(output), display ? display->accessUnit->generation : lineage ? lineage->generation : 0});
     state.lastOutputPts = outputPts;
     return ::media::Status::success();
 }
@@ -595,8 +671,8 @@ const AVFrame* VideoFrameRateNode::chooseSourceFrameForTarget(const AVFrame* fra
         return frame;
     }
 
-    const int64_t previousDistance = absoluteDistance(targetPts, state.lastInputPts);
-    const int64_t currentDistance = absoluteDistance(currentPts, targetPts);
+    const auto previousDistance = absoluteDistance(targetPts, state.lastInputPts);
+    const auto currentDistance = absoluteDistance(currentPts, targetPts);
     return previousDistance <= currentDistance ? previousFrame : frame;
 }
 
@@ -609,6 +685,13 @@ const AVFrame* VideoFrameRateNode::chooseSourceFrameForTarget(const AVFrame* fra
             ::media::ErrorInfo::invalidArgument("VideoFrameRateNode expected frame buffer for history"));
     }
 
+    if (const auto display = FFmpegFrameView::displayLineage(buffer)) {
+        // All outputs get independent AVFrame references. The one immutable
+        // history slot retains the original display evidence and payload credit.
+        state.lastInputFrame = {buffer, display->accessUnit->generation};
+        state.lastInputPts = frame->pts;
+        return ::media::Status::success();
+    }
     auto cloned = FFmpegBufferFactory::cloneFrame(buffer, MediaStreamKind::Video);
     if (!cloned) {
         return ::media::Status::failure(cloned.error());

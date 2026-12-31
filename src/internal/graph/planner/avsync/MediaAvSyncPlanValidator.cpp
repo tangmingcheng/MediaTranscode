@@ -225,6 +225,18 @@ bool validByteCapacity(const std::optional<std::size_t>& units,
         : !startup.maximumAudioTrimNs && !startup.audioCapacity &&
           !startup.maximumAudioUnitBytes && !startup.audioByteCapacity &&
           !startup.audioIdentity && startup.trimAudioToCommonStart == false;
+    const bool coded = startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (plan.domainRole == MediaAvSyncDomainRole::SharedSourceOutput) {
+        const auto required = coded ? MediaVideoGapPolicy::SealGridAtAudioRelease
+                                    : MediaVideoGapPolicy::WaitForProgress;
+        if (plan.video.gapPolicy != required)
+            return invalid("shared output video gap policy and ordered display grid");
+    } else if (plan.video.gapPolicy) return invalid("video gap policy outside a shared output");
+    if (coded != startup.accessUnitReachNs.has_value() ||
+        (coded && (!hasAudio || plan.domainRole != MediaAvSyncDomainRole::SharedSourceOutput ||
+                   plan.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports ||
+                   !positive(startup.maximumGapNs) || *startup.accessUnitReachNs <= *startup.maximumGapNs)))
+        return invalid("RTP startup access unit reach");
     if (!startup.videoReadiness || !encodeMediaVideoStartupReadiness(*startup.videoReadiness) ||
         !startup.requireVideoKeyFrame ||
         startup.requireVideoKeyFrame != mediaVideoStartupKeyFrameRequirement(*startup.videoReadiness) ||
@@ -540,7 +552,7 @@ template<class Plan> ::media::Status validateDemuxInput(const Plan& plan)
         if (auto status = validateMasterClock(plan); !status) return status;
         if (plan.video.earlyHoldThresholdNs || plan.video.lateDisplayThresholdNs ||
             plan.video.dropThresholdNs || plan.video.allowRecoveryRepeat ||
-            plan.video.maximumConsecutiveRecoveryActions ||
+            plan.video.maximumConsecutiveRecoveryActions || plan.video.gapPolicy ||
             plan.recovery.suspectThresholdNs || plan.recovery.hardDiscontinuityThresholdNs ||
             plan.recovery.reacquisitionTimeoutNs)
             return invalid("continuous output contains display or source recovery policy" );

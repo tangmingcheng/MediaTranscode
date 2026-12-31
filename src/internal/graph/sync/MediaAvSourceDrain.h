@@ -8,6 +8,14 @@
 
 namespace media::ffmpeg::graph {
 
+// Wakes a blocked member to read the shared closure. The group alone owns
+// the generation, cutoff and ordered completion of the drain.
+class MediaRtpDrainWakeup {
+public:
+    virtual ~MediaRtpDrainWakeup() = default;
+    virtual void notifyRtpDrain() noexcept = 0;
+};
+
 enum class MediaAvSourceCloseReason : std::uint8_t { SenderLeft, GroupClose };
 
 // Frozen from the locked protocol member and its prepared input wait contract.

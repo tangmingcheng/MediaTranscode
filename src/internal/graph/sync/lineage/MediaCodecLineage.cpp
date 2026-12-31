@@ -4,10 +4,37 @@
 
 namespace media::ffmpeg::graph {
 
+std::uint64_t MediaVideoIngressLineage::generation() const noexcept
+{
+    return std::visit([](const auto& source) -> std::uint64_t {
+        if constexpr (std::same_as<std::decay_t<decltype(source)>, std::uint64_t>)
+            return source;
+        else
+            return source ? source->generation : 0;
+    }, origin);
+}
+
 ::media::Status validateMediaCodecLineage(const MediaCodecLineage& lineage)
 {
     return std::visit([](const auto& value) -> ::media::Status {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
+            if (!value.valid())
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Invalid video ingress evidence"));
+            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&value.origin)) {
+                if (value.presentationProgress &&
+                    value.presentationProgress->followingFramesLowerBound < (*canonical)->presentation)
+                    return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                        "Spatial filter received a regressing video progress bound"));
+                return validateMediaCanonicalLineage(**canonical);
+            }
+            if (value.presentationProgress)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Video progress requires canonical frame identity"));
+            if (auto* source = std::get_if<MediaVideoIngressLineage::Source>(&value.origin))
+                return validateMediaCodecLineage(MediaCodecLineage{*source});
+            return ::media::Status::success();
+        } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
             if (!value.canonical)
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                     "Video encode lineage requires canonical identity"));
@@ -26,9 +53,9 @@ namespace media::ffmpeg::graph {
             if constexpr (std::is_same_v<Product, const MediaCanonicalLineage>) {
                 return validateMediaCanonicalLineage(*value);
             } else if constexpr (std::is_same_v<Product, const MediaVideoDisplayLineage>) {
-                if (!value->accessUnit || value->decodedSequence == 0)
+                if (!value->accessUnit || value->decodedSequence == 0 || value->receivedAtNs <= 0)
                     return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-                        "Video display lineage requires AU identity and decoded sequence"));
+                        "Video display lineage requires AU identity, decoded sequence and ingress"));
                 if (auto status = validateMediaCodecLineage(MediaCodecLineage{value->accessUnit}); !status)
                     return status;
                 auto projected = projectMediaDecodedVideoPresentation(*value->accessUnit,
@@ -63,7 +90,9 @@ namespace media::ffmpeg::graph {
 std::uint64_t mediaCodecLineageGeneration(const MediaCodecLineage& lineage) noexcept
 {
     return std::visit([](const auto& value) -> std::uint64_t {
-        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoIngressLineage>) {
+            return value.generation();
+        } else if constexpr (std::is_same_v<std::decay_t<decltype(value)>, MediaVideoEncodeLineage>) {
             return value.canonical ? value.canonical->generation : 0;
         } else {
         using Product = typename std::decay_t<decltype(value)>::element_type;

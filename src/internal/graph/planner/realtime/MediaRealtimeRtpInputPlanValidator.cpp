@@ -20,9 +20,14 @@ namespace {
 {
     const bool rawRtp = inputType == RealtimeInputType::RtpPort;
     if (rawRtp != input.rtpTransport.has_value() ||
-        rawRtp != input.rtpDepacketizer.has_value()) {
-        return invalid("transport and depacketizer presence");
+        rawRtp != input.rtpDepacketizer.has_value() ||
+        rawRtp != input.rtpPacketDelivery.has_value()) {
+        return invalid("transport, depacketizer and packet delivery presence");
     }
+    if ((input.rtpPacketDelivery == MediaRtpPacketDelivery::ReceiverTimedDecoderDrain) !=
+            input.rtpDecoderFrameTicks.has_value() ||
+        (input.rtpDecoderFrameTicks && *input.rtpDecoderFrameTicks <= 0))
+        return invalid("decoder handoff interval");
     if (!rawRtp) {
         if (input.requiresPreparedInput && *input.requiresPreparedInput) {
             return invalid("prepared ownership on non-RTP input");
@@ -32,6 +37,12 @@ namespace {
     if (!input.requiresPreparedInput) {
         return invalid("prepared input ownership decision");
     }
+    if (input.rtpPacketDelivery != MediaRtpPacketDelivery::ClockBinder &&
+        input.rtpDepacketizer->streamKind != MediaStreamKind::Video)
+        return invalid("receiver timeline requires video");
+    if (input.rtpPacketDelivery == MediaRtpPacketDelivery::ReceiverTimedDecoderDrain &&
+        !*input.requiresPreparedInput)
+        return invalid("decoder drain requires prepared capture");
     const auto& transport = *input.rtpTransport;
     if (!transport.inputWait) return invalid("input waiting contract");
     const auto plannedDelayNs = transport.ingress

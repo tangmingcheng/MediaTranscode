@@ -4,20 +4,6 @@
 #include "internal/graph/sync/MediaAvSyncSharedNtpEpochRequirement.h"
 
 namespace media::ffmpeg::graph {
-namespace {
-
-bool reacquisitionPending(
-    const MediaPlaybackEpoch* epoch,
-    const std::optional<MediaAvReacquisitionRequest>& request) noexcept
-{
-    if (!request) return false;
-    if (!epoch) return true;
-    return request->reason == MediaAvReacquisitionReason::FutureGeneration
-        ? epoch->generation < request->observedGeneration
-        : epoch->generation <= request->observedGeneration;
-}
-
-} // namespace
 
 MediaAvSyncGroupRuntime::MediaAvSyncGroupRuntime(
     MediaAvSyncGroupKey key,
@@ -83,61 +69,6 @@ MediaAvSyncGroupRuntime::create(
             std::move(sharedNtpEpoch), std::move(transitionService))));
 }
 
-::media::Result<MediaAvSyncGroupRuntime::GenerationDisposition>
-MediaAvSyncGroupRuntime::observeGeneration(std::uint64_t generation)
-{
-    const auto transition = m_transitionService->snapshot();
-    if (!transition.playbackEpoch() || generation == 0) {
-        return ::media::Result<GenerationDisposition>::failure(
-            ::media::ErrorInfo::notInitialized(
-                "A/V sync group has no active generation"));
-    }
-    if (transition.poisoned) {
-        return ::media::Result<GenerationDisposition>::failure(
-            ::media::ErrorInfo::cancelled(
-                "Aborted A/V sync group rejects generation observations"));
-    }
-    if (generation < transition.playbackEpoch()->generation) {
-        return ::media::Result<GenerationDisposition>::success(
-            GenerationDisposition::Old);
-    }
-    if (generation > transition.playbackEpoch()->generation) {
-        const MediaAvReacquisitionRequest request{
-            generation, MediaAvReacquisitionReason::FutureGeneration};
-        auto* coordinator = reacquisitionCoordinator();
-        if (!coordinator) {
-            return ::media::Result<GenerationDisposition>::failure(
-                ::media::ErrorInfo::notInitialized(
-                    "A/V sync group requires its planned reacquisition coordinator"));
-        }
-        auto observed = coordinator->observe(request);
-        if (!observed) {
-            return ::media::Result<GenerationDisposition>::failure(
-                observed.error());
-        }
-        {
-            std::lock_guard<std::mutex> lock(m_epochMutex);
-            if (!m_reacquisitionRequest ||
-                generation > m_reacquisitionRequest->observedGeneration) {
-                m_reacquisitionRequest = request;
-            }
-        }
-        return ::media::Result<GenerationDisposition>::success(
-            GenerationDisposition::ReacquisitionRequired);
-    }
-    const auto reacquisition = reacquisitionSnapshot();
-    const bool pendingRequest =
-        reacquisition.phase != MediaAvReacquisitionPhase::Inactive ||
-        reacquisition.reason.has_value();
-    if (transition.readiness != MediaAvGenerationReadiness::Locked ||
-        pendingRequest) {
-        return ::media::Result<GenerationDisposition>::success(
-            GenerationDisposition::ReacquisitionRequired);
-    }
-    return ::media::Result<GenerationDisposition>::success(
-        GenerationDisposition::Current);
-}
-
 ::media::Status MediaAvSyncGroupRuntime::requestReacquisition(
     MediaAvReacquisitionRequest request) noexcept
 {
@@ -147,18 +78,7 @@ MediaAvSyncGroupRuntime::observeGeneration(std::uint64_t generation)
             ::media::ErrorInfo::notInitialized(
                 "A/V sync group requires its planned reacquisition coordinator"));
     }
-    auto status = coordinator->request(request);
-    if (!status) return status;
-    const auto transition = m_transitionService->snapshot();
-    std::lock_guard<std::mutex> lock(m_epochMutex);
-    if (!m_reacquisitionRequest ||
-        !reacquisitionPending(
-            transition.playbackEpoch(), m_reacquisitionRequest) ||
-        request.observedGeneration >
-            m_reacquisitionRequest->observedGeneration) {
-        m_reacquisitionRequest = request;
-    }
-    return status;
+    return coordinator->request(request);
 }
 
 ::media::Status MediaAvSyncGroupRuntime::installReacquisitionCoordinator(
@@ -219,7 +139,7 @@ MediaAvSyncGroupRuntime::markReacquisitionReadyForActivation(
                   "A/V sync group has no reacquisition coordinator"));
 }
 
-::media::Result<MediaAvReacquisitionActivationReservation>
+::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
 MediaAvSyncGroupRuntime::reserveReacquisitionActivation(
     std::uint64_t generation,
     std::uint64_t transitionSequence)
@@ -228,7 +148,7 @@ MediaAvSyncGroupRuntime::reserveReacquisitionActivation(
     return coordinator
         ? coordinator->reserveActivation(generation, transitionSequence)
         : ::media::Result<
-              MediaAvReacquisitionActivationReservation>::failure(
+              std::optional<MediaAvReacquisitionActivationReservation>>::failure(
               ::media::ErrorInfo::notInitialized(
                   "A/V sync group has no reacquisition coordinator"));
 }
@@ -273,19 +193,6 @@ MediaAvSyncGroupRuntime::reserveStartupReleasePublication(
         MediaAvStartupReleasePublicationReservation>::success(
         coordinator->reserveReleasePublication(
             kind, generation, transitionSequence));
-}
-
-std::optional<MediaAvReacquisitionRequest>
-MediaAvSyncGroupRuntime::reacquisitionRequest() const noexcept
-{
-    const auto transition = m_transitionService->snapshot();
-    std::lock_guard<std::mutex> lock(m_epochMutex);
-    if (m_reacquisitionRequest &&
-        !reacquisitionPending(transition.playbackEpoch(),
-                              m_reacquisitionRequest)) {
-        return std::nullopt;
-    }
-    return m_reacquisitionRequest;
 }
 
 void MediaAvSyncGroupRuntime::markAborted() noexcept

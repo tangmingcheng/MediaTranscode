@@ -100,13 +100,8 @@ MediaTsEvidenceTimeline::snapshotAfter(
 
 ::media::Result<std::vector<std::uint64_t>>
 MediaTsEvidenceTimeline::completeContinuityOffsetsFor(
-    std::span<const std::uint16_t> sourcePids) const
+    std::uint16_t pid) const
 {
-    if (sourcePids.empty()) {
-        return ::media::Result<std::vector<std::uint64_t>>::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS source PID set must not be empty"));
-    }
     if (!m_historyComplete) {
         return ::media::Result<std::vector<std::uint64_t>>::failure(
             ::media::ErrorInfo::notInitialized(
@@ -114,9 +109,7 @@ MediaTsEvidenceTimeline::completeContinuityOffsetsFor(
     }
     std::vector<std::uint64_t> offsets;
     for (const auto& checkpoint : m_checkpoints) {
-        if (!checkpoint.continuityEvent) continue;
-        const auto pid = checkpoint.continuityEvent->pid;
-        if (std::find(sourcePids.begin(), sourcePids.end(), pid) != sourcePids.end()) {
+        if (checkpoint.continuityEvent && checkpoint.continuityEvent->pid == pid) {
             offsets.push_back(checkpoint.byteOffset);
         }
     }

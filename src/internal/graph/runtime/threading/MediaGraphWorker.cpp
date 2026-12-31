@@ -183,6 +183,7 @@ MediaGraphWorker::FailureDisposition MediaGraphWorker::recordFailure(
         m_exceptionFailure.phase = phase.value_or(m_failureRecorder->phase());
         primary = m_failureRecorder->recordFirst(std::move(m_exceptionFailure));
     }
+    if (primary) m_context.completionWakeup().notify();
     if (!primary && error.code == ::media::ErrorCode::Cancelled &&
         (stopRequested() || aborted())) return FailureDisposition::CoordinatedCancellation;
     try {
@@ -224,11 +225,13 @@ void MediaGraphWorker::run()
     struct ExitPublication {
         std::atomic_bool& exited;
         std::atomic_bool& tokenExited;
+        MediaExecutionCompletionSignal& completion;
         ~ExitPublication() {
             exited.store(true, std::memory_order_release);
             tokenExited.store(true, std::memory_order_release);
+            completion.notify();
         }
-    } exitPublication{m_exited, m_exitToken->m_exited};
+    } exitPublication{m_exited, m_exitToken->m_exited, m_context.completionWakeup()};
     MediaWorkerThreadRegistration registration;
     struct OwnerRelease {
         MediaGraphWorker& worker;

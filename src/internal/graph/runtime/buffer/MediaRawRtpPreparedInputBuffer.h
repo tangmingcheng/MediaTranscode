@@ -14,6 +14,7 @@
 #include "internal/graph/planner/realtime/MediaRtpIngressPlan.h"
 #include "internal/graph/planner/realtime/MediaPreparedRtpIngressSnapshot.h"
 #include "internal/graph/protocol/rtp/ingress/MediaRtpIngressReceiver.h"
+#include "internal/graph/sync/MediaAvSourceDrain.h"
 #include "media_transcode/Result.h"
 
 #include <array>
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <condition_variable>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -65,7 +67,7 @@ struct MediaPreparedRawRtpReplayInfo final {
     std::int64_t replayOffsetMilliseconds = 0;
 };
 
-class MediaRawRtpPreparedInputBuffer final : public MediaBuffer {
+class MediaRawRtpPreparedInputBuffer final : public MediaBuffer, public MediaRtpDrainWakeup {
     class ConstructionKey final {
         friend class MediaRawRtpPreparedInputBuffer;
         ConstructionKey() = default;
@@ -104,12 +106,31 @@ public:
     ::media::Status validateRuntimeIngressPlan(
         const MediaRtpIngressPlan& plan) const;
     bool preparedReplayDrained() const noexcept;
-    ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs() const;
+    void notifyRtpDrain() noexcept override;
+    ::media::Result<std::optional<std::int64_t>> captureExclusiveBeforeNs(
+        std::optional<MediaRtpUdpChannel> channel) const;
     ::media::Status discardReplayMedia();
-    ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration, const MediaRtpIngressBatchEntry& entry);
+    ::media::Status retainSuccessorDatagram(std::uint64_t closingGeneration,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
+    struct CandidateSequence {
+        std::uint64_t firstOrdinal;
+        std::int64_t firstObservedNs;
+        std::uint16_t lastSequence;
+    };
+    using CandidateIndex = std::pmr::map<std::uint32_t, CandidateSequence>;
+    ::media::Result<std::optional<std::int64_t>> observeCandidateSequence(
+        std::uint64_t generation, std::uint32_t ssrc, std::uint16_t sequence, std::int64_t observedNs,
+        const MediaPreparedRtpDatagramOwner* replay);
+    struct CandidateExpiry {
+        std::size_t discarded;
+        std::optional<std::int64_t> oldestRemainingNs;
+    };
+    ::media::Result<CandidateExpiry> expireCandidates(std::uint64_t key, std::int64_t throughNs);
+    ::media::Result<std::size_t> discardSuccessorDatagrams(std::uint64_t generation,
+        std::uint32_t retiring, std::optional<std::uint32_t> selected);
     ::media::Status releaseSuccessorDatagrams(std::uint64_t retiredGeneration);
     ::media::Result<MediaRtpIngressBatch> receiveRuntimeBatch(
-        int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs);
+        int timeoutMilliseconds, std::optional<std::int64_t> closingCutoffNs, bool reorderPending);
     ::media::Status finishPreflightCapture();
     ::media::Status interruptReceive() noexcept;
     ::media::Status stop() noexcept;
@@ -153,11 +174,19 @@ private:
     std::jthread m_secondaryCaptureThread;
     std::mutex m_deliveryMutex;
     std::array<std::optional<MediaRtpIngressBatch>, 2> m_readyBatches;
-    // Reuse the drained bootstrap queue backing for later source generations.
-    std::optional<std::uint64_t> m_retainingAfterGeneration;
+    // The fixed ring holds a readable prefix and a suffix reserved for the
+    // next generation. Only the latter is hidden from current drain progress.
+    struct RetainedSuffix {
+        std::uint64_t closingGeneration;
+        std::size_t count;
+        std::optional<CandidateIndex> candidates;
+    };
+    std::optional<RetainedSuffix> m_retainedSuffix;
+    std::size_t replaySizeLocked() const noexcept;
     bool m_replayingSuccessor = false;
-    std::optional<std::int64_t> captureExclusiveBeforeNsLocked() const noexcept;
-    std::array<std::optional<std::int64_t>, 2> m_captureExclusiveBeforeNs;
+    bool m_drainNotification = false;
+    std::int64_t captureExclusiveBeforeNsLocked() const noexcept;
+    std::int64_t channelBoundaryNsLocked(std::size_t index) const noexcept;
     std::optional<MediaRawRtpPreparedReplayEpoch> m_replayEpoch;
     std::optional<MediaRtpIngressReceiver> m_runtimeIngress;
     std::optional<MediaRtpIngressReceiver> m_rtcpIngress;

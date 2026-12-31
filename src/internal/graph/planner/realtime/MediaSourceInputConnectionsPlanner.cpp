@@ -46,7 +46,9 @@ template<bool Updating> ::media::Status compileConnections(
     const bool decoded = readiness == MediaVideoStartupReadiness::DecodedPresentationSpan;
     const bool capture = clock == MediaAvSyncSourceClockMode::CaptureMonotonic;
     if ((capture && (!audio || decoded)) || (!audio && members != MediaTranscodeStreamSet::VideoOnly) ||
-        (!decoded && readiness != MediaVideoStartupReadiness::IntervalCoverage) ||
+        (!decoded && !mediaVideoStartupUsesFrameRate(readiness)) ||
+        (readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan &&
+            (!audio || clock != MediaAvSyncSourceClockMode::RtpSenderReports)) ||
         (clock != MediaAvSyncSourceClockMode::RtpSenderReports &&
          clock != MediaAvSyncSourceClockMode::MpegTsPcr &&
          clock != MediaAvSyncSourceClockMode::DemuxTimestamps && !capture))

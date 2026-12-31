@@ -1,4 +1,5 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegObservedReadAvio.h"
+#include "internal/graph/time/MediaSteadyClock.h"
 
 extern "C" {
 #include <libavutil/error.h>
@@ -170,8 +171,11 @@ int FFmpegObservedReadAvio::read(void* opaque, std::uint8_t* destination, int re
     } guard(self);
     std::lock_guard readLock(self.m_readMutex);
     if (self.m_interruptState.cancelled()) return AVERROR_EXIT;
-    const int result = avio_read(self.m_inner, destination, requested);
+    const int result = avio_read_partial(self.m_inner, destination, requested);
+    const auto receivedAtNs = mediaSteadyClockNowNs();
+    if (self.m_interruptState.probeExpired()) return AVERROR(ETIMEDOUT);
     if (result <= 0) return result;
+    self.m_interruptState.observeRead();
     const auto count = static_cast<std::uint64_t>(result);
     if (self.m_offset > std::numeric_limits<std::uint64_t>::max() - count) {
         std::lock_guard lock(self.m_stateMutex);
@@ -181,7 +185,7 @@ int FFmpegObservedReadAvio::read(void* opaque, std::uint8_t* destination, int re
     }
     try {
         auto status = self.m_observer.onBytes(
-            self.m_offset, std::span<const std::uint8_t>(destination, result));
+            self.m_offset, std::span<const std::uint8_t>(destination, result), receivedAtNs);
         if (!status) {
             std::lock_guard lock(self.m_stateMutex);
             self.m_observerFailure = status.error();
@@ -197,7 +201,8 @@ int FFmpegObservedReadAvio::read(void* opaque, std::uint8_t* destination, int re
 
 int FFmpegObservedReadAvio::interrupt(void* opaque) noexcept
 {
-    return static_cast<FFmpegAvioInterruptState*>(opaque)->cancelled() ? 1 : 0;
+    const auto& state = *static_cast<FFmpegAvioInterruptState*>(opaque);
+    return state.cancelled() || state.probeExpired() ? 1 : 0;
 }
 
 ::media::Status FFmpegObservedReadAvio::status() const

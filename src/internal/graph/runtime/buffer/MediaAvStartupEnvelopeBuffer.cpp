@@ -2,6 +2,7 @@
 
 #include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
+#include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
 
 #include "internal/graph/planner/realtime/MediaStartupSharedObjectPlanner.h"
 #include "internal/graph/sync/MediaCanonicalAudioSamplesBuffer.h"
@@ -19,7 +20,28 @@ namespace media::ffmpeg::graph {
         return ::media::Result<MediaBufferRef>::failure(
             ::media::ErrorInfo::invalidArgument("A/V startup envelope requires media"));
     }
-    if (std::holds_alternative<MediaAvStartupDisplayPoint>(unit.timing)) {
+    if (const auto* point = std::get_if<MediaVideoAccessUnitPoint>(&unit.timing)) {
+        const auto* coded = dynamic_cast<const MediaVideoDecodeBuffer*>(media.get());
+        const auto* packet = coded ? dynamic_cast<const FFmpegPacketBuffer*>(coded->media().get()) : nullptr;
+        const auto* au = coded ? coded->lineage().get() : nullptr;
+        if (unit.stream != MediaAvStartupStream::Video || !packet || !packet->packet() ||
+            !au || au->point != *point || au->identity.sourceIdentity != unit.identity ||
+            au->identity.sourceSequence.value() != unit.sequence || au->generation != unit.generation ||
+            au->presentation != unit.presentationTime || au->decode || au->duration ||
+            au->mappingConfidence != MediaTimeMappingConfidence::Locked ||
+            unit.readiness != MediaSourceClockReadiness::Locked || !packet->sourceTiming() ||
+            packet->sourceTiming()->readiness != unit.readiness ||
+            packet->sourceTiming()->generation != unit.generation ||
+            packet->sourceTiming()->presentationNs != au->presentation.nanoseconds() ||
+            packet->sourceTiming()->decodeNs || packet->sourceTiming()->durationNs ||
+            packet->packet()->pts != au->packetPresentation ||
+            packet->packet()->dts != AV_NOPTS_VALUE || packet->packet()->duration != 0 ||
+            unit.keyFrame != packet->isKeyFrame() ||
+            (*point == MediaVideoAccessUnitPoint::Recovery) !=
+                hasFlag(packet->flags(), MediaBufferFlag::RandomAccessRecovery))
+            return ::media::Result<MediaBufferRef>::failure(::media::ErrorInfo::invalidArgument(
+                "A/V startup coded point requires matching locked AU, PTS and recovery evidence"));
+    } else if (std::holds_alternative<MediaAvStartupDisplayPoint>(unit.timing)) {
         const auto* decoded = dynamic_cast<const MediaVideoDecodeBuffer*>(media.get());
         const auto* frame = decoded
             ? dynamic_cast<const FFmpegFrameBuffer*>(decoded->media().get()) : nullptr;

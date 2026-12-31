@@ -25,9 +25,10 @@ MediaTsPreparedInputBuffer::programSnapshots() const noexcept
 ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>
 MediaTsPreparedInputBuffer::create(
     std::unique_ptr<MediaTsDemuxSession> preflightSession,
-    MediaTsRuntimeSessionFactory runtimeSessionFactory)
+    MediaTsSessionHandoff handoff)
 {
-    if (!preflightSession || !runtimeSessionFactory) {
+    auto* factory = std::get_if<MediaTsRuntimeSessionFactory>(&handoff);
+    if (!preflightSession || handoff.valueless_by_exception() || (factory && !*factory)) {
         return ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>::failure(
             ::media::ErrorInfo::invalidArgument(
                 "MPEG-TS prepared input requires preflight and runtime sessions"));
@@ -39,14 +40,16 @@ MediaTsPreparedInputBuffer::create(
     }
     auto programs = preflightSession->programSnapshots();
     auto inventory = preflightSession->programInventory();
-    if (auto closed = preflightSession->close(); !closed) {
-        return ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>::failure(
-            closed.error());
+    if (factory) {
+        if (auto closed = preflightSession->close(); !closed) {
+            return ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>::failure(closed.error());
+        }
     }
-    return ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>::success(
-        std::unique_ptr<MediaTsPreparedInputBuffer>(new MediaTsPreparedInputBuffer(
-            std::move(snapshots).value(), std::move(programs), std::move(inventory),
-            std::move(runtimeSessionFactory))));
+    auto buffer = std::unique_ptr<MediaTsPreparedInputBuffer>(new MediaTsPreparedInputBuffer(
+        std::move(snapshots).value(), std::move(programs), std::move(inventory),
+        factory ? std::move(*factory) : MediaTsRuntimeSessionFactory{}));
+    if (!factory) buffer->m_session = std::move(preflightSession);
+    return ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>>::success(std::move(buffer));
 }
 
 MediaBufferType MediaTsPreparedInputBuffer::type() const noexcept

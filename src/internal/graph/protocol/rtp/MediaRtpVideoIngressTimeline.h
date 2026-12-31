@@ -10,6 +10,7 @@ namespace media::ffmpeg::graph {
 class MediaRtpVideoIngressTimeline final {
 public:
     explicit MediaRtpVideoIngressTimeline(int clockRate) noexcept : m_clockRate(clockRate) {}
+    void startSegment(std::uint64_t generation, std::int64_t frameTicks) noexcept;
     ::media::Result<std::int64_t> observe(std::uint64_t generation, std::uint32_t timestamp,
                                           std::int64_t receivedAtNs);
 private:
@@ -22,6 +23,11 @@ private:
     };
     int m_clockRate;
     std::optional<Point> m_last;
+    struct SegmentStart {
+        std::uint64_t generation;
+        std::int64_t frameTicks;
+    };
+    std::optional<SegmentStart> m_segmentStart;
 };
 
 } // namespace media::ffmpeg::graph

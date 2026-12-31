@@ -125,11 +125,7 @@ void CodecResolverNode::resetRuntimeState() noexcept
     if (!snapshot) return ::media::Status::failure(snapshot.error());
     auto readback = MediaVideoEncoderReadback::capture(*codec->context());
     if (!readback) return ::media::Status::failure(readback.error());
-    {
-        std::lock_guard lock(m_snapshotMutex);
-        m_encoderReadback = std::move(readback).value();
-        m_encoderParametersSnapshot = std::move(snapshot).value();
-    }
+    publishEncoderFacts(std::move(readback).value(), std::move(snapshot).value());
     m_preparedEncoder = std::move(encoder);
     return ::media::Status::success();
 }
@@ -140,6 +136,21 @@ void CodecResolverNode::resetRuntimeState() noexcept
     if (!m_encoderReadback) return ::media::Result<MediaVideoEncoderReadback>::failure(
         ::media::ErrorInfo::notInitialized("encoder has not published immutable opened readback"));
     return ::media::Result<MediaVideoEncoderReadback>::success(*m_encoderReadback);
+}
+
+void CodecResolverNode::publishEncoderFacts(MediaVideoEncoderReadback readback, MediaBufferRef parameters)
+{
+    std::lock_guard lock(m_snapshotMutex);
+    m_encoderReadback = std::move(readback);
+    m_encoderParametersSnapshot = std::move(parameters);
+    if (auto ready = std::move(m_encoderReady)) ready->notify();
+}
+
+void CodecResolverNode::setEncoderReadySignal(std::shared_ptr<MediaExecutionCompletionSignal> ready)
+{
+    std::lock_guard lock(m_snapshotMutex);
+    if (m_encoderParametersSnapshot) ready->notify();
+    else m_encoderReady = std::move(ready);
 }
 
 MediaBufferRef CodecResolverNode::encoderParametersSnapshot() const
@@ -359,16 +370,13 @@ MediaBufferRef CodecResolverNode::timestampSource() const
     if (!snapshot) return ::media::Status::failure(snapshot.error());
     auto readback = MediaVideoEncoderReadback::capture(*encoderContext);
     if (!readback) return ::media::Status::failure(readback.error());
-    {
-        std::lock_guard lock(m_snapshotMutex);
-        m_encoderReadback = std::move(readback).value();
-        m_encoderParametersSnapshot = std::move(snapshot).value();
-    }
-    auto buffer = FFmpegBufferFactory::wrapCodecContext(std::move(encoderBuild.context), std::nullopt);
-    if (!buffer) {
-        return ::media::Status::failure(buffer.error());
-    }
-
+    // The encoder builder validated the planned lineage transport. Publish
+    // the completion evidence from this opened context only to its consumer.
+    auto buffer = FFmpegBufferFactory::wrapCodecContext(std::move(encoderBuild.context),
+        options && options->has("video.lineage.encoder_copy_opaque")
+            ? readback.value().completion : std::nullopt);
+    if (!buffer) return ::media::Status::failure(buffer.error());
+    publishEncoderFacts(std::move(readback).value(), std::move(snapshot).value());
     m_preparedEncoder = std::move(buffer).value();
     return ::media::Status::success();
 }

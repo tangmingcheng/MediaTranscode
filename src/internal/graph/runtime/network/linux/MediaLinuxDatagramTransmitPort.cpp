@@ -41,7 +41,7 @@
 #if defined(LINUX_VERSION_CODE) && defined(KERNEL_VERSION) && \
     LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0) && \
     defined(SO_TIMESTAMPING) && defined(SCM_TIMESTAMPING) && \
-    defined(SOF_TIMESTAMPING_MASK) && \
+    defined(SOF_TIMESTAMPING_TX_RECORD_MASK) && \
     defined(SO_EE_ORIGIN_TIMESTAMPING)
 #define MEDIA_DATAGRAM_HAS_LINUX_TIMESTAMPING 1
 #else
@@ -57,9 +57,11 @@ bool detail::mediaLinuxDatagramSubmitWouldBlock(int nativeError) noexcept
 
 namespace {
 
+constexpr auto launchControlBytes = CMSG_SPACE(sizeof(std::uint64_t));
+constexpr auto timestampControlBytes = CMSG_SPACE(sizeof(std::uint32_t));
+
 struct MediaLinuxDatagramControlBuffer final {
-    alignas(cmsghdr) std::array<std::byte,
-        CMSG_SPACE(sizeof(std::uint64_t))> bytes{};
+    alignas(cmsghdr) std::array<std::byte, launchControlBytes + timestampControlBytes> bytes{};
 };
 
 ::media::Status fillAddress(const MediaUdpDatagramEndpoint& endpoint,
@@ -229,8 +231,9 @@ public:
             MediaDatagramTransmitTimestampAvailability::NotRequested;
         if (request.evidence) {
 #if MEDIA_DATAGRAM_HAS_LINUX_TIMESTAMPING
-            const int flags = SOF_TIMESTAMPING_TX_SOFTWARE |
-                              SOF_TIMESTAMPING_SOFTWARE |
+            // Enable reporting per socket and request TX generation per
+            // message so the planner's observation window has a hard end.
+            const int flags = SOF_TIMESTAMPING_SOFTWARE |
                               SOF_TIMESTAMPING_OPT_ID |
                               SOF_TIMESTAMPING_OPT_TSONLY;
             if (::setsockopt(handle, SOL_SOCKET, SO_TIMESTAMPING, &flags,
@@ -246,6 +249,8 @@ public:
                 MediaDatagramTransmitTimestampAvailability::Unavailable;
 #endif
         }
+        const bool timestampAvailable = timestampAvailability ==
+            MediaDatagramTransmitTimestampAvailability::Available;
         int effectiveBuffer = 0;
         socklen_t optionLength = sizeof(effectiveBuffer);
         if (::getsockopt(handle, SOL_SOCKET, SO_SNDBUF, &effectiveBuffer,
@@ -273,7 +278,9 @@ public:
                 request.maximumBatchDatagrams);
             m_messages.resize(batchCapacity);
             m_vectors.resize(batchCapacity);
-            m_controls.resize(batchCapacity);
+            // Timestamp-only messages share one immutable control record.
+            if (txtimeAvailable || timestampAvailable)
+                m_controls.resize(txtimeAvailable ? batchCapacity : 1);
         } catch (const std::bad_alloc&) {
             return fail(::media::ErrorInfo::allocationFailed(
                 "Linux Datagram batch scratch allocation"));
@@ -281,33 +288,52 @@ public:
         // The address and scratch arrays remain stable until the next open.
         // sendmmsg writes msg_len only for the accepted prefix.
         for (std::size_t index = 0; index < m_messages.size(); ++index) {
-            m_controls[index].bytes.fill(std::byte{});
             m_messages[index] = {};
             auto& message = m_messages[index].msg_hdr;
             message.msg_name = &m_remote;
             message.msg_namelen = m_remoteLength;
             message.msg_iov = &m_vectors[index];
             message.msg_iovlen = 1;
-            if (txtimeAvailable) {
+            if (!txtimeAvailable && !timestampAvailable) continue;
+            auto& control = m_controls[txtimeAvailable ? index : 0];
+            message.msg_control = control.bytes.data();
+            message.msg_controllen = (txtimeAvailable ? launchControlBytes : 0) +
+                (timestampAvailable ? timestampControlBytes : 0);
+            if (!txtimeAvailable && index != 0) continue;
 #if MEDIA_DATAGRAM_HAS_LINUX_TXTIME
-                message.msg_control = m_controls[index].bytes.data();
-                message.msg_controllen = m_controls[index].bytes.size();
+            if (txtimeAvailable) {
                 auto* header = CMSG_FIRSTHDR(&message);
                 header->cmsg_level = SOL_SOCKET;
                 header->cmsg_type = SCM_TXTIME;
                 header->cmsg_len = CMSG_LEN(sizeof(std::uint64_t));
-#endif
             }
+#endif
+#if MEDIA_DATAGRAM_HAS_LINUX_TIMESTAMPING
+            if (timestampAvailable) {
+                auto* header = CMSG_FIRSTHDR(&message);
+                if (txtimeAvailable) header = CMSG_NXTHDR(&message, header);
+                if (!header)
+                    return fail(::media::ErrorInfo::internalError(
+                        "Linux Datagram timestamp control storage is incomplete"));
+                header->cmsg_level = SOL_SOCKET;
+                header->cmsg_type = SO_TIMESTAMPING;
+                header->cmsg_len = CMSG_LEN(sizeof(std::uint32_t));
+                const std::uint32_t flags = SOF_TIMESTAMPING_TX_SOFTWARE;
+                std::memcpy(CMSG_DATA(header), &flags, sizeof(flags));
+            }
+#endif
         }
         m_socket = handle;
         m_stopFd = stopFd;
         m_endpointId = request.endpoint.endpointId;
         m_generation = request.generation;
         m_maximumDatagramBytes = request.endpoint.maximumDatagramBytes;
-        m_timestampAvailable = timestampAvailability ==
-            MediaDatagramTransmitTimestampAvailability::Available;
+        m_timestampAvailable = timestampAvailable;
+        if (request.evidence)
+            m_maximumDrainEvents = request.evidence->maximumCorrelationEntries;
         m_txtimeAvailable = txtimeAvailable;
         if (request.kernelSchedule) {
+            m_maximumDrainEvents = request.kernelSchedule->maximumCorrelationEntries;
             m_maximumRunDatagrams =
                 request.kernelSchedule->maximumRunDatagrams;
             m_maximumScheduleAheadNanoseconds =
@@ -371,10 +397,8 @@ public:
                 request.bytes.size() > m_maximumDatagramBytes ||
                 request.bytes.size() > static_cast<std::size_t>(
                     (std::numeric_limits<ssize_t>::max)()) ||
-                (m_timestampAvailable !=
-                 request.platformCorrelationId.has_value()) ||
-                (m_timestampAvailable &&
-                 *request.platformCorrelationId != expectedId) ||
+                (request.platformCorrelationId &&
+                 (!m_timestampAvailable || *request.platformCorrelationId != expectedId)) ||
                 (m_txtimeAvailable !=
                  request.kernelTransmitTimeNanoseconds.has_value()) ||
                 (m_txtimeAvailable &&
@@ -388,7 +412,7 @@ public:
                         ::media::ErrorInfo::invalidArgument(
                             "invalid Linux Datagram payload metadata")));
             }
-            ++expectedId;
+            if (request.platformCorrelationId) ++expectedId;
         }
 
         for (std::size_t index = 0; index < requests.size(); ++index) {
@@ -396,6 +420,9 @@ public:
             m_vectors[index] = {
                 const_cast<std::uint8_t*>(request.bytes.data()),
                 request.bytes.size()};
+            m_messages[index].msg_hdr.msg_controllen =
+                (m_txtimeAvailable ? launchControlBytes : 0) +
+                (request.platformCorrelationId ? timestampControlBytes : 0);
             if (m_txtimeAvailable) {
 #if MEDIA_DATAGRAM_HAS_LINUX_TXTIME
                 auto* header = CMSG_FIRSTHDR(&m_messages[index].msg_hdr);
@@ -434,7 +461,11 @@ public:
             }
         }
         m_runSubmittedDatagrams += submitted;
-        m_nextKernelTimestampId += submitted;
+        // A short batch is terminal. Only IDs in the accepted prefix
+        // were committed, with unrequested datagrams consuming no ID.
+        for (std::size_t index = 0; index < submitted; ++index) {
+            if (requests[index].platformCorrelationId) ++m_nextKernelTimestampId;
+        }
         if (submitted != requests.size()) {
             return submitFailure(
                 "Linux Datagram batch stopped after a submitted prefix", 0,
@@ -500,9 +531,23 @@ public:
             return ResultType::failure(::media::ErrorInfo::ioFailure(
                 "Linux Datagram stop wakeup lacked worker causality"));
         }
-        if ((descriptors[0].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+        if ((descriptors[0].revents & (POLLHUP | POLLNVAL)) != 0) {
             return ResultType::failure(::media::ErrorInfo::ioFailure(
                 "Linux Datagram socket failed during writable wait"));
+        }
+        if ((descriptors[0].revents & POLLERR) != 0) {
+            // Timestamp and TXTIME notifications also signal POLLERR. Preserve
+            // a real socket failure and let the owner drain queued events.
+            int native = 0;
+            socklen_t size = sizeof(native);
+            if (::getsockopt(m_socket, SOL_SOCKET, SO_ERROR, &native, &size) != 0)
+                return ResultType::failure(::media::ErrorInfo::ioFailure(
+                    "Linux Datagram pending error query failed", errno));
+            if (size != sizeof(native) || native != 0 ||
+                (!m_timestampAvailable && !m_txtimeAvailable))
+                return ResultType::failure(::media::ErrorInfo::ioFailure(
+                    "Linux Datagram socket failed during writable wait", native));
+            return ResultType::success(MediaDatagramWritableWaitResult::EventsPending);
         }
         if ((descriptors[0].revents & POLLOUT) == 0) {
             return ResultType::failure(::media::ErrorInfo::ioFailure(
@@ -527,7 +572,7 @@ public:
             return ResultType::success(std::move(events));
         }
         try {
-            for (;;) {
+            while (events.size() < m_maximumDrainEvents) {
                 std::array<std::byte, 1> payload{};
                 iovec vector{payload.data(), payload.size()};
                 alignas(cmsghdr) std::array<std::byte, 512> control{};
@@ -696,7 +741,8 @@ private:
     std::uint64_t m_maximumRunDatagrams = 0;
     std::uint64_t m_runSubmittedDatagrams = 0;
     std::uint64_t m_maximumScheduleAheadNanoseconds = 0;
-    std::uint32_t m_nextKernelTimestampId = 0;
+    std::uint64_t m_nextKernelTimestampId = 0;
+    std::uint64_t m_maximumDrainEvents = 0;
     std::vector<mmsghdr> m_messages;
     std::vector<iovec> m_vectors;
     std::vector<MediaLinuxDatagramControlBuffer> m_controls;

@@ -53,6 +53,8 @@ struct MediaAvSyncStartupCapacity {
     std::optional<std::uint64_t> maximumVideoUnitBytes;
     std::optional<std::uint64_t> maximumAudioUnitBytes;
     std::optional<MediaRunningTime> maximumGapNs;
+    // Upper bound between adjacent complete AU points, including the allowed gap.
+    std::optional<MediaRunningTime> accessUnitReachNs;
     bool operator==(const MediaAvSyncStartupCapacity&) const = default;
 };
 struct MediaAvSyncStartupPolicy : MediaAvSyncStartupFixedPolicy, MediaAvSyncStartupCapacity {
@@ -91,12 +93,18 @@ struct MediaAvSyncAudioServoPolicy {
     friend bool operator==(const MediaAvSyncAudioServoPolicy&, const MediaAvSyncAudioServoPolicy&) = default;
 };
 
+enum class MediaVideoGapPolicy : std::uint8_t {
+    WaitForProgress = 1,
+    SealGridAtAudioRelease = 2
+};
+
 struct MediaAvSyncVideoPolicy {
     std::optional<MediaRunningTime> earlyHoldThresholdNs;
     std::optional<MediaRunningTime> lateDisplayThresholdNs;
     std::optional<MediaRunningTime> dropThresholdNs;
     std::optional<bool> allowRecoveryRepeat;
     std::optional<int> maximumConsecutiveRecoveryActions;
+    std::optional<MediaVideoGapPolicy> gapPolicy;
 };
 
 struct MediaAvSyncRecoveryPolicy {

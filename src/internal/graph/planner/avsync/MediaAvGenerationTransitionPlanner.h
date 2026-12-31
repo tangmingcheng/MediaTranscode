@@ -8,6 +8,8 @@
 
 namespace media::ffmpeg::graph {
 
+struct MediaPipelinePlan;
+
 class MediaAvGenerationTransitionPlanner final {
 public:
     static ::media::Result<std::size_t> sourceContributionStorageBytes(
@@ -25,7 +27,7 @@ public:
         const MediaRealtimeAvProtocolOutput& output,
         MediaAvSyncSourceClockMode sourceClockMode,
         MediaBranchMode audioBranchMode,
-        bool videoFilterActive,
+        const MediaPipelinePlan& video, MediaVideoStartupReadiness readiness, std::size_t presentationCount,
         MediaRunningTime acknowledgementTimeout);
 };
 

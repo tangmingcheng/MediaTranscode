@@ -1,25 +1,27 @@
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
+#include "internal/graph/runtime/threading/MediaNodeWakeup.h"
 #include "internal/graph/protocol/rtp/MediaRtpClockGroupValidator.h"
 #include "internal/graph/protocol/rtp/MediaRtpSourceUnavailable.h"
 
 namespace media::ffmpeg::graph {
-::media::Status MediaAvSyncGroupRuntime::bindSharedRtpReorderDelay(MediaStreamKind kind, std::int64_t nanoseconds)
+::media::Status MediaAvSyncGroupRuntime::bindSharedRtpIngress(MediaStreamKind kind, std::int64_t reorderNs,
+    const std::shared_ptr<MediaRtpDrainWakeup>& wakeup)
 {
-    if ((kind != MediaStreamKind::Video && kind != MediaStreamKind::Audio) || nanoseconds <= 0)
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid shared RTP member reorder delay"));
+    if ((kind != MediaStreamKind::Video && kind != MediaStreamKind::Audio) || reorderNs <= 0 || !wakeup)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Invalid shared RTP member ingress"));
     std::lock_guard lock(m_sharedRtpMutex);
-    auto& delay = kind == MediaStreamKind::Video ? m_videoReorderNs : m_audioReorderNs;
-    if (delay && *delay != nanoseconds)
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Shared RTP member reorder delay changed"));
-    delay = nanoseconds;
+    auto& ingress = kind == MediaStreamKind::Video ? m_videoIngress : m_audioIngress;
+    if (ingress && (ingress->reorderNs != reorderNs || ingress->wakeup.lock() != wakeup))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Shared RTP member ingress changed"));
+    ingress = SharedRtpIngress{reorderNs, wakeup};
     return ::media::Status::success();
 }
 
 ::media::Status MediaAvSyncGroupRuntime::observeSharedRtpClock(const MediaRtpClockGroupSnapshot& snapshot)
 {
     if (auto status = snapshot.validateMembers(MediaTranscodeStreamSet::AudioVideo); !status) return status;
-    std::lock_guard lock(m_sharedRtpMutex);
+    std::unique_lock lock(m_sharedRtpMutex);
     if (snapshot.state != MediaRtpClockGroupState::Locked) {
         m_sharedRtpClockLocked = false;
         return ::media::Status::success();
@@ -32,8 +34,24 @@ namespace media::ffmpeg::graph {
             (observed.video != m_sharedRtpClock->video || observed.audio != m_sharedRtpClock->audio))))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Shared RTP clock changed an established member or regressed its generation"));
+    // A loss can be observed before the first pair of sender reports.
+    // Associate it once, and never transfer it across a clock generation.
+    if (m_videoLoss && observed.video.generation >= m_videoLoss->ingressGeneration) {
+        if (observed.video.generation != m_videoLoss->ingressGeneration ||
+            (m_videoLoss->playbackGeneration && *m_videoLoss->playbackGeneration != observed.generation))
+            m_videoLoss.reset();
+        else
+            m_videoLoss->playbackGeneration = observed.generation;
+    }
+    const bool acquired = !m_sharedRtpClockLocked || !m_sharedRtpClock ||
+        m_sharedRtpClock->generation != observed.generation;
     m_sharedRtpClock = observed;
     m_sharedRtpClockLocked = true;
+    if (acquired && m_videoLoss) {
+        auto wakeup = m_videoGapScheduler.lock();
+        lock.unlock();
+        if (wakeup) wakeup->notify();
+    }
     return ::media::Status::success();
 }
 
@@ -47,9 +65,9 @@ namespace media::ffmpeg::graph {
     const auto* epoch = active.playbackEpoch();
     if (active.poisoned) return Result::failure(::media::ErrorInfo::cancelled("RTP departure after group failure"));
     if (!active.outputPermitted || !epoch) return Result::success(false);
-    std::lock_guard lock(m_sharedRtpMutex);
+    std::unique_lock lock(m_sharedRtpMutex);
     if (!m_sharedRtpClockLocked || !m_sharedRtpClock || m_sharedRtpClock->generation != epoch->generation ||
-        !m_videoReorderNs || !m_audioReorderNs ||
+        !m_videoIngress || !m_audioIngress ||
         (kind != MediaStreamKind::Video && kind != MediaStreamKind::Audio))
         return Result::failure(::media::ErrorInfo::invalidArgument("RTP departure lacks its active clock and reorder bounds"));
     const auto& clock = *m_sharedRtpClock;
@@ -61,11 +79,19 @@ namespace media::ffmpeg::graph {
             stream == kind ? MediaAvSourceCloseReason::SenderLeft : MediaAvSourceCloseReason::GroupClose,
             departure.observedAtNs, delay);
     };
-    auto video = member(MediaStreamKind::Video, clock.video, *m_videoReorderNs);
-    auto audio = member(MediaStreamKind::Audio, clock.audio, *m_audioReorderNs);
+    auto video = member(MediaStreamKind::Video, clock.video, m_videoIngress->reorderNs);
+    auto audio = member(MediaStreamKind::Audio, clock.audio, m_audioIngress->reorderNs);
     if (!video || !audio) return Result::failure(video ? audio.error() : video.error());
+    // Preserve the validated member in the tracker, but never start another
+    // closing obligation once the ordered output stop has won arbitration.
+    if (arbitration.value().scheduledDrain()) return Result::success(true);
+    auto peer = (kind == MediaStreamKind::Video ? m_audioIngress : m_videoIngress)->wakeup.lock();
+    if (!peer) return Result::failure(::media::ErrorInfo::notInitialized("Shared RTP drain lost its peer ingress"));
     auto begun = beginSourceDrain({epoch->generation, video.value(), audio.value()});
-    return begun ? Result::success(true) : Result::failure(begun.error());
+    if (!begun) return Result::failure(begun.error());
+    lock.unlock();
+    peer->notifyRtpDrain();
+    return Result::success(true);
 }
 
 ::media::Status MediaAvSyncGroupRuntime::beginSourceDrain(MediaAvSourceDrainRequest request)

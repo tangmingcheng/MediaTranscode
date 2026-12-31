@@ -4,6 +4,7 @@
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 
 #include <algorithm>
+#include "internal/graph/planner/realtime/MediaRealtimeMediaCapacityPlanner.h"
 #include <charconv>
 
 namespace media::ffmpeg::graph {
@@ -16,7 +17,7 @@ using Arithmetic = MediaCheckedArithmetic;
     const MediaGraph& graph,
     const MediaFinalGraphResourceLedger& complete,
     const MediaRealtimeGraphResourceLedgerPlan& planning,
-    MediaFinalGraphResourceLedger& segment)
+    std::uint64_t schedulerBytes, MediaFinalGraphResourceLedger& segment)
 {
     auto& credits = segment.payloadCreditPlan;
     std::uint64_t bytes = 0;
@@ -38,8 +39,8 @@ using Arithmetic = MediaCheckedArithmetic;
             authority = "hardware-payload-observed-only+bounded-engine-reference-objects";
         } else if (producer.payloadKind == MediaPayloadKind::Packet) {
             if (node->kind == MediaNodeKind::VideoEncode) {
-                ownedBytes = planning.media.videoBytes;
-                authority = "prepared-encoder-emission-residence-allocation-quota";
+                ownedBytes = schedulerBytes;
+                authority = "prepared-encoder-emission-scheduler-input-quota";
             } else if (node->kind == MediaNodeKind::RawRtpInput ||
                        node->kind == MediaNodeKind::Demux ||
                        node->kind == MediaNodeKind::MpegTsDemux) {
@@ -171,8 +172,11 @@ MediaRealtimeInitialOutputResourcePartitionPlanner::plan(
     if (fixedNetwork.value() != complete.value().protocolGenerationStorage.admittedBytes)
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Initial fixed network control partitions differ from the complete graph"));
+    auto schedulerBytes = MediaRealtimeMediaCapacityPlanner::schedulerRetentionBytes(
+        graph, topology.encoded.packet.node, topology.outputNodeIds, ledger);
+    if (!schedulerBytes) return Result::failure(schedulerBytes.error());
     for (auto* segment : {&shared.value(), &encoding.value()}) {
-        if (auto status = boundProducerResidence(graph, complete.value(), ledger, *segment); !status)
+        if (auto status = boundProducerResidence(graph, complete.value(), ledger, schedulerBytes.value(), *segment); !status)
             return Result::failure(status.error());
         auto maximum = Arithmetic::add(segment->payloadCreditPlan.maximumBytes,
             segment->admittedGraphPayloadAndReservedStorageBytes, "initial segment allocation and fixed storage");

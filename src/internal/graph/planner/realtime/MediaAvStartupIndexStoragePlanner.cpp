@@ -49,7 +49,7 @@ using IndexFootprints = std::array<std::size_t, 4>;
         if (!requests) return R::failure(requests.error());
         limits[i] = requests.value();
     }
-    if (readiness == MediaVideoStartupReadiness::IntervalCoverage) {
+    if (readiness != MediaVideoStartupReadiness::DecodedPresentationSpan) {
         auto coverageHeads = MediaCheckedArithmetic::add(count,
             geometry[static_cast<std::size_t>(MediaAvStartupIndexClass::Coverage)].emptyHeadRequests,
             "Startup coverage node and head count");

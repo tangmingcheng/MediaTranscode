@@ -50,7 +50,8 @@ private:
     std::size_t committedEntries = 0;
     std::size_t nextFreeSearch = 0;
     std::int64_t lastCommittedObservationNanoseconds = 0;
-    bool leased = false;
+    std::int64_t firstBatchObservationNs = 0;
+    std::size_t outstandingLeases = 0;
     std::mutex leaseMutex;
     std::condition_variable leaseReleased;
 };
@@ -82,6 +83,8 @@ public:
     std::size_t committedEntries() const noexcept;
     ::media::Result<MediaRtpIngressWritableSlot> acquireReceiveSlot();
     ::media::Status releaseReceiveSlot(std::size_t slotIndex);
+    std::int64_t observeArrivalNs() noexcept;
+    std::int64_t captureExclusiveBeforeNs() const noexcept;
     ::media::Status commitReceivedSlot(
         std::size_t slotIndex,
         MediaRtpUdpChannel channel,

@@ -31,6 +31,7 @@ struct MediaRtpSourceObservation final {
 struct MediaCapturingRtpSourceView final {
     const MediaPreparedRealtimeInput& video;
     const MediaPreparedRealtimeInput* audio;
+    MediaRtpReorderConfig videoProbeReorder;
 };
 
 // Borrowed from an installed continuous preflight until it is moved or sealed.

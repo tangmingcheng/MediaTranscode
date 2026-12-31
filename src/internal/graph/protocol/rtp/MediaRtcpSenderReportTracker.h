@@ -50,6 +50,7 @@ struct MediaRtcpPreparedObservation final {
     // Owned scalar facts may be copied into a bounded closing transaction.
     // The surrounding prepared delta must still never survive a source wait.
     std::optional<MediaRtpSenderDeparture> senderDeparture;
+    bool departureIncludesSenderReport = false;
 };
 
 class MediaRtcpSenderReportTracker final {
@@ -57,6 +58,7 @@ public:
     explicit MediaRtcpSenderReportTracker(MediaRtcpSenderReportTrackerConfig config,
         MediaLineageAllocationScope allocation);
     ::media::Status selectPendingSource(std::uint32_t ssrc);
+    std::optional<uint32_t> sourceSsrc() const noexcept { return m_mediaSsrc; }
     ::media::Status observeMedia(uint32_t ssrc);
     ::media::Result<MediaRtcpPreparedObservation> prepare(
         const MediaRtcpPackets& packets, int64_t observedAtNs, int64_t evaluationAtNs,

@@ -23,10 +23,12 @@ def install_package_tools(out):
     launcher = out / "package_portable.sh"
     shutil.copyfile(scripts / "package_portable.sh", launcher)
     launcher.chmod(0o755)
+    hdmi = ("使用 bin/media_transcode_hdmi_devices 查询 HDMI 端口。静态链接时在 SDK 库之后加入 -ldrm。\n\n"
+            if (out / "bin/media_transcode_hdmi_devices").is_file() else "")
     (out / "README.md").write_text(
         "# RKMPP SDK\n\n"
         "启用目标机的媒体库环境，从 SDK 根目录运行示例。各说明包含参数和完整命令。\n\n"
-        f"{example_index(out)}\n"
+        f"{hdmi}{example_index(out)}\n"
         "接入自己的 C/C++ 程序时使用 include/media_transcode_beta/realtime.h 和 "
         "lib/libmedia_transcode_beta.a。验收记录见 VALIDATION.md。\n\n"
         "在原构建机运行以下命令，脚本自动选择 SDK 记录的运行库，无需设置环境变量。\n\n"
@@ -69,17 +71,40 @@ def record_runtime(metadata):
         raise ValueError("Cannot locate SDK C++ runtime")
     prefix = Path(metadata["device_library"]["path"]).parent
     pinned = {}
-    for path in [runtime] + [prefix / ("lib" + component + ".so") for component in
-                             ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]:
+    paths = [runtime] + [prefix / ("lib" + component + ".so") for component in
+                         ("avcodec", "avdevice", "avformat", "avfilter", "avutil", "swscale", "swresample")]
+    drm = Path(metadata["drm_library"]) if "drm_library" in metadata else None
+    if drm is not None:
+        paths.append(drm)
+    for path in paths:
         origin = path.resolve(strict=True)
         require_elf(origin)
         name = run(["patchelf", "--print-soname", origin])
         if not name or name in pinned:
             raise ValueError("Missing or duplicate SDK SONAME: " + str(origin))
-        pinned[name] = {"path": str(origin), "sha256": digest(origin)}
+        checksum = digest(origin)
+        if path == drm and (origin != drm or checksum != metadata["input_sha256"].get(str(origin))):
+            raise ValueError("DRM runtime differs from the SDK build input")
+        pinned[name] = {"path": str(origin), "sha256": checksum}
     if metadata.get("pinned_runtime", pinned) != pinned:
         raise ValueError("SDK runtime changed since release")
     metadata["pinned_runtime"] = pinned
+
+
+def merge_archives(cache, archive_paths, destination):
+    progress("Merging SDK static libraries")
+    # MRI treats spaces as delimiters, so stage each archive under a numeric name.
+    with tempfile.TemporaryDirectory(prefix="mt-archive-") as temporary:
+        work = Path(temporary)
+        commands = ["CREATE merged.a"]
+        for index, path in enumerate(archive_paths):
+            name = f"{index}.a"
+            shutil.copy2(path, work / name)
+            commands.append(f"ADDLIB {name}")
+        commands.extend(["SAVE", "END", ""])
+        run([cache["CMAKE_AR"], "-M"], cwd=work, input="\n".join(commands))
+        run([cache["CMAKE_RANLIB"], work / "merged.a"])
+        shutil.copy2(work / "merged.a", destination)
 
 
 def main():
@@ -162,21 +187,32 @@ def main():
         raise ValueError("Run the packager from the CMake source checkout")
     archives = ["libmedia_transcode_beta.a", "libmedia_transcode_realtime_application.a",
                 "libmedia_transcode_core.a"]
-    cli = build / "media_transcode_realtime_video_cli"
+    programs = [build / "media_transcode_realtime_video_cli"]
+    platform_libraries = [Path(cache["MEDIA_RGA_LIBRARY"]).resolve(strict=True)]
+    drm = None
+    if cache.get("MT_DRM_FOUND") == "1":
+        archives.append("libmedia_transcode_drm.a")
+        programs.append(build / "media_transcode_hdmi_devices")
+        drm = Path(cache.get("pkgcfg_lib_MT_DRM_drm", ""))
+        if not drm.is_absolute():
+            raise ValueError("DRM enabled without a resolved libdrm path in the build cache")
+        drm = drm.resolve(strict=True)
+        platform_libraries.append(drm)
+    archive_paths = [build / name for name in archives]
     header = source / "include/media_transcode_beta/realtime.h"
     examples = [source / "examples" / (name + suffix)
                 for name in SDK_EXAMPLES for suffix in (".c", ".md")]
     examples.append(source / "examples/realtime_example_arguments.h")
     validation = args.validation_record.resolve(strict=True)
-    inputs = [build / name for name in archives] + [cli, header, *examples, source / "LICENSE.txt", validation]
+    inputs = archive_paths + programs + [header, *examples, source / "LICENSE.txt", validation]
     for path in inputs:
         if not path.is_file():
             raise ValueError("Missing build/source input: " + str(path))
-    require_elf(cli)
+    for program in programs:
+        require_elf(program)
     for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_AR", "CMAKE_RANLIB"):
         if not Path(cache[key]).is_file():
             raise ValueError("Tool from CMake cache is unavailable: " + key)
-    platform_libraries = [Path(cache["MEDIA_RGA_LIBRARY"]).resolve(strict=True)]
     # FindALSA requires both the headers and the library to enable PCM capture.
     if all(cache.get(key) and not cache[key].endswith("-NOTFOUND")
            for key in ("ALSA_INCLUDE_DIR", "ALSA_LIBRARY")):
@@ -193,20 +229,12 @@ def main():
         out = create_output(staging)
         for name in ("bin", "lib", "internal", "include/media_transcode_beta", "examples", "tools/packaging"):
             (out / name).mkdir(parents=True)
-        for name in archives:
-            archive_name = "libmedia_transcode_beta_facade.a" if name == archives[0] else name
-            shutil.copy2(build / name, out / "internal" / archive_name)
-        # Relative fixed MRI names avoid treating spaces in build paths as commands.
-        progress("Merging SDK static libraries")
-        with tempfile.TemporaryDirectory(prefix="mt-archive-") as temporary:
-            work = Path(temporary)
-            for index, path in enumerate(inputs[:3]):
-                shutil.copy2(path, work / (str(index) + ".a"))
-            run([cache["CMAKE_AR"], "-M"], cwd=work,
-                input="CREATE merged.a\nADDLIB 0.a\nADDLIB 1.a\nADDLIB 2.a\nSAVE\nEND\n")
-            run([cache["CMAKE_RANLIB"], work / "merged.a"])
-            shutil.copy2(work / "merged.a", out / "lib/libmedia_transcode_beta.a")
-        shutil.copy2(cli, out / "bin" / cli.name)
+        for archive in archive_paths:
+            name = "libmedia_transcode_beta_facade.a" if archive == archive_paths[0] else archive.name
+            shutil.copy2(archive, out / "internal" / name)
+        merge_archives(cache, archive_paths, out / "lib/libmedia_transcode_beta.a")
+        for program in programs:
+            shutil.copy2(program, out / "bin" / program.name)
         shutil.copy2(header, out / "include/media_transcode_beta/realtime.h")
         for path in examples:
             shutil.copy2(path, out / "examples" / path.name)
@@ -227,6 +255,8 @@ def main():
                     "input_sha256": {str(p): digest(p) for p in inputs},
                     "pkg_config_versions": {p: run(["pkg-config", "--modversion", p]) for p in packages},
                     "compilers": {k: cache[k] for k in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}}
+        if drm is not None:
+            metadata["drm_library"] = str(drm)
         record_runtime(metadata)
         (out / "VERSION.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
         install_package_tools(out)

@@ -353,10 +353,9 @@ bool MediaAvReacquisitionCoordinator::matchesTransition(
 }
 
 ::media::Status
-MediaAvReacquisitionCoordinator::validateAndQueueRequest(
-    MediaAvReacquisitionRequest request)
+MediaAvReacquisitionCoordinator::validatePublishedRequest(
+    const MediaAvReacquisitionRequest& request, const MediaAvEpochTransitionSnapshot& active) const
 {
-    const auto active = m_transitionService->snapshot();
     if (active.poisoned) {
         return ::media::Status::failure(::media::ErrorInfo::cancelled(
             "A/V reacquisition requires a live epoch transition service"));
@@ -391,20 +390,19 @@ MediaAvReacquisitionCoordinator::validateAndQueueRequest(
             ::media::ErrorInfo::invalidArgument(
                 "Same-generation reacquisition requires the active non-exhausted generation"));
     }
-    if (!m_request ||
-        request.observedGeneration > m_request->observedGeneration) {
-        m_request = request;
-    }
     return ::media::Status::success();
 }
 
 ::media::Result<bool> MediaAvReacquisitionCoordinator::requestSatisfiedLocked(
     const MediaAvReacquisitionRequest& request) const
 {
-    if (!preservesActivatedOutput() ||
-        (request.reason != MediaAvReacquisitionReason::FutureGeneration &&
-         request.reason != MediaAvReacquisitionReason::HardDiscontinuity))
-        return ::media::Result<bool>::success(false);
+    // A lagging track may reach arbitration after the new epoch was published.
+    // An ongoing non-persistent transition still requires the exact same request.
+    const bool persistent = preservesActivatedOutput();
+    const bool hardBoundary = request.reason == MediaAvReacquisitionReason::HardDiscontinuity &&
+        (persistent || m_phase == MediaAvReacquisitionPhase::Inactive);
+    const bool future = persistent && request.reason == MediaAvReacquisitionReason::FutureGeneration;
+    if (!hardBoundary && !future) return ::media::Result<bool>::success(false);
     auto classified = classifyMediaAvGenerationEvidence(
         {m_phase, m_transition, m_request ? std::optional(m_request->reason) : std::nullopt},
         m_transitionService->snapshot(), request.observedGeneration);
@@ -413,40 +411,6 @@ MediaAvReacquisitionCoordinator::validateAndQueueRequest(
         classified.value() == MediaAvGenerationEvidenceDisposition::Retired ||
         (classified.value() == MediaAvGenerationEvidenceDisposition::Target &&
          request.reason == MediaAvReacquisitionReason::FutureGeneration));
-}
-
-::media::Status MediaAvReacquisitionCoordinator::observe(
-    MediaAvReacquisitionRequest request)
-{
-    auto activationLock = acquireActivationArbitration();
-    std::unique_lock<std::mutex> lock(m_mutex);
-    if (m_firstError) {
-        return ::media::Status::failure(*m_firstError);
-    }
-    auto satisfied = requestSatisfiedLocked(request);
-    if (!satisfied) return failTerminalLocked(satisfied.error());
-    if (satisfied.value()) return ::media::Status::success();
-    if (m_phase == MediaAvReacquisitionPhase::Inactive) {
-        auto queued = validateAndQueueRequest(request);
-        return queued ? queued : failTerminalLocked(queued.error());
-    }
-    const bool plannedNextGeneration =
-        request.reason == MediaAvReacquisitionReason::FutureGeneration &&
-        m_transition &&
-        request.observedGeneration == m_transition->nextGeneration;
-    if (matchesActiveRequest(request) || plannedNextGeneration) {
-        return ::media::Status::success();
-    }
-    if (preservesActivatedOutput() && m_transition &&
-        request.reason == MediaAvReacquisitionReason::FutureGeneration &&
-        request.observedGeneration > m_transition->nextGeneration) {
-        lock.unlock();
-        activationLock.unlock();
-        return this->request(request);
-    }
-    return failTerminalLocked(
-        ::media::ErrorInfo::invalidArgument(
-            "A/V reacquisition rejects incompatible generation evidence after transition begin"));
 }
 
 ::media::Status MediaAvReacquisitionCoordinator::beginRequestLocked(
@@ -462,15 +426,19 @@ MediaAvReacquisitionCoordinator::validateAndQueueRequest(
     MediaAvTransitionOrigin origin = MediaAvPublishedGeneration{0};
     std::uint64_t oldGeneration = 0;
     if (m_phase == MediaAvReacquisitionPhase::Inactive) {
-        auto queued = validateAndQueueRequest(request);
-        if (!queued) return failTerminalLocked(queued.error());
-        request = *m_request;
-        if (active.poisoned || active.readiness != MediaAvGenerationReadiness::Locked ||
-            !active.playbackEpoch()) {
-            return failTerminalLocked(::media::ErrorInfo::notInitialized(
-                "A/V reacquisition lost its active locked playback epoch"));
-        }
+        auto valid = validatePublishedRequest(request, active);
+        if (!valid) return failTerminalLocked(valid.error());
         oldGeneration = active.playbackEpoch()->generation;
+        if (m_scheduledDrain) {
+            // A later discontinuity cannot revoke an accepted EOF. If the
+            // source won, only the verified sender fence may retire its epoch.
+            if (m_scheduledDrain->stage != MediaAvScheduledDrainStage::SourceFence)
+                return ::media::Status::success();
+            if (m_scheduledDrain->generation != oldGeneration ||
+                request.reason != MediaAvReacquisitionReason::SourceDrained)
+                return failTerminalLocked(::media::ErrorInfo::cancelled(
+                    "Source generation was revoked before its scheduled output fence"));
+        }
         origin = MediaAvPublishedGeneration{oldGeneration};
     } else {
         const bool future = request.reason == MediaAvReacquisitionReason::FutureGeneration;
@@ -617,6 +585,14 @@ MediaAvReacquisitionCoordinator::progressPurge()
         complete = acknowledged.value();
     }
     if (!complete) return Result::success(deadline.value());
+    if (m_scheduledDrain) {
+        if (m_scheduledDrain->stage != MediaAvScheduledDrainStage::SourceFence ||
+            m_scheduledDrain->generation != purgeWork.oldGeneration ||
+            !m_request || m_request->reason != MediaAvReacquisitionReason::SourceDrained)
+            return Result::failure(failTerminalLocked(::media::ErrorInfo::cancelled(
+                "Scheduled output purge lacks its submitted source fence")).error());
+        m_scheduledDrain->stage = MediaAvScheduledDrainStage::SourceRetired;
+    }
     m_phase = MediaAvReacquisitionPhase::Acquiring;
     m_beganAt.reset();
     m_inFlightTransitionSequence.reset();
@@ -821,35 +797,28 @@ MediaAvReacquisitionCoordinator::markReadyForActivation(
     return ::media::Status::success();
 }
 
-::media::Result<MediaAvReacquisitionActivationReservation>
+::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
 MediaAvReacquisitionCoordinator::reserveActivation(
     std::uint64_t generation,
     std::uint64_t transitionSequence)
 {
+    using Result = ::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>;
     auto activationLock = acquireActivationArbitration();
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_firstError) {
-        return ::media::Result<
-            MediaAvReacquisitionActivationReservation>::failure(
-            *m_firstError);
-    }
+    if (m_firstError) return Result::failure(*m_firstError);
     if (m_phase != MediaAvReacquisitionPhase::ReadyForActivation ||
         !matchesTransition(generation, transitionSequence)) {
         auto failed = failTerminalLocked(
             ::media::ErrorInfo::invalidArgument(
                 "A/V reacquisition activation reservation requires the ready transition"));
-        return ::media::Result<
-            MediaAvReacquisitionActivationReservation>::failure(
-            failed.error());
+        return Result::failure(failed.error());
     }
+    // The old sender has already retired. Never open the next transport
+    // between its acknowledgement and the controller stopping the workers.
+    if (m_scheduledDrain) return Result::success(std::nullopt);
     m_phase = MediaAvReacquisitionPhase::Activating;
-    return ::media::Result<
-        MediaAvReacquisitionActivationReservation>::success(
-        MediaAvReacquisitionActivationReservation(
-            shared_from_this(),
-            generation,
-            transitionSequence,
-            std::move(activationLock)));
+    return Result::success(MediaAvReacquisitionActivationReservation(
+        shared_from_this(), generation, transitionSequence, std::move(activationLock)));
 }
 
 ::media::Status MediaAvReacquisitionCoordinator::authorizePublication(

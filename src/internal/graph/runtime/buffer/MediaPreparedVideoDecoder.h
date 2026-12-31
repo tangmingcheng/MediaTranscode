@@ -16,10 +16,11 @@ class MediaPreparedVideoDecoder final {
 public:
     ::media::Result<CodecResolverDecoderContextBuildResult> claim(
         const FFmpegInputStreamSnapshot& source, const MediaNodeOptions& options);
+    ::media::Result<::media::ffmpeg::BufferRefPtr> retainHardwareDevice() const;
     ::media::Status validateHardwareDevice(const AVBufferRef* device) const;
 
 private:
-    friend class MediaRtpSourceFirstFrameProbe;
+    friend struct MediaVideoDecoderReplay;
     static ::media::Result<std::shared_ptr<MediaPreparedVideoDecoder>> create(
         CodecResolverDecoderContextBuildResult decoder,
         MediaPreparationStorageLease storage,

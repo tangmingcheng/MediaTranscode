@@ -28,6 +28,47 @@ typedef enum mt_beta_status {
     MT_BETA_STATUS_BUSY = 5
 } mt_beta_status;
 
+typedef enum mt_beta_hdmi_connection {
+    MT_BETA_HDMI_UNKNOWN = 0,
+    MT_BETA_HDMI_DISCONNECTED = 1,
+    MT_BETA_HDMI_CONNECTED = 2
+} mt_beta_hdmi_connection;
+
+typedef struct mt_beta_hdmi_mode {
+    uint32_t width;
+    uint32_t height;
+    /* Nominal timing in Hz, 0/0 when unavailable. */
+    uint64_t refresh_num;
+    uint64_t refresh_den;
+} mt_beta_hdmi_mode;
+
+typedef struct mt_beta_hdmi_port {
+    const char* port_id;
+    mt_beta_hdmi_connection connection;
+    /* NULL if the driver reports no active mode. */
+    const mt_beta_hdmi_mode* active;
+    /* Advertised timings, not a guarantee of scanout support. Multiple
+     * driver modes can share one timing. Windows provides active only. */
+    int modes_available;
+    const mt_beta_hdmi_mode* modes;
+    size_t mode_count;
+} mt_beta_hdmi_port;
+
+typedef struct mt_beta_hdmi_inventory {
+    const mt_beta_hdmi_port* ports;
+    size_t port_count;
+    /* Any diagnostics mean the inventory may be incomplete. */
+    const char* const* errors;
+    size_t error_count;
+} mt_beta_hdmi_inventory;
+
+/* Synchronous, session-independent query. Pass an empty output slot.
+ * On success the SDK owns all pointers until release. Copy port_id before
+ * release for later use. Release only the original pointer, never a copy
+ * of the structure. Synchronize readers before release. */
+mt_beta_status mt_beta_hdmi_enumerate(const mt_beta_hdmi_inventory** inventory);
+void mt_beta_hdmi_inventory_release(const mt_beta_hdmi_inventory** inventory);
+
 typedef enum mt_beta_realtime_state {
     MT_BETA_REALTIME_STARTING = 1,
     MT_BETA_REALTIME_RUNNING = 2,

@@ -1,13 +1,15 @@
 #include "internal/graph/sync/lineage/MediaVideoFrameRateState.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace media::ffmpeg::graph {
 
 MediaVideoFrameRateState::MediaVideoFrameRateState(
-    bool requireCanonicalLineage) noexcept
-    : MediaVideoLineageState(requireCanonicalLineage, nullptr)
-    , m_requireCanonicalLineage(requireCanonicalLineage)
+    bool requireLineage, std::optional<MediaVideoDisplayGridPlan> grid) noexcept
+    : MediaVideoLineageState(requireLineage, nullptr)
+    , m_requireLineage(requireLineage)
+    , m_grid(std::move(grid))
 {
 }
 
@@ -21,9 +23,9 @@ const MediaVideoFrameRateState::Data& MediaVideoFrameRateState::data() const noe
     return m_data;
 }
 
-bool MediaVideoFrameRateState::requiresCanonicalLineage() const noexcept
+bool MediaVideoFrameRateState::requiresLineage() const noexcept
 {
-    return m_requireCanonicalLineage;
+    return m_requireLineage;
 }
 
 void MediaVideoFrameRateState::resetTimelineLocked() noexcept
@@ -38,6 +40,7 @@ void MediaVideoFrameRateState::resetTimelineLocked() noexcept
     m_data.nextOutputIndex = 0;
     m_data.lastInputPts = AV_NOPTS_VALUE;
     m_data.lastOutputPts = AV_NOPTS_VALUE;
+    m_data.previousEnd.reset();
 }
 
 void MediaVideoFrameRateState::resetLifecycle() noexcept
@@ -67,7 +70,7 @@ MediaVideoFrameRateState::activateGeneration(
     std::uint64_t generation)
 {
     auto guard = lock();
-    if (!m_requireCanonicalLineage) {
+    if (!m_requireLineage) {
         return ::media::Result<
             MediaVideoFrameRateGenerationDisposition>::success(
                 MediaVideoFrameRateGenerationDisposition::Activate);

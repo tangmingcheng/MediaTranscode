@@ -1,0 +1,322 @@
+--- a/mpp/inc/mpp.h
++++ b/mpp/inc/mpp.h
+@@ -181,5 +181,6 @@
+     RK_U32          mImmediateOut;
+     /* backup extra packet for seek */
+     MppPacket       mExtraPacket;
++    RK_U32          mEncSerialReencode;
+ } Mpp;
+
+--- a/mpp/mpi.c
++++ b/mpp/mpi.c
+@@ -470,6 +470,34 @@
+     return ret;
+ }
+
++/* Private, versioned contract with the paired FFmpeg adapter. The async
++ * frame queue remains nonblocking. Only the worker serializes hardware. */
++MPP_RET mpp_init_async_reencode_v2(MppCtx ctx, MppCodingType coding)
++{
++    MpiImpl *p = (MpiImpl *)ctx;
++    Mpp *mpp;
++    MPP_RET ret;
++
++    ret = check_mpp_ctx(p);
++    if (ret)
++        return ret;
++
++    mpp = p->ctx;
++    if (mpp->mInitDone || mpp->mVencInitKcfg || mpp->mDisableThread ||
++        mpp->mInputTimeout != MPP_POLL_NON_BLOCK ||
++        (coding != MPP_VIDEO_CodingAVC && coding != MPP_VIDEO_CodingHEVC))
++        return MPP_NOK;
++
++    mpp->mEncSerialReencode = 1;
++    ret = mpp_init(ctx, MPP_CTX_ENC, coding);
++    if (ret)
++        return ret;
++
++    if (!mpp->mEncAyncProc || !mpp->mEncAyncIo || mpp->mInputTaskCount != 1)
++        return MPP_NOK;
++    return MPP_OK;
++}
++
+ MPP_RET mpp_destroy(MppCtx ctx)
+ {
+     mpi_dbg_func("enter ctx %p\n", ctx);
+--- a/mpp/mpp.c
++++ b/mpp/mpp.c
+@@ -132,6 +132,9 @@
+         return MPP_NOK;
+     }
+
++    if (mpp->mEncSerialReencode && check_frm_task_cnt_cap(coding) <= 1)
++        return MPP_NOK;
++
+     mpp_ops_init(mpp->mDump, type, coding);
+
+     mpp->mType = type;
+@@ -218,9 +221,13 @@
+         if (mpp->mInputTimeout == MPP_POLL_NON_BLOCK) {
+             mpp->mEncAyncIo = 1;
+
+-            mpp->mInputTaskCount = check_frm_task_cnt_cap(coding);
+-            if (mpp->mInputTaskCount == 1)
+-                mpp->mInputTimeout = MPP_POLL_BLOCK;
++            /* Re-encoding must finish before the next DPB reference and
++             * before enabling any frame-parallel HAL dependencies. */
++            if (!mpp->mEncSerialReencode) {
++                mpp->mInputTaskCount = check_frm_task_cnt_cap(coding);
++                if (mpp->mInputTaskCount == 1)
++                    mpp->mInputTimeout = MPP_POLL_BLOCK;
++            }
+         }
+         mpp->mOutputTaskCount = 8;
+
+--- a/mpp/codec/mpp_enc_v2.c
++++ b/mpp/codec/mpp_enc_v2.c
+@@ -276,7 +276,16 @@
+              strof_coding_type(enc->coding), getpid());
+
+     enc->thread_enc = mpp_thread_create(mpp_enc_async_thread, enc->mpp, name);
++    if (!enc->thread_enc)
++        return MPP_ERR_MALLOC;
++
+     mpp_thread_start(enc->thread_enc);
++    /* A failed pthread_create restores UNINITED. Let mpp_clear release the
++     * handle before the first synchronous control can wait on this worker. */
++    if (mpp_thread_get_status(enc->thread_enc, THREAD_WORK) != MPP_THREAD_RUNNING) {
++        mpp_err_f("failed to start asynchronous encoder worker\n");
++        return MPP_NOK;
++    }
+
+     enc_dbg_func("%p out\n", enc);
+
+--- a/mpp/codec/mpp_enc_impl.c
++++ b/mpp/codec/mpp_enc_impl.c
+@@ -1978,9 +1978,8 @@
+     return ret;
+ }
+
+-static MPP_RET mpp_enc_get_pskip_mode(Mpp *mpp, EncAsyncTaskInfo *task, MppPskipMode *skip_mode)
+-{
+-    MppEncImpl *enc = (MppEncImpl *)mpp->mEnc;
++static MPP_RET mpp_enc_get_pskip_mode(EncAsyncTaskInfo *task, MppPskipMode *skip_mode)
++{
+     EncRcTask *rc_task = &task->rc;
+     EncFrmStatus *frm = &rc_task->frm;
+     HalEncTask *hal_task = &task->task;
+@@ -1988,10 +1987,9 @@
+
+     skip_mode->pskip_is_ref = 0;
+     skip_mode->pskip_is_non_ref = 0;
+-    enc->frame = hal_task->frame;
+-
+-    if (mpp_frame_has_meta(enc->frame)) {
+-        MppMeta frm_meta = mpp_frame_get_meta(enc->frame);
++
++    if (mpp_frame_has_meta(hal_task->frame)) {
++        MppMeta frm_meta = mpp_frame_get_meta(hal_task->frame);
+         if (frm_meta) {
+             mpp_meta_get_s32(frm_meta, KEY_INPUT_PSKIP, &skip_mode->pskip_is_ref);
+             mpp_meta_get_s32(frm_meta, KEY_INPUT_PSKIP_NON_REF, &skip_mode->pskip_is_non_ref);
+@@ -2108,7 +2106,7 @@
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, task, &skip_mode);
++        mpp_enc_get_pskip_mode(task, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, task);
+             if (ret)
+@@ -2243,22 +2241,17 @@
+     MppEncImpl *enc = (MppEncImpl *)mpp->mEnc;
+     EncRcTask *rc_task = &task->rc;
+     EncRcTaskInfo *info = &rc_task->info;
+-    EncFrmStatus *frm = &rc_task->frm;
+     HalEncTask *hal_task = &task->task;
+-    MPP_RET ret = MPP_OK;
+
+     enc_dbg_func("enter\n");
+     mpp_enc_refs_rollback(enc->refs);
+
+-    info->bit_real = hal_task->length;
++    /* RC accounts in bits. The common frame path owns rc_frm_end. */
++    info->bit_real = hal_task->length * 8;
+     info->quality_real = info->quality_target;
+
+-    enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
+-    ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
+-
+-TASK_DONE:
+     enc_dbg_func("leave\n");
+-    return ret;
++    return MPP_OK;
+ }
+
+ static MPP_RET mpp_enc_reenc_force_pskip(Mpp *mpp, EncAsyncTaskInfo *task)
+@@ -2548,7 +2541,7 @@
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, task, &skip_mode);
++        mpp_enc_get_pskip_mode(task, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, task);
+             if (ret)
+@@ -2780,6 +2773,51 @@
+     return MPP_OK;
+ }
+
++/* Own one DPB/RC decision until the final hardware result is known.
++ * Both workers use the same retry limit, segment rollback and frame end. */
++static MPP_RET mpp_enc_run_frame(MppEncImpl *enc, EncAsyncTaskInfo *task)
++{
++    Mpp *mpp = (Mpp*)enc->mpp;
++    EncRcTask *rc_task = &task->rc;
++    EncFrmStatus *frm = &rc_task->frm;
++    HalEncTask *hal_task = &task->task;
++    MPP_RET ret = MPP_OK;
++
++    // 17. normal encode
++    ENC_RUN_FUNC2(mpp_enc_normal, mpp, task, mpp, ret);
++
++    // 18. drop, force pskip and reencode  process
++    while (frm->reencode && frm->reencode_times < enc->cfg->rc.max_reenc_times) {
++        frm->reencode_times++;
++        hal_task->length -= hal_task->hw_length;
++        hal_task->hw_length = 0;
++
++        mpp_packet_set_segment_nb(hal_task->packet, hal_task->segment_nb);
++
++        enc_dbg_detail("task %d reenc %d times %d\n", frm->seq_idx, frm->reencode, frm->reencode_times);
++
++        if (frm->drop) {
++            ENC_RUN_FUNC2(mpp_enc_reenc_drop, mpp, task, mpp, ret);
++            break;
++        }
++
++        if (frm->force_pskip && !frm->is_idr && !frm->is_lt_ref) {
++            ENC_RUN_FUNC2(mpp_enc_reenc_force_pskip, mpp, task, mpp, ret);
++            break;
++        }
++        frm->force_pskip = 0;
++        ENC_RUN_FUNC2(mpp_enc_reenc_simple, mpp, task, mpp, ret);
++    }
++    /* Direct and re-encoded P-skip have already finished RC. */
++    if (!task->usr.force_pskip) {
++        enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
++        ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
++    }
++
++TASK_DONE:
++    return ret;
++}
++
+ static MPP_RET try_proc_normal_task(MppEncImpl *enc, EncAsyncTaskInfo *task)
+ {
+     Mpp *mpp = (Mpp*)enc->mpp;
+@@ -2793,33 +2831,7 @@
+     if (hal_task->flags.drop_by_fps)
+         goto TASK_DONE;
+
+-    // 17. normal encode
+-    ENC_RUN_FUNC2(mpp_enc_normal, mpp, task, mpp, ret);
+-
+-    // 18. drop, force pskip and reencode  process
+-    while (frm->reencode && frm->reencode_times < enc->cfg->rc.max_reenc_times) {
+-        frm->reencode_times++;
+-        hal_task->length -= hal_task->hw_length;
+-        hal_task->hw_length = 0;
+-
+-        mpp_packet_set_segment_nb(hal_task->packet, hal_task->segment_nb);
+-
+-        enc_dbg_detail("task %d reenc %d times %d\n", frm->seq_idx, frm->reencode, frm->reencode_times);
+-
+-        if (frm->drop) {
+-            mpp_enc_reenc_drop(mpp, task);
+-            break;
+-        }
+-
+-        if (frm->force_pskip && !frm->is_idr && !frm->is_lt_ref) {
+-            mpp_enc_reenc_force_pskip(mpp, task);
+-            break;
+-        }
+-        frm->force_pskip = 0;
+-        mpp_enc_reenc_simple(mpp, task);
+-    }
+-    enc_dbg_detail("task %d rc frame end\n", frm->seq_idx);
+-    ENC_RUN_FUNC2(rc_frm_end, enc->rc_ctx, rc_task, mpp, ret);
++    ENC_RUN_FUNC2(mpp_enc_run_frame, enc, task, mpp, ret);
+
+     enc->time_end = mpp_time();
+     enc->frame_count++;
+@@ -3002,19 +3014,19 @@
+          * Then enqueue task back to input port.
+          * Final user will release the mpp_frame they had input.
+          */
+-        enc_dbg_detail("task %d enqueue packet pts %lld\n", frm->seq_idx, enc->task_pts);
++        enc_dbg_detail("task %d enqueue packet pts %lld\n", frm->seq_idx, async->pts);
+
+         if (mpp->mPktOut) {
+             MppList *pkt_out = mpp->mPktOut;
+
+-            if (enc->frame) {
++            if (hal_task->frame) {
+                 MppMeta meta = mpp_packet_get_meta(pkt);
+-                MppStopwatch stopwatch = mpp_frame_get_stopwatch(enc->frame);
++                MppStopwatch stopwatch = mpp_frame_get_stopwatch(hal_task->frame);
+
+                 mpp_stopwatch_record(stopwatch, "encode task terminate");
+
+-                mpp_meta_set_frame(meta, KEY_INPUT_FRAME, enc->frame);
+-                enc->frame = NULL;
++                mpp_meta_set_frame(meta, KEY_INPUT_FRAME, hal_task->frame);
++                hal_task->frame = NULL;
+             }
+
+             mpp_mutex_cond_lock(&pkt_out->cond_lock);
+@@ -3430,14 +3442,14 @@
+
+     mpp_assert(hal_task->valid);
+
+-    if (hal_task->flags.drop_by_fps)
++    if (hal_task->flags.drop_by_fps || mpp->mEncSerialReencode)
+         goto SEND_TASK_INFO;
+
+     if (!status->check_frm_pskip) {
+         MppPskipMode skip_mode;
+         status->check_frm_pskip = 1;
+
+-        mpp_enc_get_pskip_mode((Mpp*)enc->mpp, async, &skip_mode);
++        mpp_enc_get_pskip_mode(async, &skip_mode);
+         if (skip_mode.pskip_is_ref || skip_mode.pskip_is_non_ref) {
+             ret = mpp_enc_force_pskip((Mpp*)enc->mpp, async);
+             if (ret)
+@@ -3495,6 +3507,9 @@
+
+     enc->hnd = NULL;
+     enc->async = NULL;
++
++    if (mpp->mEncSerialReencode)
++        ret = try_proc_processing_task(enc, wait);
+
+ TASK_DONE:
+
+@@ -3558,7 +3573,15 @@
+     MppPacket pkt = hal_task->packet;
+     MPP_RET ret = MPP_OK;
+
+-    if (hal_task->flags.drop_by_fps || hal_task->frm_cfg->force_pskip)
++    if (hal_task->flags.drop_by_fps)
++        goto TASK_DONE;
++
++    if (mpp->mEncSerialReencode) {
++        ret = mpp_enc_run_frame(enc, info);
++        goto TASK_DONE;
++    }
++
++    if (hal_task->frm_cfg->force_pskip)
+         goto TASK_DONE;
+
+     enc_dbg_detail("task %d hal wait\n", frm->seq_idx);

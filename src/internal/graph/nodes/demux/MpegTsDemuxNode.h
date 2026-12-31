@@ -1,10 +1,14 @@
 #pragma once
 
+#include "internal/graph/diagnostics/MediaTsDemuxDiscards.h"
+
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/protocol/mpegts/MediaTsClockProjection.h"
 #include "internal/graph/protocol/mpegts/MediaTsInitialAcquiringPacketBuffer.h"
 #include "internal/graph/protocol/mpegts/MediaTsSourceClockMapper.h"
 #include "internal/graph/protocol/mpegts/MediaTsDemuxSession.h"
+
+#include "internal/graph/protocol/mpegts/MediaTsVideoIngressTimeline.h"
 
 #include <map>
 #include <memory>
@@ -40,11 +44,11 @@ private:
     ::media::Status enqueueLockedPacket(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        MediaGraphPayloadReservation reservation);
+        MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation);
     ::media::Status prepareLockedBatch(
         ::media::ffmpeg::PacketPtr packet, MediaStreamKind streamKind,
         const MediaTsClockProjectionCheckpoint& checkpoint,
-        MediaGraphPayloadReservation reservation);
+        MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation);
     ::media::Result<MediaNodeProcessResult> emitReadyPacket(
         MediaGraphExecutionContext& context);
     ::media::Status emitEof(MediaGraphExecutionContext& context);
@@ -55,11 +59,14 @@ private:
     std::optional<MediaTsProgramClockPolicy> m_policy;
     std::optional<MediaTsRuntimeBinding> m_binding;
     std::uint64_t m_initialSourceGeneration = 0;
+    std::optional<MediaTsVideoIngressTimeline> m_videoTimeline;
     StreamClock m_videoClock;
     StreamClock m_audioClock;
     std::optional<MediaTsInitialAcquiringPacketBuffer> m_acquiringPackets;
     std::optional<std::uint64_t> m_lockedSourceGeneration;
     std::optional<std::uint64_t> m_lockedProjectionGeneration;
+    MediaTsDemuxDiscards m_discards;
+    std::optional<std::uint64_t> m_lastResetOffset;
     std::optional<std::uint64_t> m_reacquiringSourceGeneration;
     bool m_eofSent = false;
     std::atomic_bool m_aborted{false};

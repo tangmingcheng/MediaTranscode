@@ -390,34 +390,38 @@ MediaActivatedStartupReleaseSequencerNode::process(
                 "Activation release sequencer lost live playback publication authorization"));
         }
     }
+    std::optional<MediaAvGenerationArbitrationReservation> initialReservation;
     if (activateInitial) {
-        if (m_preparationCapability) {
-            if (auto committed = m_preparationCapability->authorizeRelease(
-                    release->epoch().generation,
-                    transaction->releaseIdentity(), [&] {
-                        return m_capability.activateInitial(
-                            dynamic_cast<const MediaStartupReleaseTransactionBuffer*>(
-                                m_reanchoredTransaction.get())->release()->activation());
-                    }); !committed) {
-                return failTerminal(committed.error());
-            }
-        } else if (auto activated = m_capability.activateInitial(
-                       release->activation()); !activated) {
-            return failTerminal(activated.error());
-        }
         activationGroup = context.findAvSyncGroup(m_groupKey);
         if (!activationGroup) {
             return failTerminal(::media::ErrorInfo::notInitialized(
                 "Activation release sequencer requires its A/V sync group"));
         }
-        auto reserved = activationGroup->reserveStartupReleasePublication(
-            release->releaseKind(),
-            release->epoch().generation,
-            release->completedTransitionSequence());
+        // Display and hardware transfer take generation arbitration before
+        // observing startup preparation. Keep that order for authorization.
+        // The prepared channels cannot publish until authorization succeeds.
+        auto reserved = activationGroup->reserveGenerationArbitration();
         if (!reserved) return failTerminal(reserved.error());
-        publicationReservation.emplace(std::move(reserved).value());
-        if (publicationReservation->disposition() !=
-            MediaAvStartupReleaseDisposition::Publish) {
+        initialReservation.emplace(std::move(reserved).value());
+        if (initialReservation->scheduledDrain())
+            return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
+
+        const auto* event = dynamic_cast<const MediaPlaybackEpochActivatedBuffer*>(eventForCommit.get());
+        if (!event) return failTerminal(::media::ErrorInfo::invalidArgument(
+            "Initial release requires its bound activation event"));
+        const auto activate = [this, event] { return m_capability.activateInitial(event->activation()); };
+        auto activated = m_preparationCapability
+            ? m_preparationCapability->authorizeRelease(release->epoch().generation,
+                  transaction->releaseIdentity(), activate)
+            : activate();
+        if (!activated) return failTerminal(activated.error());
+        // Classification takes the coordinator state mutex only. A second
+        // publication reservation would reacquire the held arbitration lock.
+        const auto disposition = activationGroup->classifyStartupRelease(
+            release->releaseKind(), release->epoch().generation, release->completedTransitionSequence());
+        if (!disposition) return failTerminal(disposition.error());
+        if (disposition.value() != MediaAvStartupReleaseDisposition::Publish) {
+            initialReservation.reset();
             activationGroup->markAborted();
             return failTerminal(::media::ErrorInfo::cancelled(
                 "Activation release sequencer initial epoch lost publication authorization"));
@@ -431,7 +435,9 @@ MediaActivatedStartupReleaseSequencerNode::process(
             activationGroup->markAborted();
             return failTerminal(reserved.error());
         }
-        activationReservation.emplace(std::move(reserved).value());
+        if (!reserved.value())
+            return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
+        activationReservation = std::move(reserved).value();
         if (auto activated = m_capability.activateNext(
                 release->activation(),
                 *release->completedTransitionSequence()); !activated) {
@@ -458,7 +464,10 @@ MediaActivatedStartupReleaseSequencerNode::process(
     if ((activateInitial || activateNext) && diagnosticRelease)
         m_sourceVideoObservation.observeRelease(nodeId(), "ActivationReleaseSequencer", MediaSourceVideoObservationStage::Activation,
             *diagnosticRelease, diagnosticTransaction->releaseIdentity());
-    if (activateNext) {
+    if (initialReservation) {
+        atomic.value()->commitReserved();
+        initialReservation.reset();
+    } else if (activateNext) {
         atomic.value()->commitReserved();
         activationReservation->completePublished();
     } else if (publicationReservation) {

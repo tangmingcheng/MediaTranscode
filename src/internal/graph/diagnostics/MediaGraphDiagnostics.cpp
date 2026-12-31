@@ -111,6 +111,8 @@ const char* mediaGraphDiagnosticNodeKindName(MediaNodeKind kind) noexcept
 {
     switch (kind) {
     case MediaNodeKind::FileInput: return "FileInput";
+    case MediaNodeKind::CaptureInput: return "CaptureInput";
+    case MediaNodeKind::VideoPresentation: return "VideoPresentation";
     case MediaNodeKind::RealtimeInput: return "RealtimeInput";
     case MediaNodeKind::RawRtpInput: return "RawRtpInput";
     case MediaNodeKind::Demux: return "Demux";

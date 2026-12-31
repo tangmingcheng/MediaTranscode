@@ -61,7 +61,10 @@ MediaRealtimeVideoSchedulerSegmentBuilder::build(
                     "VideoOnly scheduler rejects duplicate authority in its output session"));
         }
     }
-    const auto& queue = plan.edgePolicies.synchronizedPacket.queuePolicy;
+    if (!plan.scheduling.inputPolicy)
+        return ::media::Result<MediaRealtimeVideoSchedulerSegmentResult>::failure(
+            ::media::ErrorInfo::notInitialized("Missing scheduler input policy"));
+    const auto& queue = plan.scheduling.inputPolicy->queuePolicy;
     if (!queue.bounded || queue.capacity == 0 ||
         queue.overflowPolicy != MediaQueueOverflowPolicy::BlockProducer ||
         queue.orderingPolicy != MediaQueueOrderingPolicy::Fifo ||
@@ -213,7 +216,7 @@ MediaRealtimeVideoSchedulerSegmentBuilder::build(
             graph, Owner, options.encodedVideo.node,
             options.encodedVideo.port, scheduler, "video",
             "encoded video -> VideoOnly scheduler",
-            plan.edgePolicies.synchronizedPacket); !status) {
+            *plan.scheduling.inputPolicy); !status) {
         return ::media::Result<MediaRealtimeVideoSchedulerSegmentResult>::failure(status.error());
     }
     return ::media::Result<MediaRealtimeVideoSchedulerSegmentResult>::success(

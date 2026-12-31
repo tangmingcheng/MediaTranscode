@@ -78,11 +78,14 @@
 #include "internal/graph/nodes/video/EncodedVideoOutputFanoutNode.h"
 #include "internal/graph/nodes/video/VideoEncodeNode.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
+#include "internal/graph/nodes/video/MediaVideoFilterExecutionPlanCodec.h"
 #include "internal/graph/nodes/video/VideoPreparationNode.h"
 #include "internal/graph/nodes/sync/MediaDecodedVideoStartupNode.h"
 #include "internal/graph/nodes/video/VideoFrameRateNode.h"
 #include "internal/graph/nodes/video/VideoTimestampNode.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
+#include "internal/graph/sync/lineage/MediaVideoDecodeLineageOption.h"
 #include "internal/graph/sync/lineage/MediaVideoFrameRateState.h"
 #include "internal/graph/nodes/mux/ScheduledRtpPacketizerSessionFactory.h"
 #include "internal/graph/runtime/filesystem/MediaPlatformAtomicFileReplacePort.h"
@@ -131,7 +134,7 @@ fixedGenerationPurgeRegistration(
     if (!node) return std::nullopt;
     return MediaRuntimeGenerationPurgeRegistration{
         participant,
-        {std::string(Node::generationPurgeIdentity()),
+        {std::string(node->generationPurgeIdentity()),
          node->generationPurgeTarget()}};
 }
 
@@ -153,19 +156,18 @@ fixedGenerationPurgeRegistration(
     return ::media::Result<MediaAvSyncGroupKey>::success(std::move(groupKey));
 }
 
-template <typename Node>
+template <typename Node, typename... Role>
 ::media::Result<std::unique_ptr<MediaRuntimeNode>> createVideoLineageStage(
-    const MediaNode& node)
+    const MediaNode& node, std::string_view identity, Role... role)
 {
-    auto prepared = prepareMediaVideoLineageStage(
-        node, Node::generationPurgeIdentity());
+    auto prepared = prepareMediaVideoLineageStage(node, identity, MediaRuntimeLineageAllocation{});
     if (!prepared) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
             prepared.error());
     }
     if (prepared.value()) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
-            std::make_unique<Node>(node.id, std::move(prepared).value()));
+            std::make_unique<Node>(node.id, std::move(prepared).value(), role...));
     }
     return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
         std::make_unique<Node>(node.id));
@@ -180,10 +182,12 @@ template <typename Node>
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(
             capacity.error());
     }
+    auto grid = prepareMediaVideoDisplayGrid(node);
+    if (!grid) return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(grid.error());
     if (capacity.value()) {
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
             std::make_unique<VideoFrameRateNode>(
-                node.id, std::make_shared<MediaVideoFrameRateState>(true)));
+                node.id, std::make_shared<MediaVideoFrameRateState>(true, std::move(grid).value())));
     }
     return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
         std::make_unique<VideoFrameRateNode>(node.id));
@@ -282,6 +286,25 @@ template <typename Node>
 }
 
 } // namespace
+
+::media::Result<std::unique_ptr<VideoDecodeNode>> MediaRuntimeNodeFactory::createVideoDecoder(
+    const MediaNode& node, MediaLineageAllocationScope allocation)
+{
+    using Created = ::media::Result<std::unique_ptr<VideoDecodeNode>>;
+    if (node.kind != MediaNodeKind::VideoDecode)
+        return Created::failure(ErrorInfo::invalidArgument("Expected a video decoder declaration"));
+    auto copy = parseMediaVideoLineageCopyOpaqueOption(&node.options, "video.lineage.decoder_copy_opaque");
+    if (!copy) return Created::failure(copy.error());
+    auto product = parseMediaVideoDecodeLineageOption(&node.options, copy.value());
+    if (!product) return Created::failure(product.error());
+    auto registry = prepareMediaVideoLineageStage(
+        node, VideoDecodeNode::generationPurgeIdentity(), std::move(allocation));
+    if (!registry) return Created::failure(registry.error());
+    if (product.value().has_value() != static_cast<bool>(registry.value()))
+        return Created::failure(ErrorInfo::invalidArgument("Decoder lineage product requires its planned registry"));
+    return Created::success(std::make_unique<VideoDecodeNode>(
+        node.id, std::move(registry).value(), product.value(), copy.value()));
+}
 
 ::media::Result<std::unique_ptr<MediaRuntimeNode>> MediaRuntimeNodeFactory::create(const MediaNode& node)
 {
@@ -415,8 +438,12 @@ template <typename Node>
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<PacketFanoutNode>(node.id));
     case MediaNodeKind::FrameRoute:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<FrameRouteNode>(node.id));
-    case MediaNodeKind::VideoDecode:
-        return createVideoLineageStage<VideoDecodeNode>(node);
+    case MediaNodeKind::VideoDecode: {
+        using Created = ::media::Result<std::unique_ptr<MediaRuntimeNode>>;
+        auto decoder = createVideoDecoder(node, MediaRuntimeLineageAllocation{});
+        if (!decoder) return Created::failure(decoder.error());
+        return Created::success(std::move(decoder).value());
+    }
     case MediaNodeKind::EncodedVideoOutputFanout:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(
             std::make_unique<EncodedVideoOutputFanoutNode>(node.id));
@@ -434,10 +461,14 @@ template <typename Node>
                 "Video preparation requires its compiler-injected source sync group"));
     case MediaNodeKind::VideoFrameRate:
         return createVideoFrameRateStage(node);
-    case MediaNodeKind::VideoFilter:
-        return createVideoLineageStage<VideoFilterNode>(node);
+    case MediaNodeKind::VideoFilter: {
+        auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+        if (!execution) return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::failure(execution.error());
+        const auto timing = execution.value().timing;
+        return createVideoLineageStage<VideoFilterNode>(node, mediaVideoFilterLineageIdentity(timing), timing);
+    }
     case MediaNodeKind::VideoEncode:
-        return createVideoLineageStage<VideoEncodeNode>(node);
+        return createVideoLineageStage<VideoEncodeNode>(node, VideoEncodeNode::generationPurgeIdentity());
     case MediaNodeKind::AudioCodecResolver:
         return ::media::Result<std::unique_ptr<MediaRuntimeNode>>::success(std::make_unique<AudioCodecResolverNode>(node.id));
     case MediaNodeKind::AudioDecode:
@@ -917,8 +948,8 @@ try {
     const bool prepared = std::holds_alternative<MediaPreparedLineageAllocation>(allocation);
     if (prepared != (product == MediaVideoFrameLineageProduct::SourceDisplayPoint) ||
         !MediaLineageAllocator<MediaBufferRef>{allocation}.resource() ||
-        group->plan().startup.videoReadiness != (prepared ? MediaVideoStartupReadiness::DecodedPresentationSpan
-            : MediaVideoStartupReadiness::IntervalCoverage))
+        (prepared ? group->plan().startup.videoReadiness != MediaVideoStartupReadiness::DecodedPresentationSpan
+                  : !mediaVideoStartupUsesFrameRate(group->plan().startup.videoReadiness)))
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Video preparation allocation domain differs from its source readiness"));
     if (auto valid = MediaOutputReservationStoragePlanner::validate(preparation->reservationStorage(), allocation); !valid)

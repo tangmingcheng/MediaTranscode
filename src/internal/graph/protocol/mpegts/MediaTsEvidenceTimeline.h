@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
-#include <span>
 #include <vector>
 
 namespace media::ffmpeg::graph {
@@ -44,7 +43,7 @@ public:
     ::media::Result<std::vector<MediaTsEvidenceCheckpoint>> snapshotAfter(
         std::optional<std::uint64_t> exclusiveOffset) const;
     ::media::Result<std::vector<std::uint64_t>> completeContinuityOffsetsFor(
-        std::span<const std::uint16_t> sourcePids) const;
+        std::uint16_t pid) const;
 
 private:
     MediaTsEvidenceTimeline(std::size_t capacity,

@@ -147,7 +147,8 @@ MediaRtpVideoSignalingObserver::create(std::string codecName,
 
 void MediaRtpVideoSignalingObserver::resetEpoch(std::uint32_t ssrc) noexcept
 {
-    std::visit([](auto& parser) { parser.discontinuity(); }, m_parser);
+    discontinuity();
+    m_continuity.reset(MediaRtpMemberStart{});
     m_ssrc = ssrc;
     m_vps.reset();
     m_sps.reset();
@@ -175,6 +176,12 @@ MediaRtpVideoSignalingObserver::observe(const MediaRtpPacket& packet)
         resetEpoch(packet.ssrc);
     }
 
+    using Observation = ::media::Result<MediaRtpVideoSignalingObservation>;
+    if (!m_continuity.accept(packet.timestamp))
+        return Observation::success({epochChanged, false, MediaRtpVideoSample::Damaged, std::nullopt});
+
+    const bool abandoned = m_assembling && *m_assembling != packet.timestamp;
+    if (abandoned) discontinuity();
     auto parsed = std::visit(
         [&packet, this](auto& parser) {
             return parser.push(packet, m_maximumNalUnitBytes);
@@ -183,10 +190,16 @@ MediaRtpVideoSignalingObserver::observe(const MediaRtpPacket& packet)
         return ::media::Result<MediaRtpVideoSignalingObservation>::failure(
             parsed.error());
     }
-    if (parsed.value().discardedFragment) {
-        return ::media::Result<MediaRtpVideoSignalingObservation>::success(
-            {epochChanged, false});
+    if (parsed.value().damage) {
+        m_assembling.reset();
+        m_continuity.reset(MediaRtpDamagedAccessUnit{packet.timestamp});
+        return Observation::success({epochChanged, false, MediaRtpVideoSample::Damaged, parsed.value().damage});
     }
+    if (parsed.value().reservedOnly && !m_assembling)
+        return Observation::success({epochChanged, false,
+            abandoned ? MediaRtpVideoSample::Damaged : MediaRtpVideoSample::Ignored, std::nullopt});
+    if (packet.marker) m_assembling.reset();
+    else m_assembling = packet.timestamp;
     for (const auto& nal : parsed.value().nalUnits) {
         const auto bytes = nal.bytes();
         if (m_codecName == "h264") {
@@ -238,12 +251,13 @@ MediaRtpVideoSignalingObserver::observe(const MediaRtpPacket& packet)
             }
         }
     }
-    return ::media::Result<MediaRtpVideoSignalingObservation>::success(
-        {epochChanged, complete()});
+    return Observation::success({epochChanged, complete(),
+        abandoned ? MediaRtpVideoSample::AfterMissingMarker : MediaRtpVideoSample::Continuous, std::nullopt});
 }
 
 void MediaRtpVideoSignalingObserver::discontinuity() noexcept
 {
+    m_assembling.reset();
     std::visit([](auto& parser) { parser.discontinuity(); }, m_parser);
 }
 

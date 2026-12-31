@@ -30,6 +30,7 @@ struct MediaRtpPacket final {
 
 class MediaRtpPacketParser final {
 public:
+    static constexpr std::size_t FixedHeaderSize = 12;
     static ::media::Result<MediaRtpPacket> parse(std::span<const uint8_t> datagram);
 
 private:

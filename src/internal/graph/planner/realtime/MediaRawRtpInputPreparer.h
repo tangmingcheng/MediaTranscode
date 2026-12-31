@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/planner/realtime/MediaPreparedRealtimeInput.h"
+#include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
 #include "internal/graph/protocol/rtp/MediaRtpUdpTransport.h"
 #include "internal/graph/protocol/rtp/MediaRtcpCompositionPolicy.h"
 #include "media_transcode/Result.h"
@@ -41,7 +42,6 @@ struct MediaRawRtpProbePlan final {
     int analyzeDurationUs = 0;
     std::size_t maximumBufferedBytes = 0;
     std::optional<MediaRawRtpPreparationStoragePlan> storage;
-    std::size_t reorderWindowPackets = 0;
     std::optional<MediaRtpInputWaitPlan> inputWait;
     std::optional<MediaRtpVideoSignalingFacts>
         authoritativeVideoSignaling;
@@ -56,6 +56,7 @@ struct MediaPreparedRawRtpVideoOnlyProbe final {
     std::shared_ptr<MediaRawRtpPreparedByteBudget> byteBudget;
     std::chrono::steady_clock::time_point preparationDeadline;
     MediaRtpInputWaitPlan inputWait;
+    MediaRtpReorderConfig videoProbeReorder;
 };
 
 struct MediaPreparedRawRtpAudioVideoProbe final {
@@ -66,6 +67,7 @@ struct MediaPreparedRawRtpAudioVideoProbe final {
     std::shared_ptr<MediaRawRtpPreparedByteBudget> byteBudget;
     std::chrono::steady_clock::time_point preparationDeadline;
     MediaRtpInputWaitPlan inputWait;
+    MediaRtpReorderConfig videoProbeReorder;
 };
 
 using MediaPreparedRawRtpProbe = std::variant<

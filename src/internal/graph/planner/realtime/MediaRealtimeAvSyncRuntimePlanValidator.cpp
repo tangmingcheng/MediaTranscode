@@ -1,6 +1,7 @@
 #include "internal/graph/planner/realtime/MediaRealtimeAvSyncRuntimePlanValidator.h"
 
 #include "internal/graph/planner/realtime/MediaTsPrefixServicePlan.h"
+#include "internal/graph/planner/video/MediaVideoDisplayGridPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvGenerationTransitionPlanner.h"
 #include "internal/graph/planner/avsync/MediaAvSyncPlanValidator.h"
 #include "internal/graph/planner/realtime/MediaRealtimeRtpTranscodePlanner.h"
@@ -41,6 +42,25 @@ namespace media::ffmpeg::graph {
             ::media::ErrorInfo::unsupported(
                 "Synchronized runtime product rejects video packet copy"));
     }
+    const bool coded = runtime.synchronization.startup.videoReadiness ==
+        MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if (coded != outer.videoPlan.displayGrid.has_value())
+        return invalid("RTP AU readiness and display grid");
+    if (outer.videoPlan.sharedSource && outer.videoPlan.sharedSource->copy &&
+        outer.videoPlan.sharedSource->copy->frameProduct !=
+            (coded ? MediaVideoFrameLineageProduct::SourceDisplayPoint : MediaVideoFrameLineageProduct::CanonicalInterval))
+        return invalid("Source copy must preserve the planned decoder frame product");
+    if (coded) {
+        const auto& rate = outer.videoParameters.frameRate;
+        if (outer.videoPlan.selected.decoderLineagePropagation != MediaVideoLineagePropagation::CodecCopyOpaque ||
+            !outer.videoPlan.selected.decoder.preparedOpaqueRetention || !outer.videoPlan.maximumFrameDuplicationGap ||
+            !runtime.planningFacts.inputVideoClockRate || !rate.numerator || !rate.denominator)
+            return invalid("RTP AU decoder and display grid facts");
+        const auto grid = planMediaVideoDisplayGrid(runtime.groupKey.value(),
+            *runtime.planningFacts.inputVideoClockRate, *outer.videoPlan.maximumFrameDuplicationGap,
+            {*rate.numerator, *rate.denominator});
+        if (!grid || *outer.videoPlan.displayGrid != grid.value()) return invalid("RTP display grid bound");
+    }
     const auto synchronizationStatus = audioTranscode
         ? MediaAvSyncPlanValidator::validate(runtime.synchronization)
         : MediaAvSyncPlanValidator::validatePolicy(runtime.synchronization);
@@ -79,7 +99,10 @@ namespace media::ffmpeg::graph {
         &assembly.video.timing);
     const bool timingMatchesSource = runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::CaptureMonotonic
         ? std::holds_alternative<MediaCaptureVideoAssemblyTiming>(assembly.video.timing)
-        : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
+        : runtime.synchronization.startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            ? runtime.synchronization.sourceClockMode == MediaAvSyncSourceClockMode::RtpSenderReports &&
+              std::holds_alternative<MediaRtpAccessUnitAssemblyTiming>(assembly.video.timing)
+            : canonicalVideo && canonicalVideo->decodeOrder == MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
     if (!timingMatchesSource || !assembly.audio || assembly.generationPolicy !=
             MediaInitialGenerationPolicy::FirstLockedOnlyFailOnChange ||
         assembly.initialGeneration != MediaFirstLockedSourceGeneration ||
@@ -208,11 +231,15 @@ namespace media::ffmpeg::graph {
             if (!service) return ::media::Status::failure(service.error());
         }
     }
+    if (runtime.videoFilterActive != outer.videoPlan.filterActive)
+        return invalid("video filter execution");
+    if (!mediaVideoStartupUsesFrameRate(runtime.synchronization.startup.videoReadiness))
+        return invalid("shared A/V video readiness");
     const auto expected = MediaAvGenerationTransitionPlanner::plan(
         runtime.protocolOutput,
         *runtime.synchronization.sourceClockMode,
         runtime.audioPipeline.branchMode,
-        runtime.videoFilterActive,
+        outer.videoPlan, *runtime.synchronization.startup.videoReadiness, outer.presentationCount,
         runtime.transition.acknowledgementTimeout);
     if (runtime.transition.participants.size() !=
         expected.participants.size()) {

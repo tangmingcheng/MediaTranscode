@@ -3,6 +3,7 @@
 #include "internal/graph/nodes/FFmpegNodeRuntime.h"
 #include "internal/graph/diagnostics/MediaDatagramReservationObservation.h"
 #include "internal/graph/diagnostics/MediaDatagramBatchObservation.h"
+#include "internal/graph/diagnostics/MediaDatagramExpiryObservation.h"
 #include "internal/graph/diagnostics/MediaDatagramSuccessfulSubmitObservation.h"
 #include "internal/graph/sync/MediaOwnerThreadGenerationPurge.h"
 #include "internal/graph/runtime/diagnostics/MediaVideoOutputReadyEvidence.h"
@@ -171,9 +172,9 @@ private:
     bool m_batchObservedWouldBlock = false;
     struct ExpiryDecisions {
         std::uint64_t reservationAlreadyInfeasibleAtRelease = 0;
-        std::uint64_t reservationExpiredBeforeBatchActivation = 0;
-        std::uint64_t reservationExpiredAfterBatchWouldBlock = 0;
-        std::uint64_t reservationExpiredAfterBatchActivation = 0;
+        MediaDatagramExpiryCategory reservationExpiredBeforeBatchActivation;
+        MediaDatagramExpiryCategory reservationExpiredAfterBatchWouldBlock;
+        MediaDatagramExpiryCategory reservationExpiredAfterBatchActivation;
         std::uint64_t reservationActivationTimeUnavailable = 0;
         std::uint64_t reservation = 0;
         std::uint64_t writable = 0;

@@ -285,7 +285,17 @@ const MediaEdge* exactEdge(
     if (fanout.size() > 1) return invalid("video output distributor cardinality");
     const MediaNode* frameSource = decode.front();
     if (sourceCopy) {
-        if (fanout.empty() || !exactEdge(graph, *frameSource, "frame", *sourceCopy, "frame", sharedInput.frame))
+        const auto displays = shape.nodes(MediaNodeKind::VideoPresentation);
+        if (fanout.empty() && displays.empty())
+            return invalid("shared source copy requires a distributor or presentation consumer");
+        for (const auto* display : displays) {
+            const auto* input = display->findInputPort("frame");
+            const auto* edge = input ? MediaGraphShapeQuery::singleIncomingEdge(graph, input->id) : nullptr;
+            const auto* output = sourceCopy->findOutputPort("frame");
+            if (!edge || !output || edge->from.nodeId != sourceCopy->id || edge->from.portId != output->id)
+                return invalid("presentation must consume the shared source frame");
+        }
+        if (!exactEdge(graph, *frameSource, "frame", *sourceCopy, "frame", sharedInput.frame))
             return invalid("shared source copy differs from its decoder frame contract");
         frameSource = sourceCopy;
     }
@@ -355,9 +365,9 @@ const MediaEdge* exactEdge(
     const MediaAvSyncGraphShape shape(graph);
     const auto distributors = shape.nodes(MediaNodeKind::EncodedVideoOutputFanout);
     const auto encoders = shape.nodes(MediaNodeKind::VideoEncode);
-    if (distributors.size() != 1 || encoders.size() != 1 ||
+    if (!runtime.scheduling.inputPolicy || distributors.size() != 1 || encoders.size() != 1 ||
         !exactEdge(graph, *encoders.front(), "packet", *distributors.front(), "packet", runtime.edgePolicies.synchronizedPacket) ||
-        !exactEdge(graph, *distributors.front(), "packet", scheduler, "video", runtime.edgePolicies.synchronizedPacket) ||
+        !exactEdge(graph, *distributors.front(), "packet", scheduler, "video", *runtime.scheduling.inputPolicy) ||
         distributors.front()->options.value("fanout.zero_outputs") != "consume" ||
         distributors.front()->options.value("fanout.overflow") != "recover_at_media_boundary")
         return invalid("encoded group distributor or scheduler edge contract");
@@ -368,7 +378,7 @@ const MediaEdge* exactEdge(
         }
     }
     if (!schedulerInput ||
-        schedulerInput->policy != runtime.edgePolicies.synchronizedPacket) {
+        schedulerInput->policy != *runtime.scheduling.inputPolicy) {
         return invalid("scheduler input edge policy");
     }
     auto requireKeyFrame = requiredBoolNodeOption(
@@ -801,6 +811,8 @@ const MediaEdge* exactEdge(
         !sessionKind || sessionKind.value() != MediaMuxSessionKind::FFmpegFile ||
         resource.options.value("format") != "rtsp" || resource.options.value("url") != publication.url ||
         resource.options.value("rtsp_transport") != publication.transportName() ||
+        mux.options.value("rtsp_transport") != publication.transportName() ||
+        mux.options.value("rtsp_recovery_io_ns") != std::to_string(publication.recoveryIoBudgetNs) ||
         mux.options.value(MediaTranscodeOptionKey::MuxExpectVideo) != "1" ||
         mux.options.value(MediaTranscodeOptionKey::MuxExpectAudio) != "0")
         return invalid("RTSP resource or stream bindings differ from publication plan");

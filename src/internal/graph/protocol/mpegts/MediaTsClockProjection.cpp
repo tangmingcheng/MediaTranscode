@@ -142,7 +142,7 @@ MediaTsClockProjection::MediaTsClockProjection(
     if (inventoryAvailable && evidence.continuityEvent &&
         evidence.continuityEvent->pid == plannedPcrPid(m_policy)) {
         auto continuity =
-            m_tracker.observePcrContinuityLoss(plannedPcrPid(m_policy));
+            m_tracker.observePcrContinuityLoss(plannedPcrPid(m_policy), evidence.byteOffset);
         if (!continuity) return continuity;
     }
     if (inventoryAvailable && evidence.pcrObservation &&
@@ -171,7 +171,8 @@ MediaTsClockProjection::MediaTsClockProjection(
             : (m_tracker.generation() == m_initialSourceGeneration
                 ? MediaSourceClockReadiness::Acquiring
                 : MediaSourceClockReadiness::ReacquireRequired),
-        .generation = m_tracker.generation()});
+        .generation = m_tracker.generation(),
+        .lastResetOffset = m_tracker.lastResetOffset()});
     m_lastReplayedOffset = evidence.byteOffset;
     m_lastRawTransportGeneration = evidence.generation;
     return ::media::Status::success();

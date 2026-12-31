@@ -290,6 +290,21 @@ MediaVideoSourcePlan makeSourceCandidate(
 
 } // namespace
 
+Result<MediaHardwareDescriptor> MediaVideoCapabilityScanner::hardwareFrameTarget(
+    MediaHardwareDeviceKind device, MediaSize size)
+{
+    using Target = Result<MediaHardwareDescriptor>;
+    if (size.width <= 0 || size.height <= 0)
+        return Target::failure(ErrorInfo::invalidArgument("Invalid hardware target size"));
+    for (const auto& profile : profiles) {
+        if (profile.device != device) continue;
+        auto target = makeFrameContract(device, profile.hwaccel, true, true);
+        target.size = size;
+        return Target::success(std::move(target));
+    }
+    return Target::failure(ErrorInfo::unsupported("No hardware frame profile for display device"));
+}
+
 ::media::Result<std::string> MediaVideoCapabilityScanner::planRkmppFilter(
     const MediaVideoSourcePlanningOptions& options)
 {
@@ -320,9 +335,10 @@ MediaVideoCapabilityScanner::enumerateSourceCandidates(
     const MediaHardwareDescriptor& target)
 {
     using Result = ::media::Result<std::vector<MediaVideoSourcePlan>>;
-    if (inputCodecName.empty() || options.sourceSize.width <= 0 || options.sourceSize.height <= 0 ||
-        !options.targetSize || options.targetSize->width <= 0 || options.targetSize->height <= 0 ||
-        target.size.width != options.targetSize->width || target.size.height != options.targetSize->height ||
+    // A native-size consumer supplies an explicit frame domain but requests no scale stage.
+    const auto outputSize = options.targetSize.value_or(options.sourceSize);
+    if (inputCodecName.empty() || !options.sourceSize.isValid() || !outputSize.isValid() ||
+        target.size != outputSize ||
         target.deviceKind == MediaHardwareDeviceKind::Unknown || target.pixelFormat.empty())
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Source candidates require explicit input dimensions and a resolved target frame domain"));

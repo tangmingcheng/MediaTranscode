@@ -41,6 +41,12 @@ struct MediaCaptureInputFacts {
     std::optional<AVPixelFormat> hardwareSurfaceFormat;
 };
 
+struct MediaCapturedVideo final {
+    FramePtr frame;
+    // Host steady clock at device dequeue, before conversion or graph retention.
+    std::int64_t receivedAtNs;
+};
+
 class MediaCaptureInput {
 public:
     virtual ~MediaCaptureInput() = default;
@@ -54,7 +60,7 @@ public:
     virtual Result<void> startVideo(std::uint32_t plannedBufferCount) = 0;
     // Both tracks use the host monotonic epoch. PTS identifies the first
     // active pixel or first PCM sample. Duration uses the advertised time base.
-    virtual Result<FramePtr> readVideo() = 0;
+    virtual Result<MediaCapturedVideo> readVideo() = 0;
     virtual Result<void> stop() = 0;
     virtual Result<void> startAudio() = 0;
     virtual Result<FramePtr> readAudio(int maxSamples) = 0;

@@ -112,6 +112,7 @@ struct MediaRealtimeRtpTranscodeRequest {
     MediaRealtimeTranscodeParameters parameters;
     std::string mediaId;
     std::optional<MediaRealtimeCompositionConfig> composition;
+    std::vector<std::string> hdmiPortIds;
 };
 
 } // namespace media::ffmpeg::graph

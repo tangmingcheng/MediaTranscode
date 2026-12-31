@@ -45,6 +45,7 @@ public:
         const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
         std::optional<MediaAvSyncCaptureClockPlan> captureClock,
         const MediaRealtimeGraphResourceLedgerPlan& ledger,
+        std::optional<MediaRunningTime> accessUnitPeriod,
         MediaBranchMode audioBranchMode,
         std::optional<int> resolvedOutputAudioSampleRate);
 

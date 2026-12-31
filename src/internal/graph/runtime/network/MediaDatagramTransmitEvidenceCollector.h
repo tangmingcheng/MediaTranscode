@@ -20,6 +20,9 @@ struct MediaDatagramTransmitEvidenceTelemetry final {
     std::uint64_t duplicate = 0;
     std::uint64_t crossGeneration = 0;
     std::uint64_t unmatched = 0;
+    std::uint64_t retiredPending = 0;
+    std::uint64_t retiredDrained = 0;
+    bool sequentialIdsUncertain = false;
     std::uint64_t txTimeMissed = 0;
     std::uint64_t txTimeInvalid = 0;
     MediaDatagramTransmitTimestampSource lastTimestampSource =
@@ -62,11 +65,15 @@ public:
     void markSubmittedPrefix(std::uint64_t endpointId,
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t submittedPrefix) noexcept;
+    ::media::Status handleWouldBlock(
+        std::uint64_t endpointId,
+        std::span<MediaDatagramTransmitEvidenceReservation> reservations) noexcept;
     void cancelPrepared(
         std::span<const MediaDatagramTransmitEvidenceReservation> reservations,
         std::uint64_t firstIndex) noexcept;
     ::media::Status drainAvailable(MediaRunningTime now) noexcept;
-    ::media::Status settleOnClose(MediaRunningTime now) noexcept;
+    ::media::Status settleGeneration(MediaRunningTime now) noexcept;
+    ::media::Status beginNextGeneration() noexcept;
 
     MediaDatagramTransmitEvidenceTelemetry telemetry() const noexcept;
 
@@ -88,8 +95,13 @@ private:
     struct EndpointState final {
         MediaDatagramTransmitPort* port;
         MediaDatagramTransmitPortCapabilities capabilities;
-        std::uint32_t nextKernelCorrelationId = 0;
-        bool kernelCorrelationIdsExhausted = false;
+        // The socket outlives an input generation. One past UINT32_MAX means exhausted.
+        std::uint64_t nextCorrelationId = 0;
+        std::uint64_t generationFirstId = 0;
+        bool sequentialIdsUncertain = false;
+        // Evidence IDs are strictly positive. Keep only the native lookup key
+        // for a submitted timestamp whose evidence has already been settled.
+        static constexpr std::uint64_t retiredEvidenceId = 0;
         std::unordered_map<std::uint32_t, std::uint64_t> byPlatformId;
         std::unordered_map<std::uint32_t, std::uint64_t> byLaunchTimeLowBits;
     };
@@ -104,11 +116,15 @@ private:
     ::media::Status ingestEvent(
         const MediaDatagramTransmitPlatformEvent& event,
         MediaRunningTime now) noexcept;
+    void retireTimestamp(EndpointState& endpoint, Entry& entry) noexcept;
     void eraseEntry(std::uint64_t evidenceId) noexcept;
     void incrementCounter(std::uint64_t& counter) noexcept;
 
-    std::uint64_t m_generation;
+    // Native events identify the opening of the socket, not an input restart.
+    std::uint64_t m_socketGeneration;
     std::uint64_t m_maximumTrackedDatagrams;
+    std::uint64_t m_retiredTimestampCount = 0;
+    bool m_hasErrorQueue = false;
     std::optional<MediaDatagramTransmitEvidencePlan> m_plan;
     std::optional<MediaDatagramTransmitKernelSchedulePlan> m_kernelSchedule;
     std::optional<MediaRunningTime> m_launchCorrelationResidence;

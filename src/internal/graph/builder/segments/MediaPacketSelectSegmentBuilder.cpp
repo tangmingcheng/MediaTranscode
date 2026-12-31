@@ -58,6 +58,12 @@ namespace {
                 "MediaPacketSelectSegmentBuilder requires at least one explicit output plan"));
     }
 
+    if (options.selectedDemuxVideoStream &&
+        (!options.videoOutput || options.audioOutput || *options.selectedDemuxVideoStream < 0 ||
+         *options.selectedDemuxVideoStream != options.videoOutput->sourceStreamIndex))
+        return ::media::Result<PacketSelectSegment>::failure(
+            ::media::ErrorInfo::invalidArgument("Prepared video demux selection conflicts with split outputs"));
+    const auto demuxKind = options.selectedDemuxVideoStream ? MediaStreamKind::Video : MediaStreamKind::Any;
     PacketSelectSegment segment;
     segment.demux = graph.addNode(MediaNodeKind::Demux,
                                   options.prefix + ".demux",
@@ -97,7 +103,7 @@ namespace {
                                                                    owner,
                                                                    segment.demux,
                                                                    "packet",
-                                                                   MediaStreamKind::Any,
+                                                                   demuxKind,
                                                                    MediaEdgeKind::InputPacket,
                                                                    MediaPayloadKind::Packet,
                                                                    true,
@@ -108,7 +114,7 @@ namespace {
                                                                   owner,
                                                                   segment.split,
                                                                   "packet",
-                                                                  MediaStreamKind::Any,
+                                                                  demuxKind,
                                                                   MediaEdgeKind::InputPacket,
                                                                   MediaPayloadKind::Packet,
                                                                   true,

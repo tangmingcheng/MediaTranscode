@@ -1,6 +1,8 @@
 #pragma once
 
 #include "internal/graph/core/MediaNodeId.h"
+#include "internal/graph/core/MediaEdge.h"
+#include <cstddef>
 #include "internal/graph/model/MediaProcessingNodeOwnership.h"
 
 #include "internal/graph/model/MediaRtpControlDelivery.h"
@@ -33,12 +35,19 @@ struct MediaAvRuntimeInputRegistration final {
     std::optional<MediaAvRtpClockRegistration> rtpClock;
 };
 
+struct MediaAvPresentationRegistration final {
+    MediaNodeId frameSource;
+    MediaEdgePolicy frameEdge;
+    std::size_t portCount;
+};
+
 struct MediaAvRuntimeRegistrationPlan final {
     MediaAvRuntimeInputRegistration input;
     MediaNodeId preparationOwner;
     MediaNodeId outputScheduler;
     std::optional<MediaNodeId> rtpSdpPublisher;
     MediaProcessingNodeOwnership processing;
+    std::optional<MediaAvPresentationRegistration> presentation;
 };
 
 } // namespace media::ffmpeg::graph

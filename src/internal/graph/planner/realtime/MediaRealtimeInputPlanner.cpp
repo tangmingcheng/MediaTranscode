@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaRealtimeInputPlanner.h"
+#include "MediaRealtimeTsInputPlanner.h"
 #include "internal/graph/nodes/input/MediaRawRtpStreamDescriptorFactory.h"
 #include "internal/graph/planner/avsync/MediaAvSyncStartupPolicyPlanner.h"
 
@@ -11,6 +12,7 @@
 #include "internal/graph/planner/realtime/MediaTsProgramSelector.h"
 #include "internal/graph/planner/audio/capability/MediaAudioDecoderCapabilityProvider.h"
 #include "internal/graph/protocol/rtp/MediaRtpFmtp.h"
+#include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include "internal/graph/utils/MediaCodecNameUtils.h"
 #include "internal/graph/utils/MediaUrlUtils.h"
 
@@ -38,28 +40,7 @@ namespace {
 
 constexpr bool RealtimeInputLowLatencyProduct = true;
 
-constexpr std::size_t TsPacketSize = 188;
-constexpr std::uint64_t TsMaximumPacketPositionRegressionBytes = 1024 * 1024;
 constexpr std::int64_t Millisecond = 1'000'000;
-
-::media::Result<MediaRational> resolveMpegTsVideoFrameRate(
-    MediaRational snapshotFrameRate,
-    int videoStreamIndex,
-    const MediaTsSelectedProgramPlan& selectedProgram)
-{
-    if (snapshotFrameRate.isKnown()) {
-        return ::media::Result<MediaRational>::success(snapshotFrameRate);
-    }
-    const auto& evidence = std::visit(
-        [](const auto& program) -> const MediaTsPacketDurationEvidence& {
-            return program.videoPacketDuration;
-        },
-        selectedProgram);
-    if (evidence.streamIndex != videoStreamIndex)
-        return ::media::Result<MediaRational>::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS packet-duration evidence belongs to a different video stream"));
-    return evidence.packetRate();
-}
 
 struct MediaRtpInputClockTransportPolicy final {
     bool requireSenderReports;
@@ -92,17 +73,11 @@ struct MediaTsSessionOpenSettings final {
 {
     MediaTsInputSessionOptions options;
     options.protocolUrl = settings.protocolUrl;
-    AVDictionary* protocolOptions = nullptr;
     AVDictionary* demuxOptions = nullptr;
-    const auto microseconds = [](int milliseconds) {
-        return std::to_string(static_cast<std::int64_t>(milliseconds) * 1000);
-    };
-    av_dict_set(&protocolOptions, "stimeout",
-                microseconds(settings.openTimeoutMs).c_str(), 0);
-    av_dict_set(&protocolOptions, "rw_timeout",
-                microseconds(settings.readTimeoutMs).c_str(), 0);
-    av_dict_set(&protocolOptions, "timeout",
-                microseconds(settings.readTimeoutMs).c_str(), 0);
+    // UDP protocol timeouts become terminal EIO in FFmpeg. Bound only probing;
+    // a running graph observes silence through its media activity window.
+    options.probeTimeout = std::chrono::milliseconds(settings.openTimeoutMs);
+    options.probeReadTimeout = std::chrono::milliseconds(settings.readTimeoutMs);
     av_dict_set(&demuxOptions, "analyzeduration",
                 std::to_string(settings.analyzeDurationUs).c_str(), 0);
     av_dict_set(&demuxOptions, "probesize",
@@ -111,7 +86,6 @@ struct MediaTsSessionOpenSettings final {
         av_dict_set(&demuxOptions, "fflags", "nobuffer", 0);
         av_dict_set(&demuxOptions, "flags", "low_delay", 0);
     }
-    options.protocolOptions = protocolOptions;
     options.demuxOptions = demuxOptions;
     options.avioBufferBytes = settings.avioBufferBytes;
     options.packetStride = settings.packetStride;
@@ -122,7 +96,6 @@ struct MediaTsSessionOpenSettings final {
     auto opened = opener
         ? opener(options)
         : MediaTsInputSession::open(options);
-    av_dict_free(&protocolOptions);
     av_dict_free(&demuxOptions);
     return opened;
 }
@@ -243,19 +216,21 @@ openMpegTsRuntimeSession(
         *avSync->rtpInput->input.rtcpCompositionMode});
 }
 
-::media::Result<MediaPreparedRealtimeInputScan> prepareMpegTs(
+} // namespace
+
+::media::Result<MediaPreparedRealtimeInputScan> MediaRealtimeInputPlanner::prepareMpegTs(
     const MediaRealtimeRtpTranscodeRequest& request,
-    const MediaTsInputSessionOpener* opener)
+    const MediaTsInputSessionOpener* opener, MediaTsVideoPacketProbe* videoProbe)
 {
-    const auto probeBytes = static_cast<std::uint64_t>(*request.input.probeSizeBytes);
-    auto capacity = MediaRealtimeTsInputPolicy::minimumEvidenceCapacity(
-        TsPacketSize, probeBytes, TsMaximumPacketPositionRegressionBytes);
-    if (!capacity) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(capacity.error());
-    const auto policy = MediaRealtimeTsInputPolicy::create(
-        TsPacketSize, probeBytes, TsMaximumPacketPositionRegressionBytes,
-        capacity.value(),
-        request.parameters.execution.streamSet == MediaTranscodeStreamSet::AudioVideo ? 2 : 1);
+    if (!MediaRealtimeRequestClassifier::mpegTsUdpInput(request) ||
+        (videoProbe && request.parameters.execution.streamSet != MediaTranscodeStreamSet::VideoOnly))
+        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
+            ::media::ErrorInfo::invalidArgument("Invalid MPEG-TS preflight input or video probe stream set"));
+    if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
+        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
+    const auto policy = MediaRealtimeTsInputPlanner::policy(request);
     if (!policy) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(policy.error());
+    const auto probeBytes = static_cast<std::uint64_t>(*request.input.probeSizeBytes);
 
     const MediaTsSessionOpenSettings openSettings{
         request.input.url,
@@ -339,7 +314,7 @@ openMpegTsRuntimeSession(
     }
     const std::size_t durationProbeSelectedPacketLimit =
         static_cast<std::size_t>(
-        probeBytes / TsPacketSize);
+        probeBytes / policy.value().packetSize);
     const std::size_t durationProbeSourcePacketLimit =
         policy.value().pesProvenanceCapacity;
     auto durationProbeBudget = MediaTsDurationProbeBudget::create(
@@ -349,8 +324,12 @@ openMpegTsRuntimeSession(
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
             durationProbeBudget.error());
     }
+    if (videoProbe) {
+        if (auto started = videoProbe->begin(*video); !started)
+            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(started.error());
+    }
     auto durationEvidence = session->probeSelectedPacketDurations(
-        durationProbeBudget.value());
+        durationProbeBudget.value(), videoProbe, probeBytes);
     if (!durationEvidence) {
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
             durationEvidence.error());
@@ -384,23 +363,14 @@ openMpegTsRuntimeSession(
             selectedProgram.error());
     }
     MediaPreparedRealtimeInputScan result;
-    result.streams.video.streamIndex = video->index;
-    result.streams.video.codecName = video->format.codec.codecName;
-    result.streams.video.width = video->format.video.size.width;
-    result.streams.video.sampleAspectRatio = video->format.video.sampleAspectRatio;
-    result.streams.video.height = video->format.video.size.height;
-    result.streams.video.bitrateBitsPerSecond = video->format.codec.bitrate;
-    auto videoParameters = video->cloneCodecParameters();
-    if (!videoParameters) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(videoParameters.error());
-    result.streams.video.sourceColorRange = videoParameters.value()->color_range;
-    auto resolvedVideoFrameRate = resolveMpegTsVideoFrameRate(
-        video->format.video.frameRate, video->index,
+    const auto& evidence = std::visit(
+        [](const auto& program) -> const MediaTsPacketDurationEvidence& {
+            return program.videoPacketDuration;
+        },
         selectedProgram.value());
-    if (!resolvedVideoFrameRate) {
-        return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
-            resolvedVideoFrameRate.error());
-    }
-    result.streams.video.frameRate = resolvedVideoFrameRate.value();
+    auto stream = MediaRealtimeTsInputPlanner::videoStream(*video, evidence);
+    if (!stream) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(stream.error());
+    result.streams.video = std::move(stream).value();
     if (audio) {
         result.streams.hasAudio = true;
         result.streams.audio.streamIndex = audio->index;
@@ -430,17 +400,21 @@ openMpegTsRuntimeSession(
         result.streams.audio.selectedDecoder = std::move(decoder).value();
     }
     const auto plannedBinding = runtimeBinding.value();
-    auto prepared = MediaPreparedRealtimeInput::createMpegTs(
-        std::move(session),
-        [openSettings, plannedBinding, sessionOpener]() mutable {
+    MediaTsSessionHandoff handoff = MediaTsReusePreflight{};
+    if (!videoProbe) {
+        handoff = [openSettings, plannedBinding, sessionOpener]() mutable {
             return openMpegTsRuntimeSession(
                 openSettings, plannedBinding, sessionOpener);
-        });
+        };
+    }
+    auto prepared = MediaPreparedRealtimeInput::createMpegTs(std::move(session), std::move(handoff));
     if (!prepared) return ::media::Result<MediaPreparedRealtimeInputScan>::failure(prepared.error());
     result.prepared = std::move(prepared).value();
     result.selectedTsProgram = std::move(selectedProgram).value();
     return ::media::Result<MediaPreparedRealtimeInputScan>::success(std::move(result));
 }
+
+namespace {
 
 struct NumericUnicastAddress final {
     MediaIpAddressFamily family;
@@ -726,6 +700,26 @@ void fillNodePlan(
     return ::media::Result<MediaRealtimeRawInputPlan>::success(std::move(result));
 }
 
+::media::Status MediaRealtimeInputPlanner::planRtpDecoderDelivery(
+    MediaRealtimeRtpInputNodePlan& input, MediaRational sourceFrameRate)
+{
+    if (input.requiresPreparedInput != true || !input.rtpTransport || input.rtpTransport->clockRate <= 0 ||
+        !input.rtpDepacketizer || input.rtpDepacketizer->streamKind != MediaStreamKind::Video ||
+        sourceFrameRate.num <= 0 || sourceFrameRate.den <= 0)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Ordered RTP handoff requires prepared video, RTP clock and observed source cadence"));
+    // The exclusive presentation end of the last picture must be expressed
+    // in the source RTP time base, independently of the output frame rate.
+    auto ticks = MediaCheckedArithmetic::ceilScale(input.rtpTransport->clockRate,
+        sourceFrameRate.den, sourceFrameRate.num, "RTP source picture duration");
+    if (!ticks) return ::media::Status::failure(ticks.error());
+    if (ticks.value() > static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("RTP source picture duration overflow"));
+    input.rtpPacketDelivery = MediaRtpPacketDelivery::ReceiverTimedDecoderDrain;
+    input.rtpDecoderFrameTicks = static_cast<std::int64_t>(ticks.value());
+    return ::media::Status::success();
+}
+
 void MediaRealtimeInputPlanner::applyNodePlans(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaRealtimeRawInputPlan* raw,
@@ -752,11 +746,33 @@ void MediaRealtimeInputPlanner::applyNodePlans(
     }
 }
 
+::media::Status MediaRealtimeInputPlanner::applyNetworkOptions(
+    const MediaRealtimeRtpTranscodeRequest& request, MediaPipelinePlannerOptions& plannerOptions)
+{
+    if (!request.input.openTimeoutMs || !request.input.readTimeoutMs ||
+        !request.input.analyzeDurationUs || !request.input.probeSizeBytes)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Incomplete network input options"));
+    plannerOptions.rtspTransport = request.input.rtspTransport;
+    plannerOptions.openTimeoutMs = *request.input.openTimeoutMs;
+    plannerOptions.readTimeoutMs = *request.input.readTimeoutMs;
+    plannerOptions.analyzeDurationUs = *request.input.analyzeDurationUs;
+    plannerOptions.probeSizeBytes = *request.input.probeSizeBytes;
+    return ::media::Status::success();
+}
+
 ::media::Result<MediaPreparedRealtimeInputScan> MediaRealtimeInputPlanner::prepare(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaPipelinePlannerOptions& options,
     const MediaRealtimePreflightIo* io)
 {
+    if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
+        if (io && !io->openMpegTs) {
+            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
+                ::media::ErrorInfo::invalidArgument("MPEG-TS preflight opener is required"));
+        }
+        return prepareMpegTs(
+            request, io ? &io->openMpegTs : nullptr, nullptr);
+    }
     if (auto status = MediaRtpInputWaitPlan::validateInput(request.input); !status)
         return ::media::Result<MediaPreparedRealtimeInputScan>::failure(status.error());
     if (request.input.type == RealtimeInputType::Hdmi) {
@@ -794,14 +810,6 @@ void MediaRealtimeInputPlanner::applyNodePlans(
         }
         scan.prepared = std::move(device.value());
         return Scan::success(std::move(scan));
-    }
-    if (MediaRealtimeRequestClassifier::mpegTsUdpInput(request)) {
-        if (io && !io->openMpegTs) {
-            return ::media::Result<MediaPreparedRealtimeInputScan>::failure(
-                ::media::ErrorInfo::invalidArgument("MPEG-TS preflight opener is required"));
-        }
-        return prepareMpegTs(
-            request, io ? &io->openMpegTs : nullptr);
     }
     auto startup =
         MediaAvSyncStartupPolicyPlanner::planInputPreflight(request);
@@ -919,8 +927,6 @@ MediaRealtimeInputPlanner::prepareRawRtpVideo(
     plan.analyzeDurationUs = *input.analyzeDurationUs;
     plan.maximumBufferedBytes =
         static_cast<std::size_t>(*input.probeSizeBytes);
-    plan.reorderWindowPackets =
-        videoBootstrap.value().reorderWindowPackets();
     plan.inputWait = videoBootstrap.value().inputWait();
     const std::string codec = canonicalCodecName(metadata.codecName);
     if (metadata.fmtp) {

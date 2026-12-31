@@ -25,7 +25,7 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
     MediaTsPacketSink& sink,
     MediaTsIncrementalPacketSink* incrementalSink)
 {
-    if (packetStride != 188) {
+    if (packetStride != PacketSize) {
         return ::media::Result<std::unique_ptr<MediaTsPacketParser>>::failure(
             ::media::ErrorInfo::unsupported("MPEG-TS evidence parser supports only 188-byte packets"));
     }
@@ -42,7 +42,6 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
         return invalidPacket("MPEG-TS absolute input offset overflow");
     }
 
-    constexpr std::size_t PacketSize = 188;
     const uint64_t inputOffset = m_nextInputOffset;
     m_nextInputOffset += bytes.size();
     std::size_t inputIndex = 0;
@@ -193,18 +192,7 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
     uint64_t byteOffset)
 {
     if (m_publishedEvidence && m_publishedEvidence->view.byteOffset == byteOffset) {
-        if (m_publishedEvidence->prefixPublished) return ::media::Status::success();
-        const auto payloadOffset = m_publishedEvidence->payloadOffset;
-        if (packet.size() < payloadOffset + 3) return ::media::Status::success();
-        const MediaTsPacketPrefixView prefix{
-            byteOffset,
-            m_publishedEvidence->view.pid,
-            m_publishedEvidence->view.payloadUnitStart,
-            packet[payloadOffset] == 0 && packet[payloadOffset + 1] == 0 &&
-                packet[payloadOffset + 2] == 1};
-        auto status = m_incrementalSink->onPacketPrefix(prefix);
-        if (status) m_publishedEvidence->prefixPublished = true;
-        return status;
+        return publishCompletePayload(packet);
     }
     if (packet.size() < 4) return ::media::Status::success();
     if (packet[0] != 0x47) return invalidPacket("MPEG-TS packet has invalid sync byte");
@@ -366,38 +354,33 @@ MediaTsPacketParser::MediaTsPacketParser(MediaTsPacketSink& sink,
     m_continuity[pid] = ContinuityState{continuityCounter};
     m_publishedEvidence = parsed;
 
-    if (!payloadUnitStart || !hasPayload || packet.size() >= payloadOffset + 3) {
-        const bool pesStart = payloadUnitStart && hasPayload &&
-                              packet[payloadOffset] == 0 &&
-                              packet[payloadOffset + 1] == 0 &&
-                              packet[payloadOffset + 2] == 1;
-        if (m_incrementalSink) {
-            auto prefixStatus = m_incrementalSink->onPacketPrefix(MediaTsPacketPrefixView{
-                byteOffset, pid, payloadUnitStart, pesStart});
-            if (!prefixStatus) return prefixStatus;
-        }
-        m_publishedEvidence->prefixPublished = true;
-    }
-    return ::media::Status::success();
+    return publishCompletePayload(packet);
+}
+
+MediaTsPacketView MediaTsPacketParser::ParsedPacketEvidence::packetView(
+    std::span<const uint8_t> packet) const noexcept
+{
+    return {view.byteOffset, view.pid, view.payloadUnitStart, view.continuityCounter,
+            view.discontinuity, view.pcr27Mhz,
+            hasPayload ? packet.subspan(payloadOffset) : std::span<const uint8_t>{}};
+}
+
+::media::Status MediaTsPacketParser::publishCompletePayload(std::span<const uint8_t> packet)
+{
+    auto& parsed = *m_publishedEvidence;
+    if (packet.size() != m_carry.size() || !m_incrementalSink || parsed.payloadPublished)
+        return ::media::Status::success();
+    auto status = m_incrementalSink->onPacketPayload(parsed.packetView(packet));
+    if (status) parsed.payloadPublished = true;
+    return status;
 }
 
 ::media::Status MediaTsPacketParser::parsePacket(std::span<const uint8_t> packet,
                                                  uint64_t byteOffset)
 {
-    auto prefixStatus = publishIncrementalEvidence(packet, byteOffset);
-    if (!prefixStatus) return prefixStatus;
-    const auto& prefix = *m_publishedEvidence;
-    const auto& prefixView = prefix.view;
-    const bool hasPayload = prefix.hasPayload;
-    const std::size_t payloadOffset = prefix.payloadOffset;
-    const std::span<const uint8_t> payload = hasPayload
-        ? packet.subspan(payloadOffset)
-        : std::span<const uint8_t>{};
-    const MediaTsPacketView packetView{
-        byteOffset, prefixView.pid, prefixView.payloadUnitStart,
-        prefixView.continuityCounter, prefixView.discontinuity,
-        prefixView.pcr27Mhz, payload};
-    return m_sink.onPacket(packetView);
+    auto status = publishIncrementalEvidence(packet, byteOffset);
+    if (!status) return status;
+    return m_sink.onPacket(m_publishedEvidence->packetView(packet));
 }
 
 } // namespace media::ffmpeg::graph

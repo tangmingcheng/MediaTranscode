@@ -577,18 +577,13 @@ MediaTsMuxSession::maintenanceObligations(
         m_nextPcr < m_nextPsi ? m_nextPcr : m_nextPsi;
     if (masterNow < deadline) {
         return ::media::Result<AdvanceResult>::success(
-            AdvanceResult{deadline, 0});
+            AdvanceResult{deadline, 0, false});
     }
 
     // Poll advances exactly one transport deadline. The caller may poll again
     // to catch up, preserving the planned PCR cadence without turning transport
     // maintenance into a second access-unit pacing authority.
-    auto advanced = advanceThroughAvailable(deadline, masterNow);
-    if (!advanced) {
-        return ::media::Result<AdvanceResult>::failure(advanced.error());
-    }
-    return ::media::Result<AdvanceResult>::success(AdvanceResult{
-        advanced.value().nextDeadline, advanced.value().packetsWritten});
+    return advanceThroughAvailable(deadline, masterNow);
 }
 
 ::media::Status MediaTsMuxSession::retireEmission(
@@ -631,25 +626,8 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
         return advanceFailure(committed.error());
     if (!committed && (!m_following || m_pendingEmission->pendingBytes() != 0))
         return ::media::Result<AdvanceResult>::failure(committed.error());
-    if (m_pendingEmission->pendingBytes() == 0) {
-        auto scheduled = m_emissionSchedule->completeAccessUnit();
-        if (!scheduled) return advanceFailure(scheduled.error());
-        m_lastAccessUnitEmission = m_pendingEmission->notBefore();
-        if (committed) {
-            auto retired = retireEmission(*m_pendingEmission, *m_pendingObservation);
-            if (!retired) return advanceFailure(retired.error());
-        } else {
-            // Publication consumed the full schedule. Keep the sender receipt
-            // alive while the already prepared opposite track takes its turn.
-            m_retiring.emplace(RetiringEmission{
-                std::move(*m_pendingEmission), *m_pendingObservation});
-        }
-        m_pendingEmission.reset();
-        m_pendingObservation.reset();
-        m_emissionDiagnostics.recordPendingBytes(0);
-        return ::media::Result<AdvanceResult>::success(
-            AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0});
-    }
+    if (m_pendingEmission->pendingBytes() == 0)
+        return finishPendingEmission(MediaTsAccessUnitCompletion::Published);
     auto obligations = maintenanceObligations(m_nextPcr, m_nextPsi);
     if (!obligations) return advanceFailure(obligations.error());
     auto tail = m_pendingEmission->unpublishedTail(*m_emissionSchedule);
@@ -673,10 +651,18 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
     }
     if (const auto* boundary = std::get_if<MediaTsMaintenancePublicationBoundary>(&decision.value())) {
         if (masterNow < boundary->release)
-            return ::media::Result<AdvanceResult>::success(AdvanceResult{boundary->release, 0});
+            return ::media::Result<AdvanceResult>::success(AdvanceResult{boundary->release, 0, false});
         // Reserve maintenance before resuming the same PID's payload cursor.
         // The adapter drains these batches before polling the AU again.
         return advanceThroughAvailable(boundary->release, masterNow);
+    }
+    const auto observeVideoWindow = [&] {
+        m_emissionDiagnostics.recordVideoWindow(*tail.value(), masterNow,
+            m_pendingObservation->processing.canonicalSequence, m_pendingEmission->commitObservation(), m_prefixService);
+    };
+    if (std::holds_alternative<MediaTsInsufficientVideoWindow>(decision.value())) {
+        observeVideoWindow();
+        return finishPendingEmission(MediaTsAccessUnitCompletion::InsufficientVideoWindow);
     }
     const auto& prefix = std::get<MediaTsPrefixBatch>(decision.value());
     auto materialized = preparePendingPrefix(prefix);
@@ -685,8 +671,37 @@ MediaTsMuxSession::emitPendingThrough(MediaRunningTime masterNow)
             return ::media::Result<AdvanceResult>::failure(materialized.error());
         return advanceFailure(materialized.error());
     }
+    if (m_pendingObservation->stream == MediaScheduledStream::Video)
+        observeVideoWindow();
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{prefix.window.completionLimit, materialized.value()});
+        AdvanceResult{prefix.window.completionLimit, materialized.value(), false});
+}
+
+::media::Result<MediaTsMuxSession::AdvanceResult> MediaTsMuxSession::finishPendingEmission(
+    MediaTsAccessUnitCompletion completion)
+{
+    auto scheduled = m_emissionSchedule->completeAccessUnit(completion);
+    if (!scheduled) return advanceFailure(scheduled.error());
+    m_lastAccessUnitEmission = m_pendingEmission->notBefore();
+    if (completion == MediaTsAccessUnitCompletion::InsufficientVideoWindow) {
+        // No payload continuity or wire sequence was reserved. The deferred
+        // cursor and packet clock cancel together when the pending AU resets.
+        m_emissionDiagnostics.recordInsufficientVideoWindow();
+    } else if (m_pendingEmission->finished()) {
+        auto retired = retireEmission(*m_pendingEmission, *m_pendingObservation);
+        if (!retired) return advanceFailure(retired.error());
+    } else {
+        // Publication consumed the full schedule. Keep the sender receipt
+        // alive while the already prepared opposite track takes its turn.
+        m_retiring.emplace(RetiringEmission{
+            std::move(*m_pendingEmission), *m_pendingObservation});
+    }
+    m_pendingEmission.reset();
+    m_pendingObservation.reset();
+    m_preparationObservation.reset();
+    m_emissionDiagnostics.recordPendingBytes(0);
+    return ::media::Result<AdvanceResult>::success(
+        AdvanceResult{(std::min)(m_nextPcr, m_nextPsi), 0, true});
 }
 
 ::media::Result<std::size_t> MediaTsMuxSession::preparePendingPrefix(
@@ -759,7 +774,7 @@ MediaTsMuxSession::advanceThroughAvailable(
     m_lastAdvance = emitOnMaster;
     const auto deadline = m_nextPcr < m_nextPsi ? m_nextPcr : m_nextPsi;
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{deadline, packetCount.value()});
+        AdvanceResult{deadline, packetCount.value(), false});
 }
 
 ::media::Result<std::size_t>
@@ -887,7 +902,12 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
     auto minimum = m_prefixService.minimumServiceForPes(framedBytes.size(),
         packetClock.extendedPts != packetClock.extendedDts, unit.randomAccess);
     if (!minimum) return Result::failure(minimum.error());
-    if (minimum.value().mediaDuration > m_plan.transportDecodeLead()) {
+    const auto admission = planMediaTsPesAdmission(
+        unit.stream, minimum.value().mediaDuration, m_plan.transportDecodeLead());
+    if (admission == MediaTsPesAdmission::Reject ||
+        (admission == MediaTsPesAdmission::DiscardVideoUntilIdr &&
+         !m_emissionDiagnostics.snapshot().oversizedVideoAccessUnits &&
+         mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State))) {
         std::ostringstream message;
         message << "TS accepted-work admission check exceeds original deadline stage=unmaterialized_PES"
                 << " generation=" << unit.generation
@@ -903,7 +923,10 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
                 << " minimum_media_datagrams=" << minimum.value().datagrams
                 << " minimum_media_service_ns=" << minimum.value().mediaDuration.nanoseconds()
                 << " transport_window_ns=" << m_plan.transportDecodeLead().nanoseconds();
-        return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
+        if (admission == MediaTsPesAdmission::Reject)
+            return Result::failure(::media::ErrorInfo::invalidArgument(message.str()));
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+            MediaGraphDiagnosticPhase::RuntimeNode, "ts_video_infeasible " + message.str());
     }
     auto cursor = m_packetizer.beginPes(
         unit.stream, header.value(), framedBytes, unit.randomAccess);
@@ -912,7 +935,7 @@ bool MediaTsMuxSession::canPrepareFollowing() const noexcept
     auto deferred = packetCursor.deferFirstReservation();
     if (!deferred) return Result::failure(deferred.error());
     return Result::success(MediaTsPendingEmission(
-        std::move(packetCursor), unit.emitOnMaster, unit.dispatchOnMaster,
+        std::move(packetCursor), admission, unit.emitOnMaster, unit.dispatchOnMaster,
         std::move(clock).value(), m_emissionPlan.packetSizeBytes(),
         m_plan.parameters().maximumPacketsPerDatagram,
         unit.stream == MediaScheduledStream::Video && unit.videoPayload && unit.videoPayload->independentIdr()
@@ -969,7 +992,7 @@ MediaTsMuxSession::writeAccessUnit(
             "MPEG-TS master clock regressed while preparing an access unit"));
     }
     auto emissionDecision = m_emissionSchedule->beginAccessUnit(
-        unit.stream, prepared.value().pendingBytes(),
+        unit.stream, prepared.value().pendingBytes(), prepared.value().admission(),
         unit.emitOnMaster, unit.dispatchOnMaster,
         schedulingNow.value(), unit.videoPayload && unit.videoPayload->independentIdr());
     if (!emissionDecision) return advanceFailure(emissionDecision.error());
@@ -991,7 +1014,7 @@ MediaTsMuxSession::writeAccessUnit(
     // Ownership has transferred. Publication and pressure are handled by poll;
     // returning WouldBlock now would make the caller submit this AU twice.
     return ::media::Result<AdvanceResult>::success(
-        AdvanceResult{unit.emitOnMaster, advanced.value().packetsWritten});
+        AdvanceResult{unit.emitOnMaster, advanced.value().packetsWritten, false});
 }
 
 ::media::Status MediaTsMuxSession::finish()

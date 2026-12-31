@@ -6,9 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include "internal/graph/core/MediaNodeId.h"
 
 namespace media::ffmpeg::graph {
 
+class MediaGraph;
 struct MediaRealtimeGraphResourceLedgerPlan;
 struct MediaHardwareDescriptor;
 struct MediaPreparedInputRetentionStream;
@@ -27,6 +30,9 @@ struct MediaRealtimeMediaCapacityPlan final {
 
 class MediaRealtimeMediaCapacityPlanner final {
 public:
+    static ::media::Result<std::uint64_t> schedulerRetentionBytes(
+        const MediaGraph& graph, MediaNodeId encodedFanout, std::span<const MediaNodeId> subscribers,
+        const MediaRealtimeGraphResourceLedgerPlan& ledger);
     static ::media::Result<MediaRealtimeMediaCapacityPlan> plan(
         const MediaRealtimeGraphResourceLedgerPlan& ledger);
 

@@ -46,6 +46,16 @@ MediaRtpIngressBatch::entries() const noexcept
     return m_entries;
 }
 
+std::optional<MediaRtpIngressBatch> MediaRtpIngressBatch::splitPrefix(std::size_t count) noexcept
+{
+    if (!count || count >= m_entries.size()) return std::nullopt;
+    std::lock_guard lock(m_storage->leaseMutex);
+    ++m_storage->outstandingLeases;
+    auto prefix = m_entries.first(count);
+    m_entries = m_entries.subspan(count);
+    return MediaRtpIngressBatch(m_storage, prefix);
+}
+
 void MediaRtpIngressBatch::release() noexcept
 {
     if (m_storage) m_storage->releaseBatch();

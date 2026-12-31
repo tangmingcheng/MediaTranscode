@@ -51,7 +51,7 @@ namespace media::ffmpeg::graph {
         s.packetBytes -= item.admissionBytes;
         return true;
     });
-    s.protocol->resetAssembly();
+    s.protocol->resetAssembly(MediaRtpDiscontinuityReason::SequenceGap);
     s.pending.clear();
     s.protocol->requireKeyframe();
     s.lastPurge = purge;

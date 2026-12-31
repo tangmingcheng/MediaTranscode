@@ -87,10 +87,9 @@ bool validRtpStream(
         candidate.baseTimestamp == *synchronization.baseTimestamp &&
         candidate.clockRate == *synchronization.clockRate &&
         candidate.cname == *synchronization.cname &&
-        runtime.synchronization.startup.outputLeadNs &&
-        runtime.synchronization.rtpOutput &&
+        runtime.synchronization.rtpOutput && runtime.datagramTransport &&
         candidate.senderLead ==
-            *runtime.synchronization.startup.outputLeadNs &&
+            runtime.datagramTransport->encode().deployment.transportTiming.senderTransportLead &&
         candidate.rtcpReporting.steadyBaseInterval().nanoseconds() > 0 &&
         candidate.rtcpReporting.minimumAdmissionInterval() <=
             candidate.rtcpReporting.initialBaseInterval();
@@ -315,7 +314,8 @@ bool validRtpStream(
                 runtime.datagramTransport->encode().deployment.latency.targetResidence); !status) return status;
     }
     auto activation = runtime.scheduling.activationLead(runtime.protocolOutput);
-    if (!activation || activation.value() != runtime.activationOutputLead)
+    if (!activation || activation.value() != runtime.activationOutputLead ||
+        runtime.synchronization.startup.outputLeadNs != runtime.activationOutputLead)
         return invalidOutput("encoded output activation lead");
     switch (runtime.outputAdapter) {
     case MediaAvSyncOutputAdapterKind::RtspPublication:

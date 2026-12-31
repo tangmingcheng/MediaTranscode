@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
+#include "internal/graph/protocol/rtp/MediaRtpVideoDamage.h"
 #include "media_transcode/Result.h"
 
 #include <cstdint>
@@ -29,8 +30,9 @@ private:
 struct MediaRtpNalUnitBatch final {
     std::uint32_t timestamp = 0;
     bool marker = false;
-    bool discardedFragment = false;
+    std::optional<MediaRtpVideoDamage> damage;
     std::vector<MediaRtpNalUnit> nalUnits;
+    bool reservedOnly = false;
 };
 
 class MediaH264RtpNalUnitParser final {

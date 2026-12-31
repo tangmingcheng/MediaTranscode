@@ -1,17 +1,32 @@
 #pragma once
 
+#include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
+
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 namespace media::ffmpeg::graph {
 
+// A new member has no earlier partial AU. A wire gap has an unknown
+// boundary, while a damaged AU can be suppressed by its exact timestamp.
+struct MediaRtpMemberStart final {};
+struct MediaRtpDamagedAccessUnit final { std::uint32_t timestamp; };
+using MediaRtpAssemblyReset = std::variant<MediaRtpDiscontinuityReason,
+    MediaRtpMemberStart, MediaRtpDamagedAccessUnit>;
+
 class MediaRtpAccessUnitContinuity final {
 public:
-    void markLost() noexcept
+    void reset(const MediaRtpAssemblyReset& cause) noexcept
     {
-        m_waitingForBoundary = true;
+        m_waitingForBoundary = !std::holds_alternative<MediaRtpMemberStart>(cause);
         m_unprovenTimestamp.reset();
+        if (const auto* damaged = std::get_if<MediaRtpDamagedAccessUnit>(&cause))
+            m_unprovenTimestamp = damaged->timestamp;
     }
+
+    bool suppresses(std::uint32_t timestamp) const noexcept
+    { return m_unprovenTimestamp == timestamp; }
 
     bool accept(std::uint32_t timestamp) noexcept
     {

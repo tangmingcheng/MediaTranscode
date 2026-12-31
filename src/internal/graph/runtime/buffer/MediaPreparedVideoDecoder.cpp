@@ -1,4 +1,5 @@
 #include "internal/graph/builder/codec/MediaDecoderInputRetentionOptionCodec.h"
+#include "internal/graph/builder/codec/MediaDecoderOpaqueRetentionOptionCodec.h"
 #include "internal/graph/sync/lineage/MediaVideoDecodeLineageOption.h"
 #include "internal/graph/runtime/buffer/MediaPreparedVideoDecoder.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
@@ -119,6 +120,8 @@ MediaPreparedVideoDecoder::claim(const FFmpegInputStreamSnapshot& source,
     const auto& context = *m_decoder->context;
     if (auto retained = MediaDecoderInputRetentionOptionCodec::validateOpened(context, options); !retained)
         return Result::failure(retained.error());
+    if (auto retained = MediaDecoderOpaqueRetentionOptionCodec::validateOpened(context, options); !retained)
+        return Result::failure(retained.error());
     auto frameContract = MediaVideoFrameContractValidator::contractFromOptions(
         &options, "decoder.pipeline.output", "prepared decoder claim");
     if (!frameContract) return Result::failure(frameContract.error());
@@ -155,6 +158,21 @@ MediaPreparedVideoDecoder::claim(const FFmpegInputStreamSnapshot& source,
     m_decoder.reset();
     m_parameters.reset();
     return Result::success(std::move(decoder));
+}
+
+::media::Result<::media::ffmpeg::BufferRefPtr> MediaPreparedVideoDecoder::retainHardwareDevice() const
+{
+    using Result = ::media::Result<::media::ffmpeg::BufferRefPtr>;
+    std::scoped_lock lock(m_mutex);
+    if (!m_decoder) return Result::failure(::media::ErrorInfo::invalidArgument(
+        "Prepared decoder has already been claimed"));
+    if (!m_decoder->hardwareDevice || !m_decoder->hardwareDevice->data)
+        return Result::failure(::media::ErrorInfo::hardwareUnavailable(
+            "Prepared decoder has no hardware device to retain"));
+    auto device = ::media::ffmpeg::makeBufferRef(m_decoder->hardwareDevice.get());
+    if (!device) return Result::failure(::media::ErrorInfo::allocationFailed(
+        "Failed to retain prepared decoder hardware device"));
+    return Result::success(std::move(device));
 }
 
 ::media::Status MediaPreparedVideoDecoder::validateHardwareDevice(const AVBufferRef* device) const

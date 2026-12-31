@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::int64_t BitsPerKilobit = 1000;
 constexpr std::int64_t BitsPerByte = 8;
+constexpr char EffectiveCbrReencode[] = "effective_cbr_reencode";
 
 ::media::Result<std::int64_t> bitsFromKbits(int value, const char* field)
 {
@@ -59,6 +60,28 @@ std::uint64_t ceilBytes(std::int64_t bits)
 }
 
 } // namespace
+
+::media::Result<bool> MediaEncoderEmissionPreflightAdapter::advertisesCbrReencode(
+    const std::string& encoderName)
+{
+    using Result = ::media::Result<bool>;
+    const AVCodec* codec = avcodec_find_encoder_by_name(encoderName.c_str());
+    if (!codec || !codec->priv_class) {
+        return Result::failure(::media::ErrorInfo::unsupported(
+            "cannot inspect private encoder capabilities for " + encoderName));
+    }
+    // A writable super_frame_retry_bits alone says nothing about the worker.
+    const AVClass* options = codec->priv_class;
+    const AVOption* state = av_opt_find(&options, EffectiveCbrReencode,
+        nullptr, 0, AV_OPT_SEARCH_FAKE_OBJ);
+    if (!state) return Result::success(false);
+    constexpr int Readback = AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY;
+    if (state->type != AV_OPT_TYPE_INT || (state->flags & Readback) != Readback) {
+        return Result::failure(::media::ErrorInfo::unsupported(
+            "encoder CBR re-encode worker has no authoritative readback"));
+    }
+    return Result::success(true);
+}
 
 ::media::Result<int> MediaEncoderEmissionPreflightAdapter::planSuperFrameRetryBits(
     const MediaEncoderRateControlPlan& contract, MediaRational cadence)
@@ -157,6 +180,14 @@ MediaEncoderEmissionPreflightAdapter::readAfterOpen(
         plannedCadence.den <= 0 || authority.empty() || backend.empty()) {
         return Result::failure(::media::ErrorInfo::notInitialized(
             "encoder emission readback contract is incomplete"));
+    }
+    if (contract.mode == MediaRateControlMode::Cbr && contract.superFrameRetryBits) {
+        std::int64_t active = 0;
+        if (!context.priv_data ||
+            av_opt_get_int(context.priv_data, EffectiveCbrReencode, 0, &active) < 0 ||
+            active != 1) {
+            return Result::failure(conflict("CBR re-encode worker").error());
+        }
     }
     auto expectedTarget = bitsFromKbits(
         *contract.targetBitrateKbps, "target rate");

@@ -5,6 +5,7 @@ namespace media::ffmpeg::graph {
 class MediaVideoSharedSourcePlanner final {
 public:
     static ::media::Result<MediaVideoSharedSourcePlan> plan(
-        const MediaPipelineChainPlan& chain, const MediaInputVideoStreamInfo& source);
+        const MediaPipelinePlan& pipeline, const MediaInputVideoStreamInfo& source,
+        MediaVideoFrameLineageProduct frameProduct);
 };
 } // namespace media::ffmpeg::graph

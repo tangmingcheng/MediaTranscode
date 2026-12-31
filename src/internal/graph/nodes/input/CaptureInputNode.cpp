@@ -2,6 +2,7 @@
 #include "internal/graph/runtime/ffmpeg/FFmpegBufferFactory.h"
 #include "internal/graph/runtime/ffmpeg/MediaFramePayloadFootprint.h"
 #include "internal/graph/runtime/buffer/MediaSourceClockStateBuffer.h"
+#include "internal/graph/runtime/lifecycle/MediaInputActivity.h"
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <algorithm>
@@ -86,7 +87,14 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (!reservation) return Step::failure(reservation.error());
         using Clock = CaptureTiming::Clock;
         const auto beforeRead = Clock::now();
-        auto frame = audio ? m_session->readAudio(*m_audioBlock) : m_session->readVideo();
+        std::optional<std::int64_t> videoIngress;
+        auto frame = [&]() -> Result<FramePtr> {
+            if (audio) return m_session->readAudio(*m_audioBlock);
+            auto video = m_session->readVideo();
+            if (!video) return Result<FramePtr>::failure(video.error());
+            videoIngress = video.value().receivedAtNs;
+            return Result<FramePtr>::success(std::move(video.value().frame));
+        }();
         if (!frame) {
             if (frame.error().code == ErrorCode::WouldBlock) continue;
             return Step::failure(frame.error());
@@ -98,6 +106,11 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         if (timeBase.num <= 0 || timeBase.den <= 0 || av_cmp_q(timeBase, expected) != 0 ||
             frame.value()->pts == AV_NOPTS_VALUE || frame.value()->duration <= 0)
             return Step::failure(ErrorInfo::invalidArgument("capture frame differs from its planned timeline"));
+        const auto activity = context.inputActivity();
+        if (!activity) return Step::failure(ErrorInfo::notInitialized(
+            "Capture input requires runtime activity evidence"));
+        activity->observe(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            afterRead.time_since_epoch()).count());
         // STREAMON can precede the first locked picture by several frame periods.
         // Arm PCM at that first picture so the startup store only retains overlapping media.
         if (m_audioBlock && !m_audioStarted) {
@@ -145,9 +158,12 @@ Result<MediaNodeProcessResult> CaptureInputNode::onProcess(MediaGraphExecutionCo
         auto payload = FFmpegBufferFactory::wrapFrame(std::move(frame.value()), kind, MediaRuntimeLineageAllocation{});
         if (!payload) return Step::failure(payload.error());
         payload.value()->setTimeDescriptor(time);
+        auto* captured = dynamic_cast<FFmpegFrameBuffer*>(payload.value().get());
+        if (!captured) return Step::failure(ErrorInfo::internalError("Capture output requires a frame buffer"));
+        if (videoIngress) {
+            if (auto status = captured->bindVideoIngress(*videoIngress); !status) return Step::failure(status.error());
+        }
         if (m_generation) {
-            auto* captured = dynamic_cast<FFmpegFrameBuffer*>(payload.value().get());
-            if (!captured) return Step::failure(ErrorInfo::internalError("Capture output requires a frame buffer"));
             if (auto status = captured->bindCaptureClock(*m_generation); !status) return Step::failure(status.error());
         }
         if (auto status = reservation.value().attachTo(*payload.value()); !status)

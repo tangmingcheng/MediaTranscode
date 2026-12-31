@@ -29,7 +29,8 @@ enum class MediaDatagramTransmitAttempt {
 enum class MediaDatagramWritableWaitResult {
     Writable = 1,
     TimedOut = 2,
-    Stopped = 3
+    Stopped = 3,
+    EventsPending = 4
 };
 
 enum class MediaDatagramTransmitTimestampAvailability {

@@ -1,4 +1,5 @@
 #include "internal/graph/nodes/video/MediaVideoFrameReadinessBinding.h"
+#include "internal/graph/nodes/video/MediaVideoFrameReadinessPlanCodec.h"
 #include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 
@@ -71,6 +72,7 @@ void VideoFilterLineageState::clearGenerationLineage() noexcept
     pendingObservation.reset();
     pendingFrame.reset();
     pendingInputAllocations.reset();
+    singleInputIngressNs.reset();
     acceptedInputOutputCount.reset();
     pendingPayloadCredit.reset();
     pendingLineage.reset();
@@ -138,8 +140,10 @@ VideoFilterNode::VideoFilterNode(MediaNodeId nodeId)
 
 VideoFilterNode::VideoFilterNode(
     MediaNodeId nodeId,
-    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry)
+    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
+    MediaVideoFilterTimingAuthority timing)
     : FFmpegNodeRuntime(nodeId, staticKind(), "VideoFilterNode")
+    , m_lineageIdentity(mediaVideoFilterLineageIdentity(timing))
     , m_lineageRegistry(std::move(lineageRegistry))
     , m_lineageState(std::make_shared<VideoFilterLineageState>(
           m_lineageRegistry))
@@ -150,11 +154,6 @@ VideoFilterNode::VideoFilterNode(
 MediaNodeKind VideoFilterNode::staticKind() noexcept
 {
     return MediaNodeKind::VideoFilter;
-}
-
-std::string_view VideoFilterNode::generationPurgeIdentity() noexcept
-{
-    return "video_filter";
 }
 
 std::shared_ptr<MediaAvGenerationPurgeTarget>
@@ -182,6 +181,17 @@ bool VideoFilterNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
         "VideoFilterNode requires planned execution options"));
     auto execution = MediaVideoFilterExecutionPlanCodec::decode(*options);
     if (!execution) return ::media::Status::failure(execution.error());
+    auto readiness = MediaVideoFrameReadinessPlanCodec::decode(*options);
+    if (!readiness) return ::media::Status::failure(readiness.error());
+    // Only a readiness producer publishes ownership of consumed allocations.
+    // Input/output cardinality is independently enforced for ingress timing.
+    m_captureInputReferences = execution.value().inputConsumption.has_value() && readiness.value().has_value();
+    if (m_captureInputReferences && !sourceReferenceResource())
+        return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "Immediate readiness producer requires a planned input reference resource"));
+    if (m_lineageRegistry && m_lineageIdentity != mediaVideoFilterLineageIdentity(execution.value().timing))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Video filter execution differs from its registered lineage role"));
     if (execution.value().output.filterDescription != options->value("filter.pipeline.filter"))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "VideoFilterNode filter description differs from its execution authority"));
@@ -190,7 +200,9 @@ bool VideoFilterNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
             "VideoFilterNode display points require a planned lineage registry"));
     m_executionPlan = std::move(execution).value();
     if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint &&
-        !sourceReferenceResource())
+        (!sourceLineageResource() ||
+         (m_executionPlan->timing == MediaVideoFilterTimingAuthority::PreparedEncoderMetadata &&
+          !sourceReferenceResource())))
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
             "Display filter requires its exact source allocation owner"));
     auto input = MediaVideoFrameContractValidator::contractFromOptions(
@@ -453,7 +465,8 @@ void VideoFilterNode::resetRuntimeState() noexcept
     request.options = nodeOptions(context);
     request.firstFrame = firstFrame;
     request.inputTimeBase = toAVRational(inputTimeBase);
-    if (!displayPoints) request.inputFrameRate = inputFrameRate;
+    if (!displayPoints || m_executionPlan->timing == MediaVideoFilterTimingAuthority::SourceFrame)
+        request.inputFrameRate = inputFrameRate;
     request.sampleAspectRatio = pixelAspect;
 
     filterLog(MediaGraphDiagnosticLevel::State,
@@ -514,8 +527,13 @@ void VideoFilterNode::resetRuntimeState() noexcept
     if (m_lineageRegistry) {
         if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint)
             pendingLineage = MediaCodecLineage{FFmpegFrameView::displayLineage(buffer)};
-        else
-            pendingLineage = MediaCodecLineage{FFmpegFrameView::canonicalLineage(buffer)};
+        else {
+            const auto* input = dynamic_cast<const MediaCanonicalVideoFrameBuffer*>(buffer.get());
+            if (!input) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Canonical video filter requires a canonical input frame"));
+            pendingLineage = MediaVideoIngressLineage{
+                input->lineage(), FFmpegFrameView::videoIngressNs(buffer), input->presentationProgress()};
+        }
         if (auto status = validateMediaCodecLineage(*pendingLineage); !status) return status;
         auto disposition = m_lineageState->classifyObservation(
             mediaCodecLineageGeneration(*pendingLineage));
@@ -583,6 +601,10 @@ void VideoFilterNode::resetRuntimeState() noexcept
     m_lineageState->pendingObservation = mediaSourceVideoObservationFacts(buffer);
     if (m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::Input, *m_lineageState->pendingObservation);
+    // Only an immediate, one-input/one-output plan can associate by this
+    // slot. Delayed filters cannot inherit the most recently submitted time.
+    if (m_executionPlan->inputConsumption)
+        m_lineageState->singleInputIngressNs = FFmpegFrameView::videoIngressNs(buffer);
     m_lineageState->pendingFrame = std::move(pendingFrame);
     m_lineageState->pendingPayloadCredit = inputPayloadCredit;
     m_lineageState->pendingLineage = std::move(pendingLineage);
@@ -642,9 +664,11 @@ void VideoFilterNode::resetRuntimeState() noexcept
         auto reserved = context.reservePayload(nodeId(), MediaStreamKind::Video, MediaPayloadKind::Frame);
         if (!reserved) return ::media::Status::failure(reserved.error());
         firstOutput.emplace(std::move(reserved).value());
-        auto references = MediaFfmpegPayloadReferences::capture(*m_lineageState->pendingFrame, sourceReferenceResource());
-        if (!references) return ::media::Status::failure(references.error());
-        m_lineageState->pendingInputAllocations = std::move(references).value();
+        if (m_captureInputReferences) {
+            auto references = MediaFfmpegPayloadReferences::capture(*m_lineageState->pendingFrame, sourceReferenceResource());
+            if (!references) return ::media::Status::failure(references.error());
+            m_lineageState->pendingInputAllocations = std::move(references).value();
+        }
     }
     auto failure = MediaVideoFrameReadinessBinding::guard(nodeOptions(context));
     if (!failure) return ::media::Status::failure(failure.error());
@@ -723,6 +747,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
                         "Immediate filter consumption requires exactly one output per accepted input"));
                 m_lineageState->acceptedInputOutputCount.reset();
                 m_lineageState->pendingInputAllocations.reset();
+                m_lineageState->singleInputIngressNs.reset();
             }
             failure.value().release();
             if (ret == AVERROR_EOF) m_lineageState->filterEof = true;
@@ -736,7 +761,7 @@ void VideoFilterNode::resetRuntimeState() noexcept
         if (m_executionPlan->inputConsumption) {
             if (!m_lineageState->acceptedInputOutputCount ||
                 *m_lineageState->acceptedInputOutputCount != 0 ||
-                !m_lineageState->pendingInputAllocations)
+                (m_captureInputReferences && !m_lineageState->pendingInputAllocations))
                 return ::media::Status::failure(::media::ErrorInfo::invalidArgument("Immediate filter produced output outside its admitted single-input consumption"));
             ++*m_lineageState->acceptedInputOutputCount;
         }
@@ -778,17 +803,28 @@ void VideoFilterNode::resetRuntimeState() noexcept
     m_rgaFrames += m_filterImplementation == MediaVideoFilterImplementation::Rga
         ? 1U : 0U;
     m_softwareFrames += outputFacts.value().software ? 1U : 0U;
+    auto receivedAtNs = m_lineageState->singleInputIngressNs;
     std::shared_ptr<const MediaCanonicalLineage> lineage;
     std::shared_ptr<const MediaVideoDisplayLineage> display;
+    std::optional<MediaVideoPresentationProgress> progress;
     if (m_lineageRegistry) {
         if (m_executionPlan->frameProduct == MediaVideoFrameLineageProduct::SourceDisplayPoint) {
             auto resolved = m_lineageRegistry->resolveOutput<MediaVideoDisplayLineage>(frame->opaque_ref, nullptr);
             if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Status::failure(resolved.error()); }
             if (resolved.value()) display = std::move(*resolved.value());
         } else {
-            auto resolved = m_lineageRegistry->resolveOutput<MediaCanonicalLineage>(frame->opaque_ref, nullptr);
+            // A delayed output carries its own input token, independent of the current submission.
+            auto resolved = m_lineageRegistry->resolveOutput<MediaVideoIngressLineage>(frame->opaque_ref, nullptr);
             if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Status::failure(resolved.error()); }
-            if (resolved.value()) lineage = std::move(*resolved.value());
+            if (resolved.value()) {
+                auto& input = *resolved.value();
+                auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&input.origin);
+                if (!canonical) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "Canonical video filter requires a canonical input token"));
+                lineage = std::move(*canonical);
+                receivedAtNs = input.receivedAtNs;
+                progress = input.presentationProgress;
+            }
         }
         av_buffer_unref(&frame->opaque_ref);
         if (!lineage && !display) { m_sourceVideoObservation.unresolved(); return ::media::Status::success(); }
@@ -802,11 +838,14 @@ void VideoFilterNode::resetRuntimeState() noexcept
                 display->presentation < *m_lineageState->lastDisplayPresentation))
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "VideoFilterNode spatial filter changed display timing or order"));
+        // The selected picture may have been reordered by the decoder.
+        receivedAtNs = display->receivedAtNs;
         m_lineageState->lastDisplaySequence = display->decodedSequence;
         m_lineageState->lastDisplayPresentation = display->presentation;
     }
     failure.value().release(); // publish owns the moved frame and failure scope.
-    auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), m_lineageState->pendingInputAllocations);
+    auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(),
+        m_lineageState->pendingInputAllocations, receivedAtNs);
     if (!buffer) {
         return ::media::Status::failure(buffer.error());
     }
@@ -840,12 +879,12 @@ void VideoFilterNode::resetRuntimeState() noexcept
 
     MediaBufferRef output = buffer.value();
     if (lineage) {
-        auto canonical = MediaCanonicalVideoFrameBuffer::create(output, std::move(lineage), std::nullopt);
+        auto canonical = MediaCanonicalVideoFrameBuffer::create(output, std::move(lineage), progress);
         if (!canonical) return ::media::Status::failure(canonical.error());
         output = std::move(canonical).value();
     } else if (display) {
         auto source = MediaVideoDecodeBuffer::withDisplayLineage(
-            *sourceReferenceResource(), output, std::move(display));
+            *sourceLineageResource(), output, std::move(display));
         if (!source) return ::media::Status::failure(source.error());
         output = std::move(source).value();
     }

@@ -101,8 +101,7 @@ catch (const std::bad_alloc&) {
             prepared.output = std::monostate{};
         }
     }
-    const bool evidencePublished = std::holds_alternative<MediaRtcpClockEvidence>(prepared.output);
-    return Result::success({std::move(prepared), std::move(schedule), evidencePublished, std::nullopt, false});
+    return Result::success({std::move(prepared), std::move(schedule), false, std::nullopt, false});
 }
 
 ::media::Result<MediaRtpPreparedClockObservation> MediaRtpInputClockSession::prepareClockTransition(std::int64_t now) const
@@ -136,7 +135,9 @@ catch (const std::bad_alloc&) {
 {
     auto prepared = m_tracker.prepareMemberRetirement(expectedIngressGeneration, expectedSsrc, reason, observedAtNs);
     if (!prepared) return ::media::Result<MediaRtpPreparedClockObservation>::failure(prepared.error());
-    return materializeObservation(std::move(prepared).value());
+    auto observation = materializeObservation(std::move(prepared).value());
+    if (observation) observation.value().memberRetired = true;
+    return observation;
 }
 
 ::media::Result<int> MediaRtpInputClockSession::receiveTimeoutMs(

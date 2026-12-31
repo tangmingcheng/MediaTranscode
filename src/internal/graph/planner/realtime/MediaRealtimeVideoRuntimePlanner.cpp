@@ -10,6 +10,7 @@
 #include "internal/graph/protocol/sdp/MediaRtpSdpDescription.h"
 #include "internal/graph/protocol/rtp/MediaRtcpWireGeometry.h"
 
+#include "internal/graph/utils/MediaCheckedArithmetic.h"
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -296,6 +297,48 @@ MediaVideoLineageEdgePolicySet planLineageEdges(
 
 } // namespace
 
+::media::Result<MediaEdgePolicy> MediaRealtimeVideoRuntimePlanner::planSchedulerInput(
+    MediaGraphQueueParameters queues, const MediaRealtimeVideoStartupPlan& startup,
+    const MediaRealtimeVideoTimingPlan& timing, const MediaRealtimeVideoSchedulingPlan& schedule)
+{
+    using Result = ::media::Result<MediaEdgePolicy>;
+    auto steady = schedule.transportLead.checkedAdd(schedule.protocolPreparationLead);
+    if (!steady) return Result::failure(steady.error());
+    auto hold = schedule.activationLead.checkedSubtract(steady.value());
+    if (!hold) return Result::failure(hold.error());
+    const auto rate = timing.outputFrameRate;
+    if (hold.value().nanoseconds() < 0 || rate.num <= 0 || rate.den <= 0 ||
+        !schedule.pacingEnabled || queues.packet != startup.packetCapacity)
+        return Result::failure(::media::ErrorInfo::invalidArgument("Invalid video scheduler input window"));
+    // Preflight replay can produce pictures without waiting a frame period.
+    // Add its burst to steady residence and the initial release hold.
+    auto bytes = startup.byteCapacity;
+    if (timing.packetTimingMode == MediaRealtimeVideoPacketTimingMode::PlannedCadence &&
+        (hold.value().nanoseconds() > 0 || schedule.replayPictures)) {
+        using Math = MediaCheckedArithmetic;
+        auto scale = Math::multiply(rate.den, 1'000'000'000ULL, "video scheduler cadence denominator");
+        if (!scale) return Result::failure(scale.error());
+        auto activation = Math::ceilScale(hold.value().nanoseconds(), rate.num, scale.value(), "activation pictures");
+        if (!activation) return Result::failure(activation.error());
+        auto extra = Math::add(activation.value(), schedule.replayPictures, "scheduler startup pictures");
+        if (!extra) return Result::failure(extra.error());
+        auto slots = Math::add(queues.packet, extra.value(), "video scheduler input slots");
+        if (!slots) return Result::failure(slots.error());
+        if (slots.value() > (std::numeric_limits<std::size_t>::max)())
+            return Result::failure(::media::ErrorInfo::invalidArgument("Video scheduler input exceeds size_t"));
+        auto payload = Math::multiply(extra.value(), startup.maximumUnitBytes, "scheduler startup picture bytes");
+        if (!payload) return Result::failure(payload.error());
+        auto total = Math::add(bytes, payload.value(), "video scheduler input bytes");
+        if (!total) return Result::failure(total.error());
+        queues.packet = static_cast<std::size_t>(slots.value());
+        bytes = total.value();
+    }
+    auto policies = MediaRealtimeEdgePolicyPlanner::planWithSynchronizedPacketMemoryBudget(
+        queues, bytes, queues.packet);
+    if (!policies) return Result::failure(policies.error());
+    return Result::success(std::move(policies).value().synchronizedPacket);
+}
+
 ::media::Result<MediaRealtimeVideoRuntimePlan>
 MediaRealtimeVideoRuntimePlanner::plan(
     MediaRealtimeRtpTranscodePlanningDraft& outer,
@@ -303,7 +346,8 @@ MediaRealtimeVideoRuntimePlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     MediaRational sourceTimeBase,
     MediaRational outputFrameRate,
-    const MediaPreparedRealtimeEmissionSet& preparedEmission)
+    const MediaPreparedRealtimeEmissionSet& preparedEmission,
+    const std::optional<MediaRtspPublicationPlan>& publication, std::uint64_t replayPictures)
 {
     if (!sourceTimeBase.isKnown() || sourceTimeBase.num <= 0 ||
         sourceTimeBase.den <= 0 || !outputFrameRate.isKnown() ||
@@ -359,12 +403,15 @@ MediaRealtimeVideoRuntimePlanner::plan(
         planLineageEdges(edgePolicies, startup.value());
 
     if (request.output.transport == MediaOutputTransportKind::RtspPublish) {
+        if (!publication || !publication->valid() || publication->url != request.output.url)
+            return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(
+                ::media::ErrorInfo::invalidArgument("Missing or inconsistent RTSP publication plan"));
         const auto zero = MediaRunningTime::fromNanoseconds(0);
         return ::media::Result<MediaRealtimeVideoRuntimePlan>::success({
             std::move(startup).value(),
             {sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode},
-            {false, zero, zero, zero, zero, InitialVideoGeneration}, MediaProtocolOutputSessionKey(request.mediaId),
-            output.packetCopyNormalizationRequired, MediaRtspPublicationPlan::interleavedTcp(request.output.url),
+            {false, zero, zero, zero, zero, InitialVideoGeneration, 0, std::nullopt}, MediaProtocolOutputSessionKey(request.mediaId),
+            output.packetCopyNormalizationRequired, *publication,
             std::nullopt, outer.queues, std::move(edgePolicies), std::move(lineageEdgePolicies), outer.threadingPolicy});
     }
     std::optional<MediaRealtimeVideoOutputAdapterPlan> adapter;
@@ -460,18 +507,15 @@ MediaRealtimeVideoRuntimePlanner::plan(
             lookahead ? ::media::ErrorInfo::invalidArgument("Video cadence lookahead is below clock resolution")
                       : lookahead.error());
     }
+    const MediaRealtimeVideoTimingPlan timing{sourceTimeBase, outputFrameRate, scheduledPacketTimeBase, packetTimingMode};
+    MediaRealtimeVideoSchedulingPlan schedule{true, lookahead.value(), *activationOutputLead, *transportLead,
+        protocolPreparationLead, InitialVideoGeneration, replayPictures, std::nullopt};
+    auto input = planSchedulerInput(outer.queues, startup.value(), timing, schedule);
+    if (!input) return ::media::Result<MediaRealtimeVideoRuntimePlan>::failure(input.error());
+    schedule.inputPolicy = std::move(input).value();
     return ::media::Result<MediaRealtimeVideoRuntimePlan>::success(
         MediaRealtimeVideoRuntimePlan{
-            std::move(startup).value(),
-            MediaRealtimeVideoTimingPlan{
-                sourceTimeBase,
-                outputFrameRate,
-                scheduledPacketTimeBase,
-                packetTimingMode},
-            MediaRealtimeVideoSchedulingPlan{
-                true, lookahead.value(), *activationOutputLead, *transportLead,
-                protocolPreparationLead,
-                InitialVideoGeneration},
+            std::move(startup).value(), timing, std::move(schedule),
             MediaProtocolOutputSessionKey(request.mediaId),
             output.packetCopyNormalizationRequired,
             std::move(*adapter),

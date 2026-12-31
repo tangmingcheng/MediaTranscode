@@ -1,4 +1,5 @@
 #include "internal/graph/planner/realtime/MediaNodeReferenceRetentionPlanner.h"
+#include "internal/graph/planner/realtime/MediaVideoDisplayGridStoragePlanner.h"
 #include "internal/graph/planner/realtime/MediaFinalGraphResourceLedgerCompiler.h"
 #include "internal/graph/planner/realtime/MediaProtocolGenerationStoragePlanner.h"
 
@@ -10,6 +11,7 @@
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/threading/MediaRuntimeBranch.h"
+#include "internal/graph/runtime/threading/MediaExecutionCompletionSignal.h"
 #include "internal/graph/runtime/threading/MediaGraphThreadedExecutor.h"
 #include "internal/graph/runtime/network/MediaDatagramServiceScopeArbiter.h"
 #include "internal/graph/nodes/output/MediaDatagramTransportPlanSourceNodePlanCodec.h"
@@ -18,7 +20,6 @@
 #include "internal/graph/time/MediaClockDomainIdentity.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageStagePreparation.h"
 #include "internal/graph/nodes/video/VideoDecodeNode.h"
-#include "internal/graph/nodes/video/VideoFilterNode.h"
 #include "internal/graph/nodes/video/VideoEncodeNode.h"
 #include "internal/graph/runtime/resource/MediaPmrContainerGeometry.h"
 #include "internal/graph/runtime/resource/MediaSharedAllocationGeometryProbe.h"
@@ -50,6 +51,7 @@ bool productionRealtimeNode(MediaNodeKind kind) noexcept
     case MediaNodeKind::StreamSplit:
     case MediaNodeKind::PacketFanout:
     case MediaNodeKind::FrameRoute:
+    case MediaNodeKind::VideoPresentation:
     case MediaNodeKind::VideoOutputFanout:
     case MediaNodeKind::EncodedVideoOutputFanout:
     case MediaNodeKind::VideoDecode:
@@ -249,10 +251,6 @@ compileLedger(
     ledger.terminalControlObjects = 0;
     std::uint64_t videoFrameEdgeSurfaces = 0;
     std::uint64_t pipelinePendingSurfaces = 0;
-    const bool hasVideoFilter = std::any_of(
-        graph.nodes().begin(), graph.nodes().end(), [&](const MediaNode& node) {
-            return selected(node.id) && node.kind == MediaNodeKind::VideoFilter;
-        });
 
     try {
         ledger.entries.reserve(graph.edges().size() + graph.nodes().size());
@@ -335,6 +333,10 @@ compileLedger(
         if (!workers) return Result::failure(workers.error());
         if (auto reserved = reserveFixedStorage("execution-worker-owners", workers.value(), memberCount,
                 "one worker object+fixed owner slot+fixed scheduler rollback identity per executing node"); !reserved)
+            return Result::failure(reserved.error());
+        if (auto reserved = reserveFixedStorage("execution-completion-signal",
+                sizeof(MediaExecutionCompletionSignal), 1,
+                "one unique lifecycle condition per compiled context, including extracted segments"); !reserved)
             return Result::failure(reserved.error());
         // Each context owns its index nodes. Extraction copies these indices
         // while sharing the original wakeup/token allocations, whose root
@@ -427,6 +429,8 @@ compileLedger(
                 "service member shared ownership allocator/control-block bookkeeping bytes");
         }
 
+        std::vector<MediaVideoRegistryResidence> videoRegistries;
+        std::vector<std::pair<MediaNodeId, MediaVideoDisplayGridPlan>> displayGrids;
         for (const auto& node : graph.nodes()) {
             if (!selected(node.id)) continue;
             if (node.kind == MediaNodeKind::AudioEncode && node.options.has("audio.lineage.encoder_metadata_bytes")) {
@@ -439,13 +443,19 @@ compileLedger(
             std::string_view identity;
             switch (node.kind) {
             case MediaNodeKind::VideoDecode: identity = VideoDecodeNode::generationPurgeIdentity(); break;
-            case MediaNodeKind::VideoFilter: identity = VideoFilterNode::generationPurgeIdentity(); break;
+            case MediaNodeKind::VideoFilter: {
+                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+                if (!execution) return Result::failure(execution.error());
+                identity = mediaVideoFilterLineageIdentity(execution.value().timing);
+                break;
+            }
             case MediaNodeKind::VideoEncode: identity = VideoEncodeNode::generationPurgeIdentity(); break;
             default: continue;
             }
             auto capacity = prepareMediaVideoLineageStageCapacity(node, identity);
             if (!capacity) return Result::failure(capacity.error());
             if (!capacity.value()) continue; // Runtime factory creates no registry in this case.
+            videoRegistries.push_back({node.id, *capacity.value()});
             auto storage = MediaCodecLineageRegistry::runtimeStorage(*capacity.value());
             if (!storage) return Result::failure(storage.error());
             if (auto reserved = reserveFixedStorage("lineage-registry:" + std::to_string(node.id.value),
@@ -607,12 +617,24 @@ compileLedger(
             }
             std::vector<std::uint64_t> incidentCapacities;
             std::string filterInputRetentionAuthority;
+            std::optional<std::uint64_t> acquiringCapacity, descriptorCapacity, filterRetainedInputs;
             std::uint64_t retainedVideoSurfaces = 0;
-            if (node.kind == MediaNodeKind::VideoFrameRate &&
-                !hasVideoFilter) {
-                retainedVideoSurfaces = 2;
-            } else if (node.kind == MediaNodeKind::VideoFilter) {
-                retainedVideoSurfaces = 1;
+            // Only storage retained on the encoder side of this branch belongs to its pool.
+            if (node.kind == MediaNodeKind::VideoFilter) {
+                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
+                if (!execution) return Result::failure(execution.error());
+                filterRetainedInputs = execution.value().output.maximumRetainedInputFrames;
+                filterInputRetentionAuthority = execution.value().output.inputRetentionAuthority;
+                if (execution.value().timing == MediaVideoFilterTimingAuthority::PreparedEncoderMetadata)
+                    retainedVideoSurfaces = 1;
+            } else if (node.kind == MediaNodeKind::VideoFrameRate) {
+                for (const auto& edge : graph.edges()) {
+                    if (edge.from.nodeId != node.id || edge.payloadKind != MediaPayloadKind::Frame) continue;
+                    const auto* target = graph.findNode(edge.to.nodeId);
+                    if (!target) return Result::failure(::media::ErrorInfo::invalidArgument(
+                        "Frame rate output lacks a downstream surface owner"));
+                    if (target->kind != MediaNodeKind::VideoFilter) retainedVideoSurfaces = 2;
+                }
             } else if (node.kind == MediaNodeKind::VideoPreparation) {
                 // Pending input is moved into the reservation, not copied pixels.
                 retainedVideoSurfaces = 1;
@@ -630,7 +652,6 @@ compileLedger(
                 if (edge.from.nodeId == node.id || edge.to.nodeId == node.id)
                     incidentCapacities.push_back(static_cast<std::uint64_t>(edge.policy.queuePolicy.capacity));
             }
-            std::optional<std::uint64_t> acquiringCapacity, descriptorCapacity, filterRetainedInputs;
             if (node.kind == MediaNodeKind::RtpPacketClockBinder) {
                 auto acquiring = optionUnsigned(node, "rtp_clock_binder.acquiring_capacity");
                 if (!acquiring) return Result::failure(acquiring.error());
@@ -641,16 +662,23 @@ compileLedger(
                 if (!descriptors) return Result::failure(descriptors.error());
                 descriptorCapacity = descriptors.value();
             }
-            if (node.kind == MediaNodeKind::VideoFilter) {
-                auto execution = MediaVideoFilterExecutionPlanCodec::decode(node.options);
-                if (!execution) return Result::failure(execution.error());
-                filterRetainedInputs = execution.value().output.maximumRetainedInputFrames;
-                filterInputRetentionAuthority = execution.value().output.inputRetentionAuthority;
-            }
             auto nodeRetention = MediaNodeReferenceRetentionPlanner::plan({node.kind, incidentCapacities,
                 acquiringCapacity, descriptorCapacity, filterRetainedInputs});
             if (!nodeRetention) return Result::failure(nodeRetention.error());
             auto retainedRefs = nodeRetention.value();
+            if (node.kind == MediaNodeKind::VideoFrameRate) {
+                auto grid = prepareMediaVideoDisplayGrid(node);
+                if (!grid) return Result::failure(grid.error());
+                if (grid.value()) {
+                    auto retained = Arithmetic::add(retainedRefs, grid.value()->maximumPendingFrames,
+                        "display grid pending frame wrappers");
+                    if (!retained) return Result::failure(retained.error());
+                    retained = Arithmetic::add(retained.value(), 1, "display grid previous frame reference");
+                    if (!retained) return Result::failure(retained.error());
+                    retainedRefs = retained.value();
+                    displayGrids.emplace_back(node.id, std::move(*grid.value()));
+                }
+            }
             if (node.kind == MediaNodeKind::CaptureInput) {
                 auto slots = optionUnsigned(node, "capture.buffer_count");
                 if (!slots) return Result::failure(slots.error());
@@ -712,6 +740,29 @@ compileLedger(
                 retainedRefs = retained.value();
             }
             std::uint64_t nodePayload = 0;
+            if (node.kind == MediaNodeKind::MpegTsDemux) {
+                for (const auto* track : {"video", "audio"}) {
+                    const std::string prefix = std::string("mpegts.initial_acquiring_") + track;
+                    auto packets = optionUnsigned(node, (prefix + "_packet_capacity").c_str());
+                    auto bytes = optionUnsigned(node, (prefix + "_byte_capacity").c_str());
+                    auto unit = optionUnsigned(node,
+                        (std::string("mpegts.maximum_acquiring_") + track + "_packet_bytes").c_str());
+                    if (!packets || !bytes || !unit) return Result::failure(
+                        !packets ? packets.error() : !bytes ? bytes.error() : unit.error());
+                    if (std::string_view(track) == "audio" && !packets.value() &&
+                        !bytes.value() && !unit.value()) continue;
+                    auto product = Arithmetic::multiply(packets.value(), unit.value(), "TS retained PES bytes");
+                    if (!product) return Result::failure(product.error());
+                    if (!bytes.value() || product.value() != bytes.value())
+                        return Result::failure(::media::ErrorInfo::invalidArgument(
+                            "MPEG-TS clock acquisition requires consistent PES retention bounds"));
+                    auto refs = Arithmetic::add(retainedRefs, packets.value(), "TS clock replay references");
+                    auto totalBytes = Arithmetic::add(nodePayload, bytes.value(), "TS clock replay storage");
+                    if (!refs || !totalBytes) return Result::failure(!refs ? refs.error() : totalBytes.error());
+                    retainedRefs = refs.value();
+                    nodePayload = totalBytes.value();
+                }
+            }
             if (node.kind == MediaNodeKind::RawRtpInput) {
                 auto ingressBytes = optionUnsigned(
                     node, "rtp.ingress.batch_byte_capacity");
@@ -738,9 +789,22 @@ compileLedger(
                 false,
                 node.kind == MediaNodeKind::RawRtpInput
                     ? (nodePayload ? "final-node-port-retention+planned-raw-rtp-ingress-arena" : "final-node-port-retention+shared-prepared-ingress-arena")
+                    : node.kind == MediaNodeKind::MpegTsDemux
+                    ? "final-node-port-retention+planned-TS-clock-replay"
                     : "conservative-final-node-port-retention" +
                         (filterInputRetentionAuthority.empty() ? std::string{}
                             : "+source-filter-input-cache:" + filterInputRetentionAuthority), {}, {}, node.id, std::nullopt, MediaFinalGraphReferenceKind::Node});
+        }
+        for (const auto& [id, grid] : displayGrids) {
+            auto metadata = MediaVideoDisplayGridStoragePlanner::plan(graph, id, grid,
+                {ledger.entries, ledger.startupEventMedia, ledger.startupNodeMedia}, videoRegistries);
+            if (!metadata) return Result::failure(metadata.error());
+            if (auto status = reserveFixedStorage("display-grid:" + std::to_string(id.value),
+                    metadata.value(), grid.maximumPendingFrames,
+                    "reachable AU, decoder display, frame history, output intervals and contribution storage"); !status)
+                return Result::failure(status.error());
+            ledger.entries.back().referenceKind = MediaFinalGraphReferenceKind::RetainingGroup;
+            ledger.entries.back().retentionNodes = {id};
         }
     } catch (const std::bad_alloc&) {
         return Result::failure(::media::ErrorInfo::allocationFailed(

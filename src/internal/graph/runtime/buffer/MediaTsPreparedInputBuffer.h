@@ -6,18 +6,22 @@
 
 #include <functional>
 #include <memory>
+#include <variant>
 
 namespace media::ffmpeg::graph {
 
 using MediaTsRuntimeSessionFactory = std::function<
     ::media::Result<std::unique_ptr<MediaTsDemuxSession>>()>;
 
+struct MediaTsReusePreflight final {};
+using MediaTsSessionHandoff = std::variant<MediaTsReusePreflight, MediaTsRuntimeSessionFactory>;
+
 class MediaTsPreparedInputBuffer final : public MediaBuffer,
                                          public FFmpegInputSnapshotBuffer {
 public:
     static ::media::Result<std::unique_ptr<MediaTsPreparedInputBuffer>> create(
         std::unique_ptr<MediaTsDemuxSession> preflightSession,
-        MediaTsRuntimeSessionFactory runtimeSessionFactory);
+        MediaTsSessionHandoff handoff);
 
     MediaBufferType type() const noexcept override;
     const std::vector<FFmpegInputStreamSnapshot>& streamSnapshots() const noexcept;

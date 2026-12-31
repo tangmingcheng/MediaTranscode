@@ -26,6 +26,8 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
+class MediaFfmpegPayloadReferences;
+
 class MediaGraphPayloadCreditLease;
 
 class VideoFilterLineageState final : public MediaVideoLineageState {
@@ -51,6 +53,7 @@ public:
     ::media::ffmpeg::FramePtr pendingFrame;
     std::shared_ptr<const MediaFfmpegPayloadReferences> pendingInputAllocations;
     std::optional<std::size_t> acceptedInputOutputCount;
+    std::optional<std::int64_t> singleInputIngressNs;
     std::shared_ptr<MediaGraphPayloadCreditLease> pendingPayloadCredit;
     std::optional<MediaCodecLineage> pendingLineage;
     std::optional<MediaSourceVideoObservationFacts> pendingObservation;
@@ -77,9 +80,10 @@ public:
     explicit VideoFilterNode(MediaNodeId nodeId);
     VideoFilterNode(
         MediaNodeId nodeId,
-        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry);
+        std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
+        MediaVideoFilterTimingAuthority timing);
     static MediaNodeKind staticKind() noexcept;
-    static std::string_view generationPurgeIdentity() noexcept;
+    std::string_view generationPurgeIdentity() const noexcept { return m_lineageIdentity; }
     std::shared_ptr<MediaAvGenerationPurgeTarget>
     generationPurgeTarget() const noexcept;
     ::media::Status start(MediaGraphExecutionContext& context) override;
@@ -111,11 +115,13 @@ private:
     void resetRuntimeState() noexcept;
 
 private:
+    const std::string_view m_lineageIdentity;
     std::shared_ptr<MediaCodecLineageRegistry> m_lineageRegistry;
     std::shared_ptr<VideoFilterLineageState> m_lineageState;
     bool m_firstInputDiagnosticEmitted = false;
     bool m_firstOutputDiagnosticEmitted = false;
     std::optional<MediaVideoFilterExecutionPlan> m_executionPlan;
+    bool m_captureInputReferences = false;
     std::optional<MediaHardwareDescriptor> m_inputContract;
     std::optional<MediaHardwareDescriptor> m_outputContract;
     std::uint64_t m_drmPrimeInputFrames = 0;

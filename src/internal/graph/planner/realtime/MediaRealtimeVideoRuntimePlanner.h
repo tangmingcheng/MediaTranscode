@@ -12,13 +12,17 @@ struct MediaRealtimeOutputPlanningDraft;
 
 class MediaRealtimeVideoRuntimePlanner final {
 public:
+    static ::media::Result<MediaEdgePolicy> planSchedulerInput(
+        MediaGraphQueueParameters queues, const MediaRealtimeVideoStartupPlan& startup,
+        const MediaRealtimeVideoTimingPlan& timing, const MediaRealtimeVideoSchedulingPlan& schedule);
     static ::media::Result<MediaRealtimeVideoRuntimePlan> plan(
         MediaRealtimeRtpTranscodePlanningDraft& outer,
         MediaRealtimeOutputPlanningDraft output,
         const MediaRealtimeRtpTranscodeRequest& request,
         MediaRational sourceTimeBase,
         MediaRational outputFrameRate,
-        const MediaPreparedRealtimeEmissionSet& preparedEmission);
+        const MediaPreparedRealtimeEmissionSet& preparedEmission,
+        const std::optional<MediaRtspPublicationPlan>& publication, std::uint64_t replayPictures);
 
 private:
     MediaRealtimeVideoRuntimePlanner() = delete;

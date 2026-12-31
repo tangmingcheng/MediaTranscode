@@ -15,6 +15,7 @@ namespace media::ffmpeg::graph {
 struct MediaOwnedVideoFrame final {
     ::media::ffmpeg::FramePtr frame;
     std::optional<MediaVideoFrameReadiness> readiness;
+    std::optional<std::int64_t> videoIngressNs;
 };
 class FFmpegFrameBuffer : public MediaBuffer {
 public:
@@ -27,6 +28,8 @@ public:
     AVFrame* frame() noexcept;
     const AVFrame* frame() const noexcept;
     MediaOwnedVideoFrame takeFrame() noexcept;
+    ::media::Status bindVideoIngress(std::int64_t receivedAtNs);
+    std::optional<std::int64_t> videoIngressNs() const noexcept { return m_videoIngressNs; }
     ::media::Status bindCaptureClock(std::uint64_t generation);
     const std::optional<MediaPacketSourceTiming>& captureTiming() const noexcept { return m_captureTiming; }
     ::media::Status setReadiness(MediaVideoFrameReadiness readiness);
@@ -40,6 +43,7 @@ protected:
 private:
     const std::uint64_t m_logicalPayloadBytes;
     std::optional<MediaPacketSourceTiming> m_captureTiming;
+    std::optional<std::int64_t> m_videoIngressNs;
 };
 
 } // namespace media::ffmpeg::graph

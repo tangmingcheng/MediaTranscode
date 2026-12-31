@@ -5,6 +5,7 @@
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
 #include "internal/graph/runtime/buffer/FFmpegFrameBuffer.h"
 #include "internal/graph/runtime/buffer/FFmpegPacketBuffer.h"
+#include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/runtime/buffer/MediaAvStartupEnvelopeBuffer.h"
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/runtime/channel/MediaRequiredInputReader.h"
@@ -98,8 +99,6 @@ void MediaCanonicalInputNode::resetState() noexcept
                                        "canonical_input.source_identity");
     auto durationSource = requiredNodeOption(options, "MediaCanonicalInputNode",
                                              "canonical_input.duration_source");
-    auto order = requiredNodeOption(options, "MediaCanonicalInputNode",
-                                    "canonical_input.decode_order");
     auto syncGroup = requiredNodeOption(
         options, "MediaCanonicalInputNode",
         "canonical_input.sync_group");
@@ -109,13 +108,12 @@ void MediaCanonicalInputNode::resetState() noexcept
     auto controlGenerationPolicy = requiredNodeOption(
         options, "MediaCanonicalInputNode",
         "canonical_input.control_generation_policy");
-    if (!stream || !identity || !durationSource || !order ||
+    if (!stream || !identity || !durationSource ||
         !syncGroup || !initialGeneration ||
         !controlGenerationPolicy) {
         if (!stream) return ::media::Status::failure(stream.error());
         if (!identity) return ::media::Status::failure(identity.error());
         if (!durationSource) return ::media::Status::failure(durationSource.error());
-        if (!order) return ::media::Status::failure(order.error());
         if (!syncGroup) {
             return ::media::Status::failure(syncGroup.error());
         }
@@ -131,16 +129,26 @@ void MediaCanonicalInputNode::resetState() noexcept
     else if (stream.value() == "audio") configuredStream = MediaScheduledStream::Audio;
     else return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
         "Canonical input rejects unknown planned stream"));
-    MediaDecodeOrderMode configuredOrder;
-    if (order.value() == "reordered")
-        configuredOrder = MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
-    else if (order.value() == "presentation")
-        configuredOrder = MediaDecodeOrderMode::PresentationOrderNoReorder;
-    else return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-        "Canonical input rejects unknown planned decode order"));
+    std::optional<MediaDecodeOrderMode> configuredOrder;
+    if (durationSource.value() == "access_unit_point") {
+        if (configuredStream != MediaScheduledStream::Video || options->has("canonical_input.decode_order"))
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video AU points cannot declare a canonical decode order"));
+    } else {
+        auto order = requiredNodeOption(options, "MediaCanonicalInputNode", "canonical_input.decode_order");
+        if (!order) return ::media::Status::failure(order.error());
+        if (order.value() == "reordered")
+            configuredOrder = MediaDecodeOrderMode::ReorderedRequiresDecodeTime;
+        else if (order.value() == "presentation")
+            configuredOrder = MediaDecodeOrderMode::PresentationOrderNoReorder;
+        else return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Canonical input rejects unknown planned decode order"));
+    }
     std::uint32_t configuredSampleCount = 0;
     std::optional<DurationMode> configuredDurationMode;
-    if (durationSource.value() == "capture_frame") {
+    if (durationSource.value() == "access_unit_point") {
+        configuredDurationMode = DurationMode::AccessUnitPoint;
+    } else if (durationSource.value() == "capture_frame") {
         if (configuredOrder != MediaDecodeOrderMode::PresentationOrderNoReorder)
             return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "Capture frames require presentation order"));
@@ -206,7 +214,7 @@ void MediaCanonicalInputNode::resetState() noexcept
             decodedControlGenerationPolicy.error());
     }
     m_stream.emplace(configuredStream);
-    m_decodeOrder.emplace(configuredOrder);
+    m_decodeOrder = configuredOrder;
     m_sourceIdentity = std::move(identity).value();
     m_audioSampleRate = configuredSampleRate;
     m_audioSampleCount = configuredSampleCount;
@@ -398,7 +406,12 @@ MediaCanonicalInputNode::audioSampleCountFor(
             ? processFinished(std::move(terminal))
             : processProgress(std::move(terminal));
     }
-    const auto* packet = dynamic_cast<const FFmpegPacketBuffer*>(input.value()->get());
+    const auto* coded = dynamic_cast<const MediaVideoDecodeBuffer*>(input.value()->get());
+    if ((m_durationMode == DurationMode::AccessUnitPoint) != (coded != nullptr))
+        return ::media::Result<MediaNodeProcessResult>::failure(::media::ErrorInfo::invalidArgument(
+            "Canonical input AU wrapper differs from planned timing"));
+    const auto* packet = dynamic_cast<const FFmpegPacketBuffer*>(
+        coded ? coded->media().get() : input.value()->get());
     const auto* frame = dynamic_cast<const FFmpegFrameBuffer*>(input.value()->get());
     const auto* evidence = m_durationMode == DurationMode::CaptureFrame
         ? (frame && frame->captureTiming() ? &*frame->captureTiming() : nullptr)
@@ -427,6 +440,16 @@ MediaCanonicalInputNode::audioSampleCountFor(
         if (m_audioTimeline) m_audioTimeline->reset();
     }
     m_generation = timing.generation;
+    if (coded) {
+        const auto& au = coded->lineage();
+        if (!au || au->identity.sourceIdentity.view() != m_sourceIdentity)
+            return ::media::Result<MediaNodeProcessResult>::failure(::media::ErrorInfo::invalidArgument(
+                "Startup AU requires its planned source identity"));
+        return publishStartupUnit(context, *input.value(), MediaAvStartupAccessUnit{
+            MediaAvStartupStream::Video, au->identity.sourceIdentity, au->identity.sourceSequence.value(),
+            0, au->presentation, au->point, timing.readiness, timing.generation,
+            coded->isKeyFrame(), std::nullopt});
+    }
     auto duration = durationFor(*input.value());
     if (!duration) {
         return ::media::Result<MediaNodeProcessResult>::failure(duration.error());
@@ -492,6 +515,21 @@ MediaCanonicalInputNode::audioSampleCountFor(
                                          static_cast<std::uint32_t>(m_audioSampleRate),
                                          audioSampleCount})
             : std::nullopt};
+    auto startupMedia = [&]() -> ::media::Result<MediaBufferRef> {
+        if (m_durationMode != DurationMode::CaptureFrame)
+            return MediaCanonicalAccessUnitBuffer::create(m_envelopeStorage.allocation(), media, lineage,
+                std::move(audioInterval), {}, std::nullopt, std::nullopt);
+        if (*m_stream == MediaScheduledStream::Video)
+            return MediaCanonicalVideoFrameBuffer::create(media, lineage, std::nullopt);
+        return MediaCanonicalAudioSamplesBuffer::create(media, lineage, *audioInterval);
+    }();
+    if (!startupMedia) return ::media::Result<MediaNodeProcessResult>::failure(startupMedia.error());
+    return publishStartupUnit(context, std::move(startupMedia).value(), std::move(unit));
+}
+
+::media::Result<MediaNodeProcessResult> MediaCanonicalInputNode::publishStartupUnit(
+    MediaGraphExecutionContext& context, MediaBufferRef media, MediaAvStartupAccessUnit unit)
+{
     if (*m_stream == MediaScheduledStream::Video && unit.keyFrame &&
         !m_keyTraceEmitted) {
         m_keyTraceEmitted = true;
@@ -512,20 +550,11 @@ MediaCanonicalInputNode::audioSampleCountFor(
         return ::media::Result<MediaNodeProcessResult>::failure(
             observedAt.error());
     }
-    auto startupMedia = [&]() -> ::media::Result<MediaBufferRef> {
-        if (m_durationMode != DurationMode::CaptureFrame)
-            return MediaCanonicalAccessUnitBuffer::create(m_envelopeStorage.allocation(), media, lineage,
-                std::move(audioInterval), {}, std::nullopt, std::nullopt);
-        if (*m_stream == MediaScheduledStream::Video)
-            return MediaCanonicalVideoFrameBuffer::create(media, lineage, std::nullopt);
-        return MediaCanonicalAudioSamplesBuffer::create(media, lineage, *audioInterval);
-    }();
-    if (!startupMedia) return ::media::Result<MediaNodeProcessResult>::failure(startupMedia.error());
     auto envelope = MediaAvStartupEnvelopeBuffer::create(
-        m_envelopeStorage, std::move(startupMedia).value(), std::move(unit), observedAt.value());
+        m_envelopeStorage, std::move(media), std::move(unit), observedAt.value());
     if (!envelope)
         return ::media::Result<MediaNodeProcessResult>::failure(envelope.error());
-    ++m_nextSequence;
+    if (m_durationMode != DurationMode::AccessUnitPoint) ++m_nextSequence;
     auto emitted = emitOutput(context, "out", envelope.value());
     return processProgress(emitted);
 }

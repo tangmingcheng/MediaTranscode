@@ -21,6 +21,7 @@ struct PacketSelectSegmentOptions {
     std::string formatSourcePort = "format";
     MediaEdgePolicy metadataPolicy;
     MediaEdgePolicy packetPolicy;
+    std::optional<int> selectedDemuxVideoStream;
     std::optional<PacketSelectOutputPlan> videoOutput;
     std::optional<PacketSelectOutputPlan> audioOutput;
 };

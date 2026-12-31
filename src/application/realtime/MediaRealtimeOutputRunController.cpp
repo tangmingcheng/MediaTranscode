@@ -447,6 +447,8 @@ public:
         output.snapshot.state = MediaRealtimeOutputState::WaitingForRandomAccess;
         output.snapshot.stage = MediaRealtimeOutputFailureStage::Runtime;
         publish(output.snapshot);
+        resolver->setEncoderReadySignal(initialReady);
+        fanout->setInitialSubscriptionSignal(initialReady);
         control.setOutputChangesEnabled(true);
         return ::media::Status::success();
     }
@@ -456,6 +458,7 @@ public:
         if (!initialGroupId) return;
         auto group = registry.groups().find(*initialGroupId);
         if (group == registry.groups().end() || group->second.witness || group->second.draining || group->second.branch->failure()) {
+            fanout->setInitialSubscriptionSignal(nullptr);
             initialGroupId.reset();
             return;
         }
@@ -491,6 +494,7 @@ public:
         }
         auto subscribed = fanout->subscribe(group->second.branch, group->second.frameInput);
         if (!subscribed) { group->second.branch->fail(outputFailure(subscribed.error(), MediaRealtimeOutputFailureStage::Publication)); return; }
+        fanout->setInitialSubscriptionSignal(nullptr);
         initialGroupId.reset();
     }
     catch (const std::exception& error) {
@@ -913,6 +917,9 @@ public:
 
     ::media::Status poll()
     {
+        // Snapshot before reading either fact so a concurrent publication
+        // between poll and sleep is observable even if it wins the race.
+        if (initialGroupId) observedReady = initialReady->sequence();
         refreshInitialWitness();
         // The application startup budget bounds the transaction logically; an
         // expired driver operation remains owned until it actually returns.
@@ -1082,6 +1089,8 @@ public:
     std::map<std::uint64_t, Output> outputs;
     MediaRealtimeEncodingGroupRegistry registry;
     std::optional<std::uint64_t> initialGroupId;
+    const std::shared_ptr<MediaExecutionCompletionSignal> initialReady = std::make_shared<MediaExecutionCompletionSignal>();
+    std::uint64_t observedReady = 0;
     std::shared_ptr<Preparation> preparation;
     std::future<void> preparationResult;
     std::optional<std::uint64_t> changingOutput;
@@ -1134,6 +1143,15 @@ MediaRealtimeOutputRunController::create(const MediaRealtimeRtpTranscodeRequest&
 
 ::media::Status MediaRealtimeOutputRunController::startInitial() { return m_impl->startInitial(); }
 ::media::Status MediaRealtimeOutputRunController::poll() { return m_impl->poll(); }
+bool MediaRealtimeOutputRunController::waitForProgressOrStop(std::chrono::milliseconds interval)
+{
+    if (!m_impl->initialGroupId) return m_impl->control.waitForStop(interval);
+    const auto& ready = m_impl->initialReady;
+    std::stop_callback interrupt(m_impl->control.stopToken(), [ready]() noexcept { ready->notify(); });
+    ready->waitUntil(m_impl->observedReady, std::chrono::steady_clock::now() + interval);
+    return m_impl->control.stopRequested();
+}
+
 bool MediaRealtimeOutputRunController::hasOutputs() const noexcept { return !m_impl->outputs.empty(); }
 ::media::Status MediaRealtimeOutputRunController::finish(const ::media::Status& cause) { return m_impl->finish(cause); }
 void MediaRealtimeOutputRunController::aggregate(MediaGraphRuntimeReport& report) const

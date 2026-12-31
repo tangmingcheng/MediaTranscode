@@ -30,8 +30,15 @@ std::optional<std::uint64_t> packetTimestamp(std::int64_t value)
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
     MediaPacketSourceTiming timing,
-    MediaRational plannedTimeBase)
+    MediaRational plannedTimeBase,
+    std::optional<MediaTsVideoIngressTimeline>& timeline,
+    MediaTsPacketArrival arrival)
 {
+    if (timeline) {
+        auto status = timeline->project(*packet, timing.generation, arrival.observationNs);
+        if (!status) return ::media::Result<MediaBufferRef>::failure(status.error());
+    }
+    timing.ingressNs = arrival.originNs;
     auto buffer = FFmpegBufferFactory::wrapPacket(*std::pmr::new_delete_resource(),
         std::move(packet), streamKind, std::move(timing));
     if (!buffer) return ::media::Result<MediaBufferRef>::failure(buffer.error());
@@ -114,6 +121,8 @@ MediaNodeKind MpegTsDemuxNode::staticKind() noexcept
         std::move(plan.value().retention));
     if (!retention) return ::media::Status::failure(retention.error());
     m_binding = *runtimeContract.originBinding;
+    if (std::holds_alternative<MediaTsVideoOnlyRuntimeBinding>(*m_binding))
+        m_videoTimeline.emplace();
     m_policy = std::move(plan.value().clockPolicy);
     m_initialSourceGeneration = plan.value().initialSourceGeneration;
     m_acquiringPackets.emplace(std::move(retention).value());
@@ -169,7 +178,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
     const MediaTsClockProjectionCheckpoint& checkpoint,
-    MediaGraphPayloadReservation reservation)
+    MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation)
 {
     auto timing = timingFor(
         *packet, checkpoint,
@@ -178,7 +187,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     const MediaRational timeBase{
         packet->time_base.num, packet->time_base.den};
     auto buffer = wrapTimedPacket(
-        std::move(packet), streamKind, timing.value(), timeBase);
+        std::move(packet), streamKind, timing.value(), timeBase, m_videoTimeline, arrival);
     if (!buffer) return ::media::Status::failure(buffer.error());
     if (auto status = reservation.attachTo(*buffer.value()); !status) {
         return status;
@@ -191,14 +200,15 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
     const MediaTsClockProjectionCheckpoint& checkpoint,
-    MediaGraphPayloadReservation reservation)
+    MediaTsPacketArrival arrival, MediaGraphPayloadReservation reservation)
 {
+    auto timeline = m_videoTimeline;
     StreamClock videoClock = m_videoClock;
     StreamClock audioClock = m_audioClock;
     auto stage = m_acquiringPackets->stageReplay(
-        *packet, streamKind, std::move(reservation),
+        *packet, streamKind, arrival, std::move(reservation),
         [&](const AVPacket& source,
-            MediaStreamKind kind,
+            MediaStreamKind kind, MediaTsPacketArrival sourceArrival,
             const MediaGraphPayloadReservation& sourceReservation)
             -> ::media::Result<MediaBufferRef> {
         auto timing = timingFor(
@@ -212,7 +222,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         }
         auto buffer = wrapTimedPacket(
             std::move(clone), kind, timing.value(),
-            MediaRational{source.time_base.num, source.time_base.den});
+            MediaRational{source.time_base.num, source.time_base.den}, timeline, sourceArrival);
         if (!buffer) return ::media::Result<MediaBufferRef>::failure(buffer.error());
         if (auto status = sourceReservation.shareWithAliasingBuffer(
                 *buffer.value()); !status) {
@@ -221,6 +231,7 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         return ::media::Result<MediaBufferRef>::success(std::move(buffer).value());
     });
     if (!stage) return stage;
+    m_videoTimeline = timeline;
     m_videoClock = std::move(videoClock);
     m_audioClock = std::move(audioClock);
     return ::media::Status::success();
@@ -294,14 +305,27 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!plannedStreamKind) return ::media::Result<MediaNodeProcessResult>::failure(
         ::media::ErrorInfo::invalidArgument("MpegTsDemuxNode packet stream/PID mismatch"));
     const MediaStreamKind streamKind = *plannedStreamKind;
+    // Only a resolved origin can define a new video generation's ingress time.
+    const auto& receivedAt = envelope.provenance.readiness == MediaSourceClockReadiness::Locked
+        ? envelope.provenance.originReceivedAtNs : envelope.receivedAtNanoseconds;
+    if (!receivedAt || *receivedAt <= 0)
+        return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
+            "MPEG-TS packet lacks ingress timestamp evidence")));
+    // A continuation may inherit the active PES for clock recovery. An
+    // unknown AVPacket position cannot independently establish latency.
+    const bool located = envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+        packet->pos >= 0 &&
+        envelope.provenance.originByteOffset == static_cast<std::uint64_t>(packet->pos);
+    const MediaTsPacketArrival arrival{*receivedAt,
+        located ? envelope.provenance.originReceivedAtNs : std::nullopt};
     if (packet->data && packet->size > 0 &&
         (streamKind == MediaStreamKind::Video || streamKind == MediaStreamKind::Audio)) {
         const auto activity = context.inputActivity();
-        if (!activity || !envelope.receivedAtNanoseconds || *envelope.receivedAtNanoseconds <= 0)
+        if (!activity)
             return processProgress(::media::Status::failure(::media::ErrorInfo::notInitialized(
                 "MPEG-TS packet lacks authoritative media-read activity evidence")));
         // Preflight replay keeps the original read time; draining it is not a new arrival.
-        activity->observe(*envelope.receivedAtNanoseconds);
+        activity->observe(arrival.observationNs);
     }
     const auto plannedTimeBase = MediaTsRuntimeBindingCodec::timeBaseForIndex(
         *m_binding, packet->stream_index);
@@ -328,15 +352,9 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         !status) {
         return ::media::Result<MediaNodeProcessResult>::failure(status.error());
     }
-    if (envelope.provenance.readiness == MediaSourceClockReadiness::Acquiring) {
-        if (envelope.provenance.evidenceByteOffset ||
-            envelope.provenance.originByteOffset) {
-            return ::media::Result<MediaNodeProcessResult>::failure(
-                ::media::ErrorInfo::invalidArgument(
-                    "MpegTsDemuxNode acquiring provenance cannot identify a PES"));
-        }
+    const auto retainInitialPacket = [&]() -> ::media::Result<MediaNodeProcessResult> {
         if (auto status = m_acquiringPackets->retain(
-                std::move(packet), streamKind,
+                std::move(packet), streamKind, arrival,
                 std::move(reservation).value()); !status) {
             return processProgress(status);
         }
@@ -347,6 +365,15 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
             return processProgress(emitOutput(context, "clock", state));
         }
         return processProgress();
+    };
+    if (envelope.provenance.readiness == MediaSourceClockReadiness::Acquiring) {
+        if (envelope.provenance.evidenceByteOffset ||
+            envelope.provenance.originByteOffset) {
+            return ::media::Result<MediaNodeProcessResult>::failure(
+                ::media::ErrorInfo::invalidArgument(
+                    "MpegTsDemuxNode acquiring provenance cannot identify a PES"));
+        }
+        return retainInitialPacket();
     }
     if (!envelope.provenance.evidenceByteOffset) {
         return ::media::Result<MediaNodeProcessResult>::failure(
@@ -358,19 +385,49 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     if (!checkpoint) {
         return ::media::Result<MediaNodeProcessResult>::failure(checkpoint.error());
     }
+    // Multiple PCR resets can share a source generation until a pair locks.
+    // A delayed packet from a superseded attempt cannot move the boundary back.
+    const auto reset = checkpoint.value().lastResetOffset;
+    if (reset < m_lastResetOffset) {
+        m_discards.supersededReset.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
+        return processProgress();
+    }
+    if (reset != m_lastResetOffset) {
+        m_acquiringPackets->clear();
+        m_lastResetOffset = reset;
+    }
     const bool invalidPesProvenance =
-        envelope.provenance.readiness ==
-        MediaSourceClockReadiness::ReacquireRequired;
+        envelope.provenance.readiness == MediaSourceClockReadiness::ReacquireRequired;
+    // Only intact PES may wait for initial PCR calibration. Losing a single
+    // PES cannot trigger reacquisition before an epoch has been published.
+    if (checkpoint.value().generation == m_initialSourceGeneration &&
+        checkpoint.value().readiness == MediaSourceClockReadiness::Acquiring) {
+        if (invalidPesProvenance && !envelope.provenance.originByteOffset) {
+            m_discards.invalidAcquiringPes.record(packet->stream_index, packet->pts, packet->dts,
+                *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
+            return processProgress();
+        }
+        if (!m_lockedSourceGeneration &&
+            envelope.provenance.readiness == MediaSourceClockReadiness::Locked &&
+            envelope.provenance.originByteOffset == envelope.provenance.evidenceByteOffset) {
+            return retainInitialPacket();
+        }
+    }
     if (m_lockedProjectionGeneration &&
         checkpoint.value().readiness ==
             MediaSourceClockReadiness::ReacquireRequired &&
         checkpoint.value().generation <= *m_lockedProjectionGeneration) {
+        m_discards.retiredCheckpoint.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     if (invalidPesProvenance &&
         checkpoint.value().readiness ==
             MediaSourceClockReadiness::Locked &&
         !m_reacquiringSourceGeneration) {
+        m_discards.invalidLockedPes.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     const bool reacquiring =
@@ -385,10 +442,23 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
                 ::media::ErrorInfo::invalidArgument(
                     "MpegTsDemuxNode reacquisition requires a future clock generation"));
         }
-        if (auto status = m_acquiringPackets->retain(
-                std::move(packet), streamKind,
-                std::move(reservation).value()); !status) {
-            return processProgress(status);
+        // A damaged PES identifies the boundary, not a sample in the new epoch.
+        // Carry the clock event forward without replaying the old timestamps.
+        if (!invalidPesProvenance) {
+            if (!envelope.provenance.originByteOffset ||
+                envelope.provenance.originByteOffset != envelope.provenance.evidenceByteOffset) {
+                return ::media::Result<MediaNodeProcessResult>::failure(
+                    ::media::ErrorInfo::invalidArgument(
+                        "MpegTsDemuxNode reacquisition requires an exact PES origin"));
+            }
+            if (auto status = m_acquiringPackets->retain(
+                    std::move(packet), streamKind, arrival,
+                    std::move(reservation).value()); !status) {
+                return processProgress(status);
+            }
+        } else {
+            m_discards.invalidBoundaryPes.record(packet->stream_index, packet->pts, packet->dts,
+                *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         }
         if (m_reacquiringSourceGeneration) return processProgress();
         if (*m_lockedSourceGeneration ==
@@ -418,6 +488,8 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
         m_lockedProjectionGeneration &&
         checkpoint.value().generation <=
             *m_lockedProjectionGeneration) {
+        m_discards.retiredProjection.record(packet->stream_index, packet->pts, packet->dts,
+            *envelope.provenance.evidenceByteOffset, checkpoint.value().generation);
         return processProgress();
     }
     if (m_reacquiringSourceGeneration &&
@@ -440,10 +512,10 @@ MpegTsDemuxNode::sourceClockCheckpoint(std::uint64_t packetPosition)
     ::media::Status prepared =
         m_lockedSourceGeneration && !m_reacquiringSourceGeneration
         ? enqueueLockedPacket(
-              std::move(packet), streamKind, outputCheckpoint,
+              std::move(packet), streamKind, outputCheckpoint, arrival,
               std::move(reservation).value())
         : prepareLockedBatch(
-              std::move(packet), streamKind, outputCheckpoint,
+              std::move(packet), streamKind, outputCheckpoint, arrival,
               std::move(reservation).value());
     if (!prepared) return processProgress(prepared);
     m_lockedSourceGeneration = outputCheckpoint.generation;
@@ -470,10 +542,13 @@ void MpegTsDemuxNode::reset() noexcept
     if (m_session) (void)m_session->close();
     m_session.reset(); m_projection.reset(); m_policy.reset(); m_binding.reset();
     m_initialSourceGeneration = 0;
+    m_videoTimeline.reset();
     m_videoClock = {}; m_audioClock = {};
     m_acquiringPackets.reset();
     m_lockedSourceGeneration.reset();
     m_lockedProjectionGeneration.reset();
+    m_discards.reportAndReset();
+    m_lastResetOffset.reset();
     m_reacquiringSourceGeneration.reset();
     m_eofSent = false; m_aborted = false;
 }

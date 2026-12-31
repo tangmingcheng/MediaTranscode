@@ -6,6 +6,7 @@
 #include "internal/graph/model/MediaPacketSourceTiming.h"
 #include "internal/graph/model/MediaTranscodeStreamSet.h"
 #include "internal/graph/model/MediaVideoStartupReadiness.h"
+#include "internal/graph/model/MediaVideoAccessUnitPoint.h"
 #include <variant>
 #include "internal/graph/sync/MediaAvSyncStateMachine.h"
 #include "internal/graph/sync/MediaCanonicalIdentity.h"
@@ -60,8 +61,9 @@ struct MediaAvStartupUnitIdHash final {
 };
 
 struct MediaAvStartupDisplayPoint final {};
-// A decoded display point deliberately has no interval duration.
-using MediaAvStartupTiming = std::variant<MediaRunningTime, MediaAvStartupDisplayPoint>;
+// Coded and decoded points both deliberately lack a source duration.
+using MediaAvStartupTiming = std::variant<MediaRunningTime, MediaAvStartupDisplayPoint,
+    MediaVideoAccessUnitPoint>;
 
 struct MediaAvStartupAccessUnit final {
     MediaAvStartupStream stream;
@@ -97,6 +99,7 @@ struct MediaAvStartupConfig final {
     MediaRunningTime preroll;
     MediaRunningTime keyFrameWait;
     MediaRunningTime maximumGap;
+    std::optional<MediaRunningTime> accessUnitReach;
     MediaRunningTime outputLead;
     std::size_t videoCapacity;
     std::uint64_t videoByteCapacity;
@@ -127,7 +130,8 @@ enum class MediaAvStartupDisposition {
     DroppedNotReady,
     DroppedOldGeneration,
     PassThrough,
-    DroppedDuplicateOrRegressed
+    DroppedDuplicateOrRegressed,
+    DroppedRandomAccessLeading
 };
 
 struct MediaAvStartupDecision final {
@@ -223,6 +227,7 @@ private:
     bool m_audioLocked = false;
     std::optional<std::uint64_t> m_lastVideoSequence;
     std::optional<MediaRunningTime> m_lastVideoPresentation;
+    bool m_skipRandomAccessLeading = false;
     std::optional<std::uint64_t> m_lastAudioSequence;
     std::uint64_t m_videoBytes = 0;
     std::uint64_t m_audioBytes = 0;

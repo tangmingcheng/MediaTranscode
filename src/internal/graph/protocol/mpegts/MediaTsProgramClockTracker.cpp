@@ -102,14 +102,14 @@ MediaTsProgramClockTracker::MediaTsProgramClockTracker(
             ::media::ErrorInfo::invalidArgument("MPEG-TS PCR is outside the 27 MHz counter range"));
     }
     if (observation.discontinuity) {
-        if (auto status = reacquire(); !status) return status;
+        if (auto status = reacquire(observation.byteOffset); !status) return status;
     }
     auto raw = MediaProtocolTimestamp::create(
         static_cast<std::int64_t>(observation.pcr27Mhz), 1, 27'000'000);
     if (!raw) return ::media::Status::failure(raw.error());
     auto unwrapped = m_unwrapper.unwrap(raw.value());
     if (unwrapped.status != MediaTimestampUnwrapStatus::Value || !unwrapped.timestamp) {
-        if (auto status = reacquire(); !status) return status;
+        if (auto status = reacquire(observation.byteOffset); !status) return status;
         unwrapped = m_unwrapper.unwrap(raw.value());
         if (unwrapped.status != MediaTimestampUnwrapStatus::Value ||
             !unwrapped.timestamp) {
@@ -121,7 +121,7 @@ MediaTsProgramClockTracker::MediaTsProgramClockTracker(
     std::int64_t extended = unwrapped.timestamp->ticks();
     if (m_previousPcr &&
         requiresReacquisition(extended - *m_previousPcr, m_policy)) {
-        if (auto status = reacquire(); !status) return status;
+        if (auto status = reacquire(observation.byteOffset); !status) return status;
         unwrapped = m_unwrapper.unwrap(raw.value());
         if (unwrapped.status != MediaTimestampUnwrapStatus::Value ||
             !unwrapped.timestamp) {
@@ -157,11 +157,12 @@ MediaTsProgramClockTracker::MediaTsProgramClockTracker(
     return ::media::Status::success();
 }
 
-::media::Status MediaTsProgramClockTracker::observePcrContinuityLoss(std::uint16_t pid)
+::media::Status MediaTsProgramClockTracker::observePcrContinuityLoss(
+    std::uint16_t pid, std::uint64_t byteOffset)
 {
     if (pid != pcrPid(m_policy)) return ::media::Status::success();
     MediaTsProgramClockTracker candidate = *this;
-    auto status = candidate.reacquire();
+    auto status = candidate.reacquire(byteOffset);
     if (!status) return status;
     *this = std::move(candidate);
     return ::media::Status::success();
@@ -176,7 +177,7 @@ MediaTsProgramClockTracker::MediaTsProgramClockTracker(
     return ::media::Result<MediaTsPcrCalibration>::success(*m_calibration);
 }
 
-::media::Status MediaTsProgramClockTracker::reacquire()
+::media::Status MediaTsProgramClockTracker::reacquire(std::uint64_t byteOffset)
 {
     if (!m_reacquiring &&
         m_generation == std::numeric_limits<std::uint64_t>::max()) {
@@ -184,6 +185,7 @@ MediaTsProgramClockTracker::MediaTsProgramClockTracker(
             ::media::ErrorInfo::invalidArgument("MPEG-TS PCR generation exhausted"));
     }
     if (!m_reacquiring) ++m_generation;
+    m_lastResetOffset = byteOffset;
     m_unwrapper.reset(m_generation);
     m_previousPcr.reset();
     m_generationPcrAnchor.reset();

@@ -14,7 +14,8 @@ enum class MediaControlBufferKind {
     Eof,
     Flush,
     Abort,
-    EndGeneration
+    EndGeneration,
+    DrainDecoder
 };
 
 enum class MediaControlBufferFlow {
@@ -50,6 +51,9 @@ struct MediaControlBufferClassification final {
 
 ::media::Result<MediaControlBufferClassification>
 classifyMediaControlBuffer(const MediaBufferRef& buffer);
+
+// Local to a video packet FIFO. Ingress generations, unlike sync groups, start at zero.
+const MediaControlBuffer* mediaDecoderDrain(const MediaBufferRef& buffer) noexcept;
 
 // Empty for non-EndGeneration buffers; malformed matching controls fail.
 ::media::Result<std::optional<std::uint64_t>>

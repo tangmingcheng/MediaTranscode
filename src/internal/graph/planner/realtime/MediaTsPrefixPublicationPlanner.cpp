@@ -167,6 +167,18 @@ MediaTsPrefixPublicationPlanner::planBatch(
     if (const auto* boundary = std::get_if<MediaTsMaintenancePublicationBoundary>(&first.value()))
         return Result::success(*boundary);
     const auto window = std::get<MediaTsPrefixPublicationWindow>(first.value());
+    // Recheck only a complete video PES, after any wait for earlier media or
+    // maintenance. Published work is a projection, not proof of a missed
+    // window. Even with an empty link the actual remaining time must cover
+    // the media itself at peak rate. Equality is still admissible.
+    if (tail.startsVideoPes) {
+        auto remaining = tail.deadline.checkedSubtract((std::max)(observedNow, tail.release));
+        if (!remaining) return Result::failure(remaining.error());
+        auto minimum = service.minimumMediaDuration(tail.payloadBytes);
+        if (!minimum) return Result::failure(minimum.error());
+        if (minimum.value() > remaining.value())
+            return Result::success(MediaTsInsufficientVideoWindow{});
+    }
     if (!capacity.availableHolders || capacity.availablePayloadBytes < firstBytes)
         return Result::failure(::media::ErrorInfo::wouldBlock(
             "MPEG-TS protocol prefix awaits queue capacity"));

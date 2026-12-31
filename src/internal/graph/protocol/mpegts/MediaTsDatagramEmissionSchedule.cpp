@@ -281,6 +281,7 @@ MediaTsDatagramEmissionSchedule::MediaTsDatagramEmissionSchedule(
 MediaTsDatagramEmissionSchedule::beginAccessUnit(
     MediaScheduledStream stream,
     std::size_t totalPayloadBytes,
+    MediaTsPesAdmission admission,
     MediaRunningTime emitOnMaster,
     MediaRunningTime dispatchOnMaster,
     MediaRunningTime actualMasterNow, bool independentIdr)
@@ -323,6 +324,17 @@ MediaTsDatagramEmissionSchedule::beginAccessUnit(
     auto debt = serviceStart.checkedSubtract(emitOnMaster);
     if (!debt) return Result::failure(debt.error());
 
+    // Apply at FIFO activation, never during opposite-track prefetch.
+    // No part of this PES has been published. Even an IDR may be too large.
+    if (admission == MediaTsPesAdmission::DiscardVideoUntilIdr &&
+        stream == MediaScheduledStream::Video) {
+        m_state->awaitingVideoIdr = true;
+        return Result::success(MediaTsAccessUnitEmissionDecision{
+            MediaTsAccessUnitDisposition::OversizedVideo, debt.value(), dispatchOnMaster});
+    }
+    if (admission != MediaTsPesAdmission::Eligible)
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access unit has inconsistent PES admission"));
     // Maintenance can advance while an encoded AU is held upstream. Only
     // the observed clock can expire it; projected service debt cannot.
     if (actualMasterNow > dispatchOnMaster) {
@@ -591,17 +603,23 @@ MediaTsDatagramEmissionSchedule::prepareMaintenance(
     return ::media::Status::success();
 }
 
-::media::Status MediaTsDatagramEmissionSchedule::completeAccessUnit()
+::media::Status MediaTsDatagramEmissionSchedule::completeAccessUnit(MediaTsAccessUnitCompletion completion)
 {
-    if (!m_state || !m_state->activeAccessUnit ||
-        m_state->pendingRevision ||
-        m_state->activeAccessUnit->committedWireBytes !=
-            m_state->activeAccessUnit->totalWireBytes) {
-        return ::media::Status::failure(
-            ::media::ErrorInfo::invalidArgument(
-                "MPEG-TS access-unit emission cannot complete"));
+    if (!m_state || !m_state->activeAccessUnit || m_state->activeMaintenanceGroup || m_state->pendingRevision)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access-unit emission cannot complete"));
+    const auto& active = *m_state->activeAccessUnit;
+    if (completion == MediaTsAccessUnitCompletion::InsufficientVideoWindow) {
+        if (active.stream != MediaScheduledStream::Video || active.committedWireBytes)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "MPEG-TS can discard only an entirely unpublished video PES"));
+        m_state->awaitingVideoIdr = true;
+    } else if (completion != MediaTsAccessUnitCompletion::Published ||
+               active.committedWireBytes != active.totalWireBytes) {
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "MPEG-TS access-unit emission is incomplete"));
     }
-    auto& active = *m_state->activeAccessUnit;
+    // Preserve the timeline of any intervening PCR/PSI publications.
     m_state->availableAt = active.timelineAvailableAt;
     m_state->activeAccessUnit.reset();
     return ::media::Status::success();

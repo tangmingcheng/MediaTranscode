@@ -11,12 +11,29 @@
 #include <deque>
 #include <memory>
 #include <variant>
+#include <vector>
 
 namespace media::ffmpeg::graph {
 struct MediaRtpInputDrainSnapshot final {
     std::size_t reorderedPackets;
     std::size_t pendingItems;
     MediaRtpAssemblyState assembly;
+};
+
+struct MediaRtpVideoAdmission final {
+    std::uint64_t clockWaitPackets = 0;
+    std::uint64_t markersWithoutUnit = 0;
+    std::uint64_t keyframeWaitUnits = 0;
+    std::uint64_t admittedUnits = 0;
+    std::uint64_t damagedUnits = 0;
+    std::uint64_t abandonedUnits = 0;
+    std::uint64_t suppressedPackets = 0;
+    std::uint64_t skippedLeadingPictures = 0;
+    std::uint64_t recoveries = 0;
+    std::uint64_t retiredDuplicates = 0;
+    std::uint64_t restartProbes = 0;
+    std::uint64_t confirmedRestarts = 0;
+    std::uint64_t closingGapPackets = 0;
 };
 
 struct MediaRtpPacketAllocationAction final {
@@ -30,6 +47,7 @@ using MediaRtpPacketPreparation = std::variant<MediaRtpPacketAllocationAction, M
 struct MediaRtpPacketCompletion final {
     MediaRtpDepacketizerResult media;
     bool releaseReservations;
+    std::int64_t firstReceivedAtNs;
 };
 
 struct MediaRtpAccessUnitAdmission final {
@@ -41,6 +59,14 @@ struct MediaRtpAccessUnitAdmission final {
 // transport belong to the caller. A pending front survives payload backpressure.
 class MediaRtpInputProtocolSession final {
 public:
+    struct PacketIdentity final {
+        std::uint32_t ssrc;
+        std::uint32_t timestamp;
+        std::uint16_t sequence;
+        explicit PacketIdentity(const MediaRtpPacket& packet) noexcept
+            : ssrc(packet.ssrc), timestamp(packet.timestamp), sequence(packet.sequenceNumber) {}
+        bool operator==(const PacketIdentity&) const = default;
+    };
     using PendingItem = std::variant<MediaRtpPacket,
         std::pair<MediaRtpDiscontinuity, std::uint64_t>>;
     static ::media::Result<MediaRtpInputProtocolSession> create(
@@ -54,13 +80,17 @@ public:
     MediaRtpInputProtocolSession& operator=(MediaRtpInputProtocolSession&&) = default;
 
     ::media::Status selectPendingSource(std::uint32_t ssrc);
+    bool discardRetiredDuplicate(const MediaRtpPacket& packet) noexcept;
+    ::media::Result<bool> confirmRestart(MediaRtpPacket& packet, std::int64_t observedAtNs);
     ::media::Status observeRtp(MediaRtpPacket packet, std::int64_t observedAtNs);
     ::media::Status expire(std::chrono::steady_clock::time_point now);
     bool hasPending() const noexcept;
     MediaRtpInputDrainSnapshot drainSnapshot() const noexcept;
+    std::optional<std::uint32_t> sourceSsrc() const noexcept;
     const PendingItem& pendingFront() const;
     void consumeFront();
-    bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap) noexcept;
+    bool recoverVideoPacketLoss(const MediaRtpDiscontinuity& gap,
+        const std::optional<MediaRtpClosedClockMember>& closed) noexcept;
     ::media::Result<MediaRtpPreparedClockObservation> prepareDiscontinuity(std::uint64_t generationBefore) const;
     ::media::Status commitDiscontinuity(MediaRtpDiscontinuityReason reason,
         MediaRtpPreparedClockObservation prepared);
@@ -72,8 +102,9 @@ public:
     MediaRtpAccessUnitAdmission admitAccessUnit(bool keyFrame) noexcept;
     // Caller must clear its reservations whenever either reset is invoked.
     void releasePayloadState() noexcept;
-    void resetAssembly() noexcept;
+    void resetAssembly(MediaRtpAssemblyReset cause) noexcept;
     void requireKeyframe() noexcept;
+    MediaRtpVideoAdmission videoAdmission() const noexcept { return m_videoAdmission; }
     // Prepare, output materialization and commit share the caller's source lock
     // (or sole Raw owner thread). Never retain this product across a wait;
     // tracker identity/revision rejects stale state, pending RTP is not copied.
@@ -100,6 +131,7 @@ private:
         MediaRtpInputClockSession clock, std::unique_ptr<MediaRtpDepacketizer> depacketizer,
         MediaLineageAllocationScope allocation);
     ::media::Status enqueueReordered(MediaRtpReorderResult reordered, std::uint64_t generationBefore);
+    void observeVideoIntegrity(const MediaRtpPacket& packet, const MediaRtpDepacketizerResult& result);
     MediaRtpDepacketizerConfig m_config;
     MediaPreparedRtpAccessUnitEnvelope m_envelope;
     MediaLineageUniquePtr<MediaRtpReorderBuffer> m_reorder;
@@ -108,7 +140,16 @@ private:
     MediaLineageAllocationScope m_allocation;
     MediaLineageUniquePtr<std::pmr::deque<PendingItem>> m_pending;
     std::size_t m_pendingCapacity;
-    std::optional<std::uint32_t> m_reservedAccessUnitTimestamp;
+    std::vector<PacketIdentity> m_recent;
+    std::vector<PacketIdentity> m_retired;
+    std::size_t m_historyCursor = 0;
+    struct ReservedAccessUnit final {
+        std::uint32_t timestamp;
+        std::int64_t firstReceivedAtNs;
+    };
+    std::optional<ReservedAccessUnit> m_reservedAccessUnit;
+    MediaRtpVideoAdmission m_videoAdmission;
+    bool m_damagedVideo = false;
     bool m_waitingForKeyFrame = false;
     bool m_waitingForClockEvidence = false;
 };

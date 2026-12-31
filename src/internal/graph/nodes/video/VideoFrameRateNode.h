@@ -18,7 +18,7 @@ extern "C" {
 
 namespace media::ffmpeg::graph {
 
-struct MediaCanonicalLineage;
+class MediaAvSyncGroupRuntime;
 
 class VideoFrameRateNode final : public FFmpegNodeRuntime {
 public:
@@ -47,8 +47,7 @@ private:
     ::media::Status sendFrame(MediaGraphExecutionContext& context, const MediaBufferRef& buffer);
     ::media::Status drainPending(MediaGraphExecutionContext& context);
     ::media::Status queueFrameReference(
-        const MediaBufferRef& sourceBuffer, int64_t outputPts,
-        std::shared_ptr<const MediaCanonicalLineage> lineage);
+        const MediaBufferRef& sourceBuffer, int64_t outputPts);
     ::media::Status rememberLastInputFrame(const MediaBufferRef& buffer);
 
     ::media::Result<int64_t> targetPtsForIndex(int64_t outputIndex) const noexcept;
@@ -61,6 +60,7 @@ private:
 
 private:
     std::shared_ptr<MediaVideoFrameRateState> m_state;
+    std::shared_ptr<MediaAvSyncGroupRuntime> m_gridGroup;
     bool m_exposesGenerationPurgeTarget = false;
     bool m_firstInputDiagnosticEmitted = false;
     bool m_firstOutputDiagnosticEmitted = false;

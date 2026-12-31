@@ -48,12 +48,16 @@ template<bool Checking, class Synchronization, class Product> ::media::Status co
     MediaAvSyncInputClockPlan inputClock;
     const bool decoded = synchronization.startup.videoReadiness ==
         MediaVideoStartupReadiness::DecodedPresentationSpan;
-    if ((!decoded && synchronization.startup.videoReadiness !=
+    const bool coded = synchronization.startup.videoReadiness ==
+        MediaVideoStartupReadiness::AccessUnitPresentationSpan;
+    if ((coded && (!hasAudio || synchronization.domainRole != MediaAvSyncDomainRole::SharedSourceOutput ||
+                   *synchronization.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports)) ||
+        (!coded && !decoded && synchronization.startup.videoReadiness !=
             MediaVideoStartupReadiness::IntervalCoverage) ||
         (decoded && (synchronization.domainRole != MediaAvSyncDomainRole::SourceContribution ||
                      *synchronization.sourceClockMode != MediaAvSyncSourceClockMode::RtpSenderReports)))
         return ::media::Status::failure(
-            ::media::ErrorInfo::unsupported("Decoded startup requires an RTP source contribution"));
+            ::media::ErrorInfo::unsupported("RTP startup presentation product differs from the planned source domain"));
     MediaVideoInputAssemblyTiming videoTiming = MediaDecodedVideoAssemblyTiming{};
     MediaCanonicalAudioDurationPlan audioDuration;
     std::uint64_t initialGeneration = MediaFirstLockedSourceGeneration;
@@ -74,7 +78,8 @@ template<bool Checking, class Synchronization, class Product> ::media::Status co
         }
         inputClock.emplace<MediaRtpInputClockAssemblyPlan>(
             synchronization.rtpInput->input.commonEpochPolicy);
-        if (!decoded) videoTiming = MediaCanonicalVideoAssemblyTiming{
+        if (coded) videoTiming = MediaRtpAccessUnitAssemblyTiming{*facts.inputVideoClockRate};
+        else if (!decoded) videoTiming = MediaCanonicalVideoAssemblyTiming{
             MediaRtpTimestampDeltaDurationPlan{*facts.inputVideoClockRate,
                 MediaTerminalDurationPolicy::RepeatLastObservedPositiveDelta},
             MediaDecodeOrderMode::ReorderedRequiresDecodeTime};

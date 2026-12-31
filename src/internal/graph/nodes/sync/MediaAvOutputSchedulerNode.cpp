@@ -64,8 +64,27 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
 {
     auto reset = resetState();
     if (!reset) return reset;
+    m_drain.store(DrainState::Open, std::memory_order_release);
     auto status = configure(context);
     return status ? FFmpegNodeRuntime::start(context) : status;
+}
+
+::media::Status MediaAvOutputSchedulerNode::requestDrain(MediaGraphExecutionContext& context)
+{
+    auto wakeup = context.findNodeWakeup(nodeId());
+    if (!wakeup) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+        "Scheduled drain requires an existing scheduler wakeup"));
+    auto state = DrainState::Open;
+    if (!m_drain.compare_exchange_strong(state, DrainState::Requested))
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Scheduled drain has already been requested"));
+    wakeup->notify();
+    return ::media::Status::success();
+}
+
+MediaAvOutputSchedulerNode::DrainState MediaAvOutputSchedulerNode::drainState() const noexcept
+{
+    return m_drain.load(std::memory_order_acquire);
 }
 
 ::media::Status MediaAvOutputSchedulerNode::configure(
@@ -131,6 +150,8 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::invalidArgument(
                 "A/V scheduler output requires one BlockProducer edge"));
     }
+    if (m_group->plan().video.gapPolicy == MediaVideoGapPolicy::SealGridAtAudioRelease)
+        return m_group->bindVideoGapScheduler(context.sharedNodeWakeup(nodeId()));
     return ::media::Status::success();
 }
 
@@ -239,8 +260,11 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no registered sync group"));
     }
-    if (m_group->lifecycleState() ==
-        MediaAvSyncGroupRuntime::LifecycleState::AwaitingEpoch) {
+    const auto drain = drainState();
+    if (drain == DrainState::BeforePublication || drain == DrainState::SourceRetired)
+        return processWaiting();
+    const bool awaitingEpoch = m_group->lifecycleState() == MediaAvSyncGroupRuntime::LifecycleState::AwaitingEpoch;
+    if (awaitingEpoch && drain == DrainState::Open) {
         return ::media::Result<MediaNodeProcessResult>::success(
             MediaNodeProcessResult::waiting());
     }
@@ -248,6 +272,36 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         auto arbitration = m_group->reserveGenerationArbitration();
         if (!arbitration) {
             return ::media::Result<MediaNodeProcessResult>::failure(arbitration.error());
+        }
+        // The control request may have arrived while waiting for arbitration.
+        if (drainState() == DrainState::Requested) {
+            auto& owner = arbitration.value();
+            if (!owner.scheduledDrain()) {
+                if (auto status = owner.requestScheduledDrain(); !status)
+                    return processProgress(std::move(status));
+            }
+            const auto closing = *owner.scheduledDrain();
+            using Stage = MediaAvScheduledDrainStage;
+            if (closing.stage == Stage::SourceRetired) {
+                m_drain.store(DrainState::SourceRetired, std::memory_order_release);
+                context.completionWakeup().notify();
+                return processWaiting();
+            }
+            if (closing.stage != Stage::SourceFence) {
+                // Only this worker publishes access units. A retained first
+                // transfer has to commit even before the observer sees Running.
+                refreshGenerationSession();
+                if (!m_generationData->mediaPublished && !m_generationData->pendingCommit) {
+                    m_drain.store(DrainState::BeforePublication, std::memory_order_release);
+                    context.completionWakeup().notify();
+                    return processWaiting();
+                }
+                if (closing.stage != Stage::OrderedEof || !m_generationData->activation ||
+                    closing.generation != m_generationData->activation->generation)
+                    return processProgress(::media::Status::failure(::media::ErrorInfo::cancelled(
+                        "Scheduled output stop lost its published generation")));
+                m_drain.store(DrainState::PublishingEof, std::memory_order_release);
+            }
         }
         const auto phase = arbitration.value().reacquisition().phase;
         if (reacquisitionInProgress(phase)) {
@@ -273,6 +327,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
                 ? processProgress() : processWaiting();
         }
     }
+    if (awaitingEpoch) return processWaiting();
     if (m_encodedActivationLead && !m_generationData->activation)
         return activateEncodedHeads(context);
     if (auto configured = configureActiveScheduling(); !configured) {
@@ -324,6 +379,10 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
             ::media::ErrorInfo::notInitialized(
                 "A/V scheduler has no active scheduling state"));
     }
+    // The owner chose EOF under generation arbitration. The base finishes
+    // any retained transfer first, without holding that arbitration lock.
+    if (drainState() == DrainState::PublishingEof)
+        return publishEnd(context, MediaControlBufferKind::Eof);
     auto video = fillHead(context, Input::Video);
     if (!video) return ::media::Result<MediaNodeProcessResult>::failure(video.error());
     auto audio = fillHead(context, Input::Audio);
@@ -358,14 +417,7 @@ MediaAvOutputSchedulerNode::generationPurgeTarget() const noexcept
         if (m_generationData->videoEnd != m_generationData->audioEnd)
             return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
                 "A/V scheduler input ends disagree on generation versus session end")));
-        if (!m_generationData->terminal) {
-            m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
-                MediaControlBufferKind::Eof, m_generationData->activation->generation);
-        }
-        return emitWithCommit(
-            context, m_generationData->terminal,
-            MediaAvSchedulerPendingCommit{
-                MediaAvSchedulerCommitKind::Terminal, *m_generationData->videoEnd == MediaControlBufferKind::Eof});
+        return publishEnd(context, *m_generationData->videoEnd);
     }
     auto selected = selectMediaHead();
     if (!selected) return ::media::Result<MediaNodeProcessResult>::failure(selected.error());
@@ -605,6 +657,7 @@ MediaAvOutputSchedulerNode::arbitrateControlHeads()
         case MediaControlBufferKind::Flush: return 2;
         case MediaControlBufferKind::EndGeneration:
         case MediaControlBufferKind::Eof: return 1;
+        case MediaControlBufferKind::DrainDecoder:
         case MediaControlBufferKind::Unknown: return std::nullopt;
         }
         return std::nullopt;
@@ -682,11 +735,13 @@ MediaAvOutputSchedulerNode::selectMediaHead() const
         if (!checked) return ::media::Result<std::optional<Input>>::failure(checked.error());
     }
     if ((!m_generationData->videoHead && !m_generationData->videoEnd) || (!m_generationData->audioHead && !m_generationData->audioEnd)) {
-        if (!m_generationData->videoHead && m_generationData->audioHead) {
-            auto permitted = audioPrecedesVideoProgress();
-            if (!permitted) return ::media::Result<std::optional<Input>>::failure(permitted.error());
-            if (permitted.value()) return ::media::Result<std::optional<Input>>::success(Input::Audio);
-        }
+        // Select only a candidate. A gap can be sealed no earlier than
+        // this AU's planned release, after rechecking concurrent production.
+        const auto& progress = m_generationData->videoProgress;
+        if (!m_generationData->videoHead && m_generationData->audioHead && progress &&
+            progress->generation == m_generationData->activation->generation &&
+            m_generationData->audioHead->generation() == progress->generation)
+            return ::media::Result<std::optional<Input>>::success(Input::Audio);
         return ::media::Result<std::optional<Input>>::success(std::nullopt);
     }
     if (!m_generationData->videoHead) return ::media::Result<std::optional<Input>>::success(
@@ -762,13 +817,22 @@ MediaAvOutputSchedulerNode::processSelected(
     if (now.value() < release.value())
         return ::media::Result<MediaNodeProcessResult>::success({MediaNodeProcessState::Waiting,
             m_outputAuthority->deadlineWait(release.value(), MediaNodeDeadlineWakePolicy::InputOrDeadline)});
+    auto proof = MediaAvAudioReleaseProof::None;
+    if (input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEnd) {
+        auto permission = authorizeAudioWithoutVideo(epoch.value(), canonicalDispatch.value(), dispatch.value());
+        if (!permission) return ::media::Result<MediaNodeProcessResult>::failure(permission.error());
+        proof = permission.value();
+        if (proof == MediaAvAudioReleaseProof::None) {
+            logMissingMediaWait();
+            return processWaiting();
+        }
+    }
     auto output = MediaAvScheduledOutputBuilder::canonical(*unit,
         schedule.value().presentation, schedule.value().dispatch, schedule.value().emit);
     if (!output) return ::media::Result<MediaNodeProcessResult>::failure(output.error());
     return emitWithCommit(context, output.value(), MediaAvSchedulerPendingCommit{
         input == Input::Video ? MediaAvSchedulerCommitKind::Video : MediaAvSchedulerCommitKind::Audio,
-        false, std::nullopt, now.value(), std::move(progress).value(),
-        input == Input::Audio && !m_generationData->videoHead && !m_generationData->videoEnd});
+        false, std::nullopt, now.value(), std::move(progress).value(), proof});
 }
 
 ::media::Result<MediaNodeProcessResult>
@@ -851,6 +915,20 @@ MediaAvOutputSchedulerNode::processTerminal(
                 MediaAvSchedulerCommitKind::Terminal, true});
     }
     return acceptEnd();
+}
+
+::media::Result<MediaNodeProcessResult>
+MediaAvOutputSchedulerNode::publishEnd(MediaGraphExecutionContext& context, MediaControlBufferKind kind)
+{
+    if (!m_generationData->terminal) {
+        if (kind != MediaControlBufferKind::Eof)
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "A/V scheduler generation end lacks its ordered input fence")));
+        m_generationData->terminal = makeMediaBufferRef<MediaControlBuffer>(
+            kind, m_generationData->activation->generation);
+    }
+    return emitWithCommit(context, m_generationData->terminal, MediaAvSchedulerPendingCommit{
+        MediaAvSchedulerCommitKind::Terminal, kind == MediaControlBufferKind::Eof});
 }
 
 ::media::Result<MediaNodeProcessResult>
@@ -1008,12 +1086,15 @@ MediaAvOutputSchedulerNode::reserveOutputCommit(
 MediaNodeProcessResult MediaAvOutputSchedulerNode::applyCommit(
     MediaAvSchedulerPendingCommit commit)
 {
+    if (commit.kind != MediaAvSchedulerCommitKind::Terminal)
+        m_generationData->mediaPublished = true;
     if (commit.kind == MediaAvSchedulerCommitKind::Video) {
         m_generationData->videoProgress = std::move(commit.videoProgress);
         m_generationData->videoHead.reset();
         m_generationData->nextEqualTimeVideo = false;
     } else if (commit.kind == MediaAvSchedulerCommitKind::Audio) {
-        if (commit.usedVideoProgress) observeVideoProgressRelease();
+        if (commit.audioRelease != MediaAvAudioReleaseProof::None)
+            observeVideoProgressRelease(commit.audioRelease);
         m_generationData->audioHead.reset();
         m_generationData->nextEqualTimeVideo = true;
     } else {
@@ -1073,6 +1154,8 @@ void MediaAvOutputSchedulerNode::abort(
 
 ::media::Status MediaAvOutputSchedulerNode::resetState()
 {
+    logVideoGapSummary();
+    m_gapAudioCommits = 0;
     m_audioInputObservation = {};
     m_currentWait.reset();
     m_maximumWait.reset();

@@ -1,6 +1,7 @@
 #include "internal/graph/planner/realtime/MediaRtpProtocolOrdinaryStoragePlanner.h"
 #include "internal/graph/runtime/resource/MediaPmrContainerGeometry.h"
 #include "internal/graph/protocol/rtp/MediaRtpNalUnitParser.h"
+#include "internal/graph/protocol/rtp/MediaRtpInputProtocolSession.h"
 #include "internal/graph/protocol/rtp/depacketizer/MediaH264RtpDepacketizer.h"
 #include "internal/graph/protocol/rtp/depacketizer/MediaHevcRtpDepacketizer.h"
 #include "internal/graph/protocol/rtp/depacketizer/MediaAacRtpDepacketizer.h"
@@ -35,7 +36,9 @@ namespace media::ffmpeg::graph {
     auto proxy = MediaStandardContainerGeometry::proxyBytes();
     if (!tree) return R::failure(tree.error());
     if (!proxy) return R::failure(proxy.error());
-    std::uint64_t bytes = tree.value();
+    const auto history = peak(MediaStandardContainerGeometry::vector<MediaRtpInputProtocolSession::PacketIdentity>(
+        stream.reorder.windowPackets, false));
+    std::uint64_t bytes = add(tree.value(), mul(2, history));
     std::uint64_t compressed = 0;
     // push's accumulated result and expire's returned result coexist; inserting
     // the second range can retain the old and new first-result backing.

@@ -24,6 +24,7 @@ struct MediaTsPesProvenanceAnchor final {
     std::uint64_t stateEvidenceByteOffset = 0;
     std::optional<std::uint64_t> originByteOffset;
     MediaTsPesProvenanceValidity validity = MediaTsPesProvenanceValidity::Invalid;
+    std::optional<std::int64_t> originReceivedAtNs;
 };
 
 class MediaTsPesProvenanceTimeline final {
@@ -37,9 +38,8 @@ public:
     ::media::Status configureSelectedPids(
         std::span<const std::uint16_t> pids,
         MediaTsUnexpectedElementaryPidPolicy unexpectedPidPolicy);
-    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet);
-    ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event,
-                                      bool beginsPayloadUnit);
+    ::media::Status onPacket(const MediaTsPacketView& packet, std::int64_t receivedAtNs);
+    ::media::Status onContinuityEvent(const MediaTsContinuityEvent& event);
     ::media::Status onSourceClockBoundary(std::uint64_t byteOffset);
     ::media::Status replaySourceClockBoundaries(
         std::span<const std::uint64_t> byteOffsets);
@@ -50,11 +50,6 @@ public:
         const MediaTsPesProvenanceAnchor& anchor) const;
 
 private:
-    enum class BoundaryApplication {
-        Live,
-        Historical
-    };
-
     struct Range final {
         std::uint64_t startByteOffset = 0;
         std::optional<std::uint64_t> endByteOffset;
@@ -62,6 +57,19 @@ private:
         std::uint64_t stateEvidenceByteOffset = 0;
         std::optional<std::uint64_t> originByteOffset;
         MediaTsPesProvenanceValidity validity = MediaTsPesProvenanceValidity::Invalid;
+        std::uint16_t remaining{};
+        std::uint8_t prefixBytes{};
+        std::optional<std::int64_t> originReceivedAtNs = std::nullopt;
+
+        bool incomplete() const noexcept;
+        MediaTsPesProvenanceAnchor anchor() const noexcept;
+        void invalidateAt(std::uint64_t offset) noexcept
+        {
+            stateEvidenceByteOffset = offset;
+            originByteOffset.reset();
+            originReceivedAtNs.reset();
+            validity = MediaTsPesProvenanceValidity::Invalid;
+        }
     };
 
     struct SelectionConfiguration final {
@@ -76,10 +84,7 @@ private:
     ::media::Status appendRange(Range range);
     ::media::Status invalidate(std::uint64_t byteOffset,
                                std::uint16_t pid);
-    ::media::Status applySourceClockBoundary(std::uint64_t byteOffset);
-    ::media::Status invalidateSelectedRangesAt(
-        std::uint64_t byteOffset,
-        BoundaryApplication application);
+    void invalidateSelectedRangesAt(std::uint64_t byteOffset) noexcept;
     Range* openRange(std::uint16_t pid);
     void evictSafeRanges() const;
 

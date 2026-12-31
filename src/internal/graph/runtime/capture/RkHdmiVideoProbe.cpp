@@ -1,9 +1,11 @@
 #include "internal/graph/runtime/capture/RkHdmiVideoProbe.h"
 
 #ifdef __linux__
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <cerrno>
 #include <cstring>
 #include <sys/ioctl.h>
+#include <string>
 
 namespace media::ffmpeg::graph {
 namespace {
@@ -21,9 +23,36 @@ Result<void> queryReceiver(int descriptor, unsigned long request, void* value, c
     return Result<void>::success();
 }
 
+void logTimingFailure(const RkHdmiProbeTrigger& trigger, int power, int nativeCode) noexcept
+{
+    try {
+        if (!mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) return;
+        std::string detail = "hdmi_timing_failure power_present=" + std::to_string(power) +
+            " native=" + std::to_string(nativeCode);
+        if (const auto* wait = std::get_if<RkHdmiVideoWait>(&trigger)) {
+            detail += " trigger=video_wait last_sequence=" +
+                (wait->lastSequence ? std::to_string(*wait->lastSequence) : "none") +
+                " elapsed_us=" + std::to_string(wait->elapsedUs) +
+                " frame_period_us=" + std::to_string(wait->periodUs) +
+                " video_wait_checks=" + std::to_string(wait->checks) +
+                " confirming=" + std::to_string(wait->confirming);
+        } else if (const auto* audio = std::get_if<RkHdmiAudioLoss>(&trigger)) {
+            detail += " trigger=audio_loss video_sequence=" + std::to_string(audio->videoSequence);
+        } else if (const auto* event = std::get_if<RkHdmiSourceChange>(&trigger)) {
+            detail += " trigger=source_change event_sequence=" + std::to_string(event->eventSequence) +
+                " changes=" + std::to_string(event->changes);
+        } else if (std::holds_alternative<RkHdmiOpenProbe>(trigger)) {
+            detail += " trigger=open";
+        }
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode, detail);
+    } catch (...) {
+        // Diagnostic allocation must never replace the driver failure.
+    }
+}
+
 } // namespace
 
-Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor)
+Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor, const RkHdmiProbeTrigger& trigger)
 {
     using Probe = Result<RkHdmiVideoSignal>;
     v4l2_capability capability{};
@@ -50,6 +79,12 @@ Result<RkHdmiVideoSignal> probeRkHdmiVideoSignal(int videoDescriptor)
     status = queryReceiver(videoDescriptor, VIDIOC_QUERY_DV_TIMINGS, &timings, "HDMI VIDIOC_QUERY_DV_TIMINGS");
     if (!status) {
         const auto& error = status.error();
+        logTimingFailure(trigger, power.value, error.nativeCode);
+        // rk_hdmirx can reject a single sample in hdmirx_check_timing_valid.
+        // Only a watchdog sample on an established stream may await confirmation.
+        const auto* wait = std::get_if<RkHdmiVideoWait>(&trigger);
+        if (error.nativeCode == EINVAL && wait && wait->lastSequence && !wait->confirming)
+            return Probe::failure(ErrorInfo::make(ErrorCode::WouldBlock, error.message, error.nativeCode));
         if (error.nativeCode == ENOLINK) {
             return Probe::failure(ErrorInfo::make(ErrorCode::HardwareUnavailable,
                 "HDMI VIDIOC_QUERY_DV_TIMINGS: no input signal", error.nativeCode));

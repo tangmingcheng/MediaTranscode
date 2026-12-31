@@ -65,8 +65,14 @@ MediaRealtimeAvSyncNodeConfigurator::configureRtpPacketClockBinder(
             std::to_string(plan.assembly.initialGeneration)); !status) return status;
     if (!isVideo) return ::media::Result<void>::success();
 
-    if (std::holds_alternative<MediaDecodedVideoAssemblyTiming>(plan.assembly.video.timing)) {
-        if (plan.synchronization.startup.videoReadiness != MediaVideoStartupReadiness::DecodedPresentationSpan ||
+    const auto readiness = mediaRtpAssemblyReadiness(plan.assembly.video.timing);
+    if (!readiness || readiness != plan.synchronization.startup.videoReadiness)
+        return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+            "RTP binder assembly differs from planned startup readiness"));
+    if (mediaVideoStartupUsesSourceAccessUnit(*readiness)) {
+        const auto* coded = std::get_if<MediaRtpAccessUnitAssemblyTiming>(&plan.assembly.video.timing);
+        if ((coded && plan.synchronization.rtpInput &&
+             coded->clockRate != plan.synchronization.rtpInput->videoInput.clockRate) ||
             !std::holds_alternative<MediaRtpInputClockAssemblyPlan>(plan.assembly.inputClock) ||
             !plan.synchronization.rtpInput ||
             !plan.synchronization.rtpInput->videoInput.clockRate ||
@@ -77,7 +83,7 @@ MediaRealtimeAvSyncNodeConfigurator::configureRtpPacketClockBinder(
             plan.assembly.video.sourceIdentity != *plan.synchronization.rtpInput->videoInput.identity ||
             plan.assembly.video.sourceIdentity != *plan.synchronization.startup.videoIdentity)
             return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
-                "Decoded RTP startup requires its source identity, readiness and protocol clock rate"));
+                "Source AU startup requires its source identity, readiness and protocol clock rate"));
         if (auto status = setOption(graph, node, "rtp_clock_binder.video_timing_product",
                 "source_presentation"); !status) return status;
         if (auto status = setOption(graph, node, "rtp_clock_binder.video_clock_rate",
@@ -260,6 +266,12 @@ MediaRealtimeAvSyncNodeConfigurator::configureCanonicalInput(
         }
         return setOption(graph, node, "canonical_input.duration_source", "capture_frame");
     }
+    if (video && std::holds_alternative<MediaRtpAccessUnitAssemblyTiming>(assembly.video.timing)) {
+        if (plan.synchronization.startup.videoReadiness != MediaVideoStartupReadiness::AccessUnitPresentationSpan)
+            return ::media::Result<void>::failure(::media::ErrorInfo::invalidArgument(
+                "RTP compressed startup requires AU point readiness"));
+        return setOption(graph, node, "canonical_input.duration_source", "access_unit_point");
+    }
     const auto* canonicalVideo = std::get_if<MediaCanonicalVideoAssemblyTiming>(
         &assembly.video.timing);
     if (video && !canonicalVideo)
@@ -364,6 +376,13 @@ MediaRealtimeAvSyncNodeConfigurator::configureStartupCoordinator(
         return setOption(
             graph, node, key, std::to_string(value.nanoseconds()));
     };
+    if ((*startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan) !=
+        startup.accessUnitReachNs.has_value()) return ::media::Result<void>::failure(
+            ::media::ErrorInfo::invalidArgument("Startup AU reach differs from planned video readiness"));
+    if (startup.accessUnitReachNs) {
+        if (auto status = setTime("av_startup.access_unit_reach_ns", *startup.accessUnitReachNs); !status)
+            return status;
+    }
     if (auto status = setBool(
             "av_startup.require_video_key_frame",
             *startup.requireVideoKeyFrame); !status) return status;

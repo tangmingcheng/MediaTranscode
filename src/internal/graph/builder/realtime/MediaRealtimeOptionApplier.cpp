@@ -57,9 +57,10 @@ const char* boolOption(bool value) noexcept
         if (auto status = MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodeId, "media_id", plan.mediaId); !status) return status;
     }
     if (plan.rtpTransport.has_value() != plan.rtpDepacketizer.has_value() ||
+        plan.rtpTransport.has_value() != plan.rtpPacketDelivery.has_value() ||
         plan.rtpTransport.has_value() != plan.rtpAccessUnitEnvelope.has_value()) {
         return ::media::Result<void>::failure(
-            ::media::ErrorInfo::invalidArgument("raw RTP input requires transport and depacketizer plans together"));
+            ::media::ErrorInfo::invalidArgument("raw RTP input requires transport, depacketizer, envelope and packet delivery together"));
     }
     if (plan.rtpTransport && plan.rtpDepacketizer &&
         plan.rtpAccessUnitEnvelope) {
@@ -81,6 +82,23 @@ const char* boolOption(bool value) noexcept
         const auto set = [&](const char* key, std::string value) {
             return MediaGraphBuildSupport::setNodeOptionChecked(graph, owner, nodeId, key, std::move(value));
         };
+        const char* delivery = nullptr;
+        switch (*plan.rtpPacketDelivery) {
+        case MediaRtpPacketDelivery::ClockBinder: delivery = "clock_binder"; break;
+        case MediaRtpPacketDelivery::ReceiverTimed: delivery = "receiver_timed"; break;
+        case MediaRtpPacketDelivery::ReceiverTimedDecoderDrain:
+            if (!plan.rtpDecoderFrameTicks || *plan.rtpDecoderFrameTicks <= 0)
+                return ::media::Result<void>::failure(
+                    ::media::ErrorInfo::invalidArgument("RTP decoder handoff lacks a source picture duration"));
+            if (auto status = set("rtp.decoder_frame_ticks", std::to_string(*plan.rtpDecoderFrameTicks)); !status)
+                return status;
+            delivery = "receiver_timed_decoder_drain";
+            break;
+        default:
+            return ::media::Result<void>::failure(
+                ::media::ErrorInfo::invalidArgument("Unknown RTP packet delivery"));
+        }
+        if (auto status = set("rtp.packet_delivery", delivery); !status) return status;
         if (auto status = set("rtp.prepared_input_required",
                               boolOption(*plan.requiresPreparedInput)); !status) return status;
         if (auto status = set("rtp.address_family", transport.addressFamily == MediaIpAddressFamily::Ipv6 ? "ipv6" : "ipv4"); !status) return status;

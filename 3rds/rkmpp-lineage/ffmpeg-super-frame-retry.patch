@@ -16,7 +16,7 @@
 +        av_log(avctx, AV_LOG_INFO,
 +               "Super-frame readback: rc=%d mode=%u I=%u P=%u retries=%u split=%u out=%u drop=%u\n",
 +               actual_rc, super_mode, i_bits, p_bits, attempts, mode, out, rc_drop_mode);
-+        if (actual_rc != MPP_ENC_RC_MODE_VBR || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
++        if (actual_rc != r->super_frame_rc_mode || super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
 +            i_bits != r->super_frame_retry_bits || p_bits != r->super_frame_retry_bits ||
 +            !attempts || mode || out || rc_drop_mode != MPP_ENC_RC_DROP_FRM_DISABLED) {
 +            ret = MPP_NOK;
@@ -27,13 +27,14 @@
      r->effective_split_mode = mode;
      r->effective_split_arg = arg;
      r->effective_split_out = out;
-@@ -597,6 +617,17 @@
+@@ -597,6 +617,18 @@
          }
      }
  
 +    if (r->super_frame_retry_bits) {
-+        if (rc_mode != MPP_ENC_RC_MODE_VBR)
++        if (rc_mode != MPP_ENC_RC_MODE_VBR && rc_mode != MPP_ENC_RC_MODE_CBR)
 +            return AVERROR(EINVAL);
++        r->super_frame_rc_mode = rc_mode;
 +        if ((ret = mpp_enc_cfg_set_u32(cfg, "rc:super_mode", MPP_ENC_RC_SUPER_FRM_REENC)) ||
 +            (ret = mpp_enc_cfg_set_u32(cfg, "rc:super_i_thd", r->super_frame_retry_bits)) ||
 +            (ret = mpp_enc_cfg_set_u32(cfg, "rc:super_p_thd", r->super_frame_retry_bits))) {
@@ -47,19 +48,20 @@
      switch (avctx->codec_id) {
 --- a/libavcodec/rkmppenc.h
 +++ b/libavcodec/rkmppenc.h
-@@ -64,6 +64,7 @@
+@@ -64,6 +64,8 @@
  
      MppEncCfg          mcfg;
      int                cfg_init;
 +    int                super_frame_retry_bits;
++    int                super_frame_rc_mode;
      int                split_state_known;
      int64_t            effective_split_mode;
      int64_t            effective_split_arg;
-@@ -143,6 +144,8 @@
+@@ -143,6 +145,8 @@
          { "CBR", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_CBR }, 0, 0, VE, .unit = "rc_mode" }, \
          { "CQP", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_FIXQP }, 0, 0, VE, .unit = "rc_mode" }, \
          { "AVBR", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = MPP_ENC_RC_MODE_AVBR }, 0, 0, VE, .unit = "rc_mode" }, \
-+    { "super_frame_retry_bits", "Retry oversized VBR frames (bits, zero disables)", OFFSET(super_frame_retry_bits), AV_OPT_TYPE_INT, \
++    { "super_frame_retry_bits", "Retry oversized CBR or VBR frames (bits, zero disables)", OFFSET(super_frame_retry_bits), AV_OPT_TYPE_INT, \
 +            { .i64 = 0 }, 0, INT_MAX, VE }, \
      { "qp_init", "Set the initial QP value", OFFSET(qp_init), AV_OPT_TYPE_INT, \
              { .i64 = -1 }, -1, 51, VE, "qmin" }, \

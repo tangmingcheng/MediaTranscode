@@ -37,10 +37,17 @@ std::vector<MediaPipelineStagePlan> MediaVideoOutputPlanner::planCandidates(
         encoder.deviceKind(), rateControlRequest, outputFrameRate, lowLatency);
     if (!rateControl) return Result::failure(rateControl.error());
     auto& plan = rateControl.value();
-    if (use == MediaVideoEncoderUse::RealtimeComposition &&
-        encoder.deviceKind() == MediaHardwareDeviceKind::RKMPP &&
-        (encoder.ffmpegName == "h264_rkmpp" || encoder.ffmpegName == "hevc_rkmpp") &&
-        plan.mode == MediaRateControlMode::Vbr && plan.bufferSizeKbits) {
+    const bool rkmppVideo = encoder.deviceKind() == MediaHardwareDeviceKind::RKMPP &&
+        (encoder.ffmpegName == "h264_rkmpp" || encoder.ffmpegName == "hevc_rkmpp");
+    bool retryOversize = rkmppVideo && use == MediaVideoEncoderUse::RealtimeComposition &&
+        plan.mode == MediaRateControlMode::Vbr;
+    if (rkmppVideo && use == MediaVideoEncoderUse::RealtimeRandomAccess &&
+        plan.mode == MediaRateControlMode::Cbr) {
+        auto worker = MediaEncoderEmissionPreflightAdapter::advertisesCbrReencode(encoder.ffmpegName);
+        if (!worker) return Result::failure(worker.error());
+        retryOversize = worker.value();
+    }
+    if (retryOversize) {
         auto bits = MediaEncoderEmissionPreflightAdapter::planSuperFrameRetryBits(plan, outputFrameRate);
         if (!bits) return Result::failure(bits.error());
         plan.superFrameRetryBits = bits.value();

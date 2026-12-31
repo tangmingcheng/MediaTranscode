@@ -16,9 +16,7 @@
 #include "internal/graph/runtime/ffmpeg/MediaFfmpegPayloadOwnership.h"
 #include "internal/graph/nodes/video/MediaVideoFrameContractValidator.h"
 #include "internal/graph/nodes/MediaRequiredNodeOptions.h"
-#include "internal/graph/sync/lineage/MediaVideoLineageCopyOpaqueOption.h"
 #include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
-#include "internal/graph/sync/lineage/MediaVideoDecodeLineageOption.h"
 
 extern "C" {
 #include <libavutil/error.h>
@@ -60,13 +58,20 @@ void VideoDecodeLineageState::clearOwnedLineage(
     clearLineageStorage();
 }
 
-void VideoDecodeLineageState::clearLineageStorage() noexcept
+void VideoDecodeLineageState::releaseSubmittedPictures() noexcept
 {
-    av_buffer_unref(&pendingSubmissionLineage);
     for (AVBufferRef* opaque : submissionOrderLineage) {
         av_buffer_unref(&opaque);
     }
     submissionOrderLineage.clear();
+    submittedSinceReset = false;
+    awaitingRecoveryFrame = false;
+}
+
+void VideoDecodeLineageState::clearLineageStorage() noexcept
+{
+    av_buffer_unref(&pendingSubmissionLineage);
+    releaseSubmittedPictures();
     terminals.reset();
     eofEmitted = false;
     receivePending = false;
@@ -90,34 +95,16 @@ void VideoDecodeLineageState::resetForLifecycle() noexcept
     resetCodecBinding();
 }
 
-VideoDecodeNode::VideoDecodeNode(MediaNodeId nodeId)
+VideoDecodeNode::VideoDecodeNode(MediaNodeId nodeId, std::shared_ptr<MediaCodecLineageRegistry> registry,
+    std::optional<MediaVideoDecodeLineageProduct> product, bool copyOpaque)
     : FFmpegCodecNodeRuntime(nodeId, staticKind(), "VideoDecodeNode")
+    , m_lineageRegistry(std::move(registry))
     , m_codecApi(makeMediaVideoDecoderCodecApi())
+    // Ingress-only ownership has no clock group or generation purge authority.
     , m_lineageState(std::make_shared<VideoDecodeLineageState>(
-          nullptr, m_codecApi))
-{
-}
-
-VideoDecodeNode::VideoDecodeNode(
-    MediaNodeId nodeId,
-    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry)
-    : FFmpegCodecNodeRuntime(nodeId, staticKind(), "VideoDecodeNode")
-    , m_lineageRegistry(std::move(lineageRegistry))
-    , m_codecApi(makeMediaVideoDecoderCodecApi())
-    , m_lineageState(std::make_shared<VideoDecodeLineageState>(
-          m_lineageRegistry, m_codecApi))
-{
-}
-
-VideoDecodeNode::VideoDecodeNode(
-    MediaNodeId nodeId,
-    std::shared_ptr<MediaCodecLineageRegistry> lineageRegistry,
-    std::shared_ptr<MediaVideoDecoderCodecApi> codecApi)
-    : FFmpegCodecNodeRuntime(nodeId, staticKind(), "VideoDecodeNode")
-    , m_lineageRegistry(std::move(lineageRegistry))
-    , m_codecApi(std::move(codecApi))
-    , m_lineageState(std::make_shared<VideoDecodeLineageState>(
-          m_lineageRegistry, m_codecApi))
+          product == MediaVideoDecodeLineageProduct::Ingress ? nullptr : m_lineageRegistry, m_codecApi))
+    , m_copyOpaqueLineage(copyOpaque)
+    , m_lineageProduct(product)
 {
 }
 
@@ -164,20 +151,10 @@ bool VideoDecodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
         if (!interval) return ::media::Status::failure(interval.error());
         m_receiveInterval = std::chrono::nanoseconds(interval.value());
     }
-    auto copyOpaque = parseMediaVideoLineageCopyOpaqueOption(
-        nodeOptions(context), "video.lineage.decoder_copy_opaque");
-    if (!copyOpaque) return ::media::Status::failure(copyOpaque.error());
-    if (m_lineageRegistry) m_copyOpaqueLineage = copyOpaque.value();
-    auto product = parseMediaVideoDecodeLineageOption(nodeOptions(context), copyOpaque.value());
-    if (!product) return ::media::Status::failure(product.error());
-    if (product.value().has_value() != static_cast<bool>(m_lineageRegistry))
-        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Decoder lineage product requires its planned registry"));
-    m_lineageProduct = product.value();
     if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit &&
-        !sourceReferenceResource())
+        !sourceLineageResource())
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "Source decoder lineage requires its exact prepared allocation owner"));
+            "Source decoder lineage requires its planned allocation owner"));
     return FFmpegCodecNodeRuntime::start(context);
 }
 ::media::Status VideoDecodeNode::stop(MediaGraphExecutionContext& context)
@@ -185,7 +162,11 @@ bool VideoDecodeNode::pendingOutputIsCurrent(const MediaBufferRef& buffer) const
     std::ostringstream summary;
     summary << "video_decode.zero_copy_summary drm_prime=" << m_drmPrimeFrames
             << " software_frame=" << m_softwareFrames
-            << " lineage_admission_receive_retries=" << m_lineageAdmissionReceiveRetries;
+            << " lineage_admission_receive_retries=" << m_lineageAdmissionReceiveRetries
+            << " accepted_packets=" << m_acceptedPackets
+            << " last_accepted_pts=" << m_lastAcceptedPts
+            << " last_received_pts=" << m_lastReceivedPts
+            << " drain_requests=" << m_drainRequests;
     mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
                             MediaGraphDiagnosticPhase::RuntimeLifecycle,
                             summary.str());
@@ -200,9 +181,11 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     m_firstSubmitDiagnosticEmitted = false;
     m_firstFrameDiagnosticEmitted = false;
     m_outputContract.reset();
-    m_copyOpaqueLineage.reset();
-    m_lineageProduct.reset();
     m_receiveInterval.reset();
+    m_acceptedPackets = 0;
+    m_lastAcceptedPts = AV_NOPTS_VALUE;
+    m_lastReceivedPts = AV_NOPTS_VALUE;
+    m_drainRequests = 0;
     m_drmPrimeFrames = 0;
     m_softwareFrames = 0;
     m_lineageAdmissionReceiveRetries = 0;
@@ -232,7 +215,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (!token) return ::media::Status::failure(token.error());
     auto opaque = makeMediaFfmpegCodecOpaque(std::move(token).value());
     if (!opaque) return ::media::Status::failure(opaque.error());
-    if (!m_copyOpaqueLineage || *m_copyOpaqueLineage) {
+    if (m_copyOpaqueLineage) {
         m_lineageState->pendingPacket->opaque_ref = opaque.value();
     } else {
         if (m_lineageState->pendingSubmissionLineage) {
@@ -242,7 +225,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         }
         m_lineageState->pendingSubmissionLineage = opaque.value();
     }
-    if (m_lineageState->pendingLineage) {
+    if (m_lineageState->synchronized()) {
         m_lineageState->lineageGenerations.insert(
             mediaCodecLineageGeneration(*m_lineageState->pendingLineage));
     }
@@ -279,16 +262,6 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         if (!tryBindCodecContext(*codecInput.value())) {
             return ::media::Result<MediaNodeProcessResult>::failure(
                 ::media::ErrorInfo::invalidArgument("VideoDecodeNode expected codec context on codec input"));
-        }
-        if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit) {
-#if defined(AV_CODEC_FLAG_COPY_OPAQUE)
-            if (!(codecContext()->flags & AV_CODEC_FLAG_COPY_OPAQUE))
-#else
-            if (true)
-#endif
-                return ::media::Result<MediaNodeProcessResult>::failure(
-                    ::media::ErrorInfo::unsupported(
-                        "Source-AU decoder context did not retain COPY_OPAQUE"));
         }
         if (auto status = bindDecoderOwner(context, *codecInput.value()); !status)
             return processProgress(status);
@@ -332,7 +305,13 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         if (disposition.value() == MediaVideoLineageGenerationDisposition::DropStale)
             return processProgress();
     }
-    if (buffer->isEof() || buffer->isFlush() || endGeneration.value()) {
+    const auto* localDrain = mediaDecoderDrain(buffer);
+    if (localDrain && (m_lineageState->synchronized() ||
+                       localDrain->flow() != MediaControlBufferFlow::Continue)) {
+        return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Decoder drain requires an ingress generation outside a synchronized group")));
+    }
+    if (buffer->isEof() || buffer->isFlush() || endGeneration.value() || localDrain) {
         const bool eof = buffer->isEof();
         if (eof && m_lineageState->eofEmitted) {
             return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::finished());
@@ -344,7 +323,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         return continueFlush(context);
     }
 
-    const AVPacket* packet = FFmpegPacketView::packet(buffer);
+    const auto* packetBuffer = FFmpegPacketView::packetBuffer(buffer);
+    const AVPacket* packet = packetBuffer ? packetBuffer->packet() : nullptr;
     if (!packet) {
         return ::media::Result<MediaNodeProcessResult>::failure(
             ::media::ErrorInfo::invalidArgument("VideoDecodeNode expected packet buffer"));
@@ -375,28 +355,27 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             ::media::ErrorInfo::allocationFailed("VideoDecodeNode failed to clone input packet"));
     }
     std::optional<MediaCodecLineage> pendingLineage;
-    const auto* sourceInput = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
     if (m_lineageRegistry) {
-        if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit) {
-            if (sourceInput && !sourceInput->decodedSequence()) {
-                const auto& time = sourceInput->lineage()->packetTimeBase;
-                if (!codecContext() || codecContext()->pkt_timebase.num <= 0 ||
-                    codecContext()->pkt_timebase.den <= 0 || time.num <= 0 || time.den <= 0 ||
-                    av_cmp_q(AVRational{time.num, time.den}, codecContext()->pkt_timebase) != 0) {
-                    return ::media::Result<MediaNodeProcessResult>::failure(
-                        ::media::ErrorInfo::invalidArgument(
-                            "Source-AU time base differs from the prepared decoder packet time base"));
-                }
-                pendingLineage = sourceInput->lineage();
-            }
-        } else if (m_lineageProduct == MediaVideoDecodeLineageProduct::Canonical) {
-            if (auto canonical = FFmpegPacketView::canonicalLineage(buffer)) pendingLineage = canonical;
-        }
-        if (!pendingLineage) {
+        if (!m_lineageProduct)
             return ::media::Result<MediaNodeProcessResult>::failure(
-                ::media::ErrorInfo::invalidArgument(
-                    "VideoDecodeNode input does not match its planned lineage product"));
+                ::media::ErrorInfo::notInitialized("Decoder registry requires a planned lineage product"));
+        auto packetLineage = FFmpegPacketView::videoPacketLineage(buffer, *m_lineageProduct);
+        if (!packetLineage) return ::media::Result<MediaNodeProcessResult>::failure(packetLineage.error());
+        if (const auto* source = std::get_if<MediaVideoIngressLineage::Source>(&packetLineage.value().origin)) {
+            const auto& time = (*source)->packetTimeBase;
+            if (!codecContext() || codecContext()->pkt_timebase.num <= 0 ||
+                codecContext()->pkt_timebase.den <= 0 || time.num <= 0 || time.den <= 0 ||
+                av_cmp_q(AVRational{time.num, time.den}, codecContext()->pkt_timebase) != 0)
+                return ::media::Result<MediaNodeProcessResult>::failure(
+                    ::media::ErrorInfo::invalidArgument(
+                        "Source-AU time base differs from the prepared decoder packet time base"));
         }
+        pendingLineage = std::move(packetLineage).value();
+    } else if (dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get())) {
+        return ::media::Result<MediaNodeProcessResult>::failure(
+            ::media::ErrorInfo::invalidArgument("Source-AU input requires a planned lineage registry"));
+    }
+    if (m_lineageState->synchronized()) {
         const auto generation = mediaCodecLineageGeneration(*pendingLineage);
         auto disposition = m_lineageState->classifyObservation(
             generation);
@@ -413,9 +392,22 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             !status) {
             return ::media::Result<MediaNodeProcessResult>::failure(status.error());
         }
-    } else if (sourceInput) {
-        return ::media::Result<MediaNodeProcessResult>::failure(
-            ::media::ErrorInfo::invalidArgument("Source-AU input requires a planned lineage registry"));
+    }
+
+    if (hasFlag(packetBuffer->flags(), MediaBufferFlag::RandomAccessRecovery)) {
+        if (!(packet->flags & AV_PKT_FLAG_KEY))
+            return processProgress(::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Video decoder recovery requires a complete random-access picture")));
+        if (m_lineageState->submittedSinceReset) {
+            // The packet has passed the generation gate and has not yet been
+            // submitted. A send retry must not repeat this discard. Keep the
+            // running clock, generation and decoded sequence intact.
+            m_codecApi->flushBuffers(codecContext());
+            m_lineageState->releaseSubmittedPictures();
+            m_lineageState->awaitingRecoveryFrame = true;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "video_decode.recovery stage=discard_references pts=" + std::to_string(packet->pts));
+        }
     }
 
     m_lineageState->pendingObservation = mediaSourceVideoObservationFacts(buffer);
@@ -475,6 +467,9 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (sendRet == AVERROR(EAGAIN) && m_lineageState->pendingObservation)
         m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::WouldBlock, *m_lineageState->pendingObservation);
     if (sendRet == 0) {
+        m_lineageState->submittedSinceReset = true;
+        ++m_acceptedPackets;
+        m_lastAcceptedPts = m_lineageState->pendingPacket->pts;
         if (m_lineageState->pendingObservation)
             m_sourceVideoObservation.observe(nodeId(), name().c_str(), MediaSourceVideoObservationStage::Accepted, *m_lineageState->pendingObservation);
         m_lineageState->pendingObservation.reset();
@@ -496,6 +491,13 @@ void VideoDecodeNode::resetRuntimeState() noexcept
 ::media::Status VideoDecodeNode::bindDecoderOwner(
     MediaGraphExecutionContext& context, const MediaBufferRef& buffer)
 {
+    if (m_copyOpaqueLineage) {
+#if defined(AV_CODEC_FLAG_COPY_OPAQUE)
+        if (!codecContext() || !(codecContext()->flags & AV_CODEC_FLAG_COPY_OPAQUE))
+#endif
+            return ::media::Status::failure(::media::ErrorInfo::unsupported(
+                "Decoder context did not retain planned COPY_OPAQUE"));
+    }
     auto* owner = decoderCallbackState();
     if (!owner) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
         "Video decoder requires its typed codec callback owner"));
@@ -534,6 +536,13 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         auto facts = MediaVideoFrameContractValidator::validate(
             *frame, *m_outputContract, "VideoDecodeNode decode output");
         if (!facts) return ::media::Result<bool>::failure(facts.error());
+        const bool firstAfterRecovery = m_lineageState->awaitingRecoveryFrame;
+        if (firstAfterRecovery) {
+            m_lineageState->awaitingRecoveryFrame = false;
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "video_decode.recovery stage=first_frame pts=" + std::to_string(frame->pts));
+        }
+        m_lastReceivedPts = frame->pts;
         m_drmPrimeFrames += facts.value().drmPrime ? 1U : 0U;
         m_softwareFrames += facts.value().software ? 1U : 0U;
         if (!m_firstFrameDiagnosticEmitted) {
@@ -548,32 +557,34 @@ void VideoDecodeNode::resetRuntimeState() noexcept
 
         std::shared_ptr<const MediaCanonicalLineage> lineage;
         std::shared_ptr<const MediaVideoDecodeLineage> sourceLineage;
+        std::optional<std::int64_t> receivedAtNs;
         if (m_lineageRegistry) {
-            AVBufferRef* outputLineage = frame->opaque_ref;
-            if (m_copyOpaqueLineage && !*m_copyOpaqueLineage) {
+            ::media::ffmpeg::BufferRefPtr outputLineage;
+            if (m_copyOpaqueLineage) {
+                outputLineage.reset(std::exchange(frame->opaque_ref, nullptr));
+            } else {
                 if (m_lineageState->submissionOrderLineage.empty()) {
                     return ::media::Result<bool>::failure(
                         ::media::ErrorInfo::invalidArgument(
                             "VideoDecodeNode received a frame without planned submission-order lineage"));
                 }
-                outputLineage = m_lineageState->submissionOrderLineage.front();
+                outputLineage.reset(m_lineageState->submissionOrderLineage.front());
                 m_lineageState->submissionOrderLineage.pop_front();
             }
-            if (m_lineageProduct == MediaVideoDecodeLineageProduct::SourceAccessUnit) {
-                auto resolved = m_lineageRegistry->resolveOutput<MediaVideoDecodeLineage>(outputLineage, nullptr);
-                if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Result<bool>::failure(resolved.error()); }
-                if (resolved.value()) sourceLineage = std::move(*resolved.value());
-            } else {
-                auto resolved = m_lineageRegistry->resolveOutput<MediaCanonicalLineage>(outputLineage, nullptr);
-                if (!resolved) { m_sourceVideoObservation.unresolved(); return ::media::Result<bool>::failure(resolved.error()); }
-                if (resolved.value()) lineage = std::move(*resolved.value());
+            auto resolved = m_lineageRegistry->resolveOutput<MediaVideoIngressLineage>(
+                outputLineage.get(), nullptr);
+            if (!resolved) {
+                m_sourceVideoObservation.unresolved();
+                return ::media::Result<bool>::failure(resolved.error());
             }
-            if (outputLineage == frame->opaque_ref) {
-                av_buffer_unref(&frame->opaque_ref);
-            } else {
-                av_buffer_unref(&outputLineage);
-            }
-            if (!lineage && !sourceLineage) { m_sourceVideoObservation.unresolved(); continue; }
+            if (!resolved.value()) { m_sourceVideoObservation.unresolved(); continue; }
+            auto& packet = *resolved.value();
+            // Submission order cannot identify an access unit after discard or reorder.
+            if (m_copyOpaqueLineage) receivedAtNs = packet.receivedAtNs;
+            if (auto* canonical = std::get_if<MediaVideoIngressLineage::Canonical>(&packet.origin))
+                lineage = std::move(*canonical);
+            if (auto* source = std::get_if<MediaVideoIngressLineage::Source>(&packet.origin))
+                sourceLineage = std::move(*source);
         }
         auto decodedTimeBase = resolveMediaDecodedVideoTimeBase(codecContext(), *frame,
             static_cast<bool>(sourceLineage));
@@ -583,7 +594,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
         timeDescriptor.timeBase = MediaRational{
             frame->time_base.num, frame->time_base.den};
         failure.value().release(); // publish owns the moved frame and its failure scope.
-        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(), nullptr);
+        auto buffer = MediaVideoFrameReadinessBinding::publish(std::move(frame), nodeOptions(context), sourceReferenceResource(),
+            nullptr, receivedAtNs);
         if (!buffer) {
             return ::media::Result<bool>::failure(buffer.error());
         }
@@ -616,8 +628,8 @@ void VideoDecodeNode::resetRuntimeState() noexcept
             if (m_lineageState->nextDecodedSequence == std::numeric_limits<std::uint64_t>::max())
                 return ::media::Result<bool>::failure(::media::ErrorInfo::invalidArgument(
                     "Decoded source sample sequence exhausted"));
-            auto source = MediaVideoDecodeBuffer::create(*sourceReferenceResource(), output, std::move(sourceLineage),
-                m_lineageState->nextDecodedSequence++);
+            auto source = MediaVideoDecodeBuffer::create(*sourceLineageResource(), output, std::move(sourceLineage),
+                m_lineageState->nextDecodedSequence++, firstAfterRecovery);
             if (!source) return ::media::Result<bool>::failure(source.error());
             output = std::move(source).value();
         }
@@ -638,6 +650,7 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     if (!m_lineageState->flushSent) {
         const int sendRet = m_codecApi->sendPacket(codecContext(), nullptr);
         if (sendRet == 0 || sendRet == AVERROR_EOF) {
+            ++m_drainRequests;
             m_lineageState->flushSent = true;
         }
         else if (sendRet != AVERROR(EAGAIN))
@@ -671,6 +684,19 @@ void VideoDecodeNode::resetRuntimeState() noexcept
     m_lineageState->flushPending = false;
     m_lineageState->flushIsEof = false;
     m_lineageState->flushSent = endGeneration.value().has_value();
+    if (const auto* localDrain = mediaDecoderDrain(terminal)) {
+        // The source clock and the downstream presentation and encoder sessions
+        // outlive this sender. Only release decoder references to the old GOP.
+        m_lineageState->releaseSubmittedPictures();
+        m_lineageState->awaitingRecoveryFrame = true;
+        std::ostringstream out;
+        out << "video_decode.member_drained ingress_generation=" << *localDrain->generation()
+            << " accepted_packets=" << m_acceptedPackets
+            << " last_received_pts=" << m_lastReceivedPts;
+        mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                                MediaGraphDiagnosticPhase::RuntimeNode, out.str());
+        return processProgress();
+    }
     if (eof) {
         m_lineageState->terminals.markEof("packet");
         m_lineageState->eofEmitted = true;

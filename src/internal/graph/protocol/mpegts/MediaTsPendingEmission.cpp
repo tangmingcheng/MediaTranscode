@@ -8,10 +8,11 @@
 namespace media::ffmpeg::graph {
 
 MediaTsPendingEmission::MediaTsPendingEmission(
-    MediaTsPacketCursor cursor, MediaRunningTime notBefore, MediaRunningTime completionDeadline,
+    MediaTsPacketCursor cursor, MediaTsPesAdmission admission,
+    MediaRunningTime notBefore, MediaRunningTime completionDeadline,
     MediaTsPreparedPacketClock packetClock, std::size_t packetSizeBytes,
     std::size_t maximumPacketsPerDatagram, MediaWireMediaBoundary finalBoundary) noexcept
-    : m_cursor(std::move(cursor)),
+    : m_admission(admission), m_cursor(std::move(cursor)),
       m_resource(m_cursor.storageResource()),
       m_geometry(m_cursor.storagePlan().protocolGeometry),
       m_notBefore(notBefore), m_completionDeadline(completionDeadline),
@@ -53,7 +54,8 @@ MediaTsPendingEmission::MediaTsPendingEmission(
         return Result::failure(::media::ErrorInfo::invalidArgument("TS unpublished AU lost its original deadline"));
     return Result::success(MediaTsUnpublishedTail{preview.value().notBefore, m_completionDeadline, preview.value().pacingTarget,
         m_remainingPackets * m_packetSizeBytes,
-        m_remainingPackets / m_maximumPacketsPerDatagram + (m_remainingPackets % m_maximumPacketsPerDatagram != 0)});
+        m_remainingPackets / m_maximumPacketsPerDatagram + (m_remainingPackets % m_maximumPacketsPerDatagram != 0),
+        !m_series && m_finalBoundary != MediaWireMediaBoundary::None});
 }
 
 ::media::Result<MediaBufferRef> MediaTsPendingEmission::materializePrefix(

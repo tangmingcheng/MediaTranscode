@@ -3,7 +3,9 @@
 #include "internal/graph/runtime/buffer/MediaBufferRef.h"
 #include "internal/graph/runtime/lifecycle/MediaInputTerminalTracker.h"
 #include "internal/graph/sync/lineage/MediaVideoLineageState.h"
+#include "internal/graph/sync/lineage/MediaVideoLineageDerivation.h"
 
+#include "internal/graph/model/MediaVideoDisplayGridPlan.h"
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -40,6 +42,7 @@ public:
         std::int64_t nextOutputIndex = 0;
         std::int64_t lastInputPts = AV_NOPTS_VALUE;
         std::int64_t lastOutputPts = AV_NOPTS_VALUE;
+        std::optional<MediaVideoGridBoundary> previousEnd;
         TaggedFrame lastInputFrame;
         std::deque<TaggedFrame> pendingFrames;
         std::uint64_t activeGeneration = 0;
@@ -52,11 +55,12 @@ public:
         bool generationDrained = false;
     };
 
-    explicit MediaVideoFrameRateState(bool requireCanonicalLineage) noexcept;
+    MediaVideoFrameRateState(bool requireLineage, std::optional<MediaVideoDisplayGridPlan> grid) noexcept;
+    const std::optional<MediaVideoDisplayGridPlan>& displayGrid() const noexcept { return m_grid; }
 
     [[nodiscard]] Data& data() noexcept;
     [[nodiscard]] const Data& data() const noexcept;
-    [[nodiscard]] bool requiresCanonicalLineage() const noexcept;
+    [[nodiscard]] bool requiresLineage() const noexcept;
 
     void resetLifecycle() noexcept;
     ::media::Result<MediaVideoFrameRateGenerationDisposition>
@@ -67,7 +71,8 @@ private:
     void clearLineageStorage() noexcept;
     void clearOwnedLineage(const MediaAvGenerationPurge& purge) noexcept override;
 
-    bool m_requireCanonicalLineage;
+    bool m_requireLineage;
+    std::optional<MediaVideoDisplayGridPlan> m_grid;
     Data m_data;
 };
 

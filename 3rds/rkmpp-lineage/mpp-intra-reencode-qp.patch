@@ -1,0 +1,290 @@
+--- a/mpp/codec/inc/rc.h
++++ b/mpp/codec/inc/rc.h
+@@ -61,6 +61,7 @@
+ MPP_RET rc_frm_check_drop(RcCtx ctx, EncRcTask *task);
+ /* Frame reenc check */
+ MPP_RET rc_check_reenc(RcCtx ctx, EncRcTask *task);
++MPP_RET rc_preserve_retry_size(RcCtx ctx, EncRcTask *task);
+
+ /* Frame level rate and quality control */
+ MPP_RET rc_frm_start(RcCtx ctx, EncRcTask *task);
+--- a/mpp/codec/rc/rc_ctx.h
++++ b/mpp/codec/rc/rc_ctx.h
+@@ -97,6 +97,7 @@
+     RK_S32          pre_iblk4_prop;
+
+     RK_S32          reenc_cnt;
++    RK_S32          retry_bits;
+     RK_U32          drop_cnt;
+     RK_S32          on_drop;
+     RK_S32          on_pskip;
+--- a/mpp/codec/rc/rc.c
++++ b/mpp/codec/rc/rc.c
+@@ -17,6 +17,8 @@
+ #include "rc.h"
+ #include "rc_api.h"
+ #include "rc_base.h"
++#include "rc_ctx.h"
++#include "rc_model_v2.h"
+
+ typedef struct MppRcImpl_t {
+     void            *ctx;
+@@ -173,6 +175,32 @@
+         return api->flow##_##func(p->ctx, task);                \
+     }
+
++/* Only the paired serial AVC/HEVC worker supplies per-attempt feedback.
++ * Keep the public RcCfg and EncRcTask interfaces unchanged. */
++MPP_RET rc_preserve_retry_size(RcCtx ctx, EncRcTask *task)
++{
++    MppRcImpl *p = (MppRcImpl *)ctx;
++    const RcImplApi *api = p ? p->api : NULL;
++    RcModelV2Ctx *model;
++
++    if (!api || !p->ctx || !task ||
++        (api->type != MPP_VIDEO_CodingAVC && api->type != MPP_VIDEO_CodingHEVC) ||
++        api->ctx_size != sizeof(RcModelV2Ctx) ||
++        api->check_reenc != rc_model_v2_check_reenc ||
++        api->hal_start != rc_model_v2_hal_start)
++        return MPP_NOK;
++
++    model = (RcModelV2Ctx *)p->ctx;
++    if (model->usr_cfg.mode != RC_CBR ||
++        model->usr_cfg.super_cfg.super_mode != MPP_ENC_RC_SUPER_FRM_REENC ||
++        model->usr_cfg.super_cfg.rc_priority != MPP_ENC_RC_BY_FRM_SIZE_FIRST ||
++        model->cur_super_thd <= 0 || task->info.bit_real <= 0)
++        return MPP_NOK;
++
++    model->retry_bits = task->info.bit_real;
++    return MPP_OK;
++}
++
+ MPP_ENC_RC_FUNC(check, reenc)
+ MPP_ENC_RC_FUNC(frm, start)
+ MPP_ENC_RC_FUNC(frm, end)
+--- a/mpp/codec/mpp_enc_impl.c
++++ b/mpp/codec/mpp_enc_impl.c
+@@ -2202,6 +2202,9 @@
+
+     enc_dbg_func("enter\n");
+
++    if (mpp->mEncSerialReencode) {
++        ENC_RUN_FUNC2(rc_preserve_retry_size, enc->rc_ctx, rc_task, mpp, ret);
++    }
+     mpp_enc_clr_rc_cb_info(rc_task);
+
+     enc_dbg_detail("task %d enc proc hal\n", frm->seq_idx);
+--- a/mpp/codec/rc/rc_model_v2.c
++++ b/mpp/codec/rc/rc_model_v2.c
+@@ -17,6 +17,7 @@
+ #define MODULE_TAG "rc_model_v2"
+
+ #include <math.h>
++#include <stdint.h>
+ #include <string.h>
+
+ #include "mpp_env.h"
+@@ -32,11 +33,12 @@
+ #define P_WINDOW2_LEN 8
+ #define MAX_BIT_COUNT_VALUE 1000000000000000
+
+-static const RK_S32 max_i_delta_qp[51] = {
++/* AVC/HEVC include QP 51, where no upward step remains. */
++static const RK_S32 max_i_delta_qp[] = {
+     640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640, 640,
+     576, 576, 512, 512, 448, 448, 384, 384, 320, 320, 320, 256, 256, 256,
+     192, 192, 192, 192, 192, 128, 128, 128, 128, 128, 128, 64,  64,  64,
+-    64,  64,  64,  0,   0,   0,   0,   0,   0,
++    64,  64,  64,  0,   0,   0,   0,   0,   0,   0,
+ };
+
+ RK_S32 tab_lnx[64] = {
+@@ -563,30 +565,32 @@
+ MPP_RET calc_next_i_ratio(RcModelV2Ctx *ctx)
+ {
+     RcCfg *usr_cfg = &ctx->usr_cfg;
+-    RK_S32 max_i_prop = usr_cfg->max_i_bit_prop * 16;
+-    RK_S32 gop_len    = usr_cfg->igop;
+-    RK_S32 pre_qp     = ctx->pre_i_qp;
+-    RK_S32 bits_alloc;
++    RK_S64 prop = usr_cfg->max_i_bit_prop;
++    RK_S64 gop_len = usr_cfg->igop;
++    RK_S32 pre_qp = ctx->pre_i_qp;
++    RK_S64 bits_alloc = ctx->gop_total_bits;
+
+     rc_dbg_func("enter %p\n", ctx);
++    if (pre_qp < 0 || ctx->pre_real_bits < 0 || bits_alloc <= 0 || prop <= 0)
++        return MPP_NOK;
++
++    /* Cancel the common factor 16 before computing the I-frame share. */
+     if (gop_len > 1) {
+-        bits_alloc = ctx->gop_total_bits * max_i_prop / (max_i_prop + 16 * (gop_len - 1));
+-    } else {
+-        bits_alloc = ctx->gop_total_bits * max_i_prop / max_i_prop;
+-    }
++        if (bits_alloc > INT64_MAX / prop)
++            return MPP_NOK;
++        bits_alloc = bits_alloc * prop / (prop + gop_len - 1);
++    }
++    if (bits_alloc <= 0 || bits_alloc > INT64_MAX / 256)
++        return MPP_NOK;
+
+     if (ctx->pre_real_bits > bits_alloc || ctx->next_i_ratio) {
+-        RK_S32 ratio = ((ctx->pre_real_bits - bits_alloc) << 8) / bits_alloc;
+-
+-        ratio = mpp_clip(ratio, -256, 256);
+-        ratio = ctx->next_i_ratio + ratio;
+-        if (ratio >= 0) {
+-            if (ratio > max_i_delta_qp[pre_qp])
+-                ratio = max_i_delta_qp[pre_qp];
+-        } else {
+-            ratio = 0;
+-        }
+-        ctx->next_i_ratio = ratio;
++        /* VP8 and MJPEG share this model with larger quality indices.
++         * Saturate only the lookup at the table's zero-increment end. */
++        RK_S32 index = mpp_clip(pre_qp, 0, MPP_ARRAY_ELEMS(max_i_delta_qp) - 1);
++        RK_S64 ratio = (ctx->pre_real_bits - bits_alloc) * 256 / bits_alloc;
++
++        ratio = ctx->next_i_ratio + MPP_CLIP3(-256, 256, ratio);
++        ctx->next_i_ratio = (RK_S32)MPP_CLIP3(0, max_i_delta_qp[index], ratio);
+         rc_dbg_rc("ctx->next_i_ratio %d", ctx->next_i_ratio);
+     }
+
+@@ -702,8 +706,15 @@
+     RcModelV2Ctx *p = (RcModelV2Ctx *)ctx;
+
+     rc_dbg_func("enter %p\n", p);
+-    p->next_ratio = 160 * (4 * (cfg->bit_real - p->cur_super_thd) / cfg->bit_target);
+-    p->next_ratio = mpp_clip(p->next_ratio, 128, 640);
++    if (cfg->bit_target <= 0) {
++        mpp_err_f("invalid super-frame target %d\n", cfg->bit_target);
++        return MPP_NOK;
++    }
++
++    /* Keep the original integer division, but clip before narrowing. */
++    RK_S64 excess = (RK_S64)cfg->bit_real - p->cur_super_thd;
++    RK_S64 ratio = 160 * (4 * excess / cfg->bit_target);
++    p->next_ratio = (RK_S32)MPP_CLIP3(128, 640, ratio);
+     rc_dbg_func("leave %p\n", p);
+     return MPP_OK;
+ }
+@@ -1445,7 +1456,9 @@
+
+     p->next_ratio = 0;
+     if (p->last_frame_type == INTRA_FRAME) {
+-        calc_next_i_ratio(p);
++        MPP_RET ret = calc_next_i_ratio(p);
++        if (ret)
++            return ret;
+     }
+
+     if (!p->first_frm_flg) {
+@@ -1472,6 +1485,7 @@
+     rc_dbg_rc("quality [%d : %d : %d]\n", info->quality_min, info->quality_target, info->quality_max);
+
+     p->reenc_cnt = 0;
++    p->retry_bits = 0;
+     p->last_frame_type = info->frame_type;
+
+     rc_dbg_func("leave %p\n", ctx);
+@@ -1562,6 +1576,50 @@
+     }
+
+     return qp_min;
++}
++
++/* AVC/HEVC Qstep doubles every six QPs, with unity at QP 4. Generate
++ * the oneVPL QSTEP precision (thousandths) without a second codec table. */
++static RK_S32 qstep_milli(RK_S32 qp)
++{
++    return (RK_S32)lround(1000.0 * exp2((qp - 4) / 6.0));
++}
++
++/* Intel oneVPL EncTools GetNewQP, strict oversized-frame case. Multiply
++ * the previous Qstep by bits / limit and round at adjacent step midpoints.
++ * Compare integer products so a tie selects the larger QP. */
++static MPP_RET rc_retry_size_qp(RcModelV2Ctx *p, EncRcTask *task)
++{
++    EncRcTaskInfo *info = &task->info;
++    const RcCfg *cfg = &p->usr_cfg;
++    RK_S32 qp = info->quality_target;
++    RK_S32 limit = p->cur_super_thd;
++    RK_S32 frame_max = task->frm.is_intra ? cfg->fqp_max_i : cfg->fqp_max_p;
++    RK_S32 max_qp = MPP_MIN(info->quality_max, frame_max);
++    RK_S32 lo, hi;
++    RK_S64 scaled;
++
++    if (limit <= 0 || qp < 0 || qp < info->quality_min ||
++        qp > max_qp || (RK_U32)max_qp >= MPP_ARRAY_ELEMS(max_i_delta_qp))
++        return MPP_NOK;
++
++    lo = MPP_MIN(qp + 1, max_qp);
++    hi = (max_qp + qp + 1) >> 1;
++    scaled = 2 * (RK_S64)p->retry_bits * qstep_milli(qp);
++    while (lo < hi) {
++        RK_S32 mid = (lo + hi) >> 1;
++        RK_S64 boundary = (RK_S64)limit * (qstep_milli(mid) + qstep_milli(mid + 1));
++
++        if (scaled < boundary)
++            hi = mid;
++        else
++            lo = mid + 1;
++    }
++
++    rc_dbg_rc("size retry bits %d limit %d qp %d -> %d\n", p->retry_bits, limit, qp, lo);
++    p->start_qp = lo;
++    p->cur_scale_qp = lo << 6;
++    return MPP_OK;
+ }
+
+ MPP_RET rc_model_v2_hal_start(void *ctx, EncRcTask *task)
+@@ -1604,8 +1662,13 @@
+         return MPP_OK;
+     }
+
+-    /* setup quality parameters */
+-    if (p->first_frm_flg && frm->is_intra) {
++    /* Consume feedback only on the retry of this picture. Other RC
++     * decisions retain the ordinary first-frame and GOP model. */
++    if (p->reenc_cnt && p->retry_bits > 0 && p->retry_bits >= p->cur_super_thd) {
++        MPP_RET ret = rc_retry_size_qp(p, task);
++        if (ret)
++            return ret;
++    } else if (p->first_frm_flg && frm->is_intra) {
+         RK_S32 i_quality_delta = usr_cfg->i_quality_delta;
+         p->pre_target_bits_fix_count = 0;
+         p->pre_real_bits_count = 0;
+@@ -1647,7 +1710,7 @@
+             else
+                 start_qp = (p->pre_i_qp + qp_scale_t) >> 1;
+
+-            if (i_quality_delta) {
++            if (i_quality_delta && !p->reenc_cnt) {
+                 RK_U32 index = mpp_clip(mpp_data_mean_v2(p->madi) / 4, 0, 7);
+                 RK_S32 max_ip_delta = max_ip_qp_dealt[index];
+
+@@ -1659,9 +1722,7 @@
+                           usr_cfg->i_quality_delta, max_ip_delta,
+                           start_qp - i_quality_delta, p->reenc_cnt);
+
+-                //if (!p->reenc_cnt) {
+                 start_qp -= i_quality_delta;
+-                //}
+             }
+
+             start_qp = mpp_clip(start_qp, qpmin, usr_cfg->fqp_max_i);
+@@ -1781,8 +1842,11 @@
+         } break;
+         case MPP_ENC_RC_DROP_FRM_DISABLED :
+         default : {
+-            if (p->re_calc_ratio)
+-                p->re_calc_ratio(p, cfg);
++            if (p->re_calc_ratio) {
++                MPP_RET ret = p->re_calc_ratio(p, cfg);
++                if (ret)
++                    return ret;
++            }
+
+             if (p->next_ratio != 0 && cfg->quality_target < cfg->quality_max) {
+                 p->reenc_cnt++;

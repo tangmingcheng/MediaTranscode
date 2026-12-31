@@ -43,7 +43,7 @@ public:
     const FFmpegInputStreamSnapshot* inputStreamSnapshot(int streamIndex) const noexcept override;
     bool inputSnapshotComplete() const noexcept override;
 
-    ::media::ffmpeg::InputFormatContextPtr takeInputContext() noexcept;
+    MediaDemuxInputSession* preparationSession() noexcept;
     ::media::Result<MediaDemuxInputSession> takeDemuxSession() override;
     ::media::ffmpeg::OutputFormatContextPtr takeOutputContext() noexcept;
 
@@ -55,7 +55,7 @@ private:
     ::media::Status buildInputSnapshot();
 
     FFmpegFormatContextOwnership m_ownership = FFmpegFormatContextOwnership::Borrowed;
-    ::media::ffmpeg::InputFormatContextPtr m_inputContext;
+    MediaDemuxInputSession m_session;
     ::media::ffmpeg::OutputFormatContextPtr m_outputContext;
     AVFormatContext* m_borrowedContext = nullptr;
     std::vector<FFmpegInputStreamSnapshot> m_inputStreams;

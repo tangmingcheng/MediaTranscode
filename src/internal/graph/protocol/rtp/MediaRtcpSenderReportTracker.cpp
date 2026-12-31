@@ -180,6 +180,7 @@ MediaRtcpTrackerState MediaRtcpSenderReportTracker::state() const noexcept
             }
         }
     } else {
+        bool acceptedMemberReport = false;
         for (const auto packet : packets) {
             if (packet.kind == MediaRtcpPacketKind::SenderReport && packet.senderReport) {
                 const auto& report = *packet.senderReport;
@@ -190,6 +191,7 @@ MediaRtcpTrackerState MediaRtcpSenderReportTracker::state() const noexcept
                     next.senderReport->ntp == report.ntp && next.senderReport->rtpTimestamp != report.rtpTimestamp) {
                     if (auto status = reject("RTCP sender report changed RTP timestamp at the same NTP instant"); !status) return Result::failure(status.error());
                 } else {
+                    acceptedMemberReport = true;
                     next.senderReport = report; next.lastNtp = report.ntp; next.reportAtNs = observedAtNs;
                     if (!m_config.requireCname) next.cnameAtNs = observedAtNs;
                     next.evidencePending = true;
@@ -213,6 +215,7 @@ MediaRtcpTrackerState MediaRtcpSenderReportTracker::state() const noexcept
                     result.output = MediaRtpClockInvalidation{next.generation, MediaRtpSourceUnavailableReason::SenderLeft, observedAtNs};
                 }
                 result.senderDeparture = departure;
+                result.departureIncludesSenderReport = acceptedMemberReport;
                 break;
             }
             if (result.rejection) break;

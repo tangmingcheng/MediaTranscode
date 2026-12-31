@@ -73,8 +73,8 @@ constexpr MediaRunningTime runningTime(std::int64_t nanoseconds) noexcept
     using Result = ::media::Result<MediaAvSyncStartupFixedPolicy>;
     const bool hasAudio = members == MediaTranscodeStreamSet::AudioVideo;
     if ((!hasAudio && members != MediaTranscodeStreamSet::VideoOnly) ||
-        (readiness != MediaVideoStartupReadiness::IntervalCoverage &&
-         readiness != MediaVideoStartupReadiness::DecodedPresentationSpan))
+        !mediaVideoStartupKeyFrameRequirement(readiness) ||
+        (!hasAudio && readiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan))
         return Result::failure(::media::ErrorInfo::invalidArgument(
             "Startup fixed policy requires explicit members and readiness"));
     MediaAvSyncStartupFixedPolicy startup;
@@ -122,7 +122,7 @@ constexpr MediaRunningTime runningTime(std::int64_t nanoseconds) noexcept
 MediaAvSyncStartupPolicyPlanner::plan(
     const MediaRealtimeRtpTranscodeRequest& request,
     const MediaRealtimeGraphResourceLedgerPlan& ledger,
-    MediaRunningTime outputLead)
+    MediaRunningTime outputLead, std::optional<MediaRunningTime> accessUnitPeriod)
 {
     const auto members = request.parameters.execution.streamSet;
     if (members != MediaTranscodeStreamSet::AudioVideo &&
@@ -155,8 +155,14 @@ MediaAvSyncStartupPolicyPlanner::plan(
         retention.audio ? std::optional{retention.audio->maximumUnitBytes} : std::nullopt,
         retention.audio ? std::optional{retention.audio->maximumBytes} : std::nullopt,
         capacity.value().maximumGap},
-        outputLead, *members,
-        MediaVideoStartupReadiness::IntervalCoverage);
+        outputLead, *members, accessUnitPeriod
+            ? MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            : MediaVideoStartupReadiness::IntervalCoverage);
+    if (policy && accessUnitPeriod) {
+        auto reach = capacity.value().maximumGap.checkedAdd(*accessUnitPeriod);
+        if (!reach) return ::media::Result<MediaAvSyncStartupPolicy>::failure(reach.error());
+        policy.value().accessUnitReachNs = reach.value();
+    }
     if (policy && policy.value().maximumWaitNs != retention.acquisitionWindow) {
         return ::media::Result<MediaAvSyncStartupPolicy>::failure(
             ::media::ErrorInfo::invalidArgument(
@@ -197,7 +203,8 @@ MediaAvSyncStartupPolicyPlanner::planInputPreflight(
     const auto members = request.parameters.execution.streamSet;
     const bool hasAudio = members == MediaTranscodeStreamSet::AudioVideo;
     if ((!hasAudio && !(members == MediaTranscodeStreamSet::VideoOnly &&
-                       request.input.type == RealtimeInputType::RtpPort)) ||
+                       (request.input.type == RealtimeInputType::RtpPort ||
+                        request.input.type == RealtimeInputType::Url))) ||
         !request.input.probeSizeBytes || *request.input.probeSizeBytes <= 0 ||
         !request.input.readTimeoutMs || *request.input.readTimeoutMs <= 0) {
         return ::media::Result<MediaAvSyncStartupPolicy>::failure(

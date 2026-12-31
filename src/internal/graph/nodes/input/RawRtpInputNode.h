@@ -54,7 +54,7 @@ private:
     ::media::Status processRtp(MediaGraphExecutionContext& context,
                                std::span<const std::uint8_t> datagram,
                                std::int64_t observedAtNs,
-                               std::int64_t receivedAtNs);
+                               const MediaPreparedRtpDatagramOwner* replay);
     ::media::Status processRtcp(MediaGraphExecutionContext& context,
                                 std::span<const std::uint8_t> datagram,
                                 std::int64_t observedAtNs);
@@ -71,9 +71,25 @@ private:
                                          std::int64_t observedAtNs);
     void discardUnassembledPackets() noexcept;
     bool sharedRtpDrainEnabled() const noexcept;
+    bool orderedRtpDrainEnabled() const noexcept;
+    ::media::Status retireMember(MediaGraphExecutionContext& context, const MediaAvSourceDrainMember& member);
+    ::media::Status filterCandidates(std::uint64_t key, std::uint32_t previous);
+    ::media::Status retainProbationDatagram(const MediaRtpIngressBatchEntry& entry,
+        const MediaPreparedRawRtpReplayDatagram* replay);
+    ::media::Status releaseSuccessor(std::uint64_t retentionKey);
+    ::media::Result<std::optional<std::int64_t>> sealingWatermark(const MediaAvSourceDrainMember& member);
+    ::media::Status advanceRtpTimers(MediaGraphExecutionContext& context, std::int64_t throughNs,
+        std::optional<MediaRtpUdpChannel> observedChannel);
     std::optional<MediaRtpClosedClockMember> closedClockMember() const;
     ::media::Result<bool> sealSharedRtpInput(MediaGraphExecutionContext& context);
-    ::media::Result<bool> retainClosingSuccessor(const MediaRtpIngressBatchEntry& entry);
+    ::media::Result<bool> beginRtpDeparture(const MediaRtpSenderDeparture& departure);
+    ::media::Result<bool> sealDecoderInput(MediaGraphExecutionContext& context);
+    enum class IngressDisposition { Process, Consumed, Retry };
+    ::media::Result<IngressDisposition> prepareIngress(MediaGraphExecutionContext& context,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRawRtpReplayDatagram* replay);
+    ::media::Result<IngressDisposition> routeClosingIngress(const MediaRtpIngressBatchEntry& entry,
+        const MediaPreparedRawRtpReplayDatagram* replay, const MediaRtpClosedClockMember& member,
+        std::uint64_t retentionKey);
     std::int64_t m_plannedReorderDelayNs = 0;
     void resetState() noexcept;
     void logIngressBatchTelemetry() const;
@@ -89,9 +105,35 @@ private:
     MediaBufferRef m_preparedPendingPacket;
     bool m_generationEnded = false;
     std::optional<MediaAvSourceDrainMember> m_sealedSharedMember;
+    struct DecoderDrain {
+        MediaAvSourceDrainMember member;
+        std::uint64_t retentionKey;
+    };
+    std::optional<DecoderDrain> m_decoderDrain;
+    struct DepartureWait {
+        std::uint64_t generation;
+        std::uint32_t source;
+        std::int64_t deadlineNs;
+        bool confirmed;
+    };
+    std::uint64_t m_discardedCandidateDatagrams = 0;
+    bool m_replanOnIdentityChange = false;
+    std::optional<DepartureWait> m_departureWait;
+    std::optional<std::int64_t> m_successorDeadline;
+    std::optional<std::int64_t> candidateDeadline() const noexcept;
+    ::media::Status retainBeforeDeparture(std::uint32_t source, std::uint32_t successor, std::optional<std::uint16_t> sequence,
+        const MediaRtpIngressBatchEntry& entry, const MediaPreparedRtpDatagramOwner* replay);
+    ::media::Status checkDepartureWait(std::int64_t atNs, bool idle);
     std::optional<std::uint32_t> m_closingSuccessorSsrc;
-    std::optional<std::uint32_t> m_retiredSharedSsrc;
-    bool m_awaitingSharedSuccessor = false;
+    std::optional<std::uint32_t> m_retiredSsrc;
+    std::int64_t m_retiredCutoffNs = 0;
+    // A retained compound can still name the predecessor of the closing member.
+    std::optional<std::uint32_t> m_retiredBeforeDrain;
+    std::vector<std::uint8_t> m_reportedDeparture;
+    std::int64_t m_reportedDepartureObservedNs = 0;
+    std::uint64_t m_duplicateDepartures = 0;
+    bool m_awaitingSuccessor = false;
+    std::optional<MediaPreparedRawRtpReplayDatagram> m_pendingReplay;
     std::optional<MediaRtpIngressBatch> m_runtimeIngressBatch;
     std::size_t m_runtimeIngressBatchIndex = 0;
     bool m_runtimeBatchMediaRetired = false;
@@ -110,6 +152,7 @@ private:
     std::deque<std::pair<std::string, MediaBufferRef>> m_events;
     bool m_initialized = false;
     bool m_requiresPreparedInput = false;
+    std::optional<std::int64_t> m_decoderFrameTicks;
     bool m_formatEmitted = false;
     bool m_keyTraceEmitted = false;
     int m_cancellableReadTimeoutMs = 0;

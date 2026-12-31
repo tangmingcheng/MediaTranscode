@@ -370,7 +370,7 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
 {
     auto rejection = std::move(prepared.tracker.rejection);
     const bool invalidated = prepared.tracker.invalidated || prepared.retireAssembly || discontinuity;
-    const bool selectedClock = std::holds_alternative<MediaRtcpClockEvidence>(prepared.tracker.output);
+    const bool selectedClock = prepared.publishesEvidence();
     MediaBufferRef output;
     if (discontinuity || !std::holds_alternative<std::monostate>(prepared.tracker.output)) {
         if (s.nextSequence == 0 || s.nextSequence == std::numeric_limits<std::uint64_t>::max())
@@ -575,7 +575,8 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
                         if (auto status = MediaRtpVideoParameterSetValidator::validateBinding(
                                 {unit.packet->data, static_cast<std::size_t>(unit.packet->size)}, *m_plan.videoSignaling, false); !status) return status;
                     }
-                    if (!s.protocol->admitAccessUnit((unit.packet->flags & AV_PKT_FLAG_KEY) != 0).accepted) continue;
+                    const auto admission = s.protocol->admitAccessUnit((unit.packet->flags & AV_PKT_FLAG_KEY) != 0);
+                    if (!admission.accepted) continue;
                     const auto& retention = s.plan.depacketizer.streamKind == MediaStreamKind::Video
                         ? m_plan.admission.video : *m_plan.admission.audio;
                     if (!m_frozen && s.admittedUnits >= retention.maximumUnits) {
@@ -595,8 +596,10 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
                         return invalid("Prepared RTP ingress sequence exhausted");
                     auto buffer = FFmpegBufferFactory::wrapPacket(*s.resource, std::move(unit.packet), s.plan.depacketizer.streamKind,
                         std::nullopt, std::nullopt, MediaRtpPacketProvenance{packet->ssrc,
-                            s.protocol->generation(), s.nextSequence++});
+                            s.protocol->generation(), s.nextSequence++, completion.value().firstReceivedAtNs, unit.rasl});
                     if (!buffer) return ::media::Status::failure(buffer.error());
+                    if (admission.recoveredKeyframe)
+                        buffer.value()->addFlags(MediaBufferFlag::RandomAccessRecovery);
                     if (auto status = buffer.value()->attachPreparationPayloadStorage(std::move(s.pending[i])); !status) return status;
                     buffer.value()->setTimeDescriptor(MediaTimeDescriptor{unit.timeBase});
                     MediaFormatDescriptor format;
@@ -622,7 +625,7 @@ void MediaPreparedRtpSourceSession::notifyCredit(Stream& s) noexcept
             }
         } else {
             const auto& [discontinuity, generation] = std::get<std::pair<MediaRtpDiscontinuity, std::uint64_t>>(item);
-            if (s.protocol->recoverVideoPacketLoss(discontinuity)) {
+            if (s.protocol->recoverVideoPacketLoss(discontinuity, clockBoundary(s))) {
                 s.pending.clear();
                 s.protocol->consumeFront();
                 continue;
@@ -813,6 +816,13 @@ MediaPreparedRtpStorageReservation MediaPreparedRtpSourceSession::preparationSto
     selected.value()->controlWakeup = std::move(wakeup);
     if (m_error || !selected.value()->controls.empty()) selected.value()->controlWakeup->notify();
     return ::media::Status::success();
+}
+
+std::optional<MediaRtpVideoAdmission> MediaPreparedRtpSourceSession::videoAdmission() const
+{
+    std::scoped_lock lock(m_mutex);
+    if (!m_video || !m_video->protocol) return std::nullopt;
+    return m_video->protocol->videoAdmission();
 }
 
 void MediaPreparedRtpSourceSession::deactivateControl(

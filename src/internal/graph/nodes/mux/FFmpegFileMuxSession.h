@@ -1,6 +1,7 @@
 #pragma once
 
 #include "internal/graph/nodes/mux/MediaMuxSession.h"
+#include "internal/graph/nodes/mux/FFmpegRtspRecovery.h"
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/model/MediaStreamKind.h"
 #include "internal/graph/runtime/ffmpeg/FFmpegRAII.h"
@@ -14,7 +15,8 @@ namespace media::ffmpeg::graph {
 
 class FFmpegFileMuxSession final : public MediaMuxSession {
 public:
-    FFmpegFileMuxSession(bool expectVideo, bool expectAudio) noexcept;
+    FFmpegFileMuxSession(bool expectVideo, bool expectAudio,
+                         std::optional<RtspRecoveryOptions> recovery) noexcept;
     ~FFmpegFileMuxSession() override;
 
     ::media::Status bindResource(MediaGraphExecutionContext& context,
@@ -48,6 +50,9 @@ private:
 
     ::media::ffmpeg::OutputFormatContextPtr m_outputContextOwner;
     AVFormatContext* m_outputContext = nullptr;
+    std::optional<FFmpegRtspRecovery> m_recovery;
+    bool m_ioExpired = false;
+    ::media::Status handleDeliveryError(::media::Status status);
     bool m_expectVideo = false;
     bool m_expectAudio = false;
     std::atomic_bool m_ioInterrupted{false};

@@ -15,6 +15,7 @@
 #include "internal/graph/runtime/buffer/FFmpegCodecContextBuffer.h"
 #include "internal/graph/nodes/input/RawRtpInputNode.h"
 #include "internal/graph/nodes/video/HardwareTransferNode.h"
+#include "internal/graph/nodes/video/VideoPresentationNode.h"
 #include "internal/graph/nodes/input/MediaRtpControlOutputNode.h"
 #include "internal/graph/runtime/resource/MediaSourceReferenceAllocation.h"
 #include "internal/graph/nodes/sync/MediaRtpClockGroupNode.h"
@@ -189,7 +190,7 @@ namespace media::ffmpeg::graph {
                             return ::media::Status::failure(::media::ErrorInfo::notInitialized(
                                 "Video preparation has no prepared source allocation owner"));
                         preparationAllocation.emplace(MediaPreparedLineageAllocation{source.rtpSource->videoReferenceResource()});
-                    } else if (preparationGroup->plan().startup.videoReadiness == MediaVideoStartupReadiness::IntervalCoverage) {
+                    } else if (mediaVideoStartupUsesFrameRate(preparationGroup->plan().startup.videoReadiness)) {
                         preparationAllocation.emplace(MediaRuntimeLineageAllocation{});
                     } else {
                         return ::media::Status::failure(::media::ErrorInfo::notInitialized(
@@ -261,8 +262,16 @@ namespace media::ffmpeg::graph {
                     return ::media::Status::failure(::media::ErrorInfo::notInitialized(
                         "Source frame processor has no prepared allocation owner"));
                 if (owner->rtpSource) {
-                    if (auto status = consumer->bindSourceReferenceResource(
-                            owner->rtpSource->videoReferenceResource()); !status) return status;
+                    if (auto status = consumer->bindSourceReferenceAllocation(
+                            MediaPreparedLineageAllocation{owner->rtpSource->videoReferenceResource()}); !status)
+                        return status;
+                } else if (group->plan().startup.videoReadiness ==
+                           MediaVideoStartupReadiness::AccessUnitPresentationSpan) {
+                    if (group->plan().domainRole != MediaAvSyncDomainRole::SharedSourceOutput)
+                        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                            "Coded AU display identity requires a shared source/output domain"));
+                    if (auto status = consumer->bindSourceReferenceAllocation(MediaRuntimeLineageAllocation{}); !status)
+                        return status;
                 }
             }
         }
@@ -271,7 +280,9 @@ namespace media::ffmpeg::graph {
                 if (source.input->rtpClock && node.id == source.input->rtpClock->clockGroup) {
                     auto group = context.findAvSyncGroup(source.groupKey);
                     if (group && group->plan().domainRole == MediaAvSyncDomainRole::SharedSourceOutput &&
-                        group->plan().members == MediaTranscodeStreamSet::AudioVideo && group->plan().projectMpegTsOutput) {
+                        group->plan().members == MediaTranscodeStreamSet::AudioVideo &&
+                        (group->plan().projectMpegTsOutput ||
+                         group->plan().video.gapPolicy == MediaVideoGapPolicy::SealGridAtAudioRelease)) {
                         auto* clock = dynamic_cast<MediaRtpClockGroupNode*>(runtimeNode.value().get());
                         if (!clock) return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
                             "Shared RTP clock registration requires the planned clock node"));
@@ -444,6 +455,17 @@ namespace media::ffmpeg::graph {
         }
         auto assembler = MediaAvGenerationParticipantAssembler::create(*transitionPlan);
         if (!assembler) return ::media::Status::failure(assembler.error());
+        // Display adapters are pre-registered by the application and absent from preparedNodes.
+        for (const auto member : source.members) {
+            const auto* node = context.graph()->findNode(member);
+            if (!node || node->kind != MediaNodeKind::VideoPresentation) continue;
+            auto* sink = dynamic_cast<VideoPresentationNode*>(scheduler.findNode(member));
+            if (!sink) return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "Synchronized presentation requires its registered display adapter"));
+            if (auto status = sink->bindSourceGroup(group, source.preparation); !status) return status;
+            if (auto status = assembler.value().registerTarget(MediaAvGenerationParticipant::CanonicalLineage,
+                    {node->name, sink->generationPurgeTarget()}); !status) return status;
+        }
         for (auto& runtimeNode : preparedNodes) {
             if (std::find(source.members.begin(), source.members.end(), runtimeNode->nodeId()) == source.members.end()) continue;
             auto registration = MediaRuntimeNodeFactory::generationPurgeRegistration(*runtimeNode);

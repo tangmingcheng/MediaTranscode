@@ -144,6 +144,14 @@ private:
     std::unique_lock<std::mutex> m_activationLock;
 };
 
+// One terminal decision per shared output, serialized with source departure,
+// activation and purge. An unpublished output has no generation to close.
+enum class MediaAvScheduledDrainStage { BeforeActivation, OrderedEof, SourceFence, SourceRetired };
+struct MediaAvScheduledDrain final {
+    MediaAvScheduledDrainStage stage;
+    std::optional<std::uint64_t> generation;
+};
+
 class MediaAvGenerationArbitrationReservation final {
 public:
     MediaAvGenerationArbitrationReservation(
@@ -164,6 +172,8 @@ public:
     {
         return m_epoch;
     }
+    ::media::Status requestScheduledDrain();
+    std::optional<MediaAvScheduledDrain> scheduledDrain() const noexcept;
     MediaAvGenerationPublicationReservation
     retainPublicationAuthority() && noexcept;
 
@@ -197,7 +207,6 @@ public:
     bool preservesActivatedOutput() const noexcept;
     ::media::Status observeClockEvidence(std::uint64_t generation, std::uint64_t revision);
     std::optional<MediaAvSourceClockEvidence> clockEvidence() const noexcept;
-    ::media::Status observe(MediaAvReacquisitionRequest request);
     ::media::Status request(MediaAvReacquisitionRequest request);
     ::media::Status pollTimeout();
     ::media::Result<std::optional<MediaRunningTime>> progressPurge();
@@ -215,7 +224,7 @@ public:
     ::media::Status markReadyForActivation(
         std::uint64_t generation,
         std::uint64_t transitionSequence);
-    ::media::Result<MediaAvReacquisitionActivationReservation>
+    ::media::Result<std::optional<MediaAvReacquisitionActivationReservation>>
     reserveActivation(
         std::uint64_t generation,
         std::uint64_t transitionSequence);
@@ -223,6 +232,7 @@ public:
 
 private:
     friend class MediaAvReacquisitionActivationReservation;
+    friend class MediaAvGenerationArbitrationReservation;
     friend struct MediaAvReacquisitionCoordinatorTestAccess;
 
     MediaAvReacquisitionCoordinator(
@@ -239,8 +249,8 @@ private:
     ::media::Result<bool> requestSatisfiedLocked(
         const MediaAvReacquisitionRequest& request) const;
     ::media::Status beginRequestLocked(MediaAvReacquisitionRequest request);
-    ::media::Status validateAndQueueRequest(
-        MediaAvReacquisitionRequest request);
+    ::media::Status validatePublishedRequest(
+        const MediaAvReacquisitionRequest& request, const MediaAvEpochTransitionSnapshot& active) const;
     std::unique_lock<std::mutex> acquireActivationArbitration();
     bool matchesActiveRequest(
         const MediaAvReacquisitionRequest& request) const noexcept;
@@ -261,6 +271,8 @@ private:
         MediaAvReacquisitionActivationReservation& reservation) noexcept;
 
     mutable std::mutex m_activationMutex;
+    // Protected by activation arbitration. No lock survives a drain wait.
+    std::optional<MediaAvScheduledDrain> m_scheduledDrain;
     std::mutex m_purgeMutex;
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_activationWaitChanged;

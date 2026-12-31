@@ -1,5 +1,8 @@
 #include "internal/graph/planner/realtime/MediaNodeReferenceRetentionPlanner.h"
 #include "internal/graph/utils/MediaCheckedArithmetic.h"
+#ifdef MT_HAVE_DRM_PRESENTATION
+#include "internal/display/drm/DrmFramePresenter.h"
+#endif
 #include <algorithm>
 namespace media::ffmpeg::graph {
 ::media::Result<std::uint64_t> MediaNodeReferenceRetentionPlanner::plan(const MediaNodeReferenceRetentionFacts& facts)
@@ -18,6 +21,15 @@ namespace media::ffmpeg::graph {
         retained = sum.value();
         return ::media::Status::success();
     };
+#ifdef MT_HAVE_DRM_PRESENTATION
+    // Detach retries can pin both the old FB and a failed replacement while
+    // the worker has popped another input. CUDA/D3D completes transfer within
+    // submit and keeps no graph buffers between calls.
+    if (facts.kind == MediaNodeKind::VideoPresentation) {
+        if (auto status = add(::media::display::DrmFramePresenter::retainedFrameSlots(),
+                              "KMS scanout references"); !status) return R::failure(status.error());
+    }
+#endif
     for (const auto capacity : facts.incidentCapacities)
         if (auto status = add(capacity, "node port retention bound"); !status) return R::failure(status.error());
     if (facts.rtpAcquiringCapacity)

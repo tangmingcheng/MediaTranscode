@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <new>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace media::ffmpeg::graph {
@@ -85,9 +86,7 @@ MediaGraphExecutionContext::~MediaGraphExecutionContext()
         return ::media::Status::failure(
             ::media::ErrorInfo::allocationFailed("input activity evidence"));
     }
-    auto workers = MediaWorkerExecutionPlanner::plan(graph, m_executionOrder);
-    if (!workers) { reset(); return ::media::Status::failure(workers.error()); }
-    m_workerExecutionPlans = std::move(workers).value();
+    if (auto status = prepareWorkers(graph); !status) { reset(); return status; }
     m_graph = &graph;
     m_compiled = true;
 
@@ -247,9 +246,7 @@ MediaGraphExecutionContext::exportOutput(MediaPortId id) const
     for (const auto id : topology.value().order) {
         if (contains(id)) m_executionOrder.push_back(id);
     }
-    auto workers = MediaWorkerExecutionPlanner::plan(*m_graph, m_executionOrder);
-    if (!workers) { reset(); return ::media::Status::failure(workers.error()); }
-    m_workerExecutionPlans = std::move(workers).value();
+    if (auto status = prepareWorkers(*m_graph); !status) { reset(); return status; }
     m_compiled = true;
     return ::media::Status::success();
 }
@@ -304,6 +301,7 @@ void MediaGraphExecutionContext::reset()
     m_inputActivity.reset();
     m_executionOrder.clear();
     m_workerExecutionPlans = {};
+    m_completionWakeup.reset();
     m_nodeWakeups.reset();
     m_nodeExitTokens.reset();
     m_compiled = false;
@@ -676,6 +674,23 @@ MediaGraphExecutionContext::findAvSyncGroup(
         }
     }
 
+    return ::media::Status::success();
+}
+
+::media::Status MediaGraphExecutionContext::prepareWorkers(const MediaGraph& graph)
+{
+    auto workers = MediaWorkerExecutionPlanner::plan(graph, m_executionOrder);
+    if (!workers) return ::media::Status::failure(workers.error());
+    try {
+        m_completionWakeup = std::make_unique<MediaExecutionCompletionSignal>();
+    } catch (const std::system_error& error) {
+        return ::media::Status::failure(
+            ::media::ErrorInfo::ioFailure("worker completion initialization failed", error.code().value()));
+    } catch (const std::bad_alloc&) {
+        return ::media::Status::failure(
+            ::media::ErrorInfo::allocationFailed("worker completion notification"));
+    }
+    m_workerExecutionPlans = std::move(workers).value();
     return ::media::Status::success();
 }
 

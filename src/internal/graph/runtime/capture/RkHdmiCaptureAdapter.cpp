@@ -51,52 +51,71 @@ public:
         if (!started) return Result<void>::failure(started.error());
         m_pool = std::move(started.value());
         m_receiver = receiver; // Borrowed from the streaming pool, which owns the session.
-        m_nextSignalCheck = Clock::now() + std::chrono::microseconds(m_videoDuration);
+        m_videoWaitStart = Clock::now();
+        m_nextSignalCheck = m_videoWaitStart + std::chrono::microseconds(m_videoDuration);
         return Result<void>::success();
     }
 
-    Result<FramePtr> readVideo() override
+    Result<MediaCapturedVideo> readVideo() override
     {
-        if (!m_pool) return Result<FramePtr>::failure(ErrorInfo::notInitialized("capture has not started"));
+        if (!m_pool) return Result<MediaCapturedVideo>::failure(ErrorInfo::notInitialized("capture has not started"));
         auto frame = m_pool->dequeue();
         const auto now = Clock::now();
         const auto period = std::chrono::microseconds(m_videoDuration);
-        if (!frame) {
-            // The receiver can stop delivering frames without raising POLLPRI.
-            // A missed period triggers a wire query, never a synthetic loss event.
-            if (frame.error().code == ErrorCode::WouldBlock && now >= m_nextSignalCheck) {
-                auto status = m_receiver->verifySignal();
-                if (!status) return Result<FramePtr>::failure(status.error());
-                m_nextSignalCheck = now + period;
+        if (!frame && frame.error().code != ErrorCode::WouldBlock)
+            return Result<MediaCapturedVideo>::failure(frame.error());
+        // A silent receiver may not raise POLLPRI. Confirm an inconclusive
+        // watchdog sample at the next frame or period, whichever comes first.
+        // A dequeued frame stays under its original lease until validation.
+        if (frame ? m_confirmTiming : now >= m_nextSignalCheck) {
+            const auto gap = std::chrono::duration_cast<std::chrono::microseconds>(now - m_videoWaitStart);
+            auto status = m_receiver->verifySignal(RkHdmiVideoWait{
+                m_previousSequence, gap.count(), m_videoDuration, ++m_videoWaitChecks, m_confirmTiming});
+            m_nextSignalCheck = Clock::now() + period;
+            if (!status) {
+                if (status.error().code == ErrorCode::WouldBlock) m_confirmTiming = true;
+                return Result<MediaCapturedVideo>::failure(status.error());
             }
-            return Result<FramePtr>::failure(frame.error());
+            if (m_confirmTiming) {
+                auto events = m_receiver->checkSourceEvents();
+                if (!events) return Result<MediaCapturedVideo>::failure(events.error());
+                m_confirmTiming = false;
+                ++m_timingConfirmations;
+                mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                    "hdmi_timing_confirmed video_wait_checks=" + std::to_string(m_videoWaitChecks) +
+                    " frame_ready=" + std::to_string(static_cast<bool>(frame)) +
+                    " elapsed_us=" + std::to_string(gap.count()));
+            }
         }
+        if (!frame) return Result<MediaCapturedVideo>::failure(frame.error());
+        m_videoWaitStart = now;
         m_nextSignalCheck = now + period;
         // Audio can change without a video source event. Sample once per
         // delivered frame, never on repeated nonblocking dequeue attempts.
         auto rate = probeRkHdmiAudioRate(m_receiver->descriptor());
-        if (!rate) return Result<FramePtr>::failure(rate.error());
+        if (!rate) return Result<MediaCapturedVideo>::failure(rate.error());
         if (rate.value().has_value() != m_facts.audio.has_value()) {
             // The last queued frame can outlive the link and its audio packets.
             if (!rate.value()) {
-                auto signal = m_receiver->verifySignal();
-                if (!signal) return Result<FramePtr>::failure(signal.error());
+                auto signal = m_receiver->verifySignal(RkHdmiAudioLoss{frame.value()->sequence()});
+                if (!signal) return Result<MediaCapturedVideo>::failure(signal.error());
             }
-            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::hardwareUnavailable(
                 rate.value() ? "HDMI audio appeared; reopen capture"
                              : "HDMI audio disappeared; reopen capture"));
         }
         if (rate.value() && *rate.value() != m_facts.audio->sampleRate)
-            return Result<FramePtr>::failure(ErrorInfo::hardwareUnavailable(
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::hardwareUnavailable(
                 "HDMI audio sample rate changed; reopen capture"));
+        const auto receivedAt = frame.value()->receivedAtNs();
         const auto sequence = frame.value()->sequence();
         if ((frame.value()->flags() & V4L2_BUF_FLAG_TSTAMP_SRC_MASK) != V4L2_BUF_FLAG_TSTAMP_SRC_EOF)
-            return Result<FramePtr>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
+            return Result<MediaCapturedVideo>::failure(ErrorInfo::unsupported("HDMI receiver requires an end-of-frame timestamp"));
 #ifdef MT_HAVE_RGA_CANVAS
         const int dma = m_transfer ? frame.value()->dmaBufDescriptor(0) : -1;
 #endif
         auto wrapped = wrapV4l2PackedVideoFrame(std::move(frame.value()));
-        if (!wrapped) return wrapped;
+        if (!wrapped) return Result<MediaCapturedVideo>::failure(wrapped.error());
         // Keep the raw driver stamp for capture diagnostics. Media PTS denotes
         // the first active pixel, in the same monotonic domain as PCM sample 0.
         m_lastPts = wrapped.value()->pts;
@@ -108,9 +127,13 @@ public:
         ++m_dequeued;
         wrapped.value()->duration = m_videoDuration;
 #ifdef MT_HAVE_RGA_CANVAS
-        if (m_transfer) return m_transfer->convert(*wrapped.value(), dma);
+        if (m_transfer) {
+            auto converted = m_transfer->convert(*wrapped.value(), dma);
+            if (!converted) return Result<MediaCapturedVideo>::failure(converted.error());
+            wrapped = std::move(converted);
+        }
 #endif
-        return wrapped;
+        return Result<MediaCapturedVideo>::success({std::move(wrapped).value(), receivedAt});
     }
 
     Result<void> stop() override
@@ -123,6 +146,8 @@ public:
                 " pool_slots=" + std::to_string(m_pool->count()) +
                 " peak_leased_slots=" + std::to_string(m_pool->peakLeasedSlots()) +
                 " v4l2_sequence_discontinuities=" + std::to_string(m_sequenceBreaks) +
+                " video_wait_checks=" + std::to_string(m_videoWaitChecks) +
+                " timing_confirmations=" + std::to_string(m_timingConfirmations) +
                 " last_sequence=" + std::to_string(*m_previousSequence) +
                 " first_pts_us=" + std::to_string(m_firstPts) + " last_pts_us=" + std::to_string(m_lastPts));
         if (stopped.returnError) {
@@ -164,7 +189,11 @@ private:
     std::uint64_t m_dequeued{};
     std::uint64_t m_sequenceBreaks{};
     using Clock = std::chrono::steady_clock;
+    Clock::time_point m_videoWaitStart{};
     Clock::time_point m_nextSignalCheck{};
+    std::uint64_t m_videoWaitChecks{};
+    bool m_confirmTiming{};
+    std::uint64_t m_timingConfirmations{};
     std::shared_ptr<V4l2CaptureBuffers> m_pool;
     const RkHdmiCaptureSession* m_receiver{};
 };

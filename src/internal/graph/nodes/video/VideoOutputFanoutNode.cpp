@@ -5,6 +5,8 @@
 #include "internal/graph/runtime/buffer/MediaControlBuffer.h"
 #include "internal/graph/sync/MediaCanonicalVideoFrameBuffer.h"
 
+#include "internal/graph/runtime/threading/MediaNodeWakeup.h"
+
 #include <algorithm>
 #include <charconv>
 
@@ -49,6 +51,17 @@ VideoOutputFanoutNode::VideoOutputFanoutNode(MediaNodeId nodeId)
         m_sourceContractInvalidated = false;
     }
     return FFmpegNodeRuntime::start(context);
+}
+
+void VideoOutputFanoutNode::setInitialSubscriptionSignal(std::shared_ptr<MediaExecutionCompletionSignal> ready)
+{
+    std::shared_ptr<MediaNodeWakeup> wakeup;
+    {
+        std::lock_guard lock(m_factsMutex);
+        m_initialReady = std::move(ready);
+        if (!m_initialReady) wakeup = std::move(m_prerollWakeup);
+    }
+    if (wakeup) wakeup->notify();
 }
 
 ::media::Status VideoOutputFanoutNode::subscribe(
@@ -103,7 +116,31 @@ VideoOutputFanoutNode::hardwareFrames() const
     }
     if (auto resumed = m_fanout.resumeControl())
         return ::media::Result<MediaNodeProcessResult>::success(*resumed);
-    auto input = tryPopInputOptional(context, "frame");
+    // Preroll only the initial subscription. Inspect the head in place so
+    // its edge owns the credit until the controller publishes codec metadata.
+    bool inspecting = false;
+    auto input = [&]() -> ::media::Result<std::optional<MediaBufferRef>> {
+        using Result = ::media::Result<std::optional<MediaBufferRef>>;
+        {
+            std::lock_guard lock(m_factsMutex);
+            inspecting = static_cast<bool>(m_initialReady);
+        }
+        if (inspecting) {
+            auto* channel = context.findInputChannel(nodeId(), "frame");
+            if (!channel) return Result::failure(
+                ::media::ErrorInfo::notInitialized("Missing video preroll channel"));
+            auto head = channel->peek(channel->readablePrefix(), 0);
+            if (!head) return Result::failure(head.error());
+            if (!head.value()) {
+                if (channel->drained()) return tryPopInputOptional(context, "frame");
+                return Result::success(std::nullopt);
+            }
+            if (!head.value()->isEof() && !head.value()->isFlush())
+                return Result::success(std::move(head).value());
+            inspecting = false;
+        }
+        return tryPopInputOptional(context, "frame");
+    }();
     if (!input) {
         return processProgress(::media::Status::failure(input.error()));
     }
@@ -187,6 +224,17 @@ VideoOutputFanoutNode::hardwareFrames() const
             m_frameFormat = frame->format;
             m_frameFactsReady = true;
             m_hasObservedFrame = true;
+            if (inspecting) {
+                if (!m_initialReady)
+                    return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::progress());
+                if (m_prerollWakeup)
+                    return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
+                m_prerollWakeup = context.findNodeWakeup(nodeId());
+                if (!m_prerollWakeup) return processProgress(::media::Status::failure(
+                    ::media::ErrorInfo::notInitialized("Missing video preroll wakeup")));
+                m_initialReady->notify();
+                return ::media::Result<MediaNodeProcessResult>::success(MediaNodeProcessResult::waiting());
+            }
         }
         if (source->isEof()) m_frameFactsReady = false;
     }

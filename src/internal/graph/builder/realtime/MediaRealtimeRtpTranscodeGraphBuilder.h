@@ -46,13 +46,15 @@ struct MediaRealtimeVideoEncodingGroupGraph final {
     MediaRealtimeVideoEncodingSegmentGraph segment;
 };
 
+struct MediaPresentationAttachment;
+
 class MediaRealtimeRtpTranscodeGraphBuilder final {
 public:
     static ::media::Result<MediaRealtimeInitialVideoOutputTopology> initialOutputTopology(const MediaGraph& graph);
     static ::media::Result<MediaGraph> build(const MediaRealtimeRtpTranscodeRequest& request);
     static ::media::Result<MediaGraph> build(MediaRealtimeRtpTranscodePlan plan);
     static ::media::Result<MediaRealtimeExecutableGraph> buildExecutable(
-        MediaRealtimeTranscodePreflight preflight);
+        MediaRealtimeTranscodePreflight preflight, MediaPresentationAttachment* display);
     static ::media::Status validate(const MediaRealtimeRtpTranscodeRequest& request);
     static ::media::Result<MediaRealtimeVideoEncodingGroupGraph> appendEncodingGroup(
         MediaGraph graph,
@@ -73,7 +75,7 @@ public:
 private:
     static ::media::Result<MediaGraph> buildPlanned(
         MediaRealtimeRtpTranscodePlan& plan,
-        std::optional<MediaAvRuntimeRegistrationPlan>& registration);
+        std::optional<MediaAvRuntimeRegistrationPlan>& registration, MediaPresentationAttachment* display);
 
     MediaRealtimeRtpTranscodeGraphBuilder() = default;
 };

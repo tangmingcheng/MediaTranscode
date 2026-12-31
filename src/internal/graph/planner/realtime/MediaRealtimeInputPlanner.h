@@ -12,6 +12,7 @@
 namespace media::ffmpeg::graph {
 
 struct MediaAvSyncPlan;
+class MediaTsVideoPacketProbe;
 
 struct MediaRealtimeRawInputPlan final {
     static constexpr int VideoStreamIndex = 0;
@@ -33,13 +34,20 @@ struct MediaRealtimeRawInputPlan final {
 
 class MediaRealtimeInputPlanner final {
 public:
+    static ::media::Status applyNetworkOptions(const MediaRealtimeRtpTranscodeRequest& request,
+                                              MediaPipelinePlannerOptions& plannerOptions);
     static ::media::Result<MediaRealtimeRawInputPlan> planRawRtp(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaAvSyncPlan* avSync);
+    static ::media::Status planRtpDecoderDelivery(
+        MediaRealtimeRtpInputNodePlan& input, MediaRational sourceFrameRate);
     static void applyNodePlans(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaRealtimeRawInputPlan* raw,
         MediaRealtimeRtpTranscodePlanningDraft& plan);
+    static ::media::Result<MediaPreparedRealtimeInputScan> prepareMpegTs(
+        const MediaRealtimeRtpTranscodeRequest& request,
+        const MediaTsInputSessionOpener* opener, MediaTsVideoPacketProbe* videoProbe);
     static ::media::Result<MediaPreparedRealtimeInputScan> prepare(
         const MediaRealtimeRtpTranscodeRequest& request,
         const MediaPipelinePlannerOptions& options,

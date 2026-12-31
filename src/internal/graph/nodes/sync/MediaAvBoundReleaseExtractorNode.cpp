@@ -12,6 +12,7 @@
 #include "internal/graph/runtime/channel/MediaRequiredInputReader.h"
 #include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/sync/MediaCanonicalAccessUnitBuffer.h"
+#include "internal/graph/runtime/buffer/MediaVideoDecodeBuffer.h"
 #include "internal/graph/sync/MediaAvSyncGroupRuntime.h"
 
 #include <array>
@@ -125,8 +126,14 @@ try {
         if (!release.video().empty()) {
             const auto* first = dynamic_cast<const MediaCanonicalAccessUnitBuffer*>(
                 release.video().front().media.get());
-            out << " first_video_sequence="
-                << (first ? std::to_string(first->canonicalSequence().value()) : "untyped");
+            const auto* coded = dynamic_cast<const MediaVideoDecodeBuffer*>(
+                release.video().front().media.get());
+            out << " first_video_sequence=";
+            if (first) out << first->canonicalSequence().value();
+            else if (coded && coded->lineage())
+                out << coded->lineage()->identity.sourceSequence.value()
+                    << " source_pts=" << coded->lineage()->packetPresentation;
+            else out << "untyped";
         } else {
             out << " first_video_sequence=none";
         }

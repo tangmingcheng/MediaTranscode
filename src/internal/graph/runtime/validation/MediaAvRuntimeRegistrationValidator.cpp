@@ -170,7 +170,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         const auto readiness = binding.plan.startup.videoReadiness;
         const auto product = owner->options.value("video.preparation.frame_product");
         if (!readiness ||
-            (*readiness == MediaVideoStartupReadiness::IntervalCoverage ? product != "canonical_interval" :
+            (mediaVideoStartupUsesFrameRate(readiness) ? product != "canonical_interval" :
              *readiness == MediaVideoStartupReadiness::DecodedPresentationSpan ? product != "source_display_point" : true))
             return invalid("Video preparation frame product differs from planned startup readiness");
         const auto* frameIn = owner->findInputPort("frame");
@@ -192,7 +192,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
             !upstream || source->registration.decodedReleaseConsumer != upstream->id))
             return invalid("Video preparation requires its registered post-release transfer");
         const auto expectedKind = filtered.value() && !filterBeforeStartup ? MediaNodeKind::VideoFilter :
-            *readiness == MediaVideoStartupReadiness::IntervalCoverage ? MediaNodeKind::VideoFrameRate :
+            mediaVideoStartupUsesFrameRate(readiness) ? MediaNodeKind::VideoFrameRate :
             MediaNodeKind::HardwareTransfer;
         if (!upstream || !members.contains(upstream->id.value) || upstream->kind != expectedKind ||
             !upstreamPort || upstreamPort->name != "frame" || incoming->policy != binding.edgePolicies.synchronizedVideoFrame)
@@ -239,7 +239,12 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         case MediaNodeKind::ScheduledTsAccessUnitAdapter:
         case MediaNodeKind::MpegTsDatagramMaterializer:
         case MediaNodeKind::MpegTsRtpSdpPublisher:
+            break;
         case MediaNodeKind::FileMux:
+            if (binding.plan.rtspPublication &&
+                (node.options.value("rtsp_transport") != binding.plan.rtspPublication->transportName() ||
+                 node.options.value("rtsp_recovery_io_ns") != std::to_string(binding.plan.rtspPublication->recoveryIoBudgetNs)))
+                return invalid("A/V mux recovery must match the planned RTSP publication");
             break;
         case MediaNodeKind::FileOutput:
             if (!binding.plan.rtspPublication || node.options.value("format") != "rtsp" ||
@@ -273,6 +278,7 @@ bool connected(const MediaGraph& graph, MediaNodeId from, const char* output,
         case MediaNodeKind::HardwareTransfer:
         case MediaNodeKind::VideoTimestamp:
         case MediaNodeKind::VideoPreparation:
+        case MediaNodeKind::VideoPresentation:
         case MediaNodeKind::VideoFrameRate:
         case MediaNodeKind::VideoFilter:
         case MediaNodeKind::PacketNormalize:

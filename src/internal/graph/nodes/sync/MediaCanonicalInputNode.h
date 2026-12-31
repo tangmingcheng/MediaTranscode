@@ -13,6 +13,7 @@
 namespace media::ffmpeg::graph {
 
 class MediaAvSyncGroupRuntime;
+struct MediaAvStartupAccessUnit;
 
 class MediaCanonicalInputNode final : public FFmpegNodeRuntime {
 public:
@@ -32,13 +33,16 @@ private:
         MappedSourceTiming,
         CaptureFrame,
         RawPacketTimeBase,
-        PlannedAudioSamples
+        PlannedAudioSamples,
+        AccessUnitPoint
     };
     ::media::Status configure(MediaGraphExecutionContext& context);
     ::media::Result<MediaRunningTime> durationFor(
         const MediaBufferRef& packet) const;
     ::media::Result<std::uint32_t> audioSampleCountFor(
         const MediaBufferRef& packet) const;
+    ::media::Result<MediaNodeProcessResult> publishStartupUnit(
+        MediaGraphExecutionContext& context, MediaBufferRef media, MediaAvStartupAccessUnit unit);
     void resetState() noexcept;
     MediaStartupSharedObjectPlan m_envelopeStorage;
     std::optional<MediaScheduledStream> m_stream;

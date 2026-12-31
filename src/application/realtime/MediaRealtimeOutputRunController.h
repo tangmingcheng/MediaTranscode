@@ -35,6 +35,7 @@ public:
     static ::media::Status bindFixedDatagramRecovery(MediaGraphRuntime& runtime);
     ::media::Status startInitial();
     ::media::Status poll();
+    bool waitForProgressOrStop(std::chrono::milliseconds interval);
     void aggregate(MediaGraphRuntimeReport& report) const;
     bool hasOutputs() const noexcept;
     ::media::Status finish(const ::media::Status& cause);

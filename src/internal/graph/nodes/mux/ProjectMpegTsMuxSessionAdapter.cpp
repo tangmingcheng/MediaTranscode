@@ -755,7 +755,10 @@ ProjectMpegTsMuxSessionAdapter::pollInternal(
             }
             m_nextTransportDeadline = polled.value().nextDeadline;
             if (m_session->hasScheduledBatch()) return takeScheduledBatch();
-            if (!m_session->hasPendingEmission())
+            // Re-poll after retiring a pending AU, even if no batch was
+            // published. A peer receipt must wake a normal WouldBlock wait,
+            // not be masked by the next PCR/PSI deadline.
+            if (polled.value().finishedPendingEmission || !m_session->hasPendingEmission())
                 return ::media::Result<MediaMuxSessionPollResult>::success(
                     {true, std::nullopt});
             return ::media::Result<MediaMuxSessionPollResult>::success({

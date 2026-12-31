@@ -1,4 +1,5 @@
 #include "internal/graph/time/MediaSteadyClock.h"
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/mpegts/MediaTsInputSession.h"
 
 #include "internal/graph/protocol/mpegts/MediaTsPacketParser.h"
@@ -6,6 +7,7 @@
 #include "internal/graph/protocol/FFmpegInputReadTermination.h"
 #include "internal/graph/runtime/buffer/FFmpegInputStreamSnapshotFactory.h"
 
+#include <algorithm>
 #include <limits>
 #include <array>
 #include <optional>
@@ -53,7 +55,7 @@ public:
     }
 
     ::media::Status onBytes(std::uint64_t absoluteOffset,
-                            std::span<const std::uint8_t> bytes) override
+                            std::span<const std::uint8_t> bytes, std::int64_t receivedAtNs) override
     {
         std::lock_guard lock(m_mutex);
         if (absoluteOffset != m_nextOffset) {
@@ -65,7 +67,15 @@ public:
                 ::media::ErrorInfo::invalidArgument("MPEG-TS observed offset overflow"));
         }
         m_nextOffset += bytes.size();
-        return m_parser->push(bytes);
+        m_chunkOffset = absoluteOffset;
+        m_chunkReceivedAtNs = receivedAtNs;
+        if (auto status = m_parser->push(bytes); !status) return status;
+        // An incomplete prefix can span reads. Save only the new bytes still
+        // held by the parser, after all callbacks using the old carry returned.
+        const auto keep = (std::min)(bytes.size(), m_parser->retainedByteCount());
+        for (auto offset = m_nextOffset - keep; offset < m_nextOffset; ++offset)
+            m_carryReceivedAtNs[offset % m_carryReceivedAtNs.size()] = receivedAtNs;
+        return ::media::Status::success();
     }
 
     ::media::Status onPacket(const MediaTsPacketView& packet) override
@@ -74,7 +84,7 @@ public:
         if (m_pendingContinuityEvent) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS full packet arrived before its provenance prefix"));
+                    "MPEG-TS framing confirmed before payload accounting"));
         }
         auto assembled = m_assembler->onPacket(packet);
         if (!assembled) return assembled;
@@ -104,6 +114,17 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS continuity event was not merged with its packet evidence"));
         }
+        if (packet.byteOffset >= m_nextOffset ||
+            (packet.byteOffset < m_chunkOffset &&
+             m_chunkOffset - packet.byteOffset > m_carryReceivedAtNs.size()))
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "MPEG-TS packet origin is outside observed AVIO storage"));
+        m_packetReceivedAtNs = packet.byteOffset < m_chunkOffset
+            ? m_carryReceivedAtNs[packet.byteOffset % m_carryReceivedAtNs.size()]
+            : m_chunkReceivedAtNs;
+        if (m_packetReceivedAtNs <= 0)
+            return ::media::Status::failure(::media::ErrorInfo::notInitialized(
+                "MPEG-TS prefix lacks its original read time"));
         if (!packet.pcr27Mhz && !m_pendingContinuityEvent) {
             return ::media::Status::success();
         }
@@ -120,23 +141,16 @@ public:
         return m_timeline.append(std::move(checkpoint));
     }
 
-    ::media::Status onPacketPrefix(const MediaTsPacketPrefixView& packet) override
+    ::media::Status onPacketPayload(const MediaTsPacketView& packet) override
     {
         std::lock_guard lock(m_mutex);
         if (m_pendingContinuityEvent &&
             m_pendingContinuityEvent->byteOffset != packet.byteOffset) {
             return ::media::Status::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS continuity event was not merged with its packet prefix"));
+                    "MPEG-TS continuity event was not merged with its packet payload"));
         }
-        if (m_pendingContinuityEvent) {
-            if (!m_runtimeBinding) {
-                auto continuity = m_pesProvenance->onContinuityEvent(
-                    *m_pendingContinuityEvent, packet.payloadUnitStart);
-                if (!continuity) return continuity;
-            }
-        }
-        auto provenance = m_pesProvenance->onPacketPrefix(packet);
+        auto provenance = m_pesProvenance->onPacket(packet, m_packetReceivedAtNs);
         if (provenance) m_pendingContinuityEvent.reset();
         return provenance;
     }
@@ -154,11 +168,15 @@ public:
         }
         auto assembled = m_assembler->onContinuityEvent(event);
         if (!assembled) return assembled;
-        if (m_runtimeBinding &&
-            MediaTsRuntimeBindingCodec::requiresSelectedPesBoundary(
-                *m_runtimeBinding, event.pid)) {
+        // Only the program clock can invalidate all selected PES. A counter
+        // change on another PID must not discard an unrelated reference frame.
+        if (m_runtimeBinding && event.pid == MediaTsRuntimeBindingCodec::pcrPid(*m_runtimeBinding)) {
             auto boundary = m_pesProvenance->onSourceClockBoundary(event.byteOffset);
             if (!boundary) return boundary;
+            m_livePcrBoundary = event.byteOffset;
+        } else {
+            auto continuity = m_pesProvenance->onContinuityEvent(event);
+            if (!continuity) return continuity;
         }
         ++m_generation;
         m_pendingContinuityEvent = event;
@@ -219,10 +237,9 @@ public:
                 ::media::ErrorInfo::invalidArgument(
                     "MPEG-TS evidence observer binding is already configured"));
         }
-        const auto sourcePids =
-            MediaTsRuntimeBindingCodec::sourceClockPids(binding);
-        auto historicalBoundaries =
-            m_timeline.completeContinuityOffsetsFor(sourcePids);
+        // Per-PID damage was recorded as packets arrived during probing.
+        const auto pcrPid = MediaTsRuntimeBindingCodec::pcrPid(binding);
+        auto historicalBoundaries = m_timeline.completeContinuityOffsetsFor(pcrPid);
         if (!historicalBoundaries) {
             return ::media::Status::failure(historicalBoundaries.error());
         }
@@ -233,12 +250,31 @@ public:
             selectedPids,
             MediaTsRuntimeBindingCodec::unexpectedElementaryPidPolicy(binding));
         if (!selected) return selected;
-        auto replayed = candidate.replaySourceClockBoundaries(
-            historicalBoundaries.value());
-        if (!replayed) return replayed;
+        // A split packet can already have a continuity checkpoint while the
+        // parser still needs the rest of the transport packet.
+        const bool pendingPcr = m_pendingContinuityEvent && m_pendingContinuityEvent->pid == pcrPid;
+        auto& offsets = historicalBoundaries.value();
+        if (pendingPcr) {
+            if (offsets.empty() || offsets.back() != m_pendingContinuityEvent->byteOffset)
+                return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                    "MPEG-TS pending PCR boundary lacks its matching checkpoint"));
+            offsets.pop_back();
+        }
+        if (auto replayed = candidate.replaySourceClockBoundaries(offsets); !replayed)
+            return replayed;
+        if (pendingPcr) {
+            auto boundary = candidate.onSourceClockBoundary(m_pendingContinuityEvent->byteOffset);
+            if (!boundary) return boundary;
+        }
         *m_pesProvenance = std::move(candidate);
         m_runtimeBinding = binding;
         return ::media::Status::success();
+    }
+
+    std::optional<std::uint64_t> livePcrBoundary() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_livePcrBoundary;
     }
 
     ::media::Result<MediaTsPesProvenanceAnchor> resolvePesAnchor(
@@ -266,8 +302,13 @@ private:
     std::optional<MediaTsProgramInventorySnapshot> m_inventory;
     std::optional<MediaTsContinuityEvent> m_pendingContinuityEvent;
     std::optional<MediaTsRuntimeBinding> m_runtimeBinding;
+    std::optional<std::uint64_t> m_livePcrBoundary;
     bool m_inventoryDirty = false;
     mutable std::recursive_mutex m_mutex;
+    std::array<std::int64_t, MediaTsPacketParser::PacketSize> m_carryReceivedAtNs{};
+    std::uint64_t m_chunkOffset = 0;
+    std::int64_t m_chunkReceivedAtNs = 0;
+    std::int64_t m_packetReceivedAtNs = 0;
     std::uint64_t m_nextOffset = 0;
     std::uint64_t m_generation = 0;
     std::size_t m_packetStride;
@@ -355,6 +396,7 @@ MediaTsInputSession::~MediaTsInputSession()
     }
     ReadLease guard(*this);
 
+    m_interruptState.finishProbe();
     if (m_durationProbe && !m_durationProbe->replayEmpty()) {
         auto replay = m_durationProbe->popReplay();
         if (!replay) {
@@ -364,12 +406,32 @@ MediaTsInputSession::~MediaTsInputSession()
         return replay;
     }
     m_durationProbe.reset();
-    return readFrameFromSource();
+    auto frame = readFrameFromSource();
+    if (!frame || frame.value().state != MediaTsReadFrameState::Frame) return frame;
+
+    // av_read_frame can release a complete PES from the old program only
+    // after consuming the next start. Preserve invalid PES clock events and
+    // sealed probe replay, but never retime a retired live packet as current.
+    const auto& origin = frame.value().provenance.originByteOffset;
+    const auto boundary = m_evidenceObserver->livePcrBoundary();
+    if (origin && boundary && *origin < *boundary) {
+        if (mediaGraphDiagnosticLevelEnabled(MediaGraphDiagnosticLevel::State)) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State,
+                MediaGraphDiagnosticPhase::RuntimeNode,
+                "ts_retired_pes origin=" + std::to_string(*origin) +
+                " pcr_boundary=" + std::to_string(*boundary) +
+                " stream=" + std::to_string(frame.value().packet->stream_index) +
+                " pts=" + std::to_string(frame.value().packet->pts));
+        }
+        return ::media::Result<MediaTsReadFrameEnvelope>::success(
+            MediaTsReadFrameEnvelope{MediaTsReadFrameState::Discarded});
+    }
+    return frame;
 }
 
 ::media::Result<MediaTsSelectedPacketDurationEvidence>
 MediaTsInputSession::probeSelectedPacketDurations(
-    MediaTsDurationProbeBudget budget)
+    MediaTsDurationProbeBudget budget, MediaTsVideoPacketProbe* videoProbe, std::uint64_t replayPayloadLimit)
 {
     {
         std::lock_guard lock(m_sessionMutex);
@@ -405,7 +467,7 @@ MediaTsInputSession::probeSelectedPacketDurations(
             return ::media::Result<MediaTsSelectedPacketDurationEvidence>::failure(
                 terminateDurationProbe(source.error()));
         }
-        auto observed = m_durationProbe->buffer(std::move(source).value());
+        auto observed = m_durationProbe->buffer(std::move(source).value(), videoProbe, replayPayloadLimit);
         if (!observed) {
             return ::media::Result<MediaTsSelectedPacketDurationEvidence>::failure(
                 terminateDurationProbe(observed.error()));
@@ -437,6 +499,10 @@ MediaTsInputSession::readFrameFromSource()
                 "failed to allocate MPEG-TS packet"));
     }
     const int result = av_read_frame(m_formatContext, packet.get());
+    if (m_interruptState.probeExpired()) {
+        return ::media::Result<MediaTsReadFrameEnvelope>::failure(
+            ::media::ErrorInfo::ioFailure("MPEG-TS packet duration probe timed out", AVERROR(ETIMEDOUT)));
+    }
     const auto receivedAtNs = mediaSteadyClockNowNs();
     const auto observerStatus = m_observedAvio->status();
     if (!observerStatus) {
@@ -543,7 +609,12 @@ MediaTsInputSession::readFrameFromSource()
         return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
             ::media::ErrorInfo::unsupported("only 188-byte MPEG-TS framing is supported"));
     }
+    if (options.probeTimeout.count() <= 0 || options.probeReadTimeout.count() <= 0) {
+        return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
+            ::media::ErrorInfo::invalidArgument("MPEG-TS probe requires positive open and read deadlines"));
+    }
     auto session = std::unique_ptr<MediaTsInputSession>(new MediaTsInputSession());
+    session->m_interruptState.beginProbe(options.probeTimeout, options.probeReadTimeout);
     session->m_runtimeContract = MediaTsInputRuntimeContract{
         options.packetStride, options.evidenceCapacity,
         options.maximumPositionRegressionBytes, options.pesProvenanceCapacity,
@@ -555,10 +626,10 @@ MediaTsInputSession::readFrameFromSource()
     session->m_evidenceObserver = std::move(observer.value());
     auto avio = opener
         ? FFmpegObservedReadAvio::open(
-              options.protocolUrl, options.protocolOptions, options.avioBufferBytes,
+              options.protocolUrl, nullptr, options.avioBufferBytes,
               *session->m_evidenceObserver, session->m_interruptState, *opener)
         : FFmpegObservedReadAvio::open(
-              options.protocolUrl, options.protocolOptions, options.avioBufferBytes,
+              options.protocolUrl, nullptr, options.avioBufferBytes,
               *session->m_evidenceObserver, session->m_interruptState);
     if (!avio) return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(avio.error());
     session->m_observedAvio = std::move(avio.value());
@@ -581,6 +652,10 @@ MediaTsInputSession::readFrameFromSource()
     int result = avformat_open_input(&session->m_formatContext, nullptr, inputFormat, &demuxOptions);
     av_dict_free(&demuxOptions);
     if (result >= 0) result = avformat_find_stream_info(session->m_formatContext, nullptr);
+    if (session->m_interruptState.probeExpired()) {
+        return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
+            ::media::ErrorInfo::ioFailure("MPEG-TS input probe timed out", AVERROR(ETIMEDOUT)));
+    }
     if (result < 0) return ::media::Result<std::unique_ptr<MediaTsInputSession>>::failure(
         ::media::ErrorInfo::ffmpegFailure("failed to probe MPEG-TS input", result));
     auto observerStatus = session->m_observedAvio->status();

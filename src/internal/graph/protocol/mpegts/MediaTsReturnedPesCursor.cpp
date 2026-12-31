@@ -90,7 +90,7 @@ namespace media::ffmpeg::graph {
     return ::media::Result<MediaTsPacketProvenance>::success(
         MediaTsPacketProvenance{
             active.stateEvidenceByteOffset, active.originByteOffset,
-            MediaSourceClockReadiness::Locked});
+            MediaSourceClockReadiness::Locked, active.originReceivedAtNs});
 }
 
 } // namespace media::ffmpeg::graph

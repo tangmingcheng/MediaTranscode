@@ -163,10 +163,10 @@ namespace media::ffmpeg::graph {
     }
 
     if (rtpProvenance && (sourceTiming || provenance ||
-            rtpProvenance->ingressSequence == 0)) {
+            rtpProvenance->ingressSequence == 0 || rtpProvenance->firstReceivedAtNs <= 0)) {
         return ::media::Result<MediaBufferRef>::failure(
             ::media::ErrorInfo::invalidArgument(
-                "Raw RTP packet requires exclusive provenance with a nonzero ingress sequence"));
+                "Raw RTP packet requires exclusive provenance, a nonzero sequence and a positive receive time"));
     }
     auto buffer = std::allocate_shared<FFmpegPacketBuffer>(
         std::pmr::polymorphic_allocator<FFmpegPacketBuffer>{&allocation}, std::move(packet), std::move(sourceTiming), std::move(provenance),
@@ -289,11 +289,15 @@ namespace media::ffmpeg::graph {
         : MediaLineageAllocationScope(MediaRuntimeLineageAllocation{});
     auto wrapped = wrapFrame(std::move(cloned), streamKind, std::move(allocation));
     if (!wrapped) return wrapped;
-    if (const auto* readiness = FFmpegFrameView::readiness(source)) {
-        auto* target = dynamic_cast<FFmpegFrameBuffer*>(wrapped.value().get());
-        if (!target) return ::media::Result<MediaBufferRef>::failure(
-            ::media::ErrorInfo::internalError("Cloned frame wrapper lacks readiness binding"));
-        auto bound = target->setReadiness(*readiness);
+    auto* target = dynamic_cast<FFmpegFrameBuffer*>(wrapped.value().get());
+    if (!target) return ::media::Result<MediaBufferRef>::failure(
+        ::media::ErrorInfo::internalError("Cloned frame lacks storage"));
+    if (sourceReadiness) {
+        auto bound = target->setReadiness(*sourceReadiness);
+        if (!bound) return ::media::Result<MediaBufferRef>::failure(bound.error());
+    }
+    if (auto received = FFmpegFrameView::videoIngressNs(source)) {
+        auto bound = target->bindVideoIngress(*received);
         if (!bound) return ::media::Result<MediaBufferRef>::failure(bound.error());
     }
     const auto& payloadCredit = FFmpegFrameView::payloadCredit(source);

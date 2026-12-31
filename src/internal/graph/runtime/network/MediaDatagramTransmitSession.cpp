@@ -19,12 +19,10 @@ bool isSupportedExecutionMode(
 } // namespace
 
 MediaDatagramTransmitSession::MediaDatagramTransmitSession(
-    std::string sessionKey,
-    std::string serviceScopeId,
-    std::uint64_t generation) noexcept
-    : m_sessionKey(std::move(sessionKey)),
-      m_serviceScopeId(std::move(serviceScopeId)),
-      m_generation(generation),
+    MediaDatagramShapingPlanEncoding contract,
+    MediaDatagramTransmitExecutionMode mode) noexcept
+    : m_contract(std::move(contract)),
+      m_mode(mode),
       m_ownerThread(std::this_thread::get_id())
 {
 }
@@ -118,10 +116,10 @@ MediaDatagramTransmitSession::create(
                     "duplicate Datagram transmit endpoint binding"));
             }
         }
+        auto contract = plan.encode();
+        if (!contract) return ResultType::failure(contract.error());
         auto session = std::unique_ptr<MediaDatagramTransmitSession>(
-            new MediaDatagramTransmitSession(
-                plan.sessionKey(), plan.serviceScope().scopeId,
-                plan.generation()));
+            new MediaDatagramTransmitSession(std::move(contract).value(), execution.mode));
         session->m_burstWireBytes = plan.serviceCurve().burstWireBytes;
         session->m_maximumBatchDatagrams = plan.batch().maximumDatagrams;
         session->m_maximumBatchBytes = plan.batch().maximumBytes;
@@ -192,7 +190,7 @@ MediaDatagramTransmitSession::create(
             EndpointState state{endpoint.maximumDatagramBytes,
                                 endpoint.mtuEvidence.ipHeaderBytes +
                                     endpoint.mtuEvidence.transportHeaderBytes,
-                                std::move(port.value()), opened.value()};
+                                std::move(local->second), std::move(port.value()), opened.value()};
             session->m_endpoints.emplace(endpoint.endpointId,
                                          std::move(state));
             evidenceEndpoints.push_back(MediaDatagramTransmitEvidenceEndpoint{
@@ -231,7 +229,7 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::trySubmitNew(
     auto clock = advanceClock(now);
     if (!clock) return terminateSubmit(mediaDatagramTransmitError(clock.error()));
     const auto endpoint = m_endpoints.find(endpointId);
-    if (m_closed || m_pendingActive || !m_pending ||
+    if (m_closed || m_suspended || m_pendingActive || !m_pending ||
         endpoint == m_endpoints.end() ||
         entries.empty() ||
         entries.size() > m_maximumBatchDatagrams) {
@@ -281,6 +279,10 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::trySubmitNew(
         return terminateSubmit(mediaDatagramTransmitError(
             ::media::ErrorInfo::invalidArgument(
                 "Datagram transmit job exceeds planner batch or burst bound")));
+    }
+    auto evidence = m_evidence->drainAvailable(now);
+    if (!evidence) {
+        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
     }
     auto reservations = m_evidence->reserveBeforeSubmit(
         endpointId, m_evidenceIdsScratch, m_launchTimesScratch, now,
@@ -332,6 +334,10 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::retryPending(
             ::media::ErrorInfo::invalidArgument(
                 "Datagram retry requires a successful writable wait")));
     }
+    auto evidence = m_evidence->drainAvailable(now);
+    if (!evidence) {
+        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
+    }
     return submitPending(now);
 }
 
@@ -368,10 +374,6 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
             ::media::ErrorInfo::ioFailure(
                 "Datagram submit exceeded its original deadline")));
     }
-    auto evidence = m_evidence->drainAvailable(now);
-    if (!evidence) {
-        return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
-    }
     auto& endpoint = m_endpoints.at(m_pending->endpointId);
     auto submitted = endpoint.port->trySubmit(m_pending->portRequests);
     if (!submitted) {
@@ -402,6 +404,13 @@ MediaDatagramTransmitSubmitResult MediaDatagramTransmitSession::submitPending(
         return terminateSubmit(error);
     }
     if (submitted.value() == MediaDatagramTransmitAttempt::WouldBlock) {
+        auto evidence = m_evidence->handleWouldBlock(
+            m_pending->endpointId, m_pending->reservations);
+        if (!evidence)
+            return terminateSubmit(mediaDatagramTransmitError(evidence.error()));
+        for (std::size_t index = 0; index < m_pending->reservations.size(); ++index)
+            m_pending->portRequests[index].platformCorrelationId =
+                m_pending->reservations[index].platformCorrelationId;
         m_pending->requiresWritableWait = true;
         return submitted;
     }
@@ -461,7 +470,8 @@ MediaDatagramTransmitSession::waitWritable(
     if (waited.value() == MediaDatagramWritableWaitResult::Writable) {
         m_pending->requiresWritableWait = false;
     } else if (waited.value() != MediaDatagramWritableWaitResult::TimedOut &&
-               waited.value() != MediaDatagramWritableWaitResult::Stopped) {
+               waited.value() != MediaDatagramWritableWaitResult::Stopped &&
+               waited.value() != MediaDatagramWritableWaitResult::EventsPending) {
         auto error = ::media::ErrorInfo::internalError(
             "Datagram port returned an unknown writable wait result");
         terminate(error);
@@ -502,6 +512,51 @@ MediaDatagramTransmitSession::waitWritable(
     return terminate(std::move(cause));
 }
 
+::media::Status MediaDatagramTransmitSession::suspend(MediaRunningTime now) noexcept
+{
+    if (auto owner = validateOwnerThread(); !owner) return terminate(owner.error());
+    if (m_closed || m_suspended || m_mode != MediaDatagramTransmitExecutionMode::UserspaceNonblocking)
+        return terminate(::media::ErrorInfo::invalidArgument(
+            "Only an active userspace Datagram session can suspend"));
+    if (auto clock = advanceClock(now); !clock) return terminate(clock.error());
+    if (auto cancelled = discardUnsubmittedRetry(); !cancelled) return cancelled;
+    if (auto settled = m_evidence->settleGeneration(now); !settled) return terminate(settled.error());
+    m_suspended = true;
+    return ::media::Status::success();
+}
+
+::media::Status MediaDatagramTransmitSession::resume(
+    const MediaDatagramShapingPlan& plan,
+    const std::vector<MediaDatagramTransmitEndpointBinding>& bindings,
+    const MediaDatagramTransmitExecutionPlan& execution)
+{
+    if (auto owner = validateOwnerThread(); !owner) return terminate(owner.error());
+    if (m_terminalFailure) return ::media::Status::failure(*m_terminalFailure);
+    if (m_closed || !m_suspended || m_pendingActive || m_mode != execution.mode ||
+        plan.generation() <= m_contract.generation)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Datagram session requires a newer activation after suspension"));
+    if (auto valid = validateActivation(plan, bindings, execution); !valid) return valid;
+    auto next = plan.encode();
+    if (!next) return ::media::Status::failure(next.error());
+    // Input recovery may advance the generation only. Reject changes to the
+    // session, remote endpoints, service, memory, pacing or evidence contract.
+    next.value().generation = m_contract.generation;
+    if (next.value() != m_contract)
+        return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+            "Datagram transport contract changed during input recovery"));
+    for (const auto& binding : bindings) {
+        auto endpoint = m_endpoints.find(binding.endpointId);
+        if (endpoint == m_endpoints.end() || endpoint->second.local != binding.localEndpoint)
+            return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
+                "Datagram local endpoint changed during input recovery"));
+    }
+    if (auto status = m_evidence->beginNextGeneration(); !status) return status;
+    m_contract.generation = plan.generation();
+    m_suspended = false;
+    return ::media::Status::success();
+}
+
 ::media::Status MediaDatagramTransmitSession::close(
     MediaRunningTime now) noexcept
 {
@@ -518,7 +573,7 @@ MediaDatagramTransmitSession::waitWritable(
         m_evidence->cancelPrepared(m_pending->reservations, 0);
         clearPending();
     }
-    auto settled = m_evidence->settleOnClose(now);
+    auto settled = m_evidence->settleGeneration(now);
     if (!settled && !m_terminalFailure) m_terminalFailure = settled.error();
     closePorts();
     m_closed = true;

@@ -65,13 +65,17 @@ bool isSynchronizedNode(MediaNodeKind kind) noexcept
     }
     auto activation = binding.scheduling.activationLead(binding.outputProduct);
     if (!activation) return ::media::Status::failure(activation.error());
+    const auto activationLead = std::to_string(activation.value().nanoseconds());
     std::size_t schedulerCount = 0;
     for (const auto& node : graph.nodes()) {
+        if (node.kind == MediaNodeKind::AvStartupCoordinator &&
+            node.options.value("av_startup.sync_group") == binding.outputGroupKey.value() &&
+            node.options.value("av_startup.output_lead_ns") != activationLead)
+            return invalid("A/V coordinator differs from its encoded output scheduling contract");
         if (node.kind == MediaNodeKind::ActivatedStartupReleaseSequencer &&
             node.options.value("activated_startup_release_sequencer.sync_group") ==
                 binding.outputGroupKey.value() &&
-            node.options.value("activated_startup_release_sequencer.output_lead_ns") !=
-                std::to_string(activation.value().nanoseconds()))
+            node.options.value("activated_startup_release_sequencer.output_lead_ns") != activationLead)
             return invalid("A/V activation differs from its encoded output scheduling contract");
         if (node.kind != MediaNodeKind::AvOutputScheduler) continue;
         ++schedulerCount;

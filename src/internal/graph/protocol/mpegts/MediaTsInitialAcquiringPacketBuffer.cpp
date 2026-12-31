@@ -5,6 +5,7 @@ extern "C" {
 #include <libavutil/avutil.h>
 }
 
+#include <string>
 #include <utility>
 #include <type_traits>
 
@@ -49,6 +50,7 @@ MediaTsInitialAcquiringPacketBuffer::create(
 ::media::Status MediaTsInitialAcquiringPacketBuffer::retain(
     ::media::ffmpeg::PacketPtr packet,
     MediaStreamKind streamKind,
+    MediaTsPacketArrival arrival,
     MediaGraphPayloadReservation reservation)
 {
     if (!packet || !reservation ||
@@ -91,11 +93,18 @@ MediaTsInitialAcquiringPacketBuffer::create(
         bytes > limit.maximumPacketBytes ||
         bytes > limit.byteCapacity - usage.bytes) {
         return ::media::Status::failure(::media::ErrorInfo::invalidArgument(
-            "MPEG-TS initial acquiring packet retention capacity exhausted"));
+            "MPEG-TS initial acquiring packet retention capacity exhausted: stream=" +
+            std::string(streamKind == MediaStreamKind::Video ? "video" : "audio") +
+            " retainedPackets=" + std::to_string(usage.packets) +
+            " packetCapacity=" + std::to_string(limit.packetCapacity) +
+            " incomingBytes=" + std::to_string(bytes) +
+            " maximumPacketBytes=" + std::to_string(limit.maximumPacketBytes) +
+            " retainedBytes=" + std::to_string(usage.bytes) +
+            " byteCapacity=" + std::to_string(limit.byteCapacity)));
     }
     m_packets.push_back(
         MediaTsInitialAcquiringPacket{
-            std::move(packet), streamKind, std::move(reservation)});
+            std::move(packet), streamKind, arrival, std::move(reservation)});
     ++usage.packets;
     usage.bytes += bytes;
     return ::media::Status::success();
@@ -104,6 +113,7 @@ MediaTsInitialAcquiringPacketBuffer::create(
 ::media::Status MediaTsInitialAcquiringPacketBuffer::stageReplay(
     const AVPacket& current,
     MediaStreamKind streamKind,
+    MediaTsPacketArrival currentArrival,
     MediaGraphPayloadReservation currentReservation,
     const Materializer& materializer)
 {
@@ -117,9 +127,10 @@ MediaTsInitialAcquiringPacketBuffer::create(
     const auto append = [&](
                             const AVPacket& packet,
                             MediaStreamKind kind,
+                            MediaTsPacketArrival arrival,
                             const MediaGraphPayloadReservation& reservation)
                             -> ::media::Status {
-        auto materialized = materializer(packet, kind, reservation);
+        auto materialized = materializer(packet, kind, arrival, reservation);
         if (!materialized) {
             return ::media::Status::failure(materialized.error());
         }
@@ -129,13 +140,13 @@ MediaTsInitialAcquiringPacketBuffer::create(
     };
     for (const auto& retained : m_packets) {
         if (auto status = append(
-                *retained.packet, retained.streamKind,
+                *retained.packet, retained.streamKind, retained.arrival,
                 retained.reservation); !status) {
             return status;
         }
     }
     if (auto status = append(
-            current, streamKind, currentReservation); !status) return status;
+            current, streamKind, currentArrival, currentReservation); !status) return status;
     m_replay = std::move(staged);
     clear();
     return ::media::Status::success();

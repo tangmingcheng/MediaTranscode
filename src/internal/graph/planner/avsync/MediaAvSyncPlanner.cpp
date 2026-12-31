@@ -225,6 +225,10 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     MediaAvSynchronizationPolicyPlanner::apply(plan);
     plan.sourceLifecycle = MediaAvSourceLifecyclePlan{lifecycleMode};
     plan.startup = std::move(startup);
+    if (!sourceContribution) {
+        plan.video.gapPolicy = plan.startup.videoReadiness == MediaVideoStartupReadiness::AccessUnitPresentationSpan
+            ? MediaVideoGapPolicy::SealGridAtAudioRelease : MediaVideoGapPolicy::WaitForProgress;
+    }
     plan.startup.trimAudioToCommonStart =
         audioBranchMode == MediaBranchMode::TranscodeFrame;
     plan.recovery.suspectThresholdNs = runningTime(100 * Millisecond);
@@ -324,6 +328,7 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     const MediaAvSyncPreparedDemuxTimestampFacts* preparedDemuxFacts,
     std::optional<MediaAvSyncCaptureClockPlan> captureClock,
     const MediaRealtimeGraphResourceLedgerPlan& ledger,
+    std::optional<MediaRunningTime> accessUnitPeriod,
     MediaBranchMode audioBranchMode,
     std::optional<int> resolvedOutputAudioSampleRate)
 {
@@ -331,10 +336,14 @@ void planTsInput(MediaAvSyncFixedPlan& plan,
     if (!outputSynchronization.startup.outputLeadNs)
         return Result::failure(::media::ErrorInfo::notInitialized(
             "Shared source/output synchronization requires the planned output lead"));
+    if (MediaRealtimeRequestClassifier::rawRtpInput(request) != accessUnitPeriod.has_value() ||
+        (accessUnitPeriod && (preparedDemuxFacts || captureClock || selectedTsProgram)))
+        return Result::failure(::media::ErrorInfo::invalidArgument(
+            "Shared source AU cadence differs from its input clock"));
     const auto outputLead = *outputSynchronization.startup.outputLeadNs;
     auto startup = preparedDemuxFacts
         ? MediaAvSyncStartupPolicyPlanner::finalizePrepared(preparedDemuxFacts->startup, ledger, outputLead)
-        : MediaAvSyncStartupPolicyPlanner::plan(request, ledger, outputLead);
+        : MediaAvSyncStartupPolicyPlanner::plan(request, ledger, outputLead, accessUnitPeriod);
     if (!startup) return Result::failure(startup.error());
     const auto quantities = static_cast<const MediaAvSyncStartupCapacity&>(startup.value());
     auto fixed = prepareFixed(request, selectedTsProgram, std::move(outputSynchronization), preparedDemuxFacts, captureClock,

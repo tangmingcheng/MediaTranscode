@@ -52,10 +52,10 @@ MediaPreparedRealtimeInput::MediaPreparedRealtimeInput(
 ::media::Result<MediaPreparedRealtimeInput>
 MediaPreparedRealtimeInput::createMpegTs(
     std::unique_ptr<MediaTsInputSession> preflightSession,
-    MediaTsRuntimeSessionFactory runtimeSessionFactory)
+    MediaTsSessionHandoff handoff)
 {
     auto buffer = MediaTsPreparedInputBuffer::create(
-        std::move(preflightSession), std::move(runtimeSessionFactory));
+        std::move(preflightSession), std::move(handoff));
     if (!buffer) {
         return ::media::Result<MediaPreparedRealtimeInput>::failure(buffer.error());
     }

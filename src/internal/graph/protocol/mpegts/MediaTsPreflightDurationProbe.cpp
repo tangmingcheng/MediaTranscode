@@ -1,5 +1,6 @@
 #include "internal/graph/protocol/mpegts/MediaTsPreflightDurationProbe.h"
 
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -56,15 +57,16 @@ MediaTsPreflightDurationProbe::MediaTsPreflightDurationProbe(
 }
 
 ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>
-MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
+MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope,
+    MediaTsVideoPacketProbe* videoProbe, std::uint64_t replayPayloadLimit)
 {
     const bool audioVideo = std::holds_alternative<
         MediaTsAudioVideoRuntimeBinding>(m_binding);
-    if (m_videoEvidence && (!audioVideo || m_audioEvidence)) {
+    if (m_complete || (videoProbe && audioVideo)) {
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                 ::media::ErrorInfo::invalidArgument(
-                    "MPEG-TS duration probe is already complete"));
+                    "MPEG-TS probe already complete or video probe requested for A/V input"));
     }
     if (envelope.state == MediaTsReadFrameState::Discarded) {
         ++m_sourcePacketCount;
@@ -72,7 +74,7 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
             return ::media::Result<
                 std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                     ::media::ErrorInfo::notInitialized(
-                        "MPEG-TS duration probe source packet limit reached without selected packet duration evidence"));
+                        "MPEG-TS duration probe source packet limit reached before preflight completed"));
         }
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
@@ -92,7 +94,20 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
     const std::int64_t duration = envelope.packet->duration;
     ++m_sourcePacketCount;
     ++m_selectedPacketCount;
-    m_replay.push_back(std::move(envelope));
+    const bool retain = !videoProbe || videoProbe->retainForReplay(*envelope.packet);
+    if (videoProbe) {
+        if (streamIndex != video.streamIndex)
+            return ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
+                ::media::ErrorInfo::invalidArgument("Unexpected MPEG-TS display probe stream"));
+        if (envelope.packet->size <= 0 || m_replayPayloadBytes > replayPayloadLimit ||
+            static_cast<std::uint64_t>(envelope.packet->size) > replayPayloadLimit - m_replayPayloadBytes)
+            return ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
+                ::media::ErrorInfo::invalidArgument("MPEG-TS video probe replay payload exceeds admission"));
+        if (retain)
+            m_replayPayloadBytes += static_cast<std::uint64_t>(envelope.packet->size);
+    }
+    if (retain)
+        m_replay.push_back(std::move(envelope));
     if (streamIndex == video.streamIndex && !m_videoEvidence) {
         if (duration <= 0) {
             return ::media::Result<
@@ -100,8 +115,10 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
                     ::media::ErrorInfo::invalidArgument(
                         "selected MPEG-TS video packet duration must be positive"));
         }
-        m_videoEvidence = MediaTsPacketDurationEvidence{
-            video.streamIndex, video.pid, duration, video.timeBase};
+        if (retain) {
+            m_videoEvidence = MediaTsPacketDurationEvidence{
+                video.streamIndex, video.pid, duration, video.timeBase};
+        }
     } else if (audio && streamIndex == audio->audio.streamIndex &&
                !m_audioEvidence) {
         if (duration <= 0) {
@@ -115,12 +132,29 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
             audio->audio.timeBase};
     }
 
-    if (m_videoEvidence && !audioVideo) {
+    bool videoReady = !videoProbe;
+    if (videoProbe && retain && m_videoEvidence) {
+        auto ready = videoProbe->observe(*m_replay.back().packet, *m_videoEvidence);
+        if (!ready)
+            return ::media::Result<std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(ready.error());
+        videoReady = ready.value();
+    }
+    if (m_videoEvidence && !audioVideo && videoReady) {
+        if (videoProbe) {
+            mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::RuntimeNode,
+                "ts_video_probe replay_packets=" + std::to_string(m_replay.size()) +
+                " payload_bytes=" + std::to_string(m_replayPayloadBytes) +
+                " first_pts=" + std::to_string(m_replay.front().packet->pts) +
+                " before_first_key=" + std::to_string(m_selectedPacketCount - m_replay.size()) +
+                " last_pts=" + std::to_string(m_replay.back().packet->pts));
+        }
+        m_complete = true;
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
                 MediaTsVideoOnlyPacketDurationEvidence{*m_videoEvidence});
     }
     if (m_videoEvidence && m_audioEvidence) {
+        m_complete = true;
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::success(
                 MediaTsAudioVideoPacketDurationEvidence{
@@ -129,7 +163,7 @@ MediaTsPreflightDurationProbe::buffer(MediaTsReadFrameEnvelope envelope)
     if (m_selectedPacketCount >= m_selectedPacketLimit) {
         const std::string missing = m_videoEvidence && audioVideo
             ? "audio"
-            : "video";
+            : videoProbe && m_videoEvidence ? "decoded video frame" : "video";
         return ::media::Result<
             std::optional<MediaTsSelectedPacketDurationEvidence>>::failure(
                 ::media::ErrorInfo::notInitialized(

@@ -343,23 +343,9 @@ MediaLockedPacketGateNode::acceptClock(const MediaBufferRef& buffer)
             m_syncGroup->plan().sourceLifecycle->mode, m_syncGroup->preservesActivatedOutput(),
             state->readiness(), discontinuity); !admitted)
         return GateDispositionResult::failure(admitted.error());
-    if (m_syncGroup->preservesActivatedOutput() && discontinuity) {
-        if (state->generation() == 0 ||
-            (discontinuity && state->readiness() != MediaSourceClockReadiness::ReacquireRequired))
-            return GateDispositionResult::failure(invalidGateEvidence(
-                "Source unavailability requires an identified clock generation"));
-        auto requested = m_syncGroup->requestReacquisition({
-            state->generation(), MediaAvReacquisitionReason::HardDiscontinuity});
-        if (!requested) return GateDispositionResult::failure(requested.error());
-        return GateDispositionResult::success(
-            MediaLockedPacketGateDisposition::WithholdForReacquisition);
-    }
     if (discontinuity) {
-        if (!m_lockedGeneration ||
-            state->readiness() !=
-                MediaSourceClockReadiness::ReacquireRequired ||
-            state->generation() == 0 ||
-            state->generation() != *m_lockedGeneration) {
+        if (!state->generation() || (!m_syncGroup->preservesActivatedOutput() &&
+            (!m_lockedGeneration || state->generation() != *m_lockedGeneration))) {
             mediaGraphDiagnosticLog(
                 MediaGraphDiagnosticLevel::State,
                 MediaGraphDiagnosticPhase::RuntimeNode,
@@ -378,60 +364,13 @@ MediaLockedPacketGateNode::acceptClock(const MediaBufferRef& buffer)
                 invalidGateEvidence(
                     "Locked packet gate rejects malformed discontinuity evidence"));
         }
-        const auto snapshot = m_syncGroup->reacquisitionSnapshot();
-        if (transitionActive(snapshot.phase)) {
-            if (!snapshot.transition ||
-                snapshot.transition->oldGeneration != state->generation() ||
-                snapshot.reason !=
-                    MediaAvReacquisitionReason::HardDiscontinuity) {
-                return GateDispositionResult::failure(
-                    invalidGateEvidence(
-                        "Locked packet gate rejects incompatible discontinuity evidence"));
-            }
-            return GateDispositionResult::success(
-                MediaLockedPacketGateDisposition::WithholdForReacquisition);
-        }
-        if (snapshot.phase != MediaAvReacquisitionPhase::Inactive ||
-            snapshot.transition) {
-            return GateDispositionResult::failure(
-                invalidGateEvidence(
-                    "Locked packet gate rejects discontinuity outside a live group"));
-        }
-        auto observed = m_syncGroup->observeGeneration(state->generation());
-        if (!observed ||
-            observed.value() !=
-                MediaAvSyncGroupRuntime::GenerationDisposition::Current) {
-            return observed
-                ? GateDispositionResult::failure(
-                      invalidGateEvidence(
-                          "Locked packet gate discontinuity requires the active generation"))
-                : GateDispositionResult::failure(observed.error());
-        }
-        auto requested = m_syncGroup->requestReacquisition(
-            MediaAvReacquisitionRequest{
-                state->generation(),
-                MediaAvReacquisitionReason::HardDiscontinuity});
-        if (!requested) {
-            return GateDispositionResult::failure(requested.error());
-        }
-        const auto requestedSnapshot =
-            m_syncGroup->reacquisitionSnapshot();
-        if (!transitionActive(requestedSnapshot.phase) ||
-            !requestedSnapshot.transition ||
-            requestedSnapshot.transition->oldGeneration !=
-                state->generation()) {
-            return GateDispositionResult::failure(
-                invalidGateEvidence(
-                    "Locked packet gate requires the requested group transition"));
-        }
+        // Both tracks receive the same source event. Only the coordinator can
+        // validate and coalesce it atomically with closing the published epoch.
+        auto requested = m_syncGroup->requestReacquisition({
+            state->generation(), MediaAvReacquisitionReason::HardDiscontinuity});
+        if (!requested) return GateDispositionResult::failure(requested.error());
         return GateDispositionResult::success(
             MediaLockedPacketGateDisposition::WithholdForReacquisition);
-    }
-    if (state->readiness() ==
-        MediaSourceClockReadiness::ReacquireRequired) {
-        return GateDispositionResult::failure(
-            invalidGateEvidence(
-                "Locked packet gate rejects unmarked reacquisition evidence"));
     }
     if (state->readiness() == MediaSourceClockReadiness::Acquiring) {
         auto arbitration = m_syncGroup->reserveGenerationArbitration();
@@ -539,8 +478,7 @@ MediaLockedPacketGateNode::packetGeneration(const MediaBufferRef& buffer) const
     }
     const auto* source = dynamic_cast<const MediaVideoDecodeBuffer*>(buffer.get());
     const bool sourceAccessUnit = m_streamKind == MediaStreamKind::Video &&
-        *m_syncGroup->plan().startup.videoReadiness ==
-            MediaVideoStartupReadiness::DecodedPresentationSpan;
+        mediaVideoStartupUsesSourceAccessUnit(*m_syncGroup->plan().startup.videoReadiness);
     if (sourceAccessUnit != (source != nullptr))
         return ::media::Result<std::uint64_t>::failure(invalidGateEvidence(
             "Locked packet gate media differs from its planned startup contract"));

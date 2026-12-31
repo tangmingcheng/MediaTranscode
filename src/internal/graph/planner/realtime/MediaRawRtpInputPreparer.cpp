@@ -1,5 +1,7 @@
 #include "internal/graph/planner/realtime/MediaRawRtpInputPreparer.h"
+#include "internal/graph/protocol/rtp/MediaRtpReorderCursor.h"
 
+#include "internal/graph/diagnostics/MediaGraphDiagnostics.h"
 #include "internal/graph/protocol/rtp/MediaRtpPacketParser.h"
 #include "internal/graph/protocol/rtp/MediaRtpReorderBuffer.h"
 #include "internal/graph/protocol/rtp/MediaRtcpCompoundParser.h"
@@ -153,8 +155,7 @@ namespace {
          plan.timingIntent != MediaRtpVideoPreparationIntent::SourcePresentation) ||
         plan.openTimeoutMs <= 0 || plan.analyzeDurationUs <= 0 ||
         plan.maximumBufferedBytes == 0 ||
-        plan.reorderWindowPackets == 0 || !plan.inputWait ||
-        !plan.packetizationPolicy || !plan.rtcpPolicy ||
+        !plan.inputWait || !plan.packetizationPolicy || !plan.rtcpPolicy ||
         video.identity.streamKind != MediaStreamKind::Video ||
         video.identity.codecName.empty() ||
         video.identity.clockRate <= 0 ||
@@ -247,11 +248,14 @@ namespace {
                 status.error());
         }
     }
-    MediaRtpReorderBuffer reorder(MediaRtpReorderConfig{
-        plan.reorderWindowPackets,
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::milliseconds(plan.inputWait->bootstrapMilliseconds())),
-        video.identity.payloadType});
+    // Use the opened RTP channel's descriptor bound, as in the final
+    // ingress plan. The pre-open byte budget also covers retained history.
+    // Only the delay still requires bootstrap timing during observation.
+    const MediaRtpReorderConfig videoProbeReorder{
+        videoGeometries.value().front().descriptorCapacity(),
+        std::chrono::nanoseconds(plan.inputWait->bootstrapNanoseconds()),
+        video.identity.payloadType};
+    MediaRtpReorderBuffer reorder(videoProbeReorder);
     std::size_t bufferedBytes = 0;
     std::size_t packetCount = 0;
     std::uint64_t ingressFrontier = 0;
@@ -262,16 +266,19 @@ namespace {
     std::optional<Clock::time_point> firstMatchingPacketAt;
     bool signalingComplete =
         plan.authoritativeVideoSignaling.has_value();
+    bool reportedDamage = false;
     const auto observeReordered = [&](MediaRtpReorderResult reordered)
         -> ::media::Status {
-        for (const auto& discontinuity : reordered.discontinuities) {
-            if (discontinuity.reason ==
-                MediaRtpDiscontinuityReason::SequenceGap) {
-                observer.value().discontinuity();
-                if (frameRateObserver) frameRateObserver->discontinuity();
+        MediaRtpReorderCursor cursor(reordered);
+        while (const auto event = cursor.next()) {
+            if (event->gap) {
+                if (event->gap->reason == MediaRtpDiscontinuityReason::SequenceGap) {
+                    observer.value().discontinuity();
+                    if (frameRateObserver) frameRateObserver->discontinuity();
+                }
+                continue;
             }
-        }
-        for (const MediaRtpPacket& packet : reordered.packets) {
+            const auto& packet = *event->packet;
             auto observation = observer.value().observe(packet);
             if (!observation) {
                 return ::media::Status::failure(observation.error());
@@ -286,6 +293,20 @@ namespace {
                 signalingComplete =
                     plan.authoritativeVideoSignaling.has_value();
                 videoIngressObservation->reset();
+            }
+            if (observation.value().sample == MediaRtpVideoSample::Ignored) continue;
+            if (observation.value().sample != MediaRtpVideoSample::Continuous && frameRateObserver)
+                frameRateObserver->discontinuity();
+            if (observation.value().sample == MediaRtpVideoSample::Damaged) {
+                if (!reportedDamage && observation.value().damage) {
+                    mediaGraphDiagnosticLog(MediaGraphDiagnosticLevel::State, MediaGraphDiagnosticPhase::PlannerInput,
+                        "rtp_video_integrity state=probe_discard ssrc=" + std::to_string(packet.ssrc) +
+                        " sequence=" + std::to_string(packet.sequenceNumber) +
+                        " timestamp=" + std::to_string(packet.timestamp) +
+                        " reason=\"" + std::string(observation.value().damage->reason) + "\"");
+                    reportedDamage = true;
+                }
+                continue;
             }
             signalingComplete =
                 plan.authoritativeVideoSignaling.has_value() ||
@@ -531,12 +552,12 @@ namespace {
             MediaPreparedRawRtpAudioVideoProbe{
                 std::move(signaling), std::move(timing),
                 std::move(prepared).value(),
-                std::move(*preparedAudio), byteBudget.value(), preparationDeadline, *plan.inputWait});
+                std::move(*preparedAudio), byteBudget.value(), preparationDeadline, *plan.inputWait, videoProbeReorder});
     }
     return ::media::Result<MediaPreparedRawRtpProbe>::success(
         MediaPreparedRawRtpVideoOnlyProbe{
             std::move(signaling), std::move(timing),
-            std::move(prepared).value(), byteBudget.value(), preparationDeadline, *plan.inputWait});
+            std::move(prepared).value(), byteBudget.value(), preparationDeadline, *plan.inputWait, videoProbeReorder});
 }
 
 catch (const std::bad_alloc&) {

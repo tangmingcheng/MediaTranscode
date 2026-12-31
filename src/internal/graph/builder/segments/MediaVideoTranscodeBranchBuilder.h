@@ -75,6 +75,8 @@ struct MediaVideoOutputEncoderOptions final {
 
 class MediaVideoTranscodeBranchBuilder final {
 public:
+    static ::media::Result<MediaNodeId> addSourceCopy(
+        MediaGraph& graph, const std::string& prefix, const MediaVideoFilterExecutionPlan& plan);
     static ::media::Result<MediaEncodedBranchEndpoints> build(
         MediaGraph& graph,
         const MediaVideoTranscodeBranchOptions& options);
@@ -84,7 +86,7 @@ public:
         MediaEndpoint outputEncoderCodec);
     static ::media::Result<MediaVideoSourceDecoderEndpoints> buildSourceDecoder(
         MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
-        MediaVideoDecodeLineageProduct product);
+        std::optional<MediaVideoDecodeLineageProduct> product);
     static ::media::Result<MediaVideoSourceFrameEndpoints> buildSourceFrames(
         MediaGraph& graph, const MediaVideoSourceBranchOptions& options,
         MediaEndpoint sourceFrame, MediaEndpoint outputEncoderCodec,

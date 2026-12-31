@@ -4,6 +4,7 @@
 #include "internal/graph/time/MediaMappedTimestamp.h"
 #include "internal/graph/model/MediaGraphTypes.h"
 #include "internal/graph/time/MediaSourceClockProjection.h"
+#include "internal/graph/model/MediaVideoAccessUnitPoint.h"
 
 namespace media::ffmpeg::graph {
 
@@ -21,6 +22,7 @@ struct MediaVideoDecodeLineage final {
     MediaTimeValue packetPresentation;
     MediaRational packetTimeBase;
     MediaSourceClockProjection projection;
+    MediaVideoAccessUnitPoint point;
 };
 
 } // namespace media::ffmpeg::graph
